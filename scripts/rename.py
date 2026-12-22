@@ -22,7 +22,8 @@ def forms(name: str) -> list[str]:
     words = name.split("-")
     title = [w.capitalize() for w in words]
     return [name, "_".join(words), "_".join(words).upper(), "-".join(words).upper(),
-            "".join(title), " ".join(title), "-".join(title), "".join(words)]
+            "".join(title), " ".join(title), "-".join(title), "".join(words),
+            words[0] + "".join(title[1:])]
 
 
 def main() -> None:

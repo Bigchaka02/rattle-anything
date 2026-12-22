@@ -675,7 +675,7 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
                 "\ttotal := 0\n\tfor _, s := range items {{\n\t\ttotal += len(s)\n\t}}\n\
                  \tbytes := make([]byte, 0, total)\n\tlens := make([]C.size_t, len(items))\n\
                  \tfor i, s := range items {{\n\t\tbytes = append(bytes, s...)\n\t\tlens[i] = C.size_t(len(s))\n\t}}\n\
-                 \th := C.rattle_anything_b_{name}_new(rustAnythingBytes(bytes), C.size_t(len(bytes)), rustAnythingPtr(lens), C.size_t(len(items)))\n"
+                 \th := C.rattle_anything_b_{name}_new(rattleAnythingBytes(bytes), C.size_t(len(bytes)), rattleAnythingPtr(lens), C.size_t(len(items)))\n"
             ),
             c => {
                 let cty = match c {
@@ -685,7 +685,7 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
                 };
                 format!(
                     "\tvalues := make([]{cty}, len(items))\n\tfor i, v := range items {{\n\t\tvalues[i] = {cty}(v)\n\t}}\n\
-                     \th := C.rattle_anything_b_{name}_new(rustAnythingPtr(values), C.size_t(len(items)))\n"
+                     \th := C.rattle_anything_b_{name}_new(rattleAnythingPtr(values), C.size_t(len(items)))\n"
                 )
             }
         };
@@ -700,7 +700,7 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
                 args,
                 ", {}",
                 match t.c {
-                    "string" => format!("rustAnythingStr({n}), C.size_t(len({n}))"),
+                    "string" => format!("rattleAnythingStr({n}), C.size_t(len({n}))"),
                     "int64_t" => format!("C.int64_t({n})"),
                     "double" => format!("C.double({n})"),
                     _ => format!("C.bool({n})"),
@@ -725,10 +725,10 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
         let fail = |zero: &str, status: &str, errp: &str| {
             if g.fallible {
                 format!(
-                    "\tif {status} == 1 {{\n\t\treturn {zero}, rustAnythingToErr(rustAnythingErr({errp}))\n\t}}\n"
+                    "\tif {status} == 1 {{\n\t\treturn {zero}, rattleAnythingToErr(rattleAnythingErr({errp}))\n\t}}\n"
                 )
             } else {
-                format!("\tif {status} == 1 {{\n\t\tpanic(rustAnythingErr({errp}))\n\t}}\n")
+                format!("\tif {status} == 1 {{\n\t\tpanic(rattleAnythingErr({errp}))\n\t}}\n")
             }
         };
         let ok = if g.fallible { ", nil" } else { "" };
@@ -748,7 +748,7 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
                  \truntime.KeepAlive({recv})\n{fail}\
                  \t// Rust writes the results straight into Go memory; each result is a slice of it.\n\
                  \t{buf} := make([]byte, int({total}))\n\t{lens} := make([]C.size_t, {recv}.n)\n\
-                 \tC.rattle_anything_b_take_strings({res}, rustAnythingBytes({buf}), {total}, rustAnythingPtr({lens}), C.size_t({recv}.n))\n\
+                 \tC.rattle_anything_b_take_strings({res}, rattleAnythingBytes({buf}), {total}, rattleAnythingPtr({lens}), C.size_t({recv}.n))\n\
                  \t{all} := unsafe.String(unsafe.SliceData({buf}), len({buf}))\n\
                  \t{out_var} := make([]{result}, {recv}.n)\n\t{at} := 0\n\tfor {i_var}, {n_var} := range {lens} {{\n\t\t{out_var}[{i_var}] = {result}({all}[{at} : {at}+int({n_var})])\n\t\t{at} += int({n_var})\n\t}}\n\
                  \treturn {out_var}{ok}\n",
@@ -763,7 +763,7 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
                 format!(
                     "\t{recv}.mu.RLock()\n\tdefer {recv}.mu.RUnlock()\n\tif {recv}.h == nil {{\n\t\tpanic(\"rattle-anything: {class} is closed\")\n\t}}\n\
                      \tvar {errp} *C.char\n\t{values} := make([]{cty}, {recv}.n)\n\
-                     \t{status} := C.rattle_anything_b_{name}_run({recv}.h{args}, rustAnythingPtr({values}), C.size_t({recv}.n), &{errp})\n\
+                     \t{status} := C.rattle_anything_b_{name}_run({recv}.h{args}, rattleAnythingPtr({values}), C.size_t({recv}.n), &{errp})\n\
                      \truntime.KeepAlive({recv})\n{fail}\
                      \t{out_var} := make([]{result}, {recv}.n)\n\tfor {i_var}, {v_var} := range {values} {{\n\t\t{out_var}[{i_var}] = {result}({v_var})\n\t}}\n\
                      \treturn {out_var}{ok}\n",
@@ -791,7 +791,7 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
                  func ({r_recv} *{class}) Rank({}) {} {{\n\
                  \t{r_recv}.mu.RLock()\n\tdefer {r_recv}.mu.RUnlock()\n\tif {r_recv}.h == nil {{\n\t\tpanic(\"rattle-anything: {class} is closed\")\n\t}}\n\
                  \tvar {r_errp} *C.char\n\t{r_order} := make([]C.uint32_t, {r_recv}.n)\n\tvar {r_n} C.size_t\n\
-                 \t{r_status} := C.rattle_anything_b_{name}_rank({r_recv}.h{args}, C.double({min}), rustAnythingPtr({r_order}), C.size_t({r_recv}.n), &{r_n}, &{r_errp})\n\
+                 \t{r_status} := C.rattle_anything_b_{name}_rank({r_recv}.h{args}, C.double({min}), rattleAnythingPtr({r_order}), C.size_t({r_recv}.n), &{r_n}, &{r_errp})\n\
                  \truntime.KeepAlive({r_recv})\n{}\
                  \t{r_out} := make([]int, int({r_n}))\n\tfor {r_i} := range {r_out} {{\n\t\t{r_out}[{r_i}] = int({r_order}[{r_i}])\n\t}}\n\treturn {r_out}{ok}\n}}\n",
                 rank_params.join(", "),
@@ -820,10 +820,10 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
     if !out.is_empty() {
         out.insert_str(
             0,
-            "\n// rustAnythingPtr is a slice's first element for C; nil when empty.\n\
-             func rustAnythingPtr[T any](s []T) *T {\n\tif len(s) == 0 {\n\t\treturn nil\n\t}\n\treturn &s[0]\n}\n\n\
-             // rustAnythingBytes is a byte slice for C; nil when empty.\n\
-             func rustAnythingBytes(b []byte) *C.uint8_t {\n\tif len(b) == 0 {\n\t\treturn nil\n\t}\n\treturn (*C.uint8_t)(unsafe.Pointer(&b[0]))\n}\n",
+            "\n// rattleAnythingPtr is a slice's first element for C; nil when empty.\n\
+             func rattleAnythingPtr[T any](s []T) *T {\n\tif len(s) == 0 {\n\t\treturn nil\n\t}\n\treturn &s[0]\n}\n\n\
+             // rattleAnythingBytes is a byte slice for C; nil when empty.\n\
+             func rattleAnythingBytes(b []byte) *C.uint8_t {\n\tif len(b) == 0 {\n\t\treturn nil\n\t}\n\treturn (*C.uint8_t)(unsafe.Pointer(&b[0]))\n}\n",
         );
     }
     Ok(out)

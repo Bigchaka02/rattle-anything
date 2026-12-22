@@ -242,8 +242,8 @@ let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 // nobody read, and Rust then reads a length of 0 and reports `wire data ended early`.
 const wLen = new Uint32Array(new ArrayBuffer(8))
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
-native.rustAnythingWireInit(wIn, wOut, wLen)
-const regrow = () => native.rustAnythingWireInit(wIn, wOut, wLen)
+native.rattleAnythingWireInit(wIn, wOut, wLen)
+const regrow = () => native.rattleAnythingWireInit(wIn, wOut, wLen)
 // Runs a wire function; a result larger than `wOut` is fetched once `wOut` has grown.
 const wireCall = fn => {
   if (wLen[1] !== 1) regrow()
@@ -257,8 +257,8 @@ const wireCall = fn => {
   if (n < 0) {
     wOut = new Uint8Array(Math.max(wOut.length * 2, -n))
     ov = new DataView(wOut.buffer)
-    native.rustAnythingWireInit(wIn, wOut, wLen)
-    native.rustAnythingWireFlush()
+    native.rattleAnythingWireInit(wIn, wOut, wLen)
+    native.rattleAnythingWireFlush()
   }
   p = 0
   return true
@@ -269,7 +269,7 @@ const WIRE_WASM_CJS: &str = r#"
 // The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
 // wasm memory in one step; results are read where the Rust side left them.
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
-const mem = native.rustAnythingWireMemory()
+const mem = native.rattleAnythingWireMemory()
 let wOut = new Uint8Array(mem.buffer), ov = new DataView(mem.buffer)
 const regrow = () => {}
 // Growing wasm memory replaces its buffer: views are made again when that happened.
@@ -280,12 +280,12 @@ const views = () => {
   }
 }
 const wireCall = fn => {
-  const ptr = native.rustAnythingWireIn(at)
+  const ptr = native.rattleAnythingWireIn(at)
   views()
   wOut.set(wIn.subarray(0, at), ptr)
   if (fn(at) === 0xFFFFFFFF) return false
   views()
-  p = native.rustAnythingWireOut()
+  p = native.rattleAnythingWireOut()
   return true
 }
 "#;
@@ -405,7 +405,7 @@ thread_local! {
 }
 
 /// Registers the argument, result and argument-length buffers `index.cjs` uses.
-#[napi(js_name = "rustAnythingWireInit")]
+#[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
     output: napi::bindgen_prelude::Uint8Array,
@@ -429,7 +429,7 @@ pub fn rattle_anything_wire_init(
 }
 
 /// Copies a result that did not fit into the (now larger) result buffer.
-#[napi(js_name = "rustAnythingWireFlush")]
+#[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
     WIRE.with(|w| {
@@ -446,7 +446,7 @@ pub fn rattle_anything_wire_flush() -> f64 {
 }
 
 /// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rustAnythingWireFlush`.
+/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>) -> napi::Result<f64> {
     WIRE.with(|cell| {
         let mut guard = cell.borrow_mut();
@@ -502,13 +502,13 @@ thread_local! {
 }
 
 /// This module's memory, where `index.cjs` reads and writes the wire buffers.
-#[wasm_bindgen(js_name = "rustAnythingWireMemory")]
+#[wasm_bindgen(js_name = "rattleAnythingWireMemory")]
 pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
 /// The address of an argument buffer of `len` bytes.
-#[wasm_bindgen(js_name = "rustAnythingWireIn")]
+#[wasm_bindgen(js_name = "rattleAnythingWireIn")]
 pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
         let mut b = b.borrow_mut();
@@ -518,12 +518,12 @@ pub fn rattle_anything_wire_in(len: u32) -> u32 {
 }
 
 /// The address of the last result.
-#[wasm_bindgen(js_name = "rustAnythingWireOut")]
+#[wasm_bindgen(js_name = "rattleAnythingWireOut")]
 pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
-/// Reads `len` argument bytes, runs `f`, and keeps its result for `rustAnythingWireOut`.
+/// Reads `len` argument bytes, runs `f`, and keeps its result for `rattleAnythingWireOut`.
 fn wire_io(len: u32, f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>) -> Result<u32, JsError> {
     let input = WIRE_IN.with(|b| std::mem::take(&mut *b.borrow_mut()));
     let mut w = wire::Writer::default();
@@ -729,11 +729,11 @@ fn wire_fns<'m>(m: &'m Manifest, api: &'m PortApi) -> Vec<WireFn<'m>> {
     out
 }
 
-const NAPI_HELPER_JS_NAMES: [&str; 2] = ["rustAnythingWireInit", "rustAnythingWireFlush"];
+const NAPI_HELPER_JS_NAMES: [&str; 2] = ["rattleAnythingWireInit", "rattleAnythingWireFlush"];
 const WASM_HELPER_JS_NAMES: [&str; 3] = [
-    "rustAnythingWireMemory",
-    "rustAnythingWireIn",
-    "rustAnythingWireOut",
+    "rattleAnythingWireMemory",
+    "rattleAnythingWireIn",
+    "rattleAnythingWireOut",
 ];
 
 /// The JS names of the wire runtime helpers, kept apart from every module export: a user export
@@ -1248,14 +1248,14 @@ mod tests {
         for (kind, bases) in [
             (
                 crate::bridge::Kind::Napi,
-                &["rustAnythingWireInit", "rustAnythingWireFlush"][..],
+                &["rattleAnythingWireInit", "rattleAnythingWireFlush"][..],
             ),
             (
                 crate::bridge::Kind::Wasm,
                 &[
-                    "rustAnythingWireMemory",
-                    "rustAnythingWireIn",
-                    "rustAnythingWireOut",
+                    "rattleAnythingWireMemory",
+                    "rattleAnythingWireIn",
+                    "rattleAnythingWireOut",
                 ][..],
             ),
         ] {

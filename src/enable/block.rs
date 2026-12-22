@@ -33,7 +33,7 @@ struct Matched {
 }
 
 pub(super) fn js_variable(crate_name: &str) -> String {
-    format!("__rustAnything_{}", crate::front_door::ident(crate_name))
+    format!("__rattleAnything_{}", crate::front_door::ident(crate_name))
 }
 
 pub(super) fn python_function(crate_name: &str) -> String {
@@ -563,12 +563,12 @@ mod tests {
             }
         );
         let body = js(
-            "__rustAnything_text_rs",
+            "__rattleAnything_text_rs",
             "RATTLE_ANYTHING_UNIT_TEXT",
             "__dirname",
             "\"./index.cjs\"",
             "\"a\", \"é_é\"",
-            "a = __rustAnything_text_rs.a; é_é = __rustAnything_text_rs.é_é",
+            "a = __rattleAnything_text_rs.a; é_é = __rattleAnything_text_rs.é_é",
         );
         assert_eq!(
             read(&block(&body, "//"), "text-rs", Lang::Ts),
@@ -577,12 +577,12 @@ mod tests {
             }
         );
         let body = js(
-            "__rustAnything_text_rs",
+            "__rattleAnything_text_rs",
             "RATTLE_ANYTHING_UNIT_TEXT",
             "__dirname",
             "\"./index.cjs\"",
             "\"default\"",
-            "slug = __rustAnything_text_rs.default",
+            "slug = __rattleAnything_text_rs.default",
         );
         assert_eq!(
             read(&block(&body, "//"), "text-rs", Lang::Ts),

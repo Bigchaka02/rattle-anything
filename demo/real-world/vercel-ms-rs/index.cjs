@@ -82,8 +82,8 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 const wLen = new Uint32Array(1)
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
-native.rustAnythingWireInit(wIn, wOut, wLen)
-const regrow = () => native.rustAnythingWireInit(wIn, wOut, wLen)
+native.rattleAnythingWireInit(wIn, wOut, wLen)
+const regrow = () => native.rattleAnythingWireInit(wIn, wOut, wLen)
 // Runs a wire function; a result larger than `wOut` is fetched once `wOut` has grown.
 const wireCall = fn => {
   wLen[0] = at
@@ -96,8 +96,8 @@ const wireCall = fn => {
   if (n < 0) {
     wOut = new Uint8Array(Math.max(wOut.length * 2, -n))
     ov = new DataView(wOut.buffer)
-    native.rustAnythingWireInit(wIn, wOut, wLen)
-    native.rustAnythingWireFlush()
+    native.rattleAnythingWireInit(wIn, wOut, wLen)
+    native.rattleAnythingWireFlush()
   }
   p = 0
   return true

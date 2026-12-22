@@ -1892,9 +1892,9 @@ del _rattle_anything_dedupe_rs
 
 const TS_BLOCK_OF_6_2: &str = r#"// >>> rattle-anything: util-rs is on. `rattle-anything disable ../../../rust/util-rs` removes this block.
 // @ts-ignore
-const __rustAnything_util_rs = ((p) => p && p.env.RATTLE_ANYTHING_MODE !== 'old' && p.env.RATTLE_ANYTHING_UNIT_UTIL !== 'original' && (() => { try { const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join(import.meta.dirname, "../../../rust/util-rs/index.cjs"); return m.createRequire(at)(at) } catch (e) { if (p.env.RATTLE_ANYTHING_MODE === 'new') throw e } })())(globalThis.process)
+const __rattleAnything_util_rs = ((p) => p && p.env.RATTLE_ANYTHING_MODE !== 'old' && p.env.RATTLE_ANYTHING_UNIT_UTIL !== 'original' && (() => { try { const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join(import.meta.dirname, "../../../rust/util-rs/index.cjs"); return m.createRequire(at)(at) } catch (e) { if (p.env.RATTLE_ANYTHING_MODE === 'new') throw e } })())(globalThis.process)
 // @ts-ignore
-if (__rustAnything_util_rs) { rangeOf = __rustAnything_util_rs.rangeOf; count = __rustAnything_util_rs.count }
+if (__rattleAnything_util_rs) { rangeOf = __rattleAnything_util_rs.rangeOf; count = __rattleAnything_util_rs.count }
 // <<< rattle-anything: util-rs
 "#;
 

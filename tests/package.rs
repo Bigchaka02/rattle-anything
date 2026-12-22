@@ -223,7 +223,7 @@ fn napi_package_installs_from_tarballs_and_falls_back_to_the_original() {
     assert_eq!(native, "true");
     let (passed, total) = replay(&dir, &installed.join("index.cjs"));
     assert_eq!(passed, total);
-    let backend = "require('shout-rs'); process.stdout.write(String(require.cache[require.resolve('shout-rs')].rustAnythingBackend))";
+    let backend = "require('shout-rs'); process.stdout.write(String(require.cache[require.resolve('shout-rs')].rattleAnythingBackend))";
     assert_eq!(run(&app, "node", &["-e", backend]), "rust");
 
     std::fs::remove_dir_all(app.join(format!("node_modules/shout-rs-{host}"))).unwrap();

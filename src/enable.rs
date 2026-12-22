@@ -1243,7 +1243,7 @@ mod tests {
             "{one:?}"
         );
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("a = __rustAnything_a_rs.a"), "{text}");
+        assert!(!text.contains("a = __rattleAnything_a_rs.a"), "{text}");
         std::fs::write(&file, format!("{source}exports.kept = c\n")).unwrap();
         let one = only(&["a", "b", "c"]);
         assert_eq!(one.functions, ["a", "b"]);
@@ -1254,7 +1254,7 @@ mod tests {
         assert_eq!(both.functions, ["a", "b"]);
         assert!(both.notes[0].contains("run the port of `a`"), "{both:?}");
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("__rustAnything_a_rs.b"), "{text}");
+        assert!(!text.contains("__rattleAnything_a_rs.b"), "{text}");
         disable(dir.path()).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
     }
@@ -1275,15 +1275,18 @@ mod tests {
         let block = js_block(&manifest, dir.path(), root, &names, "S", false, &bound);
         let block = block.replace(".S !==", ".RATTLE_ANYTHING_UNIT_A !==");
         let text = insert(source, &block, Lang::Ts);
-        assert!(text.contains("a = __rustAnything_a_rs.a"), "{text}");
+        assert!(text.contains("a = __rattleAnything_a_rs.a"), "{text}");
         assert!(matches!(
             block_state(&manifest, "a.cjs", &text),
             State::On { .. }
         ));
-        for added in ["mine = __rustAnything_a_rs.a", "a = __rustAnything_a_rs.a"] {
+        for added in [
+            "mine = __rattleAnything_a_rs.a",
+            "a = __rattleAnything_a_rs.a",
+        ] {
             let edited = text.replace(
-                "a = __rustAnything_a_rs.a",
-                &format!("a = __rustAnything_a_rs.a; {added}"),
+                "a = __rattleAnything_a_rs.a",
+                &format!("a = __rattleAnything_a_rs.a; {added}"),
             );
             std::fs::write(&file, &edited).unwrap();
             let refused = disable(dir.path()).unwrap_err().to_string();

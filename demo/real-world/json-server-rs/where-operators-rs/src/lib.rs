@@ -52,7 +52,7 @@ thread_local! {
 }
 
 /// Registers the argument, result and argument-length buffers `index.cjs` uses.
-#[napi(js_name = "rustAnythingWireInit")]
+#[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
     output: napi::bindgen_prelude::Uint8Array,
@@ -62,7 +62,7 @@ pub fn rattle_anything_wire_init(
 }
 
 /// Copies a result that did not fit into the (now larger) result buffer.
-#[napi(js_name = "rustAnythingWireFlush")]
+#[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
     WIRE.with(|w| {
@@ -79,7 +79,7 @@ pub fn rattle_anything_wire_flush() -> f64 {
 }
 
 /// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rustAnythingWireFlush`.
+/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
 ) -> napi::Result<f64> {

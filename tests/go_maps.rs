@@ -108,14 +108,14 @@ import (
 
 func TestNilAndEmptyMaps(t *testing.T) {
 	plainSlice := []string{"unchanged"}
-	if got := rustAnythingEncode(plainSlice); reflect.ValueOf(got).Pointer() != reflect.ValueOf(plainSlice).Pointer() {
-		t.Fatalf("rustAnythingEncode copied a plain []string")
+	if got := rattleAnythingEncode(plainSlice); reflect.ValueOf(got).Pointer() != reflect.ValueOf(plainSlice).Pointer() {
+		t.Fatalf("rattleAnythingEncode copied a plain []string")
 	}
-	nestedArray := rustAnythingEncode([][1]map[string]int{{nil}}).([]any)[0].([]any)
+	nestedArray := rattleAnythingEncode([][1]map[string]int{{nil}}).([]any)[0].([]any)
 	if values := nestedArray[0].(map[string]any); values == nil || len(values) != 0 {
 		t.Fatalf("nested array nil map = %#v, want a non-nil empty map", values)
 	}
-	encodedEntry := rustAnythingEncode(Entry{}).(map[string]any)
+	encodedEntry := rattleAnythingEncode(Entry{}).(map[string]any)
 	if _, wrong := encodedEntry["🔥"]; wrong {
 		t.Fatalf("invalid JSON tag was used as a field name: %#v", encodedEntry)
 	}

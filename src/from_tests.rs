@@ -1056,7 +1056,7 @@ fn go_overlay(m: &Manifest, hook: &Path, skipped: &mut Vec<String>) -> Result<Pa
         for name in names {
             match points.get(*name) {
                 Some(Ok((at, params))) => {
-                    let mut call = format!(" rustAnythingCaptureCall({name:?}");
+                    let mut call = format!(" rattleAnythingCaptureCall({name:?}");
                     for p in params {
                         call.push_str(&format!(", &{p}"));
                     }
@@ -1117,7 +1117,7 @@ fn go_hook(package: &str, files: &str) -> String {
         )
         .replace(
             "// HELPERS\n",
-            &crate::codegen_go::HELPERS_GO.replace("rustAnything", "rustAnythingCap"),
+            &crate::codegen_go::HELPERS_GO.replace("rattleAnything", "rattleAnythingCap"),
         )
         .replace("__MAX_SEEN__", &MAX_SEEN_PER_FN.to_string())
         .replace("__MAX_SEEN_BYTES__", &MAX_SEEN_BYTES.to_string())
@@ -1139,20 +1139,20 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	rustAnythingCapUnicode "unicode"
+	rattleAnythingCapUnicode "unicode"
 )
 
 var (
-	rustAnythingCaptureMu        sync.Mutex
-	rustAnythingCaptureOut       = os.Getenv("RATTLE_ANYTHING_CAPTURE")
-	rustAnythingCaptureUnit      = rustAnythingCaptureFiles()
-	rustAnythingCaptureLimit     = rustAnythingCaptureMaxBytes()
-	rustAnythingCaptureSeen      = map[string]map[string]bool{}
-	rustAnythingCaptureSeenBytes int
-	rustAnythingCaptureCapped    bool
+	rattleAnythingCaptureMu        sync.Mutex
+	rattleAnythingCaptureOut       = os.Getenv("RATTLE_ANYTHING_CAPTURE")
+	rattleAnythingCaptureUnit      = rattleAnythingCaptureFiles()
+	rattleAnythingCaptureLimit     = rattleAnythingCaptureMaxBytes()
+	rattleAnythingCaptureSeen      = map[string]map[string]bool{}
+	rattleAnythingCaptureSeenBytes int
+	rattleAnythingCaptureCapped    bool
 )
 
-func rustAnythingCaptureFiles() map[string]bool {
+func rattleAnythingCaptureFiles() map[string]bool {
 	var want struct {
 		Files []string `json:"files"`
 	}
@@ -1164,7 +1164,7 @@ func rustAnythingCaptureFiles() map[string]bool {
 	return out
 }
 
-func rustAnythingCaptureMaxBytes() int64 {
+func rattleAnythingCaptureMaxBytes() int64 {
 	n, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("RATTLE_ANYTHING_CAPTURE_MAX_BYTES")), 10, 64)
 	if err != nil || n <= 0 {
 		return __DEFAULT_CAP__
@@ -1172,10 +1172,10 @@ func rustAnythingCaptureMaxBytes() int64 {
 	return n
 }
 
-func rustAnythingCaptureSame(ptrs []any, raw []json.RawMessage) bool {
+func rattleAnythingCaptureSame(ptrs []any, raw []json.RawMessage) bool {
 	for i, p := range ptrs {
 		back := reflect.New(reflect.TypeOf(p).Elem())
-		if rustAnythingCapDecode(raw[i], back.Interface()) != nil {
+		if rattleAnythingCapDecode(raw[i], back.Interface()) != nil {
 			return false
 		}
 		if !reflect.DeepEqual(back.Elem().Interface(), reflect.ValueOf(p).Elem().Interface()) {
@@ -1185,14 +1185,14 @@ func rustAnythingCaptureSame(ptrs []any, raw []json.RawMessage) bool {
 	return true
 }
 
-func rustAnythingCaptureFrom() map[string]any {
+func rattleAnythingCaptureFrom() map[string]any {
 	from := map[string]any{"source": "tests"}
 	pcs := make([]uintptr, 64)
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
 	cwd, _ := os.Getwd()
 	for {
 		f, more := frames.Next()
-		outside := f.File != "" && !rustAnythingCaptureUnit[f.File] &&
+		outside := f.File != "" && !rattleAnythingCaptureUnit[f.File] &&
 			!strings.HasPrefix(f.Function, "runtime.") && !strings.HasPrefix(f.Function, "testing.")
 		if _, found := from["file"]; outside && !found {
 			file := f.File
@@ -1224,46 +1224,46 @@ func rustAnythingCaptureFrom() map[string]any {
 	}
 }
 
-func rustAnythingCaptureCall(name string, ptrs ...any) {
-	if rustAnythingCaptureOut == "" {
+func rattleAnythingCaptureCall(name string, ptrs ...any) {
+	if rattleAnythingCaptureOut == "" {
 		return
 	}
 	defer func() { _ = recover() }()
 	args := make([]any, len(ptrs))
 	for i, p := range ptrs {
-		args[i] = rustAnythingCapEncodeWithNilMaps(reflect.ValueOf(p).Elem().Interface(), false)
+		args[i] = rattleAnythingCapEncodeWithNilMaps(reflect.ValueOf(p).Elem().Interface(), false)
 	}
 	text, err := json.Marshal(args)
 	if err != nil {
 		return
 	}
 	key := string(text)
-	rustAnythingCaptureMu.Lock()
-	defer rustAnythingCaptureMu.Unlock()
-	if rustAnythingCaptureCapped {
+	rattleAnythingCaptureMu.Lock()
+	defer rattleAnythingCaptureMu.Unlock()
+	if rattleAnythingCaptureCapped {
 		return
 	}
-	seen := rustAnythingCaptureSeen[name]
+	seen := rattleAnythingCaptureSeen[name]
 	if seen == nil {
 		seen = map[string]bool{}
-		rustAnythingCaptureSeen[name] = seen
+		rattleAnythingCaptureSeen[name] = seen
 	}
 	if seen[key] {
 		return
 	}
-	if len(seen) < __MAX_SEEN__ && rustAnythingCaptureSeenBytes < __MAX_SEEN_BYTES__ {
+	if len(seen) < __MAX_SEEN__ && rattleAnythingCaptureSeenBytes < __MAX_SEEN_BYTES__ {
 		seen[key] = true
-		rustAnythingCaptureSeenBytes += len(key)
+		rattleAnythingCaptureSeenBytes += len(key)
 	}
 	var raw []json.RawMessage
-	if json.Unmarshal(text, &raw) != nil || len(raw) != len(ptrs) || !rustAnythingCaptureSame(ptrs, raw) {
+	if json.Unmarshal(text, &raw) != nil || len(raw) != len(ptrs) || !rattleAnythingCaptureSame(ptrs, raw) {
 		return
 	}
-	line, err := json.Marshal(map[string]any{"fn": name, "args": json.RawMessage(text), "from": rustAnythingCaptureFrom()})
+	line, err := json.Marshal(map[string]any{"fn": name, "args": json.RawMessage(text), "from": rattleAnythingCaptureFrom()})
 	if err != nil {
 		return
 	}
-	f, err := os.OpenFile(rustAnythingCaptureOut, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(rattleAnythingCaptureOut, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
 	}
@@ -1272,8 +1272,8 @@ func rustAnythingCaptureCall(name string, ptrs ...any) {
 	if info, err := f.Stat(); err == nil {
 		size = info.Size()
 	}
-	if size+int64(len(line))+1 > rustAnythingCaptureLimit {
-		rustAnythingCaptureCapped = true
+	if size+int64(len(line))+1 > rattleAnythingCaptureLimit {
+		rattleAnythingCaptureCapped = true
 		_, _ = f.WriteString("{\"__ra_capped\":true}\n")
 		return
 	}
@@ -1632,10 +1632,10 @@ mod tests {
     fn go_hook_imports_shared_helper_dependencies() {
         let hook = go_hook("example", "[]");
         assert!(
-            hook.contains("\n\trustAnythingCapUnicode \"unicode\"\n"),
+            hook.contains("\n\trattleAnythingCapUnicode \"unicode\"\n"),
             "{hook}"
         );
-        assert!(hook.contains("rustAnythingCapUnicode.IsLetter"), "{hook}");
+        assert!(hook.contains("rattleAnythingCapUnicode.IsLetter"), "{hook}");
         assert!(!hook.contains("\n\t\"unicode\"\n"), "{hook}");
     }
 

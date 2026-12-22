@@ -29,8 +29,8 @@ import (
 
 var _ = binary.LittleEndian
 
-// rustAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
-func rustAnythingDecode(raw json.RawMessage, target any) error {
+// rattleAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
+func rattleAnythingDecode(raw json.RawMessage, target any) error {
 	if f, ok := target.(*float64); ok && len(raw) > 0 && raw[0] == '{' {
 		var marker map[string]string
 		if err := json.Unmarshal(raw, &marker); err != nil {
@@ -56,8 +56,8 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-// rustAnythingEncode marks the floats JSON cannot carry.
-func rustAnythingEncode(v any) any {
+// rattleAnythingEncode marks the floats JSON cannot carry.
+func rattleAnythingEncode(v any) any {
 	var f float64
 	switch x := v.(type) {
 	case float64:
@@ -80,15 +80,15 @@ func rustAnythingEncode(v any) any {
 	return v
 }
 
-type rustAnythingAnswer struct {
+type rattleAnythingAnswer struct {
 	Ok    json.RawMessage `json:"ok"`
 	Error *string         `json:"error"`
 	Panic *string         `json:"panic"`
 }
 
-func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
+func rattleAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	for i, a := range args {
-		args[i] = rustAnythingEncode(a)
+		args[i] = rattleAnythingEncode(a)
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
@@ -100,7 +100,7 @@ func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	defer C.free(unsafe.Pointer(cArgs))
 	answer := C.rattle_anything_call(cName, cArgs)
 	defer C.rattle_anything_free(answer)
-	var a rustAnythingAnswer
+	var a rattleAnythingAnswer
 	if err := json.Unmarshal([]byte(C.GoString(answer)), &a); err != nil {
 		panic(err)
 	}
@@ -113,22 +113,22 @@ func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	return a.Ok, nil
 }
 
-func rustAnythingMust(err error) {
+func rattleAnythingMust(err error) {
 	if err != nil {
 		panic(err)
 	}
 }
 
-// rustAnythingStr is a string's bytes for C, without copying; nil for "".
-func rustAnythingStr(s string) *C.uint8_t {
+// rattleAnythingStr is a string's bytes for C, without copying; nil for "".
+func rattleAnythingStr(s string) *C.uint8_t {
 	if len(s) == 0 {
 		return nil
 	}
 	return (*C.uint8_t)(unsafe.Pointer(unsafe.StringData(s)))
 }
 
-// rustAnythingErr takes the error message the Rust side allocated.
-func rustAnythingErr(p *C.char) string {
+// rattleAnythingErr takes the error message the Rust side allocated.
+func rattleAnythingErr(p *C.char) string {
 	msg := C.GoString(p)
 	C.rattle_anything_free(p)
 	return msg
@@ -195,9 +195,9 @@ func cwPtr(b []byte) *C.uint8_t {
 func Match(pattern string, name string) (bool, error) {
 	var errp *C.char
 	var out C.bool
-	status := C.rattle_anything_t_Match(rustAnythingStr(pattern), C.size_t(len(pattern)), rustAnythingStr(name), C.size_t(len(name)), &out, &errp)
+	status := C.rattle_anything_t_Match(rattleAnythingStr(pattern), C.size_t(len(pattern)), rattleAnythingStr(name), C.size_t(len(name)), &out, &errp)
 	if status == 1 {
-		return false, errors.New(rustAnythingErr(errp))
+		return false, errors.New(rattleAnythingErr(errp))
 	}
 	return bool(out), nil
 }
@@ -208,13 +208,13 @@ func Clean(path string) string {
 	var stack [256]byte
 	buf := stack[:]
 	var n C.size_t
-	status := C.rattle_anything_t_Clean(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+	status := C.rattle_anything_t_Clean(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	if status == 2 {
 		buf = make([]byte, int(n))
-		status = C.rattle_anything_t_Clean(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+		status = C.rattle_anything_t_Clean(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return string(buf[:n])
 }
@@ -235,7 +235,7 @@ func Split(path string) (string, string) {
 		status = C.rattle_anything_w_Split(cwPtr(cwb), C.size_t(len(cwb)), (*C.uint8_t)(unsafe.Pointer(&cwOut[0])), C.size_t(len(cwOut)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	cwr := &cwReader{b: cwOut[:n]}
 	r0 = cwr.str()
@@ -249,13 +249,13 @@ func Ext(path string) string {
 	var stack [256]byte
 	buf := stack[:]
 	var n C.size_t
-	status := C.rattle_anything_t_Ext(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+	status := C.rattle_anything_t_Ext(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	if status == 2 {
 		buf = make([]byte, int(n))
-		status = C.rattle_anything_t_Ext(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+		status = C.rattle_anything_t_Ext(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return string(buf[:n])
 }
@@ -266,13 +266,13 @@ func Base(path string) string {
 	var stack [256]byte
 	buf := stack[:]
 	var n C.size_t
-	status := C.rattle_anything_t_Base(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+	status := C.rattle_anything_t_Base(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	if status == 2 {
 		buf = make([]byte, int(n))
-		status = C.rattle_anything_t_Base(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+		status = C.rattle_anything_t_Base(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return string(buf[:n])
 }
@@ -281,9 +281,9 @@ func Base(path string) string {
 func IsAbs(path string) bool {
 	var errp *C.char
 	var out C.bool
-	status := C.rattle_anything_t_IsAbs(rustAnythingStr(path), C.size_t(len(path)), &out, &errp)
+	status := C.rattle_anything_t_IsAbs(rattleAnythingStr(path), C.size_t(len(path)), &out, &errp)
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return bool(out)
 }
@@ -294,13 +294,13 @@ func Dir(path string) string {
 	var stack [256]byte
 	buf := stack[:]
 	var n C.size_t
-	status := C.rattle_anything_t_Dir(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+	status := C.rattle_anything_t_Dir(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	if status == 2 {
 		buf = make([]byte, int(n))
-		status = C.rattle_anything_t_Dir(rustAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+		status = C.rattle_anything_t_Dir(rattleAnythingStr(path), C.size_t(len(path)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return string(buf[:n])
 }

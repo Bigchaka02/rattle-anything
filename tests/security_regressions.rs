@@ -49,7 +49,7 @@ fn powershell_wrapper_avoids_args_variable_collision_and_sanitizes_unit() {
             file: "mod.psm1".into(),
             line: 1,
             params: vec![Param {
-                name: "rustAnythingArgs".into(),
+                name: "rattleAnythingArgs".into(),
                 ts_type: "string".into(),
                 optional: false,
                 rest: false,
@@ -59,7 +59,7 @@ fn powershell_wrapper_avoids_args_variable_collision_and_sanitizes_unit() {
                 native_type: None,
             }],
             returns: "string".into(),
-            prototype: Some("param([string]$rustAnythingArgs)".into()),
+            prototype: Some("param([string]$rattleAnythingArgs)".into()),
             is_async: false,
             is_generator: false,
             type_params: Vec::new(),
@@ -86,11 +86,11 @@ fn powershell_wrapper_avoids_args_variable_collision_and_sanitizes_unit() {
     let ps = rattle_anything::codegen_powershell::wrapper(&m);
     assert!(!ps.contains("\nWrite-Host bad"), "{ps}");
     assert!(
-        ps.contains("$rustAnythingArgs_ = [object[]]::new(1)"),
+        ps.contains("$rattleAnythingArgs_ = [object[]]::new(1)"),
         "{ps}"
     );
     assert!(
-        ps.contains("$rustAnythingArgs_[0] = ${rustAnythingArgs}"),
+        ps.contains("$rattleAnythingArgs_[0] = ${rattleAnythingArgs}"),
         "{ps}"
     );
 }

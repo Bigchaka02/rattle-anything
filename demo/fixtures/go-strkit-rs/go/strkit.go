@@ -44,8 +44,8 @@ type Point struct {
 	Y float64 `json:"y"`
 }
 
-// rustAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
-func rustAnythingDecode(raw json.RawMessage, target any) error {
+// rattleAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
+func rattleAnythingDecode(raw json.RawMessage, target any) error {
 	if f, ok := target.(*float64); ok && len(raw) > 0 && raw[0] == '{' {
 		var marker map[string]string
 		if err := json.Unmarshal(raw, &marker); err != nil {
@@ -71,8 +71,8 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-// rustAnythingEncode marks the floats JSON cannot carry.
-func rustAnythingEncode(v any) any {
+// rattleAnythingEncode marks the floats JSON cannot carry.
+func rattleAnythingEncode(v any) any {
 	var f float64
 	switch x := v.(type) {
 	case float64:
@@ -95,15 +95,15 @@ func rustAnythingEncode(v any) any {
 	return v
 }
 
-type rustAnythingAnswer struct {
+type rattleAnythingAnswer struct {
 	Ok    json.RawMessage `json:"ok"`
 	Error *string         `json:"error"`
 	Panic *string         `json:"panic"`
 }
 
-func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
+func rattleAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	for i, a := range args {
-		args[i] = rustAnythingEncode(a)
+		args[i] = rattleAnythingEncode(a)
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
@@ -115,7 +115,7 @@ func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	defer C.free(unsafe.Pointer(cArgs))
 	answer := C.rattle_anything_call(cName, cArgs)
 	defer C.rattle_anything_free(answer)
-	var a rustAnythingAnswer
+	var a rattleAnythingAnswer
 	if err := json.Unmarshal([]byte(C.GoString(answer)), &a); err != nil {
 		panic(err)
 	}
@@ -128,22 +128,22 @@ func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	return a.Ok, nil
 }
 
-func rustAnythingMust(err error) {
+func rattleAnythingMust(err error) {
 	if err != nil {
 		panic(err)
 	}
 }
 
-// rustAnythingStr is a string's bytes for C, without copying; nil for "".
-func rustAnythingStr(s string) *C.uint8_t {
+// rattleAnythingStr is a string's bytes for C, without copying; nil for "".
+func rattleAnythingStr(s string) *C.uint8_t {
 	if len(s) == 0 {
 		return nil
 	}
 	return (*C.uint8_t)(unsafe.Pointer(unsafe.StringData(s)))
 }
 
-// rustAnythingErr takes the error message the Rust side allocated.
-func rustAnythingErr(p *C.char) string {
+// rattleAnythingErr takes the error message the Rust side allocated.
+func rattleAnythingErr(p *C.char) string {
 	msg := C.GoString(p)
 	C.rattle_anything_free(p)
 	return msg
@@ -212,13 +212,13 @@ func Slugify(s string, max int) string {
 	var stack [256]byte
 	buf := stack[:]
 	var n C.size_t
-	status := C.rattle_anything_t_Slugify(rustAnythingStr(s), C.size_t(len(s)), C.int64_t(max), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+	status := C.rattle_anything_t_Slugify(rattleAnythingStr(s), C.size_t(len(s)), C.int64_t(max), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	if status == 2 {
 		buf = make([]byte, int(n))
-		status = C.rattle_anything_t_Slugify(rustAnythingStr(s), C.size_t(len(s)), C.int64_t(max), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+		status = C.rattle_anything_t_Slugify(rattleAnythingStr(s), C.size_t(len(s)), C.int64_t(max), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return string(buf[:n])
 }
@@ -238,7 +238,7 @@ func WordFreq(text string) map[string]int {
 		status = C.rattle_anything_w_WordFreq(cwPtr(cwb), C.size_t(len(cwb)), (*C.uint8_t)(unsafe.Pointer(&cwOut[0])), C.size_t(len(cwOut)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	cwr := &cwReader{b: cwOut[:n]}
 	if cwr.u8() == 1 {
@@ -258,9 +258,9 @@ func WordFreq(text string) map[string]int {
 func ParsePort(s string) (int, error) {
 	var errp *C.char
 	var out C.int64_t
-	status := C.rattle_anything_t_ParsePort(rustAnythingStr(s), C.size_t(len(s)), &out, &errp)
+	status := C.rattle_anything_t_ParsePort(rattleAnythingStr(s), C.size_t(len(s)), &out, &errp)
 	if status == 1 {
-		return 0, errors.New(rustAnythingErr(errp))
+		return 0, errors.New(rattleAnythingErr(errp))
 	}
 	return int(out), nil
 }
@@ -288,7 +288,7 @@ func Mean(xs []float64) float64 {
 		status = C.rattle_anything_w_Mean(cwPtr(cwb), C.size_t(len(cwb)), (*C.uint8_t)(unsafe.Pointer(&cwOut[0])), C.size_t(len(cwOut)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	cwr := &cwReader{b: cwOut[:n]}
 	r0 = float64(cwr.f64())
@@ -315,7 +315,7 @@ func Midpoint(a Point, b Point) Point {
 		status = C.rattle_anything_w_Midpoint(cwPtr(cwb), C.size_t(len(cwb)), (*C.uint8_t)(unsafe.Pointer(&cwOut[0])), C.size_t(len(cwOut)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	cwr := &cwReader{b: cwOut[:n]}
 	if cwr.u8() == 1 {
@@ -331,13 +331,13 @@ func Initials(name string) string {
 	var stack [256]byte
 	buf := stack[:]
 	var n C.size_t
-	status := C.rattle_anything_t_Initials(rustAnythingStr(name), C.size_t(len(name)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+	status := C.rattle_anything_t_Initials(rattleAnythingStr(name), C.size_t(len(name)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	if status == 2 {
 		buf = make([]byte, int(n))
-		status = C.rattle_anything_t_Initials(rustAnythingStr(name), C.size_t(len(name)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
+		status = C.rattle_anything_t_Initials(rattleAnythingStr(name), C.size_t(len(name)), (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.size_t(len(buf)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	return string(buf[:n])
 }
@@ -360,7 +360,7 @@ func SplitPair(s string, sep string) (string, string, bool) {
 		status = C.rattle_anything_w_SplitPair(cwPtr(cwb), C.size_t(len(cwb)), (*C.uint8_t)(unsafe.Pointer(&cwOut[0])), C.size_t(len(cwOut)), &n, &errp)
 	}
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	cwr := &cwReader{b: cwOut[:n]}
 	r0 = cwr.str()
@@ -369,16 +369,16 @@ func SplitPair(s string, sep string) (string, string, bool) {
 	return r0, r1, r2
 }
 
-// rustAnythingPtr is a slice's first element for C; nil when empty.
-func rustAnythingPtr[T any](s []T) *T {
+// rattleAnythingPtr is a slice's first element for C; nil when empty.
+func rattleAnythingPtr[T any](s []T) *T {
 	if len(s) == 0 {
 		return nil
 	}
 	return &s[0]
 }
 
-// rustAnythingBytes is a byte slice for C; nil when empty.
-func rustAnythingBytes(b []byte) *C.uint8_t {
+// rattleAnythingBytes is a byte slice for C; nil when empty.
+func rattleAnythingBytes(b []byte) *C.uint8_t {
 	if len(b) == 0 {
 		return nil
 	}
@@ -405,7 +405,7 @@ func NewSlugifyBatch(items []string) *SlugifyBatch {
 		bytes = append(bytes, s...)
 		lens[i] = C.size_t(len(s))
 	}
-	h := C.rattle_anything_b_Slugify_new(rustAnythingBytes(bytes), C.size_t(len(bytes)), rustAnythingPtr(lens), C.size_t(len(items)))
+	h := C.rattle_anything_b_Slugify_new(rattleAnythingBytes(bytes), C.size_t(len(bytes)), rattleAnythingPtr(lens), C.size_t(len(items)))
 	if h == nil {
 		panic("rattle-anything: building SlugifyBatch failed")
 	}
@@ -430,12 +430,12 @@ func (b *SlugifyBatch) Run(max int) []string {
 	status := C.rattle_anything_b_Slugify_run(b.h, C.int64_t(max), &res, &total, &errp)
 	runtime.KeepAlive(b)
 	if status == 1 {
-		panic(rustAnythingErr(errp))
+		panic(rattleAnythingErr(errp))
 	}
 	// Rust writes the results straight into Go memory; each result is a slice of it.
 	buf := make([]byte, int(total))
 	lens := make([]C.size_t, b.n)
-	C.rattle_anything_b_take_strings(res, rustAnythingBytes(buf), total, rustAnythingPtr(lens), C.size_t(b.n))
+	C.rattle_anything_b_take_strings(res, rattleAnythingBytes(buf), total, rattleAnythingPtr(lens), C.size_t(b.n))
 	all := unsafe.String(unsafe.SliceData(buf), len(buf))
 	out := make([]string, b.n)
 	at := 0
@@ -466,7 +466,7 @@ func NewParsePortBatch(items []string) *ParsePortBatch {
 		bytes = append(bytes, s...)
 		lens[i] = C.size_t(len(s))
 	}
-	h := C.rattle_anything_b_ParsePort_new(rustAnythingBytes(bytes), C.size_t(len(bytes)), rustAnythingPtr(lens), C.size_t(len(items)))
+	h := C.rattle_anything_b_ParsePort_new(rattleAnythingBytes(bytes), C.size_t(len(bytes)), rattleAnythingPtr(lens), C.size_t(len(items)))
 	if h == nil {
 		panic("rattle-anything: building ParsePortBatch failed")
 	}
@@ -487,10 +487,10 @@ func (b *ParsePortBatch) Close() {
 func (b *ParsePortBatch) Run() ([]int, error) {
 	var errp *C.char
 	values := make([]C.int64_t, b.n)
-	status := C.rattle_anything_b_ParsePort_run(b.h, rustAnythingPtr(values), C.size_t(b.n), &errp)
+	status := C.rattle_anything_b_ParsePort_run(b.h, rattleAnythingPtr(values), C.size_t(b.n), &errp)
 	runtime.KeepAlive(b)
 	if status == 1 {
-		return nil, errors.New(rustAnythingErr(errp))
+		return nil, errors.New(rattleAnythingErr(errp))
 	}
 	out := make([]int, b.n)
 	for i, v := range values {
@@ -504,10 +504,10 @@ func (b *ParsePortBatch) Rank(min float64) ([]int, error) {
 	var errp *C.char
 	order := make([]C.uint32_t, b.n)
 	var n C.size_t
-	status := C.rattle_anything_b_ParsePort_rank(b.h, C.double(min), rustAnythingPtr(order), C.size_t(b.n), &n, &errp)
+	status := C.rattle_anything_b_ParsePort_rank(b.h, C.double(min), rattleAnythingPtr(order), C.size_t(b.n), &n, &errp)
 	runtime.KeepAlive(b)
 	if status == 1 {
-		return nil, errors.New(rustAnythingErr(errp))
+		return nil, errors.New(rattleAnythingErr(errp))
 	}
 	out := make([]int, int(n))
 	for i := range out {

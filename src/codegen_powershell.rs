@@ -285,7 +285,7 @@ pub fn wrapper(m: &Manifest) -> String {
          }}\n",
     );
     for f in &m.exports {
-        let mut args_var = "rustAnythingArgs".to_string();
+        let mut args_var = "rattleAnythingArgs".to_string();
         while f
             .params
             .iter()
@@ -675,14 +675,14 @@ mod tests {
         assert!(ps.contains("function add {"), "{ps}");
         assert!(ps.contains("    param([int]$a, [int]$b)"), "{ps}");
         assert!(
-            ps.contains("    $rustAnythingArgs = [object[]]::new(2)"),
+            ps.contains("    $rattleAnythingArgs = [object[]]::new(2)"),
             "{ps}"
         );
-        assert!(ps.contains("    $rustAnythingArgs[0] = ${a}"), "{ps}");
-        assert!(ps.contains("    $rustAnythingArgs[1] = ${b}"), "{ps}");
+        assert!(ps.contains("    $rattleAnythingArgs[0] = ${a}"), "{ps}");
+        assert!(ps.contains("    $rattleAnythingArgs[1] = ${b}"), "{ps}");
         assert!(
             ps.contains(
-                "    & $script:RattleAnythingCodec.Call $script:RattleAnything_calc_tools 'add' $rustAnythingArgs"
+                "    & $script:RattleAnythingCodec.Call $script:RattleAnything_calc_tools 'add' $rattleAnythingArgs"
             ),
             "{ps}"
         );
@@ -691,12 +691,12 @@ mod tests {
         assert!(ps.contains("function version {"), "{ps}");
         assert!(ps.contains("    param()"), "{ps}");
         assert!(
-            ps.contains("    $rustAnythingArgs = [object[]]::new(0)"),
+            ps.contains("    $rattleAnythingArgs = [object[]]::new(0)"),
             "{ps}"
         );
         assert!(
             ps.contains(
-                "    & $script:RattleAnythingCodec.Call $script:RattleAnything_calc_tools 'version' $rustAnythingArgs"
+                "    & $script:RattleAnythingCodec.Call $script:RattleAnything_calc_tools 'version' $rattleAnythingArgs"
             ),
             "{ps}"
         );

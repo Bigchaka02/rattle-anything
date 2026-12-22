@@ -63,13 +63,13 @@ thread_local! {
 }
 
 /// This module's memory, where `index.cjs` reads and writes the wire buffers.
-#[wasm_bindgen(js_name = "rustAnythingWireMemory")]
+#[wasm_bindgen(js_name = "rattleAnythingWireMemory")]
 pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
 /// The address of an argument buffer of `len` bytes.
-#[wasm_bindgen(js_name = "rustAnythingWireIn")]
+#[wasm_bindgen(js_name = "rattleAnythingWireIn")]
 pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
         let mut b = b.borrow_mut();
@@ -79,12 +79,12 @@ pub fn rattle_anything_wire_in(len: u32) -> u32 {
 }
 
 /// The address of the last result.
-#[wasm_bindgen(js_name = "rustAnythingWireOut")]
+#[wasm_bindgen(js_name = "rattleAnythingWireOut")]
 pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
-/// Reads `len` argument bytes, runs `f`, and keeps its result for `rustAnythingWireOut`.
+/// Reads `len` argument bytes, runs `f`, and keeps its result for `rattleAnythingWireOut`.
 fn wire_io(
     len: u32,
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,

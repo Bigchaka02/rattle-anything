@@ -13,6 +13,8 @@ What works, and how each part was last checked.
 | Speed of a port that Rattle compiled | Not measured |
 | CI | rustc only. No runner has a Rattle compiler |
 
+**Text that still describes rust-anything:** the website outside its English docs, every translation, the contributor cards, and `docs/{audit,research,design,proposals,batch-2026-12}`, `docs/real-world*.md`, `docs/case-studies.md` and `docs/hdfs-hbase.md`. The demos are its Rust ports, with no `port.rt`.
+
 **Everything below this line is rust-anything's record**, up to its version 6.3.0 of 2026-12-21, for ports that rustc compiled. None of those runs has been repeated here with Rattle.
 
 ## Summary

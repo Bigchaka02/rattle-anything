@@ -66,7 +66,7 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
 // The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
 // wasm memory in one step; results are read where the Rust side left them.
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
-const mem = native.rustAnythingWireMemory()
+const mem = native.rattleAnythingWireMemory()
 let wOut = new Uint8Array(mem.buffer), ov = new DataView(mem.buffer)
 const regrow = () => {}
 // Growing wasm memory replaces its buffer: views are made again when that happened.
@@ -77,12 +77,12 @@ const views = () => {
   }
 }
 const wireCall = fn => {
-  const ptr = native.rustAnythingWireIn(at)
+  const ptr = native.rattleAnythingWireIn(at)
   views()
   wOut.set(wIn.subarray(0, at), ptr)
   if (fn(at) === 0xFFFFFFFF) return false
   views()
-  p = native.rustAnythingWireOut()
+  p = native.rattleAnythingWireOut()
   return true
 }
 

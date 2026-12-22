@@ -75,7 +75,7 @@ Keys are napi-rs's: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-
 `win32-x64-msvc`. npm installs only the platform package whose `os`, `cpu` and `libc` match. Where
 none does (musl, FreeBSD, 32-bit), `index.cjs` loads the fallback: the original file copied in,
 or the module given with `--fallback` (for example the original npm package). The fallback is
-silent unless `RATTLE_ANYTHING_DEBUG` is set, and `module.rustAnythingBackend` (`'rust'` or
+silent unless `RATTLE_ANYTHING_DEBUG` is set, and `module.rattleAnythingBackend` (`'rust'` or
 `'original'`) says which one answered; with `RATTLE_ANYTHING_MODE=new` the loader throws instead of
 falling back, which is the mode to check an installed package in: a `diff --module
 <package>/index.cjs` without it can pass with no Rust running. A TypeScript

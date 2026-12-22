@@ -223,7 +223,7 @@ pub(crate) fn sentinel_errors_for(m: &Manifest) -> Vec<crate::lang::go::Sentinel
     crate::lang::go::sentinel_errors(&unit_sources(m))
 }
 
-/// Re-declares exported sentinel errors and emits `rustAnythingToErr` so `errors.Is` and `==`
+/// Re-declares exported sentinel errors and emits `rattleAnythingToErr` so `errors.Is` and `==`
 /// match the package's own error values.
 fn emit_sentinel_lookup(out: &mut String, sentinels: &[crate::lang::go::SentinelError]) {
     // JSON allows U+FEFF in a string. Go only permits a literal BOM at file start.
@@ -233,7 +233,9 @@ fn emit_sentinel_lookup(out: &mut String, sentinels: &[crate::lang::go::Sentinel
             .replace('\u{feff}', r"\uFEFF")
     };
     if sentinels.is_empty() {
-        out.push_str("\nfunc rustAnythingToErr(msg string) error {\n\treturn errors.New(msg)\n}\n");
+        out.push_str(
+            "\nfunc rattleAnythingToErr(msg string) error {\n\treturn errors.New(msg)\n}\n",
+        );
         return;
     }
     out.push('\n');
@@ -247,11 +249,11 @@ fn emit_sentinel_lookup(out: &mut String, sentinels: &[crate::lang::go::Sentinel
         }
     }
     out.push_str(
-        "\ntype rustAnythingWrappedErr struct {\n\tsentinel error\n\tmsg      string\n}\n\n\
-         func (e *rustAnythingWrappedErr) Error() string { return e.msg }\n\
-         func (e *rustAnythingWrappedErr) Unwrap() error { return e.sentinel }\n\n\
-         type rustAnythingSentinel struct {\n\tname    string\n\ttext    string\n\thasText bool\n\terr     error\n}\n\n\
-         var rustAnythingSentinels = []rustAnythingSentinel{\n",
+        "\ntype rattleAnythingWrappedErr struct {\n\tsentinel error\n\tmsg      string\n}\n\n\
+         func (e *rattleAnythingWrappedErr) Error() string { return e.msg }\n\
+         func (e *rattleAnythingWrappedErr) Unwrap() error { return e.sentinel }\n\n\
+         type rattleAnythingSentinel struct {\n\tname    string\n\ttext    string\n\thasText bool\n\terr     error\n}\n\n\
+         var rattleAnythingSentinels = []rattleAnythingSentinel{\n",
     );
     for s in sentinels {
         let name_q = serde_json::to_string(&s.name).unwrap_or_else(|_| format!("{:?}", s.name));
@@ -268,17 +270,17 @@ fn emit_sentinel_lookup(out: &mut String, sentinels: &[crate::lang::go::Sentinel
     out.push_str(
         r#"}
 
-func rustAnythingToErr(msg string) error {
-	for _, s := range rustAnythingSentinels {
+func rattleAnythingToErr(msg string) error {
+	for _, s := range rattleAnythingSentinels {
 		if msg == s.name || (s.hasText && msg == s.text) {
 			return s.err
 		}
 	}
-	for _, s := range rustAnythingSentinels {
+	for _, s := range rattleAnythingSentinels {
 		if prefix := s.name + ": "; strings.HasPrefix(msg, prefix) {
 			rest := strings.TrimPrefix(msg, prefix)
 			if !s.hasText {
-				return &rustAnythingWrappedErr{sentinel: s.err, msg: rest}
+				return &rattleAnythingWrappedErr{sentinel: s.err, msg: rest}
 			}
 			return fmt.Errorf("%w: %s", s.err, rest)
 		}
@@ -301,7 +303,7 @@ func rustAnythingToErr(msg string) error {
 pub(crate) const HELPERS_GO: &str = r#"
 // Defined floats share the built-in float kind. Look through named slices, arrays,
 // string-keyed maps and structs too, without changing []byte's base64 encoding.
-func rustAnythingFloatType(t reflect.Type) bool {
+func rattleAnythingFloatType(t reflect.Type) bool {
 	seen := map[reflect.Type]bool{}
 	var contains func(reflect.Type) bool
 	contains = func(t reflect.Type) bool {
@@ -329,7 +331,7 @@ func rustAnythingFloatType(t reflect.Type) bool {
 	return contains(t)
 }
 
-func rustAnythingTrimJSON(raw json.RawMessage) json.RawMessage {
+func rattleAnythingTrimJSON(raw json.RawMessage) json.RawMessage {
 	for len(raw) > 0 {
 		switch raw[0] {
 		case ' ', '\t', '\r', '\n':
@@ -344,7 +346,7 @@ func rustAnythingTrimJSON(raw json.RawMessage) json.RawMessage {
 // Report whether a value can contain a string-keyed map. Go structs that cross this bridge have
 // named exported JSON fields; the signature check rejects hidden, embedded and custom-coded
 // fields before this helper is generated.
-func rustAnythingMapType(t reflect.Type) bool {
+func rattleAnythingMapType(t reflect.Type) bool {
 	seen := map[reflect.Type]bool{}
 	var contains func(reflect.Type) bool
 	contains = func(t reflect.Type) bool {
@@ -370,7 +372,7 @@ func rustAnythingMapType(t reflect.Type) bool {
 	return contains(t)
 }
 
-func rustAnythingJSONField(field reflect.StructField) (string, bool) {
+func rattleAnythingJSONField(field reflect.StructField) (string, bool) {
 	tag := field.Tag.Get("json")
 	name, options, _ := strings.Cut(tag, ",")
 	omit := false
@@ -379,14 +381,14 @@ func rustAnythingJSONField(field reflect.StructField) (string, bool) {
 			omit = true
 		}
 	}
-	if !rustAnythingValidJSONTag(name) {
+	if !rattleAnythingValidJSONTag(name) {
 		name = field.Name
 	}
 	return name, omit
 }
 
-// rustAnythingValidJSONTag is encoding/json's tag-name rule.
-func rustAnythingValidJSONTag(name string) bool {
+// rattleAnythingValidJSONTag is encoding/json's tag-name rule.
+func rattleAnythingValidJSONTag(name string) bool {
 	if name == "" {
 		return false
 	}
@@ -394,16 +396,16 @@ func rustAnythingValidJSONTag(name string) bool {
 		if strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", c) {
 			continue
 		}
-		if !rustAnythingUnicode.IsLetter(c) && !rustAnythingUnicode.IsDigit(c) {
+		if !rattleAnythingUnicode.IsLetter(c) && !rattleAnythingUnicode.IsDigit(c) {
 			return false
 		}
 	}
 	return true
 }
 
-// rustAnythingJSONEmpty is encoding/json's omitempty rule. In particular, a zero struct is not
+// rattleAnythingJSONEmpty is encoding/json's omitempty rule. In particular, a zero struct is not
 // empty, while an empty non-nil map or slice is.
-func rustAnythingJSONEmpty(v reflect.Value) bool {
+func rattleAnythingJSONEmpty(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
 		return v.Len() == 0
@@ -421,11 +423,11 @@ func rustAnythingJSONEmpty(v reflect.Value) bool {
 	return false
 }
 
-// rustAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
-func rustAnythingDecode(raw json.RawMessage, target any) error {
+// rattleAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
+func rattleAnythingDecode(raw json.RawMessage, target any) error {
 	rv := reflect.ValueOf(target).Elem()
-	trimmed := rustAnythingTrimJSON(raw)
-	if len(trimmed) > 0 && rustAnythingFloatType(rv.Type()) {
+	trimmed := rattleAnythingTrimJSON(raw)
+	if len(trimmed) > 0 && rattleAnythingFloatType(rv.Type()) {
 		switch rv.Kind() {
 		case reflect.Float32, reflect.Float64:
 			if trimmed[0] != '{' {
@@ -458,7 +460,7 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 			}
 			out := reflect.MakeSlice(rv.Type(), len(items), len(items))
 			for i, item := range items {
-				if err := rustAnythingDecode(item, out.Index(i).Addr().Interface()); err != nil {
+				if err := rattleAnythingDecode(item, out.Index(i).Addr().Interface()); err != nil {
 					return err
 				}
 			}
@@ -475,7 +477,7 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 			out := reflect.MakeMapWithSize(rv.Type(), len(items))
 			for k, item := range items {
 				v := reflect.New(rv.Type().Elem())
-				if err := rustAnythingDecode(item, v.Interface()); err != nil {
+				if err := rattleAnythingDecode(item, v.Interface()); err != nil {
 					return err
 				}
 				out.SetMapIndex(reflect.ValueOf(k).Convert(rv.Type().Key()), v.Elem())
@@ -497,10 +499,10 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 				if !field.IsExported() || field.Tag.Get("json") == "-" {
 					continue
 				}
-				name, _ := rustAnythingJSONField(field)
+				name, _ := rattleAnythingJSONField(field)
 				if item, ok := items[name]; ok {
 					claimed[name] = true
-					if err := rustAnythingDecode(item, rv.Field(i).Addr().Interface()); err != nil {
+					if err := rattleAnythingDecode(item, rv.Field(i).Addr().Interface()); err != nil {
 						return err
 					}
 				}
@@ -510,14 +512,14 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 				if !field.IsExported() || field.Tag.Get("json") == "-" {
 					continue
 				}
-				name, _ := rustAnythingJSONField(field)
+				name, _ := rattleAnythingJSONField(field)
 				if claimed[name] {
 					continue
 				}
 				for k, item := range items {
 					if !claimed[k] && strings.EqualFold(k, name) {
 						claimed[k] = true
-						if err := rustAnythingDecode(item, rv.Field(i).Addr().Interface()); err != nil {
+						if err := rattleAnythingDecode(item, rv.Field(i).Addr().Interface()); err != nil {
 							return err
 						}
 						break
@@ -542,7 +544,7 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 			return errors.New("a list of the wrong length for a fixed-size array")
 		}
 		for i, item := range items {
-			if err := rustAnythingDecode(item, rv.Index(i).Addr().Interface()); err != nil {
+			if err := rattleAnythingDecode(item, rv.Index(i).Addr().Interface()); err != nil {
 				return err
 			}
 		}
@@ -554,18 +556,18 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-// rustAnythingEncode marks the floats JSON cannot carry and turns nil string-keyed maps into
+// rattleAnythingEncode marks the floats JSON cannot carry and turns nil string-keyed maps into
 // empty maps, as the binary wire does for Rust's non-optional maps.
-func rustAnythingEncode(v any) any {
-	return rustAnythingEncodeWithNilMaps(v, true)
+func rattleAnythingEncode(v any) any {
+	return rattleAnythingEncodeWithNilMaps(v, true)
 }
 
-// rustAnythingEncodeWithNilMaps keeps nil maps as null for recordings, but turns them into empty
+// rattleAnythingEncodeWithNilMaps keeps nil maps as null for recordings, but turns them into empty
 // objects on the Rust-bound path, where a Go map has a non-nullable object type.
-func rustAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
+func rattleAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
 	rv := reflect.ValueOf(v)
-	if !rv.IsValid() || (rv.Kind() != reflect.Array && !rustAnythingFloatType(rv.Type()) &&
-		!rustAnythingMapType(rv.Type())) {
+	if !rv.IsValid() || (rv.Kind() != reflect.Array && !rattleAnythingFloatType(rv.Type()) &&
+		!rattleAnythingMapType(rv.Type())) {
 		return v
 	}
 	kind := rv.Kind()
@@ -576,7 +578,7 @@ func rustAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
 		}
 		items := make([]any, rv.Len())
 		for i := range items {
-			items[i] = rustAnythingEncodeWithNilMaps(rv.Index(i).Interface(), emptyNilMaps)
+			items[i] = rattleAnythingEncodeWithNilMaps(rv.Index(i).Interface(), emptyNilMaps)
 		}
 		return items
 	case reflect.Map:
@@ -588,7 +590,7 @@ func rustAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
 		}
 		items := make(map[string]any, rv.Len())
 		for iter := rv.MapRange(); iter.Next(); {
-			items[iter.Key().String()] = rustAnythingEncodeWithNilMaps(iter.Value().Interface(), emptyNilMaps)
+			items[iter.Key().String()] = rattleAnythingEncodeWithNilMaps(iter.Value().Interface(), emptyNilMaps)
 		}
 		return items
 	case reflect.Struct:
@@ -603,12 +605,12 @@ func rustAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
 			if !field.IsExported() || tag == "-" {
 				continue
 			}
-			name, omit := rustAnythingJSONField(field)
+			name, omit := rattleAnythingJSONField(field)
 			value := rv.Field(i)
-			if omit && rustAnythingJSONEmpty(value) {
+			if omit && rattleAnythingJSONEmpty(value) {
 				continue
 			}
-			items[name] = rustAnythingEncodeWithNilMaps(value.Interface(), emptyNilMaps)
+			items[name] = rattleAnythingEncodeWithNilMaps(value.Interface(), emptyNilMaps)
 		}
 		return items
 	}
@@ -655,7 +657,7 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
          char *rattle_anything_call(const char *name, const char *args);\n\
          void rattle_anything_free(char *ptr);\n\
          void rattle_anything_take(void *held, uint8_t *out);\n{typed_c}*/\nimport \"C\"\n\n\
-         import (\n\t\"encoding/binary\"\n\t\"encoding/json\"\n\t\"errors\"\n{extra_imports}\t\"math\"\n\t\"reflect\"\n\t\"runtime\"\n\t\"sync\"\n\trustAnythingUnicode \"unicode\"\n\t\"unsafe\"\n)\n\nvar _ = binary.LittleEndian\nvar _ = runtime.KeepAlive\nvar _ sync.RWMutex\n\n\
+         import (\n\t\"encoding/binary\"\n\t\"encoding/json\"\n\t\"errors\"\n{extra_imports}\t\"math\"\n\t\"reflect\"\n\t\"runtime\"\n\t\"sync\"\n\trattleAnythingUnicode \"unicode\"\n\t\"unsafe\"\n)\n\nvar _ = binary.LittleEndian\nvar _ = runtime.KeepAlive\nvar _ sync.RWMutex\n\n\
          var RattleAnythingStdout interface{{ Write([]byte) (int, error) }}\n",
         pkg = package_name(m),
         unit = m.unit,
@@ -668,15 +670,15 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     out.push_str(HELPERS_GO);
     out.push_str(
         r#"
-type rustAnythingAnswer struct {
+type rattleAnythingAnswer struct {
 	Ok    json.RawMessage `json:"ok"`
 	Error *string         `json:"error"`
 	Panic *string         `json:"panic"`
 }
 
-func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
+func rattleAnythingCall(name string, args ...any) (json.RawMessage, error) {
 	for i, a := range args {
-		args[i] = rustAnythingEncode(a)
+		args[i] = rattleAnythingEncode(a)
 	}
 	encoded, err := json.Marshal(args)
 	if err != nil {
@@ -691,7 +693,7 @@ func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
 		panic("rattle-anything: no answer from " + name)
 	}
 	defer C.rattle_anything_free(answer)
-	var a rustAnythingAnswer
+	var a rattleAnythingAnswer
 	if err := json.Unmarshal([]byte(C.GoString(answer)), &a); err != nil {
 		panic(err)
 	}
@@ -699,12 +701,12 @@ func rustAnythingCall(name string, args ...any) (json.RawMessage, error) {
 		panic("Rust panic: " + *a.Panic)
 	}
 	if a.Error != nil {
-		return nil, rustAnythingToErr(*a.Error)
+		return nil, rattleAnythingToErr(*a.Error)
 	}
 	return a.Ok, nil
 }
 
-func rustAnythingMust(err error) {
+func rattleAnythingMust(err error) {
 	if err != nil {
 		panic(err)
 	}
@@ -780,8 +782,8 @@ func rustAnythingMust(err error) {
             // into the caller's slice or map, the text to `os.Stdout`, then the result or error.
             let _ = writeln!(
                 out,
-                "\tanswer, err := rustAnythingCall(\"{}\"{call_args})\n\trustAnythingMust(err)\n\
-                 \tvar fx rustAnythingEffects\n\trustAnythingMust(json.Unmarshal(answer, &fx))",
+                "\tanswer, err := rattleAnythingCall(\"{}\"{call_args})\n\trattleAnythingMust(err)\n\
+                 \tvar fx rattleAnythingEffects\n\trattleAnythingMust(json.Unmarshal(answer, &fx))",
                 f.name
             );
             let mut n = 0;
@@ -790,8 +792,8 @@ func rustAnythingMust(err error) {
                     let ty = f.params[i].native_type.as_deref().unwrap_or("any");
                     let _ = writeln!(
                         out,
-                        "\tvar after{n} {ty}\n\trustAnythingMust(rustAnythingDecode(fx.After[{n}], &after{n}))\n\
-                         \trustAnythingCopyBack({}, after{n})",
+                        "\tvar after{n} {ty}\n\trattleAnythingMust(rattleAnythingDecode(fx.After[{n}], &after{n}))\n\
+                         \trattleAnythingCopyBack({}, after{n})",
                         wrapper_arg(i)
                     );
                     n += 1;
@@ -799,14 +801,14 @@ func rustAnythingMust(err error) {
             }
             out.push_str(
                 "\tif RattleAnythingStdout != nil {\n\t\tRattleAnythingStdout.Write([]byte(fx.Stdout))\n\t} else {\n\t\tos.Stdout.WriteString(fx.Stdout)\n\t}\n\tvar raw json.RawMessage = fx.Ret\n\tvar err2 error\n\
-                 \tif fx.Error != nil {\n\t\terr2 = rustAnythingToErr(*fx.Error)\n\t}\n\t_ = raw\n",
+                 \tif fx.Error != nil {\n\t\terr2 = rattleAnythingToErr(*fx.Error)\n\t}\n\t_ = raw\n",
             );
         }
         let raw = if results.is_empty() { "_" } else { "raw" };
         if effects.is_none() {
             let _ = writeln!(
                 out,
-                "\t{raw}, err := rustAnythingCall(\"{}\"{call_args})",
+                "\t{raw}, err := rattleAnythingCall(\"{}\"{call_args})",
                 f.name
             );
         }
@@ -822,22 +824,22 @@ func rustAnythingMust(err error) {
                 }
             );
         } else {
-            let _ = writeln!(out, "\trustAnythingMust({err_var})");
+            let _ = writeln!(out, "\trattleAnythingMust({err_var})");
         }
         out.push_str(&decls);
         match results.len() {
             0 => {}
-            1 => out.push_str("\trustAnythingMust(rustAnythingDecode(raw, &r0))\n"),
+            1 => out.push_str("\trattleAnythingMust(rattleAnythingDecode(raw, &r0))\n"),
             n => {
                 let _ = writeln!(
                     out,
-                    "\tvar parts []json.RawMessage\n\trustAnythingMust(json.Unmarshal(raw, &parts))\n\
+                    "\tvar parts []json.RawMessage\n\trattleAnythingMust(json.Unmarshal(raw, &parts))\n\
                      \tif len(parts) != {n} {{\n\t\tpanic(\"rattle-anything: expected {n} results\")\n\t}}"
                 );
                 for i in 0..n {
                     let _ = writeln!(
                         out,
-                        "\trustAnythingMust(rustAnythingDecode(parts[{i}], &r{i}))"
+                        "\trattleAnythingMust(rattleAnythingDecode(parts[{i}], &r{i}))"
                     );
                 }
             }
@@ -961,7 +963,7 @@ fn typed_prototypes(m: &Manifest, api: &crate::codegen::PortApi) -> String {
 
 /// What the Go wrapper does with the answer of a function that changes arguments or prints.
 const EFFECTS_HELPERS_GO: &str = r#"
-type rustAnythingEffects struct {
+type rattleAnythingEffects struct {
 	Ret    json.RawMessage   `json:"ret"`
 	After  []json.RawMessage `json:"after"`
 	Error  *string           `json:"error"`
@@ -971,10 +973,10 @@ type rustAnythingEffects struct {
 "#;
 
 const COPY_BACK_GO: &str = r#"
-// rustAnythingCopyBack writes `source` into the caller's own slice or map: the elements a slice
+// rattleAnythingCopyBack writes `source` into the caller's own slice or map: the elements a slice
 // holds, as the original changes them (a slice cannot change its length for its caller), and a
 // map's entries.
-func rustAnythingCopyBack(target, source any) {
+func rattleAnythingCopyBack(target, source any) {
 	t, s := reflect.ValueOf(target), reflect.ValueOf(source)
 	switch t.Kind() {
 	case reflect.Slice:
@@ -994,16 +996,16 @@ func rustAnythingCopyBack(target, source any) {
 "#;
 
 const TYPED_HELPERS_GO: &str = r#"
-// rustAnythingStr is a string's bytes for C, without copying; nil for "".
-func rustAnythingStr(s string) *C.uint8_t {
+// rattleAnythingStr is a string's bytes for C, without copying; nil for "".
+func rattleAnythingStr(s string) *C.uint8_t {
 	if len(s) == 0 {
 		return nil
 	}
 	return (*C.uint8_t)(unsafe.Pointer(unsafe.StringData(s)))
 }
 
-// rustAnythingErr takes the error message the Rust side allocated.
-func rustAnythingErr(p *C.char) string {
+// rattleAnythingErr takes the error message the Rust side allocated.
+func rattleAnythingErr(p *C.char) string {
 	msg := C.GoString(p)
 	C.rattle_anything_free(p)
 	return msg
@@ -1051,7 +1053,7 @@ fn typed_go(e: &ExportedFn) -> String {
         let t = typed_type(p.native_type.as_deref().unwrap_or_default()).expect("typed");
         match t.c {
             "string" => {
-                args.push(format!("rustAnythingStr({name})"));
+                args.push(format!("rattleAnythingStr({name})"));
                 args.push(format!("C.size_t(len({name}))"));
             }
             "int64_t" => args.push(format!("C.int64_t({name})")),
@@ -1070,15 +1072,15 @@ fn typed_go(e: &ExportedFn) -> String {
     let fail = |body: &mut String| {
         if fallible {
             let ret = if zero.is_empty() {
-                "rustAnythingToErr(rustAnythingErr(errp))".to_string()
+                "rattleAnythingToErr(rattleAnythingErr(errp))".to_string()
             } else {
-                format!("{zero}, rustAnythingToErr(rustAnythingErr(errp))")
+                format!("{zero}, rattleAnythingToErr(rattleAnythingErr(errp))")
             };
             let _ = writeln!(body, "\tif status == 1 {{\n\t\treturn {ret}\n\t}}");
         } else {
             let _ = writeln!(
                 body,
-                "\tif status == 1 {{\n\t\tpanic(rustAnythingErr(errp))\n\t}}"
+                "\tif status == 1 {{\n\t\tpanic(rattleAnythingErr(errp))\n\t}}"
             );
         }
     };
@@ -1531,14 +1533,14 @@ fn wire_go(e: &ExportedFn, params: &[(String, Ty)], result: Option<&Ty>) -> Stri
     );
     let mut fail_ret: Vec<String> = names.clone();
     if fallible {
-        fail_ret.push("rustAnythingToErr(rustAnythingErr(errp))".into());
+        fail_ret.push("rattleAnythingToErr(rattleAnythingErr(errp))".into());
         let _ = writeln!(
             body,
             "\tif status == 1 {{\n\t\treturn {}\n\t}}",
             fail_ret.join(", ")
         );
     } else {
-        body.push_str("\tif status == 1 {\n\t\tpanic(rustAnythingErr(errp))\n\t}\n");
+        body.push_str("\tif status == 1 {\n\t\tpanic(rattleAnythingErr(errp))\n\t}\n");
     }
     if !results.is_empty() {
         body.push_str("\tcwr := &cwReader{b: cwOut[:n]}\n");
@@ -1676,7 +1678,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
     let mut cases = String::new();
     let mut prepares = String::new();
     let mut diff_types = String::from(
-        "func rustAnythingNormalizeDiffCase(name string, values map[string]any) {\n\tswitch name {\n",
+        "func rattleAnythingNormalizeDiffCase(name string, values map[string]any) {\n\tswitch name {\n",
     );
     for f in &m.exports {
         let (results, fallible) = results(f);
@@ -1685,7 +1687,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
             let ty = qualify(&results[0]);
             let _ = writeln!(
                 diff_types,
-                "\t\tif value, ok := values[\"ok\"]; ok {{\n\t\t\tdeclared := reflect.TypeOf((*{ty})(nil)).Elem()\n\t\t\tif rustAnythingTypeHasStringMap(declared) {{ values[\"ok\"] = rustAnythingNormalizeMapNulls(value, declared) }}\n\t\t}}"
+                "\t\tif value, ok := values[\"ok\"]; ok {{\n\t\t\tdeclared := reflect.TypeOf((*{ty})(nil)).Elem()\n\t\t\tif rattleAnythingTypeHasStringMap(declared) {{ values[\"ok\"] = rattleAnythingNormalizeMapNulls(value, declared) }}\n\t\t}}"
             );
         } else if !results.is_empty() {
             let types = results
@@ -1698,7 +1700,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
                 .join(", ");
             let _ = writeln!(
                 diff_types,
-                "\t\tif value, ok := values[\"ok\"]; ok {{\n\t\t\tdeclared := []reflect.Type{{{types}}}\n\t\t\tif rustAnythingTypesHaveStringMap(declared...) {{ values[\"ok\"] = rustAnythingNormalizeMapNullList(value, declared...) }}\n\t\t}}"
+                "\t\tif value, ok := values[\"ok\"]; ok {{\n\t\t\tdeclared := []reflect.Type{{{types}}}\n\t\t\tif rattleAnythingTypesHaveStringMap(declared...) {{ values[\"ok\"] = rattleAnythingNormalizeMapNullList(value, declared...) }}\n\t\t}}"
             );
         }
         if !f.params.is_empty() {
@@ -1713,7 +1715,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
                 .join(", ");
             let _ = writeln!(
                 diff_types,
-                "\t\tif value, ok := values[\"args_after\"]; ok {{\n\t\t\tdeclared := []reflect.Type{{{types}}}\n\t\t\tif rustAnythingTypesHaveStringMap(declared...) {{ values[\"args_after\"] = rustAnythingNormalizeMapNullList(value, declared...) }}\n\t\t}}"
+                "\t\tif value, ok := values[\"args_after\"]; ok {{\n\t\t\tdeclared := []reflect.Type{{{types}}}\n\t\t\tif rattleAnythingTypesHaveStringMap(declared...) {{ values[\"args_after\"] = rattleAnythingNormalizeMapNullList(value, declared...) }}\n\t\t}}"
             );
         }
         let _ = writeln!(cases, "\tcase \"{}\":", f.name);
@@ -1722,7 +1724,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
             let t = qualify(p.native_type.as_deref().unwrap_or("any"));
             let _ = writeln!(
                 cases,
-                "\t\tvar a{i} {t}\n\t\tif rustAnythingDecode(argAt(args, {i}), &a{i}) != nil {{\n\t\t\treturn invalid\n\t\t}}"
+                "\t\tvar a{i} {t}\n\t\tif rattleAnythingDecode(argAt(args, {i}), &a{i}) != nil {{\n\t\t\treturn invalid\n\t\t}}"
             );
             args.push(format!("a{i}"));
         }
@@ -1731,7 +1733,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
             let t = qualify(p.native_type.as_deref().unwrap_or("any"));
             let _ = writeln!(
                 prepares,
-                "\t\tvar a{i} {t}\n\t\tif rustAnythingDecode(argAt(args, {i}), &a{i}) != nil {{\n\t\t\treturn nil\n\t\t}}"
+                "\t\tvar a{i} {t}\n\t\tif rattleAnythingDecode(argAt(args, {i}), &a{i}) != nil {{\n\t\t\treturn nil\n\t\t}}"
             );
         }
         let _ = writeln!(
@@ -1762,7 +1764,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
         );
         if fallible {
             cases.push_str(
-                "\t\tif err != nil {\n\t\t\tres := map[string]any{\"error\": err.Error(), \"fx\": fx, \"now\": now}\n\t\t\tif s, placeholder := rustAnythingSentinelName(err); s != \"\" {\n\t\t\t\tres[\"sentinel\"] = s\n\t\t\t\tif placeholder { res[\"sentinel_placeholder\"] = true }\n\t\t\t}\n\t\t\treturn res\n\t\t}\n",
+                "\t\tif err != nil {\n\t\t\tres := map[string]any{\"error\": err.Error(), \"fx\": fx, \"now\": now}\n\t\t\tif s, placeholder := rattleAnythingSentinelName(err); s != \"\" {\n\t\t\t\tres[\"sentinel\"] = s\n\t\t\t\tif placeholder { res[\"sentinel_placeholder\"] = true }\n\t\t\t}\n\t\t\treturn res\n\t\t}\n",
             );
         }
         let ok = match results.len() {
@@ -1783,7 +1785,7 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
     }
     diff_types.push_str("\t}\n}\n");
     let mut sentinel_fn =
-        String::from("func rustAnythingSentinelName(err error) (string, bool) {\n");
+        String::from("func rattleAnythingSentinelName(err error) (string, bool) {\n");
     if !sentinels.is_empty() {
         sentinel_fn.push_str("\tfor e := err; e != nil; e = errors.Unwrap(e) {\n\t\tif !reflect.ValueOf(e).Comparable() { continue }\n");
         for s in &sentinels {
@@ -1834,7 +1836,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
-	rustAnythingUnicode "unicode"
+	rattleAnythingUnicode "unicode"
 	"unicode/utf8"
 
 	pkg "IMPORT_PATH"
@@ -1842,13 +1844,13 @@ import (
 
 var _ = errors.New
 
-// driverEncode is rustAnythingEncode at any depth. encoding/json refuses NaN and infinities
+// driverEncode is rattleAnythingEncode at any depth. encoding/json refuses NaN and infinities
 // wherever they sit, and rewrites a string that is not valid UTF-8 to U+FFFD: both would drop or
 // blur a recorded case. Floats become {"$num": ...} markers and such a string becomes
 // {"$bytes": [...]}. Values json.Marshal already carries are returned untouched, so their key
 // order and shape stay as before.
 func driverEncode(v any) any {
-	v = rustAnythingEncodeWithNilMaps(v, false)
+	v = rattleAnythingEncodeWithNilMaps(v, false)
 	text, err := json.Marshal(v)
 	// An invalid byte is written as the six characters \ufffd by encoding/json, and as a literal
 	// U+FFFD by newer Go versions: look for both, or the string is carried as U+FFFD without a
@@ -1901,7 +1903,7 @@ func deepEncode(v reflect.Value, depth int) any {
 	}
 	switch v.Kind() {
 	case reflect.Float32, reflect.Float64:
-		return rustAnythingEncode(v.Float())
+		return rattleAnythingEncode(v.Float())
 	case reflect.String:
 		text := v.String()
 		if utf8.ValidString(text) {
@@ -2027,7 +2029,7 @@ func encodeStruct(v reflect.Value, depth int, out orderedObject) orderedObject {
 		if tag == "-" || (!field.IsExported() && !field.Anonymous) {
 			continue
 		}
-		if !rustAnythingValidJSONTag(name) {
+		if !rattleAnythingValidJSONTag(name) {
 			name = ""
 		}
 		if field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct {
@@ -2057,7 +2059,7 @@ func encodeStruct(v reflect.Value, depth int, out orderedObject) orderedObject {
 
 // HELPERS
 
-func rustAnythingJSONValue(value any) (any, bool) {
+func rattleAnythingJSONValue(value any) (any, bool) {
 	text, err := json.Marshal(value)
 	if err != nil {
 		return value, false
@@ -2071,11 +2073,11 @@ func rustAnythingJSONValue(value any) (any, bool) {
 	return decoded, true
 }
 
-func rustAnythingTypeHasStringMap(declared reflect.Type) bool {
-	return rustAnythingTypeHasStringMapSeen(declared, map[reflect.Type]bool{})
+func rattleAnythingTypeHasStringMap(declared reflect.Type) bool {
+	return rattleAnythingTypeHasStringMapSeen(declared, map[reflect.Type]bool{})
 }
 
-func rustAnythingTypeHasStringMapSeen(declared reflect.Type, seen map[reflect.Type]bool) bool {
+func rattleAnythingTypeHasStringMapSeen(declared reflect.Type, seen map[reflect.Type]bool) bool {
 	for declared.Kind() == reflect.Pointer {
 		declared = declared.Elem()
 	}
@@ -2087,11 +2089,11 @@ func rustAnythingTypeHasStringMapSeen(declared reflect.Type, seen map[reflect.Ty
 	case reflect.Map:
 		return declared.Key().Kind() == reflect.String
 	case reflect.Slice, reflect.Array:
-		return rustAnythingTypeHasStringMapSeen(declared.Elem(), seen)
+		return rattleAnythingTypeHasStringMapSeen(declared.Elem(), seen)
 	case reflect.Struct:
 		for i := 0; i < declared.NumField(); i++ {
 			field := declared.Field(i)
-			if field.IsExported() && field.Tag.Get("json") != "-" && rustAnythingTypeHasStringMapSeen(field.Type, seen) {
+			if field.IsExported() && field.Tag.Get("json") != "-" && rattleAnythingTypeHasStringMapSeen(field.Type, seen) {
 				return true
 			}
 		}
@@ -2099,16 +2101,16 @@ func rustAnythingTypeHasStringMapSeen(declared reflect.Type, seen map[reflect.Ty
 	return false
 }
 
-func rustAnythingTypesHaveStringMap(declared ...reflect.Type) bool {
+func rattleAnythingTypesHaveStringMap(declared ...reflect.Type) bool {
 	for _, item := range declared {
-		if rustAnythingTypeHasStringMap(item) {
+		if rattleAnythingTypeHasStringMap(item) {
 			return true
 		}
 	}
 	return false
 }
 
-func rustAnythingCopyDiffCase(values map[string]any) map[string]any {
+func rattleAnythingCopyDiffCase(values map[string]any) map[string]any {
 	out := make(map[string]any, len(values))
 	for key, value := range values {
 		out[key] = value
@@ -2116,18 +2118,18 @@ func rustAnythingCopyDiffCase(values map[string]any) map[string]any {
 	return out
 }
 
-// rustAnythingNormalizeMapNulls applies the bridge's map representation while diffing. Go nil
+// rattleAnythingNormalizeMapNulls applies the bridge's map representation while diffing. Go nil
 // maps record as null, but their Rust HashMap counterparts return {}.
-func rustAnythingNormalizeMapNulls(value any, declared reflect.Type) any {
-	decoded, ok := rustAnythingJSONValue(value)
+func rattleAnythingNormalizeMapNulls(value any, declared reflect.Type) any {
+	decoded, ok := rattleAnythingJSONValue(value)
 	if !ok {
 		return value
 	}
-	return rustAnythingNormalizeMapNullsValue(decoded, declared)
+	return rattleAnythingNormalizeMapNullsValue(decoded, declared)
 }
 
-func rustAnythingNormalizeMapNullList(value any, declared ...reflect.Type) any {
-	decoded, ok := rustAnythingJSONValue(value)
+func rattleAnythingNormalizeMapNullList(value any, declared ...reflect.Type) any {
+	decoded, ok := rattleAnythingJSONValue(value)
 	if !ok {
 		return value
 	}
@@ -2136,12 +2138,12 @@ func rustAnythingNormalizeMapNullList(value any, declared ...reflect.Type) any {
 		return decoded
 	}
 	for i, item := range items {
-		items[i] = rustAnythingNormalizeMapNullsValue(item, declared[i])
+		items[i] = rattleAnythingNormalizeMapNullsValue(item, declared[i])
 	}
 	return items
 }
 
-func rustAnythingNormalizeMapNullsValue(value any, declared reflect.Type) any {
+func rattleAnythingNormalizeMapNullsValue(value any, declared reflect.Type) any {
 	for declared.Kind() == reflect.Pointer {
 		if value == nil {
 			return nil
@@ -2161,7 +2163,7 @@ func rustAnythingNormalizeMapNullsValue(value any, declared reflect.Type) any {
 			return value
 		}
 		for key, item := range items {
-			items[key] = rustAnythingNormalizeMapNullsValue(item, declared.Elem())
+			items[key] = rattleAnythingNormalizeMapNullsValue(item, declared.Elem())
 		}
 		return items
 	case reflect.Slice, reflect.Array:
@@ -2170,7 +2172,7 @@ func rustAnythingNormalizeMapNullsValue(value any, declared reflect.Type) any {
 			return value
 		}
 		for i, item := range items {
-			items[i] = rustAnythingNormalizeMapNullsValue(item, declared.Elem())
+			items[i] = rattleAnythingNormalizeMapNullsValue(item, declared.Elem())
 		}
 		return items
 	case reflect.Struct:
@@ -2183,9 +2185,9 @@ func rustAnythingNormalizeMapNullsValue(value any, declared reflect.Type) any {
 			if !field.IsExported() || field.Tag.Get("json") == "-" {
 				continue
 			}
-			name, _ := rustAnythingJSONField(field)
+			name, _ := rattleAnythingJSONField(field)
 			if item, ok := items[name]; ok {
-				items[name] = rustAnythingNormalizeMapNullsValue(item, field.Type)
+				items[name] = rattleAnythingNormalizeMapNullsValue(item, field.Type)
 			}
 		}
 	}
@@ -2501,10 +2503,10 @@ func diff(cases, out string) {
 				got["error"] = c["error"]
 			}
 		}
-		compExpected := rustAnythingCopyDiffCase(expected)
-		compGot := rustAnythingCopyDiffCase(got)
-		rustAnythingNormalizeDiffCase(name, compExpected)
-		rustAnythingNormalizeDiffCase(name, compGot)
+		compExpected := rattleAnythingCopyDiffCase(expected)
+		compGot := rattleAnythingCopyDiffCase(got)
+		rattleAnythingNormalizeDiffCase(name, compExpected)
+		rattleAnythingNormalizeDiffCase(name, compGot)
 		if e, ok := compGot["error"]; ok && os.Getenv("RATTLE_ANYTHING_ERROR_TEXT") == "ignore" {
 			if want, ok := compExpected["error"]; ok && !strings.Contains(fmt.Sprint(e), "Rust panic:") {
 				compGot["error"] = want
@@ -2721,8 +2723,8 @@ pub fn shadow(m: &Manifest, original: &str) -> String {
         out.push_str("\treturn err\n}\n");
     }
     out.push_str(
-        "\ntype rustAnythingHeld struct{}\n\nfunc (rustAnythingHeld) Write(p []byte) (int, error) { return len(p), nil }\n\n\
-         func init() {\n\tif mode != \"new\" {\n\t\tport.RattleAnythingStdout = rustAnythingHeld{}\n\t}\n}\n",
+        "\ntype rattleAnythingHeld struct{}\n\nfunc (rattleAnythingHeld) Write(p []byte) (int, error) { return len(p), nil }\n\n\
+         func init() {\n\tif mode != \"new\" {\n\t\tport.RattleAnythingStdout = rattleAnythingHeld{}\n\t}\n}\n",
     );
     for f in &m.exports {
         let (results, fallible) = results(f);
@@ -2811,7 +2813,7 @@ pub fn shadow(m: &Manifest, original: &str) -> String {
                 new_args[i] = format!("rc{i}");
                 let _ = writeln!(
                     copy_back,
-                    "\t\trustAnythingCopyBack({}, convert[{t}](rc{i}))",
+                    "\t\trattleAnythingCopyBack({}, convert[{t}](rc{i}))",
                     arg_names[i]
                 );
             }
@@ -3092,7 +3094,7 @@ func Json(raw uint64) uint64 { return raw }"#,
         assert!(go.contains("func Wire(raArg0 []int, raArg1 []int) []int {"));
         assert!(go.contains("C.rattle_anything_w_Wire(cwPtr(cwb)"));
         assert!(go.contains("func Json(raArg0 uint64) uint64 {"));
-        assert!(go.contains(r#"raw, err := rustAnythingCall("Json", raArg0)"#));
+        assert!(go.contains(r#"raw, err := rattleAnythingCall("Json", raArg0)"#));
         let typed = typed_rs(&manifest, &api);
         assert!(typed.contains("port::typed(ra_arg0, ra_arg1)"));
         let wire = wire_rs(&manifest, &api);
@@ -3226,15 +3228,15 @@ func Lookup(id int) (string, error) {
         assert!(!w.contains("ErrOtherOS"), "{w}");
         assert!(w.contains("hasText: true"), "{w}");
         assert!(
-            w.contains("func rustAnythingToErr(msg string) error"),
+            w.contains("func rattleAnythingToErr(msg string) error"),
             "{w}"
         );
         assert!(w.contains("fmt.Errorf(\"%w: %s\""), "{w}");
         assert!(
-            w.contains("rustAnythingToErr(rustAnythingErr(errp))"),
+            w.contains("rattleAnythingToErr(rattleAnythingErr(errp))"),
             "{w}"
         );
-        assert!(!w.contains("errors.New(rustAnythingErr(errp))"), "{w}");
+        assert!(!w.contains("errors.New(rattleAnythingErr(errp))"), "{w}");
 
         let d = driver(&manifest, "example.com/app/store");
         assert!(d.contains("errors.Is(err, pkg.ErrNotFound)"), "{d}");
@@ -3247,7 +3249,7 @@ func Lookup(id int) (string, error) {
         assert!(s.contains("func remapErr(err error) error"), "{s}");
         assert!(s.contains("remapErr(n1)"), "{s}");
         assert!(
-            s.contains("port.RattleAnythingStdout = rustAnythingHeld{}"),
+            s.contains("port.RattleAnythingStdout = rattleAnythingHeld{}"),
             "a port that prints though the original does not would write to os.Stdout: {s}"
         );
 
@@ -3960,7 +3962,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
-	rustAnythingUnicode "unicode"
+	rattleAnythingUnicode "unicode"
 )
 
 {HELPERS_GO}
@@ -3978,7 +3980,7 @@ type Holder struct {{
 
 func main() {{
 	in := Pair{{A: math.NaN(), B: "x", R: []byte{{1, 2}}}}
-	encoded, err := json.Marshal(rustAnythingEncode(in))
+	encoded, err := json.Marshal(rattleAnythingEncode(in))
 	if err != nil {{
 		fmt.Fprintf(os.Stderr, "encode NaN struct: %v\n", err)
 		os.Exit(1)
@@ -3989,14 +3991,14 @@ func main() {{
 	}}
 
 	neg := Pair{{A: math.Copysign(0, -1), B: "y"}}
-	encoded, err = json.Marshal(rustAnythingEncode(neg))
+	encoded, err = json.Marshal(rattleAnythingEncode(neg))
 	if err != nil || !strings.Contains(string(encoded), `"-0"`) {{
 		fmt.Fprintf(os.Stderr, "lost -0 in struct: %s (err=%v)\n", encoded, err)
 		os.Exit(1)
 	}}
 
 	var out Pair
-	if err := rustAnythingDecode(json.RawMessage(`  {{"a":{{"$num":"Infinity"}},"b":"ok","r":"AQI="}}`), &out); err != nil {{
+	if err := rattleAnythingDecode(json.RawMessage(`  {{"a":{{"$num":"Infinity"}},"b":"ok","r":"AQI="}}`), &out); err != nil {{
 		fmt.Fprintf(os.Stderr, "decode struct: %v\n", err)
 		os.Exit(1)
 	}}
@@ -4006,13 +4008,13 @@ func main() {{
 	}}
 
 	var f float64
-	if err := rustAnythingDecode(json.RawMessage(`  {{"$num":"NaN"}}`), &f); err != nil || !math.IsNaN(f) {{
+	if err := rattleAnythingDecode(json.RawMessage(`  {{"$num":"NaN"}}`), &f); err != nil || !math.IsNaN(f) {{
 		fmt.Fprintf(os.Stderr, "decode spaced NaN: %v %v\n", f, err)
 		os.Exit(1)
 	}}
 
 	var h Holder
-	if err := rustAnythingDecode(json.RawMessage(`{{"Coords":[{{"$num":"-0"}},{{"$num":"-Infinity"}}],"Pairs":[{{"A":{{"$num":"NaN"}},"b":"z"}}]}}`), &h); err != nil {{
+	if err := rattleAnythingDecode(json.RawMessage(`{{"Coords":[{{"$num":"-0"}},{{"$num":"-Infinity"}}],"Pairs":[{{"A":{{"$num":"NaN"}},"b":"z"}}]}}`), &h); err != nil {{
 		fmt.Fprintf(os.Stderr, "decode holder: %v\n", err)
 		os.Exit(1)
 	}}

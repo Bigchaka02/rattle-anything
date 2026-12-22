@@ -1656,7 +1656,7 @@ pub fn compile_once_rs(api: &PortApi, once: &[CompileOnce]) -> String {
             );
             let _ = writeln!(
                 out,
-                "\n#[napi(js_name = \"rustAnything_{}\")]\n{allow}pub fn {name}({}) -> napi::Result<{}> {{\n    run(move || {{\n{body}    }})\n}}",
+                "\n#[napi(js_name = \"rattleAnything_{}\")]\n{allow}pub fn {name}({}) -> napi::Result<{}> {{\n    run(move || {{\n{body}    }})\n}}",
                 o.compile.rust_name,
                 binding_params(&o.compile).join(", "),
                 o.class
@@ -1695,7 +1695,7 @@ pub fn compile_once_rs(api: &PortApi, once: &[CompileOnce]) -> String {
         };
         let _ = writeln!(
             out,
-            "\n#[napi(js_name = \"rustAnythingCompiled_{}\")]\n{allow}pub fn {name}({}) -> napi::Result<{}> {{\n    run(move || {{\n{body}    }})\n}}",
+            "\n#[napi(js_name = \"rattleAnythingCompiled_{}\")]\n{allow}pub fn {name}({}) -> napi::Result<{}> {{\n    run(move || {{\n{body}    }})\n}}",
             o.function.js_name,
             params.join(", "),
             binding_ret(&o.function, Kind::Napi, false)
@@ -1725,7 +1725,7 @@ pub fn compile_once_cjs(once: &[CompileOnce]) -> String {
             };
             let compile_json = o.compile.params.iter().any(|(_, t)| wire(t) == Wire::Json);
             format!(
-                "  {}: [{}, \"rustAnything_{}\", \"rustAnythingCompiled_{}\", [{}], \"{result}\", {compile_json}],",
+                "  {}: [{}, \"rattleAnything_{}\", \"rattleAnythingCompiled_{}\", [{}], \"{result}\", {compile_json}],",
                 serde_json::to_string(&o.function.js_name).unwrap_or_default(),
                 o.at,
                 o.compile.rust_name,

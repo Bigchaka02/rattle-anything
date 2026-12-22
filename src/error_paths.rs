@@ -1346,7 +1346,7 @@ pub fn real_after_tests(v: Option<i64>) -> i64 {
     fn raises_and_raise_sites_ignore_enable_blocks() {
         let dir = crate::app::temp_dir("error-paths-enable-block").unwrap();
         let original = "export function add(a: number, b: number): number {\n  return a + b;\n}\nexport function div(a: number, b: number): number {\n  if (b === 0) throw new Error('zero');\n  return a / b;\n}\n";
-        let block = "// >>> rattle-anything: calc-rs is on. `rattle-anything disable rust/calc-rs` removes this block.\nconst __rustAnything_calc_rs = (() => {\n  try { return null; } catch (e) { if (process.env.RATTLE_ANYTHING_MODE === 'new') throw e; return null; }\n})();\n// <<< rattle-anything: calc-rs\n";
+        let block = "// >>> rattle-anything: calc-rs is on. `rattle-anything disable rust/calc-rs` removes this block.\nconst __rattleAnything_calc_rs = (() => {\n  try { return null; } catch (e) { if (process.env.RATTLE_ANYTHING_MODE === 'new') throw e; return null; }\n})();\n// <<< rattle-anything: calc-rs\n";
         let enabled = format!("{block}{original}");
         std::fs::write(dir.join("calc.ts"), enabled).unwrap();
 
