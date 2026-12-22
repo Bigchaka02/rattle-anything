@@ -110,8 +110,8 @@ pub fn mul_q(b: crate::Rational, c: crate::Rational) -> crate::Rational {
         r.den = (den / g) as i32;
     }
     if r.den < 0 {
-        r.num = -r.num;
-        r.den = -r.den;
+        r.num = r.num.wrapping_neg();
+        r.den = r.den.wrapping_neg();
     }
     r
 }

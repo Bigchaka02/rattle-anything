@@ -40,7 +40,8 @@ For a move error, try `rattle-anything explain rust E0382`. Add `--domain web` f
 Tools: the `rattle-anything` CLI (`rattle-anything --help` lists every command). `obligations waive`,
 `obligations attest` and rust/obligations-bindings.toml hold the user's decisions: do not run or
 write them yourself, see "Rules" in [whole-app.md](whole-app.md). If `rattle-anything` is not
-installed, ask the user to install it (`cargo install --git https://github.com/Bigchaka02/rattle-anything`). When a step fails because a
+installed, ask the user to install it
+(`cargo install --git https://github.com/Bigchaka02/rattle-anything`). When a step fails because a
 runtime is missing or out of date, run `rattle-anything doctor`: it checks each one and prints the
 command that fixes it.
 
