@@ -2089,14 +2089,15 @@ fn keep_reason(keep: &[String], name: &str) -> Option<String> {
     })
 }
 
-/// Formats the generated Rust, best effort: the gate checks formatting.
+/// Formats the generated Rust, best effort: the gate checks formatting. The copy of a `.rt` file
+/// keeps the lines of that file.
 fn format_rust(crate_dir: &Path) {
     let files: Vec<PathBuf> = std::fs::read_dir(crate_dir.join("src"))
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "rs"))
+        .filter(|p| p.extension().is_some_and(|e| e == "rs") && !p.with_extension("rt").is_file())
         .collect();
     let _ = std::process::Command::new("rustfmt")
         .args(["--edition", "2024"])

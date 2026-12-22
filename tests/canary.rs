@@ -68,12 +68,6 @@ impl Unit {
             format!("//! A planted port.\n\n#![forbid(unsafe_code)]\n\n{port}"),
         )
         .unwrap();
-        let fmt = std::process::Command::new("rustfmt")
-            .args(["--edition", "2024"])
-            .arg(&file)
-            .status()
-            .unwrap();
-        assert!(fmt.success());
         let outcome = gate::gate_with(&self.dir, &[], opts).unwrap();
         if let Some(canary) = outcome.checks.iter().find(|c| c.name == "canary") {
             eprintln!(
