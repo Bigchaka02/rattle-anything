@@ -3,7 +3,7 @@
 //!
 //! Each test records the original in its own folder, builds the front door in that folder's
 //! `rust/app/target` (two front doors that shared a `target/` would replace each other's binary),
-//! and runs it with and without `RUST_ANYTHING_FALLBACK_JOURNAL`. Skipped without `node` or
+//! and runs it with and without `RATTLE_ANYTHING_FALLBACK_JOURNAL`. Skipped without `node` or
 //! `cargo`.
 
 mod common;
@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use rust_anything::app::{self, RecordOptions};
-use rust_anything::front_door::{self, FrontDoorOptions, WireOptions};
-use rust_anything::walk::Canonical;
+use rattle_anything::app::{self, RecordOptions};
+use rattle_anything::front_door::{self, FrontDoorOptions, WireOptions};
+use rattle_anything::walk::Canonical;
 use serde_json::Value;
 
-const CLI: &str = env!("CARGO_BIN_EXE_rust-anything");
-const JOURNAL_ENV: &str = "RUST_ANYTHING_FALLBACK_JOURNAL";
+const CLI: &str = env!("CARGO_BIN_EXE_rattle-anything");
+const JOURNAL_ENV: &str = "RATTLE_ANYTHING_FALLBACK_JOURNAL";
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -36,7 +36,7 @@ fn copy_dir(from: &Path, to: &Path) {
 
 fn repo(kind: &str, lang: &str, tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-fallbacks-door-{}-{tag}",
+        "rattle-anything-fallbacks-door-{}-{tag}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -755,7 +755,7 @@ fn glue_that_hands_a_case_back_after_reading_stdin_journals_its_length_and_diges
     )
     .unwrap();
     std::fs::write(unit.join("src/lib.rs"), "pub mod port;\n").unwrap();
-    std::fs::write(unit.join("src/port.rs"), WORDCOUNT_PORT).unwrap();
+    rattle_anything::rattle::write_port(unit.join("src/port.rs"), WORDCOUNT_PORT).unwrap();
     let wire = |commands: &[String]| {
         front_door::wire(&WireOptions {
             repo: &root,

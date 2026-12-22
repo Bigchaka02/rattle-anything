@@ -1,4 +1,4 @@
-//! Which rust-anything, toolchain and settings made a saved result.
+//! Which rattle-anything, toolchain and settings made a saved result.
 //!
 //! [`id`] is a SHA-256 over the running program, `rustc -vV`, `cargo -V`, the Cargo settings in
 //! effect and the runtime that runs the original. A receipt made under another id is stale: an
@@ -48,7 +48,7 @@ struct Parts {
 impl Parts {
     fn id(&self) -> String {
         let mut hash = Sha256::new();
-        hash.update(b"rust-anything/verifier@1\0");
+        hash.update(b"rattle-anything/verifier@1\0");
         let mut field = |tag: &str, bytes: &[u8]| {
             hash.update(tag.as_bytes());
             hash.update([0]);
@@ -347,7 +347,10 @@ mod tests {
 
     #[test]
     fn a_missing_tool_gives_no_answer() {
-        assert_eq!(answer("rust-anything-no-such-program".as_ref(), "-V"), None);
+        assert_eq!(
+            answer("rattle-anything-no-such-program".as_ref(), "-V"),
+            None
+        );
     }
 
     #[test]

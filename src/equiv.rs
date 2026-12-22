@@ -167,7 +167,7 @@ impl Side<'_> {
     }
 
     fn ask(&self, cases: &[Value]) -> Result<Vec<Option<Value>>> {
-        let nobody = json!({ "rust-anything-asks": harness::result_key() });
+        let nobody = json!({ "rattle-anything-asks": harness::result_key() });
         let placeholder = |case: &Value| match case["calls"].as_array() {
             Some(calls) => json!(vec![json!({ "ok": nobody }); calls.len() + 1]),
             None => json!({ "ok": nobody }),

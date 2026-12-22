@@ -18,7 +18,7 @@ use crate::{contract, equiv, harness, process, recording, shrink, state};
 mod edits;
 pub(crate) mod stage;
 
-const HUNT_INPUTS: &str = ".rust-anything/hunt-inputs.jsonl";
+const HUNT_INPUTS: &str = ".rattle-anything/hunt-inputs.jsonl";
 const HUNT_CASES: usize = 100;
 const HUNT_SEED: u64 = 1;
 
@@ -682,7 +682,7 @@ pub fn run(dir: &Path, limit: usize, variants: &[PathBuf], hunt: bool) -> Result
         );
         hunt_inputs = Some(found_before.to_string_lossy().into_owned());
         keep = Some(format!(
-            "rust-anything fuzz {} --generator {} --explore-states 0 --keep=all",
+            "rattle-anything fuzz {} --generator {} --explore-states 0 --keep=all",
             crate::app::cli_path(&dir),
             crate::app::shell_quote(&print)
         ));

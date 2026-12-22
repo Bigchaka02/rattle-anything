@@ -21,7 +21,7 @@ if (cargoVersion !== version) {
 const platforms = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
 const inputs = platforms.map((key) => {
   const os = key.split('-')[0]
-  const exe = os === 'win32' ? 'rust-anything.exe' : 'rust-anything'
+  const exe = os === 'win32' ? 'rattle-anything.exe' : 'rattle-anything'
   return { key, exe, from: path.join(binDir, `npm-${key}`, exe) }
 })
 
@@ -37,12 +37,12 @@ const parentDir = path.dirname(outDir)
 fs.mkdirSync(parentDir, { recursive: true })
 const stageRoot = fs.mkdtempSync(path.join(parentDir, `.${path.basename(outDir)}-`))
 const stageDir = path.join(stageRoot, path.basename(outDir))
-const mainDir = path.join(stageDir, 'rust-anything')
+const mainDir = path.join(stageDir, 'rattle-anything')
 let backupDir
 
 try {
   fs.mkdirSync(mainDir, { recursive: true })
-  fs.cpSync(path.join(root, 'npm/rust-anything'), mainDir, { recursive: true })
+  fs.cpSync(path.join(root, 'npm/rattle-anything'), mainDir, { recursive: true })
   const main = JSON.parse(fs.readFileSync(path.join(mainDir, 'package.json'), 'utf8'))
   main.version = version
   if (bundle) {
@@ -54,7 +54,7 @@ try {
 
   for (const { key, exe, from } of inputs) {
     const [platform, cpu] = key.split('-')
-    const name = `rust-anything-${key}`
+    const name = `rattle-anything-${key}`
     const dir = bundle ? path.join(mainDir, 'binaries', key) : path.join(stageDir, name)
     fs.mkdirSync(dir, { recursive: true })
     fs.copyFileSync(from, path.join(dir, exe))
@@ -65,7 +65,7 @@ try {
     const pkg = {
       name,
       version,
-      description: `The ${key} binary of rust-anything. Install rust-anything instead: it picks this package for you.`,
+      description: `The ${key} binary of rattle-anything. Install rattle-anything instead: it picks this package for you.`,
       license: main.license,
       repository: main.repository,
       homepage: main.homepage,
@@ -78,8 +78,8 @@ try {
     fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
     fs.writeFileSync(
       path.join(dir, 'README.md'),
-      `# ${name}\n\nThe ${key} binary of [rust-anything](https://github.com/erkamyaman/rust-anything). ` +
-        'Install `rust-anything` instead; npm installs the package for your platform.\n',
+      `# ${name}\n\nThe ${key} binary of [rattle-anything](https://github.com/Bigchaka02/rattle-anything). ` +
+        'Install `rattle-anything` instead; npm installs the package for your platform.\n',
     )
     main.optionalDependencies[name] = version
   }
@@ -109,9 +109,9 @@ try {
   // Only print paths after the swap. The release workflow uses --bundle
   // and captures a single path, while split builds list every package.
   if (!bundle) {
-    for (const { key } of inputs) console.log(path.join(outDir, `rust-anything-${key}`))
+    for (const { key } of inputs) console.log(path.join(outDir, `rattle-anything-${key}`))
   }
-  console.log(path.join(outDir, 'rust-anything'))
+  console.log(path.join(outDir, 'rattle-anything'))
 } finally {
   fs.rmSync(stageRoot, { recursive: true, force: true })
 }

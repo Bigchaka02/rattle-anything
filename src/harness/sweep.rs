@@ -172,7 +172,7 @@ pub fn run(
         "batch sweeps require a JS/TS N-API bridge"
     );
     let batch = manifest.batches.iter().find(|b| b.function == function)
-        .with_context(|| format!("no generated batch for `{function}`. Add one with `rust-anything refresh {} --batch {function}:<parameter>` and rebuild", crate::app::cli_path(&dir)))?;
+        .with_context(|| format!("no generated batch for `{function}`. Add one with `rattle-anything refresh {} --batch {function}:<parameter>` and rebuild", crate::app::cli_path(&dir)))?;
     let mut exports = manifest.exports.iter().filter(|f| f.name == function);
     let original = exports
         .next()
@@ -208,7 +208,7 @@ pub fn run(
             .context("reading index.cjs")?
             .replace("\r\n", "\n")
             == expected,
-        "batch sweeps require the generated index.cjs. Save any changes, then run `rust-anything refresh` and rebuild"
+        "batch sweeps require the generated index.cjs. Save any changes, then run `rattle-anything refresh` and rebuild"
     );
     let (recording, invalid) = super::check_recorded(&dir.join(CASES))?;
     if let Some(reason) = invalid {
@@ -231,7 +231,7 @@ pub fn run(
     super::ensure_built(&dir, &manifest)?;
     ensure!(
         super::stale_build(&dir, &manifest)?.is_none(),
-        "stale build. Run `rust-anything build` before timing"
+        "stale build. Run `rattle-anything build` before timing"
     );
     let resolve = opts
         .resolve_from

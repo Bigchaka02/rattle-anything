@@ -3,21 +3,21 @@
 
 mod common;
 
-use rust_anything::bridge::Manifest;
-use rust_anything::recording;
+use rattle_anything::bridge::Manifest;
+use rattle_anything::recording;
 use std::process::Command;
 
 #[test]
 fn minimizing_away_the_last_case_preserves_the_final_newline_setting() -> anyhow::Result<()> {
     let dir = common::Scratch::unique("ra-minimize-last");
-    let path = dir.join(rust_anything::harness::CASES);
+    let path = dir.join(rattle_anything::harness::CASES);
     let a = r#"{"fn":"f","args":[1],"ok":2}"#;
     let b = r#"{"fn":"f","args":[0],"ok":0}"#;
     for eol in ["\n", "\r\n"] {
         for end in ["", eol] {
             let kept = format!("\u{feff}{a}{eol}{b}");
             std::fs::write(&path, format!("{kept}{eol}{a}{end}"))?;
-            let result = rust_anything::cases::minimize(&dir, true)?;
+            let result = rattle_anything::cases::minimize(&dir, true)?;
             assert_eq!((result.kept, result.dropped[0].line), (2, 3));
             assert_eq!(std::fs::read_to_string(&path)?, format!("{kept}{end}"));
         }
@@ -27,7 +27,7 @@ fn minimizing_away_the_last_case_preserves_the_final_newline_setting() -> anyhow
 
 #[test]
 fn diff_replays_minimized_cases_with_their_original_bom_and_line_endings() -> anyhow::Result<()> {
-    use rust_anything::cases;
+    use rattle_anything::cases;
     use std::fs;
 
     let root = common::Scratch::unique("ra-minimize-bom");
@@ -44,7 +44,7 @@ fn diff_replays_minimized_cases_with_their_original_bom_and_line_endings() -> an
         .output()?;
     assert!(bridge.status.success(), "{bridge:?}");
     let manifest = Manifest::load(&dir)?;
-    let path = dir.join(rust_anything::harness::CASES);
+    let path = dir.join(rattle_anything::harness::CASES);
     let saved = dir.join(recording::RECORDED_FROM);
     let generated = r#"{"fn":"f","args":[1],"ok":2}"#;
     let input = r#"{ "fn":"f", "args":[1], "ok":2, "from":{"source":"inputs","line":1} }"#;
@@ -71,7 +71,7 @@ fn diff_replays_minimized_cases_with_their_original_bom_and_line_endings() -> an
         let verified = recording::verify(&dir, &manifest, Default::default());
         assert!(verified.ok(), "{:?}", verified.problems);
         assert_eq!(verified.cases, 2);
-        let report = rust_anything::confidence::inspect(&dir, &[])?;
+        let report = rattle_anything::confidence::inspect(&dir, &[])?;
         assert_eq!(report.recording, "verified");
         assert!(report.coverage.is_some());
         assert_eq!(cases::read(&dir)?.len(), 2);
@@ -102,7 +102,7 @@ fn a_changed_original_makes_the_recording_stale() {
     if !common::have("python3") {
         return;
     }
-    let root = std::env::temp_dir().join(format!("rust-anything-stale-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-stale-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -162,7 +162,7 @@ fn diff_on_a_stale_recording_exits_1_even_when_every_case_matches() {
         return;
     }
     let root =
-        std::env::temp_dir().join(format!("rust-anything-stale-diff-{}", std::process::id()));
+        std::env::temp_dir().join(format!("rattle-anything-stale-diff-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -220,7 +220,7 @@ fn diff_names_the_time_zone_of_a_recording_made_in_another() {
     if !common::have("python3") {
         return;
     }
-    let root = std::env::temp_dir().join(format!("rust-anything-zone-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-zone-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -301,7 +301,7 @@ fn diff_names_the_time_zone_of_a_recording_made_in_another() {
 
 fn project(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-from-tests-{name}-{}",
+        "rattle-anything-from-tests-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -615,14 +615,14 @@ fn diff_replays_python_keyword_arguments_by_their_binding_names() {
         "_native.abi3.so"
     };
     std::fs::write(package.join(native), "").unwrap();
-    rust_anything::built_from::record(&crate_dir).unwrap();
+    rattle_anything::built_from::record(&crate_dir).unwrap();
     std::fs::write(
         package.join("__init__.py"),
         "def scale(n, *, scale_by=2.0):\n    return n * scale_by\n\n\n\
          def pad(s, width=4, fill=' '):\n    return s.ljust(width, ' ' if fill == '*' else fill)\n",
     )
     .unwrap();
-    let outcome = rust_anything::harness::diff(&rust_anything::harness::DiffOptions {
+    let outcome = rattle_anything::harness::diff(&rattle_anything::harness::DiffOptions {
         crate_dir: &crate_dir,
         module: None,
         ignore_key_order: false,
@@ -841,7 +841,7 @@ fn record_reports_lines_of_a_python_original_no_case_reached() {
             ),
         ],
     );
-    let cli = env!("CARGO_BIN_EXE_rust-anything");
+    let cli = env!("CARGO_BIN_EXE_rattle-anything");
     let crate_dir = root.join("port");
     let run = |args: &[&std::ffi::OsStr]| {
         let out = Command::new(cli).args(args).output().unwrap();
@@ -910,7 +910,8 @@ fn record_prints_one_case_in_the_singular() {
 fn record_count_zero_without_inputs_is_refused_and_keeps_the_cases() {
     // `--count 0` with nothing else to record used to replace cases.jsonl with an empty file and
     // exit 0, losing the earlier recording.
-    let dir = std::env::temp_dir().join(format!("rust-anything-count-zero-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-count-zero-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cases = dir.join("cases.jsonl");
     let recorded = "{\"fn\":\"add\",\"args\":[1,2],\"ok\":3}\n";
@@ -986,12 +987,14 @@ fn record_count_zero_with_inputs_records_only_given_cases() {
 
 #[test]
 fn record_inputs_rejects_missing_or_non_array_args() {
-    let dir =
-        std::env::temp_dir().join(format!("rust-anything-inputs-args-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "rattle-anything-inputs-args-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let manifest_json = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "math.ts",
         "language": "ts",
@@ -1012,7 +1015,7 @@ fn record_inputs_rejects_missing_or_non_array_args() {
         ]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         manifest_json.to_string(),
     )
     .unwrap();
@@ -1020,7 +1023,7 @@ fn record_inputs_rejects_missing_or_non_array_args() {
     // 1. Missing args
     let in_file = dir.join("in_missing.jsonl");
     std::fs::write(&in_file, "{\"fn\":\"add\"}\n").unwrap();
-    let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+    let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
         crate_dir: &dir,
         count: 1,
         inputs: Some(&in_file),
@@ -1041,7 +1044,7 @@ fn record_inputs_rejects_missing_or_non_array_args() {
     // 2. Non-array args (string)
     let in_file2 = dir.join("in_str.jsonl");
     std::fs::write(&in_file2, "{\"fn\":\"add\",\"args\":\"oops\"}\n").unwrap();
-    let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+    let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
         crate_dir: &dir,
         count: 1,
         inputs: Some(&in_file2),
@@ -1064,13 +1067,15 @@ fn record_inputs_rejects_missing_or_non_array_args() {
 
 #[test]
 fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
-    let dir =
-        std::env::temp_dir().join(format!("rust-anything-inputs-names-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "rattle-anything-inputs-names-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // A class `Counter`, no exports, and one function kept in the original (`bridge --keep`).
     let manifest_json = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "counter.ts",
         "language": "ts",
@@ -1084,14 +1089,14 @@ fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
         "js_only": [{ "name": "whisper", "file": "counter.ts", "line": 9, "reason": "uses locale" }]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         manifest_json.to_string(),
     )
     .unwrap();
     let refused = |n: usize, line: &str| {
         let in_file = dir.join(format!("in_{n}.jsonl"));
         std::fs::write(&in_file, format!("{line}\n")).unwrap();
-        let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+        let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
             crate_dir: &dir,
             count: 0,
             inputs: Some(&in_file),
@@ -1132,12 +1137,14 @@ fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
 
 #[test]
 fn record_inputs_rejects_missing_fn() {
-    let dir =
-        std::env::temp_dir().join(format!("rust-anything-inputs-no-fn-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "rattle-anything-inputs-no-fn-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let manifest_json = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "math.ts",
         "language": "ts",
@@ -1158,14 +1165,14 @@ fn record_inputs_rejects_missing_fn() {
         ]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         manifest_json.to_string(),
     )
     .unwrap();
 
     let in_file = dir.join("in_no_fn.jsonl");
     std::fs::write(&in_file, "{\"args\":[1, 2]}\n").unwrap();
-    let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+    let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
         crate_dir: &dir,
         count: 1,
         inputs: Some(&in_file),
@@ -1186,13 +1193,13 @@ fn record_inputs_rejects_missing_fn() {
 #[test]
 fn record_inputs_rejects_unknown_export_and_lists_known() {
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-inputs-unknown-{}",
+        "rattle-anything-inputs-unknown-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let manifest_json = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "math.ts",
         "language": "ts",
@@ -1224,14 +1231,14 @@ fn record_inputs_rejects_unknown_export_and_lists_known() {
         ]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         manifest_json.to_string(),
     )
     .unwrap();
 
     let in_file = dir.join("in_unknown.jsonl");
     std::fs::write(&in_file, "{\"fn\":\"nope\",\"args\":[1, 2]}\n").unwrap();
-    let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+    let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
         crate_dir: &dir,
         count: 1,
         inputs: Some(&in_file),
@@ -1255,7 +1262,7 @@ fn record_inputs_rejects_unknown_export_and_lists_known() {
 #[test]
 fn record_inputs_rejects_kwargs_on_a_typescript_unit() {
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-inputs-kwargs-ts-{}",
+        "rattle-anything-inputs-kwargs-ts-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1266,7 +1273,7 @@ fn record_inputs_rejects_kwargs_on_a_typescript_unit() {
     )
     .unwrap();
     let manifest_json = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "pad.ts",
         "language": "ts",
@@ -1287,7 +1294,7 @@ fn record_inputs_rejects_kwargs_on_a_typescript_unit() {
         ]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         manifest_json.to_string(),
     )
     .unwrap();
@@ -1305,7 +1312,7 @@ fn record_inputs_rejects_kwargs_on_a_typescript_unit() {
     ] {
         let in_file = dir.join(file);
         std::fs::write(&in_file, line).unwrap();
-        let outcome = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+        let outcome = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
             crate_dir: &dir,
             count: 1,
             inputs: Some(&in_file),
@@ -1363,7 +1370,7 @@ fn from_tests_singular_one_call() {
 #[test]
 fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-inputs-kwargs-bad-{}",
+        "rattle-anything-inputs-kwargs-bad-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1374,7 +1381,7 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
     )
     .unwrap();
     let py_manifest = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "scale.py",
         "language": "python",
@@ -1398,7 +1405,7 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
         ]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         py_manifest.to_string(),
     )
     .unwrap();
@@ -1423,7 +1430,7 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
     ] {
         let in_file = dir.join(file);
         std::fs::write(&in_file, line).unwrap();
-        let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+        let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
             crate_dir: &dir,
             count: 0,
             inputs: Some(&in_file),
@@ -1451,7 +1458,7 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
              {\"fn\":\"scale\",\"args\":[3],\"kwargs\":null}\n",
         )
         .unwrap();
-        let outcome = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+        let outcome = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
             crate_dir: &dir,
             count: 0,
             inputs: Some(&ok_file),
@@ -1465,7 +1472,7 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
     }
 
     let rb_manifest = serde_json::json!({
-        "schema": "rust-anything/bridge@1",
+        "schema": "rattle-anything/bridge@1",
         "root": ".",
         "unit": "scale.rb",
         "language": "ruby",
@@ -1486,13 +1493,13 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
         ]
     });
     std::fs::write(
-        dir.join(rust_anything::bridge::MANIFEST),
+        dir.join(rattle_anything::bridge::MANIFEST),
         rb_manifest.to_string(),
     )
     .unwrap();
     let rb_in = dir.join("rb_bad.jsonl");
     std::fs::write(&rb_in, "{\"fn\":\"scale\",\"args\":[3],\"kwargs\":[1]}\n").unwrap();
-    let err = rust_anything::harness::record(&rust_anything::harness::RecordOptions {
+    let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
         crate_dir: &dir,
         count: 0,
         inputs: Some(&rb_in),
@@ -1555,7 +1562,7 @@ fn record_fails_and_keeps_the_old_recording_when_the_original_ends_the_run_early
             .args(["--count", "0", "--inputs"])
             .arg(&inputs);
         if let Some(n) = allow {
-            cmd.env("RUST_ANYTHING_ALLOW_DROPPED", n);
+            cmd.env("RATTLE_ANYTHING_ALLOW_DROPPED", n);
         }
         cmd.output().unwrap()
     };
@@ -1623,9 +1630,9 @@ fn a_failed_record_puts_its_comparison_settings_back_from_the_cli_and_mcp() {
         .unwrap();
     assert!(bridged.status.success(), "{bridged:?}");
     let inputs = root.join("inputs.jsonl");
-    let manifest_path = crate_dir.join(rust_anything::bridge::MANIFEST);
+    let manifest_path = crate_dir.join(rattle_anything::bridge::MANIFEST);
     let manifest = std::fs::read(&manifest_path).unwrap();
-    let pin = crate_dir.join(rust_anything::pin::FILE);
+    let pin = crate_dir.join(rattle_anything::pin::FILE);
 
     let refused = common::cli()
         .arg("record")
@@ -1645,7 +1652,7 @@ fn a_failed_record_puts_its_comparison_settings_back_from_the_cli_and_mcp() {
     assert_eq!(std::fs::read(&manifest_path).unwrap(), manifest);
     assert!(!pin.exists());
 
-    let response = rust_anything::mcp::handle(&serde_json::json!({
+    let response = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
@@ -1932,7 +1939,7 @@ fn a_recording_without_recorded_from_cannot_be_verified() {
         "{why}"
     );
     // No cases, nothing to verify.
-    std::fs::remove_file(crate_dir.join(rust_anything::harness::CASES)).unwrap();
+    std::fs::remove_file(crate_dir.join(rattle_anything::harness::CASES)).unwrap();
     assert!(verify().ok(), "{:?}", verify().problems);
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -2027,10 +2034,10 @@ fn concurrent_python_from_tests_captures_isolate_each_runs_calls_and_leave_no_ra
     let py_a = py.to_string();
     let py_b = py.to_string();
     let t_a = std::thread::spawn(move || {
-        rust_anything::from_tests::capture(&dir_a, &[py_a, "test_a.py".into()])
+        rattle_anything::from_tests::capture(&dir_a, &[py_a, "test_a.py".into()])
     });
     let t_b = std::thread::spawn(move || {
-        rust_anything::from_tests::capture(&dir_b, &[py_b, "test_b.py".into()])
+        rattle_anything::from_tests::capture(&dir_b, &[py_b, "test_b.py".into()])
     });
     let cap_a = t_a.join().unwrap().unwrap();
     let cap_b = t_b.join().unwrap().unwrap();
@@ -2096,9 +2103,9 @@ fn failed_from_tests_spawn_leaves_no_raw_capture_file() {
         .unwrap();
     assert!(bridged.status.success(), "{bridged:?}");
 
-    let err = rust_anything::from_tests::capture(
+    let err = rattle_anything::from_tests::capture(
         &crate_dir,
-        &["rust-anything-no-such-test-runner-xyz".into()],
+        &["rattle-anything-no-such-test-runner-xyz".into()],
     );
     assert!(err.is_err());
 
@@ -2150,7 +2157,7 @@ fn record_from_tests_reports_capture_byte_cap_from_env() {
         .arg("record")
         .arg(&crate_dir)
         .args(["--count", "0", "--from-tests", "--", py, "test_cap.py"])
-        .env(rust_anything::from_tests::MAX_BYTES_ENV, "4096")
+        .env(rattle_anything::from_tests::MAX_BYTES_ENV, "4096")
         .output()
         .unwrap();
     let _ = std::fs::remove_dir_all(&root);
@@ -2253,8 +2260,8 @@ fn record_run_from_a_path_that_is_not_utf8_still_saves_its_invocation() {
     );
     // The program's own path is not one of its arguments: a copy of the binary under a name
     // that is not UTF-8 still saves the flags it was given.
-    let exe = root.join(std::ffi::OsStr::from_bytes(b"rust-anything\xff"));
-    std::fs::copy(env!("CARGO_BIN_EXE_rust-anything"), &exe).unwrap();
+    let exe = root.join(std::ffi::OsStr::from_bytes(b"rattle-anything\xff"));
+    std::fs::copy(env!("CARGO_BIN_EXE_rattle-anything"), &exe).unwrap();
     let run = |args: &[&str]| {
         // The environment `common::cli` sets up, on the copy.
         let mut copy = std::process::Command::new(&exe);
@@ -2328,11 +2335,11 @@ fn record_saves_its_invocation_and_record_again_repeats_it() {
     let cases = std::fs::read_to_string(crate_dir.join("cases.jsonl")).unwrap();
     std::fs::remove_file(crate_dir.join("cases.jsonl")).unwrap();
     let mut manifest: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(crate_dir.join("rust-anything.json")).unwrap(),
+        &std::fs::read_to_string(crate_dir.join("rattle-anything.json")).unwrap(),
     )
     .unwrap();
     manifest["messages"] = serde_json::json!(false);
-    std::fs::write(crate_dir.join("rust-anything.json"), manifest.to_string()).unwrap();
+    std::fs::write(crate_dir.join("rattle-anything.json"), manifest.to_string()).unwrap();
     let again = run(&crate_dir, &["record", "--again"]);
     let replayed = std::fs::read_to_string(crate_dir.join("cases.jsonl")).unwrap_or_default();
     let messages = Manifest::load(&crate_dir).map(|m| m.messages);
@@ -2350,7 +2357,7 @@ fn record_saves_its_invocation_and_record_again_repeats_it() {
     assert!(again.status.success(), "{again:?}");
     assert!(
         String::from_utf8_lossy(&again.stderr).contains(
-            "Recording again: rust-anything record port --count 3 --inputs inputs.jsonl --messages"
+            "Recording again: rattle-anything record port --count 3 --inputs inputs.jsonl --messages"
         ),
         "{again:?}"
     );
@@ -2468,7 +2475,7 @@ fn a_case_error_may_carry_the_exception_constructor_arguments() {
         "error": {"$error": {"type": "ValueError", "message": "negative", "args": ["negative", -2]}}
     });
     assert_eq!(
-        rust_anything::recording::unknown_case_field(&case),
+        rattle_anything::recording::unknown_case_field(&case),
         None,
         "{case}"
     );

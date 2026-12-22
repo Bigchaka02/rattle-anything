@@ -10,7 +10,7 @@ fn copy(from: &Path, to: &Path) {
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name();
-        let skipped = ["target", ".rust-anything", "node_modules"];
+        let skipped = ["target", ".rattle-anything", "node_modules"];
         if skipped.iter().any(|skip| name == *skip) {
             continue;
         }
@@ -61,7 +61,7 @@ fn a_case_sensitive_port_of_npm_ignore_is_caught() {
     let source = std::fs::read_to_string(&port).unwrap();
     let wrong = source.replace(".case_insensitive(true)", ".case_insensitive(false)");
     assert_ne!(source, wrong);
-    std::fs::write(&port, wrong).unwrap();
+    rattle_anything::rattle::write_port(&port, wrong).unwrap();
     let (wrong, json) = build_and_diff(&unit);
     assert_eq!(wrong.status.code(), Some(1), "{json:#}");
     assert!(json.to_string().contains("Foo.TXT"), "{json:#}");

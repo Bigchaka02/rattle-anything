@@ -1,21 +1,7 @@
 name: website
 
+# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
-  pull_request:
-    paths:
-      - "website/**"
-      - "README.md"
-      - "CONTRIBUTING.md"
-      - "docs/**"
-      - ".github/workflows/website.yml"
-  push:
-    branches: [main]
-    paths:
-      - "website/**"
-      - "README.md"
-      - "CONTRIBUTING.md"
-      - "docs/**"
-      - ".github/workflows/website.yml"
   workflow_dispatch:
 
 permissions:

@@ -15,7 +15,7 @@ use crate::report::count;
 /// How many cases the text and the MCP tool show unless all are asked for.
 pub const SHOWN: usize = 20;
 
-const OLD_RECORDER: &str = "an older rust-anything made this recording and may have written an \
+const OLD_RECORDER: &str = "an older rattle-anything made this recording and may have written an \
                             answer another way, so a difference here can come from the tool and \
                             not from the original";
 
@@ -104,7 +104,7 @@ pub fn drift(opts: &Options) -> Result<Outcome> {
     if asked.is_empty() {
         bail!(
             "none of the {} in {} is of a function this crate ports, so nothing was asked: run \
-             `rust-anything record {}`",
+             `rattle-anything record {}`",
             count(recorded, "recorded case"),
             opts.crate_dir.display(),
             crate::app::cli_path(opts.crate_dir)
@@ -312,9 +312,9 @@ pub fn text(outcome: &Outcome, crate_dir: &Path, all: bool) -> String {
     if o.changed > 0 {
         let _ = writeln!(
             out,
-            "To follow the original, {} and then `rust-anything diff \
+            "To follow the original, {} and then `rattle-anything diff \
              {dir}`. To keep the old answers, put back what changed (the source, a package, the \
-             runtime, a file it reads, the rust-anything version).",
+             runtime, a file it reads, the rattle-anything version).",
             crate::recording::record_again_advice(crate_dir, None)
         );
     } else if o.unstable > 0 {

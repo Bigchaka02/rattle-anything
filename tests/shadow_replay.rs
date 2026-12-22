@@ -66,7 +66,7 @@ fn hung_or_unsuccessful_adapter_cannot_pass() {
             "exit",
         ),
     ] {
-        let report = rust_anything::shadow_replay::replay(
+        let report = rattle_anything::shadow_replay::replay(
             include_bytes!("../docs/examples/shadow-replay/sample.jsonl").as_slice(),
             &format!("python3 -I -c '{code}'"),
             std::time::Duration::from_secs(2),

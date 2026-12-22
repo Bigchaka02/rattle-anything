@@ -1,14 +1,10 @@
 # Privacy
 
-rust-anything runs on your machine. The CLI, its local MCP server and the bundled skill send none of your code,
+rattle-anything runs on your machine. The CLI, its local MCP server and the bundled skill send none of your code,
 recordings or results anywhere, collect no telemetry, and need no account.
 
-[Rust Anything Pro](https://rustanything.ai/pro) is a separate, optional hosted service. The MCP
-client sends your license key for authentication and the arguments of each lookup, such as
-package names and search terms. Review tool calls before sharing private project details.
-
 What does reach the network is what you or your agent run: Cargo downloads crates when a port is
-built, `npm`, `pip` and the other package managers install what the original needs, and `gate`
+built (Rattle downloads nothing), `npm`, `pip` and the other package managers install what the original needs, and `gate`
 runs `cargo deny` or `cargo audit` when one is installed, which fetch the RustSec advisory
 database. Your agent's model provider sees what your agent sends it, under its own policy.
 
@@ -48,12 +44,12 @@ bodies), so keep it out of version control unless you have checked it.
 
 When an answer of `analyze`, `obligations` or `obligations_check` is over the delivery budget,
 or the summary is asked for, the complete result is kept on your machine so the `result` tool can
-read it: in `rust-anything/results/` under your user cache folder (`~/.cache` or `$XDG_CACHE_HOME`
+read it: in `rattle-anything/results/` under your user cache folder (`~/.cache` or `$XDG_CACHE_HOME`
 on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows), in a folder only you can read
 on Unix, for 7 days and 256 MiB at most. It holds what the answer held: file paths, function names
 and, for `obligations`, the commands, flags, routes and environment variable names found in the
 code. Delete the folder at any
-time; `RUST_ANYTHING_RESULT_BUDGET_BYTES=0` gives every answer whole and keeps nothing unless a
+time; `RATTLE_ANYTHING_RESULT_BUDGET_BYTES=0` gives every answer whole and keeps nothing unless a
 summary is asked for.
 
 Questions: [open an issue](https://github.com/erkamyaman/rust-anything/issues).

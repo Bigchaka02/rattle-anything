@@ -1,8 +1,8 @@
 name: Published documentation agent checks
+# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
-  schedule:
-    - cron: '15 5 * * *'
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:

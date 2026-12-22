@@ -1,7 +1,7 @@
 //! The terminal and both MCP prompts offer the same offline behavior check.
 mod common;
 
-use rust_anything::mcp_prompts;
+use rattle_anything::mcp_prompts;
 use serde_json::json;
 
 #[test]
@@ -18,7 +18,7 @@ fn a_compiler_code_and_a_caller_domain_work_across_clients() {
     let dir = common::Scratch::new(
         std::env::temp_dir().join(format!("ra-rust-guide-{}", std::process::id())),
     );
-    rust_anything::rules::add(dir.as_ref(), &["Preserve the status code.".into()]).unwrap();
+    rattle_anything::rules::add(dir.as_ref(), &["Preserve the status code.".into()]).unwrap();
     for prompt in mcp_prompts::list()["prompts"].as_array().unwrap() {
         let name = prompt["name"].as_str().unwrap();
         for key in ["rust_issue", "domain"] {
@@ -86,9 +86,9 @@ fn assert_move_error(language: &str, kind: &str, extra_source: &str) {
     let unit = dir.join("relative unit");
     std::fs::create_dir_all(unit.join("src")).unwrap();
     std::fs::write(
-        unit.join("rust-anything.json"),
+        unit.join("rattle-anything.json"),
         json!({
-            "schema":"rust-anything/bridge@1", "root":"..", "unit":format!("example.{language}"),
+            "schema":"rattle-anything/bridge@1", "root":"..", "unit":format!("example.{language}"),
             "language":language, "kind":kind, "crate_name":"ra-move-test",
             "exports":[], "classes":[], "js_only":[]
         })

@@ -71,11 +71,11 @@ fn exports_advisories_with_resolvable_rules_and_safe_locations() {
         "https://json.schemastore.org/sarif-2.1.0.json"
     );
     assert_eq!(sarif["runs"].as_array().unwrap().len(), 1);
-    assert_eq!(driver(&sarif)["name"], "rust-anything");
+    assert_eq!(driver(&sarif)["name"], "rattle-anything");
     assert!(driver(&sarif)["version"].as_str().is_some());
     assert_eq!(
         driver(&sarif)["informationUri"],
-        "https://github.com/erkamyaman/rust-anything"
+        "https://github.com/Bigchaka02/rattle-anything"
     );
 
     let rules = driver(&sarif)["rules"].as_array().unwrap();
@@ -206,7 +206,7 @@ fn no_source_warning_is_on_stderr_and_in_sarif() {
     assert_eq!(notifications[0]["level"], "warning");
     assert_eq!(
         notifications[0]["message"]["text"],
-        rust_anything::analyze::NO_SOURCE
+        rattle_anything::analyze::NO_SOURCE
     );
     assert!(!text.contains(&root.display().to_string()));
 }

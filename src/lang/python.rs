@@ -6996,7 +6996,7 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
     #[test]
     fn bare_python_archives_are_not_registry_packages() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-python-archive-{}",
+            "rattle-anything-python-archive-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
@@ -10225,7 +10225,7 @@ def nested_shadow() -> str:
     #[test]
     fn reads_install_requires_from_setup_cfg() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-python-setup-cfg-{}",
+            "rattle-anything-python-setup-cfg-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -10268,7 +10268,7 @@ def nested_shadow() -> str:
     #[test]
     fn reads_install_requires_from_setup_py() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-python-setup-py-{}",
+            "rattle-anything-python-setup-py-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -10764,7 +10764,7 @@ def nested_shadow() -> str:
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-python-quoted-include-{}-{nanos}",
+            "rattle-anything-python-quoted-include-{}-{nanos}",
             std::process::id()
         ));
         std::fs::create_dir(&dir).unwrap();

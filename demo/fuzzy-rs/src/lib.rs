@@ -1,5 +1,5 @@
-//! JS bindings for `packages/core/src/fuzzy.ts`: generated from the signatures in `port.rs` by rust-anything.
-//! Regenerate with `rust-anything refresh` after changing them.
+//! JS bindings for `packages/core/src/fuzzy.ts`: generated from the signatures in `port.rs` by rattle-anything.
+//! Regenerate with `rattle-anything refresh` after changing them.
 
 use wasm_bindgen::prelude::*;
 

@@ -425,7 +425,7 @@ impl Sinks {
             // CONNECT, which is recorded and refused, instead of reaching the real host. An
             // inherited NO_PROXY would send the hosts it names straight there.
             for var in [
-                "RUST_ANYTHING_HTTP_SINK",
+                "RATTLE_ANYTHING_HTTP_SINK",
                 "HTTP_PROXY",
                 "http_proxy",
                 "HTTPS_PROXY",
@@ -443,7 +443,7 @@ impl Sinks {
             out.push(("SMTP_HOST".into(), "127.0.0.1".into()));
             out.push(("SMTP_PORT".into(), s.port.to_string()));
             out.push((
-                "RUST_ANYTHING_SMTP_SINK".into(),
+                "RATTLE_ANYTHING_SMTP_SINK".into(),
                 format!("smtp://127.0.0.1:{}", s.port),
             ));
         }
@@ -1252,7 +1252,7 @@ fn serve_smtp_mode(stream: TcpStream, events: &Mutex<Vec<String>>, raw: bool) {
     };
     let mut reader = BufReader::new(stream);
     let mut say = |line: &str| out.write_all(format!("{line}\r\n").as_bytes()).is_ok();
-    if !say("220 rust-anything ESMTP") {
+    if !say("220 rattle-anything ESMTP") {
         return;
     }
     let (mut from, mut to) = (String::new(), Vec::<String>::new());
@@ -1267,9 +1267,9 @@ fn serve_smtp_mode(stream: TcpStream, events: &Mutex<Vec<String>>, raw: bool) {
         let arguments = arguments.trim();
         let ok = match verb.as_str() {
             "EHLO" if !arguments.is_empty() => {
-                say("250-rust-anything") && say("250 AUTH PLAIN LOGIN")
+                say("250-rattle-anything") && say("250 AUTH PLAIN LOGIN")
             }
-            "HELO" if !arguments.is_empty() => say("250 rust-anything"),
+            "HELO" if !arguments.is_empty() => say("250 rattle-anything"),
             "EHLO" | "HELO" => say("501 5.5.2 Syntax: EHLO or HELO hostname"),
             "MAIL"
                 if arguments
@@ -2069,7 +2069,7 @@ mod tests {
     #[test]
     fn http_effect_responses_match_method_wildcards_fixtures_and_fallback() {
         let dir =
-            std::env::temp_dir().join(format!("rust-anything-http-resp-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-http-resp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("fixtures")).unwrap();
         std::fs::write(
@@ -2095,7 +2095,7 @@ mod tests {
         .unwrap();
         assert!(config.http);
         assert_eq!(config.http_responses.len(), 4);
-        // Round-trip through JSON (as saved in rust-anything.json for replay).
+        // Round-trip through JSON (as saved in rattle-anything.json for replay).
         let saved: EffectsConfig =
             serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(saved, config);

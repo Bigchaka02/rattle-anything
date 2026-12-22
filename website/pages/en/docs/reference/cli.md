@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Every rust-anything command and option, from rust-anything --help and each subcommand's --help.
+description: Every rattle-anything command and option, from rattle-anything --help and each subcommand's --help.
 ---
 
 # CLI reference

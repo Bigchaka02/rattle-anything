@@ -4,14 +4,14 @@
 
 use std::path::Path;
 
-use rust_anything::bridge;
-use rust_anything::lang::Lang;
+use rattle_anything::bridge;
+use rattle_anything::lang::Lang;
 
 /// Bridges `file` and returns the bridged export names and `name: reason` of those kept.
 fn bridge_one(lang: Lang, file: &str, source: &str) -> (Vec<String>, Vec<String>) {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-effects-{}-{}",
+        "rattle-anything-effects-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
@@ -789,9 +789,11 @@ fn python_keeps_a_string_parameter_a_number_would_not_cover() {
     assert_eq!(exports, ["parse"]);
     let manifest_json = {
         // The parameter stays untyped, so records hold strings as well as numbers.
-        let found =
-            rust_anything::lang::python::exports("p.py", "def parse(s):\n    return int(s) + 1\n")
-                .0;
+        let found = rattle_anything::lang::python::exports(
+            "p.py",
+            "def parse(s):\n    return int(s) + 1\n",
+        )
+        .0;
         found[0].params[0].ts_type.clone()
     };
     assert_eq!(manifest_json, "unknown");
@@ -860,8 +862,8 @@ fn exports_that_read_the_environment_or_shared_state_are_kept() {
 /// clock (#1499). Before the fix the lists searched for `getenv(` and found neither.
 #[test]
 fn a_space_before_the_parenthesis_is_still_a_call() {
-    use rust_anything::lang::effects::reason;
-    use rust_anything::risks::Risk;
+    use rattle_anything::lang::effects::reason;
+    use rattle_anything::risks::Risk;
 
     let home = "<?php\nfunction home(string $sub): string {\n    return getenv ('HOME') . '/' . $sub;\n}\n";
     for (lang, code, why) in [
@@ -890,7 +892,7 @@ fn a_space_before_the_parenthesis_is_still_a_call() {
     }
 
     // `analyze` lists the same call as a risk: this is what its report showed.
-    let facts = rust_anything::lang::scan(Lang::Php, "paths.php", home);
+    let facts = rattle_anything::lang::scan(Lang::Php, "paths.php", home);
     assert!(
         facts
             .risks
@@ -913,20 +915,21 @@ fn a_space_before_the_parenthesis_is_still_a_call() {
         (Lang::Csharp, "void Sort(List<int> xs) { xs.Sort (); }\n"),
         (Lang::Ruby, "def sort!(xs)\n  xs.sort!\nend\n"),
     ] {
-        let sorted = rust_anything::lang::effects::observed(lang, &["xs"], code);
+        let sorted = rattle_anything::lang::effects::observed(lang, &["xs"], code);
         assert_eq!(sorted.mutates, ["xs"], "{lang:?}: {code}");
     }
-    assert!(rust_anything::lang::effects::observed(Lang::Python, &[], "print ('x')\n").prints);
+    assert!(rattle_anything::lang::effects::observed(Lang::Python, &[], "print ('x')\n").prints);
     // `print (x, file=f)` goes where `f` says, not to standard output.
     assert!(
-        !rust_anything::lang::effects::observed(Lang::Python, &[], "print ('x', file=f)\n").prints
+        !rattle_anything::lang::effects::observed(Lang::Python, &[], "print ('x', file=f)\n")
+            .prints
     );
 }
 
 /// A bare name, or a longer one in front of the parenthesis, is not a call.
 #[test]
 fn a_bare_or_longer_name_is_not_a_call() {
-    use rust_anything::lang::effects::reason;
+    use rattle_anything::lang::effects::reason;
 
     for code in [
         "const char *x(void) {\n    return (const char *)getenv;\n}\n",

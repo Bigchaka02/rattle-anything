@@ -2,7 +2,7 @@ mod common;
 
 use std::process::Command;
 
-use rust_anything::{bridge, harness, process};
+use rattle_anything::{bridge, harness, process};
 
 const SOURCE: &str = "package ctr
 
@@ -73,8 +73,8 @@ import (
 \t\"os\"
 \t\"sync\"
 
-\tport \"rust-anything.local/ctr_rs\"
-\tshadow \"rust-anything.local/ctr_rs/shadow\"
+\tport \"rattle-anything.local/ctr_rs\"
+\tshadow \"rattle-anything.local/ctr_rs/shadow\"
 )
 
 func main() {
@@ -82,7 +82,7 @@ func main() {
 \tif shadow.Set(items) != 1 || items[0] != \"before!\" {
 \t\tpanic(\"named slice mutation lost or applied twice\")
 \t}
-\tif os.Getenv(\"RUST_ANYTHING_MODE\") == \"new\" { return }
+\tif os.Getenv(\"RATTLE_ANYTHING_MODE\") == \"new\" { return }
 \treal := os.Stdout
 \ttags := []string{port.Tag(\"a\")[300:], port.Tag(\"b\")[300:], port.Tags(\"c\")[1], port.Tags(\"d\")[1]}
 \tmoved := 0
@@ -105,7 +105,8 @@ func main() {
 
 #[test]
 fn go_ports_run_once_per_call_and_the_shadow_leaves_stdout_alone() {
-    let root = std::env::temp_dir().join(format!("rust-anything-go-shadow-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("rattle-anything-go-shadow-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("ctr")).unwrap();
     std::fs::write(root.join("go.mod"), "module example.com/ctr\n\ngo 1.21\n").unwrap();
@@ -129,9 +130,9 @@ fn go_ports_run_once_per_call_and_the_shadow_leaves_stdout_alone() {
         let _ = std::fs::remove_dir_all(&root);
         return;
     }
-    std::fs::write(out.join("src/port.rs"), PORT).unwrap();
+    rattle_anything::rattle::write_port(out.join("src/port.rs"), PORT).unwrap();
     harness::build(&out).unwrap();
-    rust_anything::shadow::shadow(&out, None).unwrap();
+    rattle_anything::shadow::shadow(&out, None).unwrap();
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();
     let quoted = |p: &std::path::Path| {
@@ -146,8 +147,8 @@ fn go_ports_run_once_per_call_and_the_shadow_leaves_stdout_alone() {
     std::fs::write(
         app.join("go.mod"),
         format!(
-            "module example.com/app\n\ngo 1.21\n\nrequire (\n\texample.com/ctr v0.0.0\n\trust-anything.local/ctr_rs v0.0.0\n)\n\n\
-             replace example.com/ctr => {}\n\nreplace rust-anything.local/ctr_rs => {}\n",
+            "module example.com/app\n\ngo 1.21\n\nrequire (\n\texample.com/ctr v0.0.0\n\trattle-anything.local/ctr_rs v0.0.0\n)\n\n\
+             replace example.com/ctr => {}\n\nreplace rattle-anything.local/ctr_rs => {}\n",
             quoted(&root),
             quoted(&out.join("go"))
         ),
@@ -161,7 +162,7 @@ fn go_ports_run_once_per_call_and_the_shadow_leaves_stdout_alone() {
             .env("GOWORK", "off")
             .env("GOFLAGS", "-mod=mod")
             .env("CGO_ENABLED", "1")
-            .env_remove("RUST_ANYTHING_MODE"),
+            .env_remove("RATTLE_ANYTHING_MODE"),
         process::TESTS,
     )
     .unwrap();
@@ -186,7 +187,7 @@ fn go_ports_run_once_per_call_and_the_shadow_leaves_stdout_alone() {
             .env("GOWORK", "off")
             .env("GOFLAGS", "-mod=mod")
             .env("CGO_ENABLED", "1")
-            .env("RUST_ANYTHING_MODE", "new"),
+            .env("RATTLE_ANYTHING_MODE", "new"),
         process::TESTS,
     )
     .unwrap();

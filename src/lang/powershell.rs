@@ -1866,7 +1866,7 @@ mod tests {
     fn discovery_reads_a_utf16_manifest() {
         static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
-            "rust-anything-powershell-utf16-manifest-{}-{}",
+            "rattle-anything-powershell-utf16-manifest-{}-{}",
             std::process::id(),
             NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));

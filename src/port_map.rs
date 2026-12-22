@@ -72,10 +72,10 @@ pub struct Port {
     pub files: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_diff: Option<(usize, usize)>,
-    /// When that diff ran and on which port version, from `.rust-anything/last-diff.json`.
+    /// When that diff ran and on which port version, from `.rattle-anything/last-diff.json`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_diff_at: Option<Saved>,
-    /// The last `gate`, from `.rust-anything/last-gate.json`.
+    /// The last `gate`, from `.rattle-anything/last-gate.json`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_gate: Option<LastGate>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -634,7 +634,7 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
         writeln!(
             out,
             "`analyze` found no unit to port under `{cli_repo}`, and no unit has a Rust port: \
-             `rust-anything analyze {cli_repo}` says why.\n"
+             `rattle-anything analyze {cli_repo}` says why.\n"
         )?;
     } else {
         write!(
@@ -671,7 +671,7 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
     if map.untrusted() > 0 {
         writeln!(
             out,
-            "**{} {} cannot be trusted** (fingerprint missing, cases edited, removed or dropped): `rust-anything record` it again.\n",
+            "**{} {} cannot be trusted** (fingerprint missing, cases edited, removed or dropped): `rattle-anything record` it again.\n",
             map.untrusted(),
             if map.untrusted() == 1 {
                 "recording"
@@ -689,7 +689,7 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
         writeln!(out, "## Crate folders that could not be read\n")?;
         writeln!(
             out,
-            "A folder under `rust/` whose manifest does not parse: fix its `rust-anything.json` and run `map` again. A unit the file still names is not listed as unported, so it does not read as work to do:\n"
+            "A folder under `rust/` whose manifest does not parse: fix its `rattle-anything.json` and run `map` again. A unit the file still names is not listed as unported, so it does not read as work to do:\n"
         )?;
         for e in &map.crate_errors {
             writeln!(out, "- {e}")?;
@@ -699,7 +699,7 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
 
     writeln!(out, "## Ports\n")?;
     if map.ports.is_empty() {
-        writeln!(out, "None yet: `rust-anything bridge` starts one.\n")?;
+        writeln!(out, "None yet: `rattle-anything bridge` starts one.\n")?;
     } else {
         writeln!(
             out,
@@ -820,7 +820,7 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
     }
     details(out, map, &links)?;
     let cmd = format!(
-        "rust-anything map{} --write",
+        "rattle-anything map{} --write",
         crate::app::cli_root_arg(repo)
     );
     if written {
@@ -986,30 +986,32 @@ pub(crate) fn next_step(p: &Port) -> Option<String> {
     let c = crate::app::cli_path(&p.crate_dir);
     Some(match stage(p) {
         Stage::Untrusted | Stage::NotRecorded => {
-            format!("record it with `rust-anything record {c}`")
+            format!("record it with `rattle-anything record {c}`")
         }
-        Stage::Changed => format!("record it again with `rust-anything record {c}`, then diff it"),
-        Stage::Recorded => format!("diff it with `rust-anything diff {c}`"),
-        Stage::Differs => format!("fix the port until `rust-anything diff {c}` matches"),
-        Stage::Matching => format!("gate it with `rust-anything gate {c}`"),
+        Stage::Changed => {
+            format!("record it again with `rattle-anything record {c}`, then diff it")
+        }
+        Stage::Recorded => format!("diff it with `rattle-anything diff {c}`"),
+        Stage::Differs => format!("fix the port until `rattle-anything diff {c}` matches"),
+        Stage::Matching => format!("gate it with `rattle-anything gate {c}`"),
         Stage::GateFailed => {
             let failed = p.last_gate.as_ref().map(|g| list(&g.failed));
             match failed.filter(|f| f != "-") {
-                Some(f) => format!("fix {f}, then run `rust-anything gate {c}`"),
-                None => format!("fix the port, then run `rust-anything gate {c}`"),
+                Some(f) => format!("fix {f}, then run `rattle-anything gate {c}`"),
+                None => format!("fix the port, then run `rattle-anything gate {c}`"),
             }
         }
         Stage::LoggedFailed => {
-            format!("run `rust-anything gate {c}` here and fix what it names")
+            format!("run `rattle-anything gate {c}` here and fix what it names")
         }
         Stage::LoggedPassed => {
-            format!("check it on this machine with `rust-anything gate {c}`")
+            format!("check it on this machine with `rattle-anything gate {c}`")
         }
         Stage::GatePassed if p.can_enable && !p.enabled => {
-            format!("switch it on with `rust-anything enable {c}`")
+            format!("switch it on with `rattle-anything enable {c}`")
         }
         Stage::GatePassed if p.last_bench.is_none() => {
-            format!("measure the speedup with `rust-anything report {c}`")
+            format!("measure the speedup with `rattle-anything report {c}`")
         }
         Stage::GatePassed => return None,
     })
@@ -1088,14 +1090,14 @@ fn gate_cell(p: &Port) -> String {
 fn original_cell(p: &Port) -> String {
     if !p.recording_problems.is_empty() {
         format!(
-            "**cannot be trusted**: `rust-anything record {}`",
+            "**cannot be trusted**: `rattle-anything record {}`",
             crate::app::cli_path(&p.crate_dir)
         )
     } else if !p.recorded {
         "not recorded".into()
     } else if p.changed_upstream.is_some() {
         format!(
-            "**changed**: `rust-anything record {}`",
+            "**changed**: `rattle-anything record {}`",
             crate::app::cli_path(&p.crate_dir)
         )
     } else {
@@ -1241,7 +1243,7 @@ fn next_line(out: &mut String, map: &PortMap, repo: &Path) -> std::fmt::Result {
         } else {
             writeln!(
                 out,
-                "**Next:** port `{}`, the unit `analyze` suggests first: `rust-anything bridge {} {}`.\n",
+                "**Next:** port `{}`, the unit `analyze` suggests first: `rattle-anything bridge {} {}`.\n",
                 u.unit,
                 crate::app::cli_path(repo),
                 crate::app::cli_arg(&u.unit)
@@ -1353,7 +1355,7 @@ fn details(out: &mut String, map: &PortMap, links: &Links) -> std::fmt::Result {
         );
         writeln!(out, "- **Last gate:** {last_gate}")?;
         let speed = p.last_bench.as_ref().map_or_else(
-            || "not measured (`rust-anything report` measures it)".to_string(),
+            || "not measured (`rattle-anything report` measures it)".to_string(),
             |b| {
                 format!(
                     "{} (`report`, {}{})",
@@ -1547,7 +1549,7 @@ mod tests {
             }),
         );
         std::fs::write(
-            dir.join(".rust-anything/diff-history.jsonl"),
+            dir.join(".rattle-anything/diff-history.jsonl"),
             "{\"passed\":1,\"total\":1}\n",
         )
         .unwrap();
@@ -1601,9 +1603,9 @@ mod tests {
         )
         .unwrap();
         let before = port(&dir, &dir, &m, &[], || None).recording_problems;
-        std::fs::create_dir_all(dir.join(".rust-anything")).unwrap();
+        std::fs::create_dir_all(dir.join(".rattle-anything")).unwrap();
         std::fs::write(
-            dir.join(".rust-anything/tests.json"),
+            dir.join(".rattle-anything/tests.json"),
             "{\"tests\":0,\"asserts\":0,\"ignored\":0,\"should_panic\":0,\"dropped_accepted\":2}\n",
         )
         .unwrap();
@@ -1623,7 +1625,7 @@ mod tests {
         assert!(
             text.contains(
                 "`analyze` found no unit to port under `.`, and no unit has a Rust port: \
-                 `rust-anything analyze .` says why."
+                 `rattle-anything analyze .` says why."
             ),
             "{text}"
         );
@@ -1697,7 +1699,7 @@ mod tests {
         assert!(map.no_source.is_none(), "{:?}", map.no_source);
         assert!(!text.contains("nothing to map"), "{text}");
         assert!(
-            text.contains("`rust-anything analyze app` says why"),
+            text.contains("`rattle-anything analyze app` says why"),
             "{text}"
         );
         assert!(!text.contains("0 of 0"), "{text}");
@@ -1714,7 +1716,7 @@ mod tests {
             ..no_source_map()
         };
         let broken = PortMap {
-            crate_errors: vec!["rust/x: rust-anything.json does not parse".into()],
+            crate_errors: vec!["rust/x: rattle-anything.json does not parse".into()],
             ..no_source_map()
         };
         let covered = PortMap {
@@ -1781,7 +1783,7 @@ mod tests {
         let map = empty_map();
         let stdout_footer = markdown_with(&map, Path::new("tests/fixtures/mini"), false);
         assert!(
-            stdout_footer.contains("`rust-anything map tests/fixtures/mini --write`"),
+            stdout_footer.contains("`rattle-anything map tests/fixtures/mini --write`"),
             "{stdout_footer}"
         );
         assert!(
@@ -1798,7 +1800,7 @@ mod tests {
         };
         assert!(
             written_footer.contains(&format!(
-                "Regenerate with `rust-anything map {quoted} --write`. Commit this file:"
+                "Regenerate with `rattle-anything map {quoted} --write`. Commit this file:"
             )),
             "{written_footer}"
         );
@@ -1901,7 +1903,7 @@ mod tests {
         assert!(text.contains("| Switched on | 1 of 3 ports |"), "{text}");
         assert!(
             text.contains(
-                "**Next:** `src/b.ts` (differs): fix the port until `rust-anything diff rust/b-rs` matches. \
+                "**Next:** `src/b.ts` (differs): fix the port until `rattle-anything diff rust/b-rs` matches. \
                  1 more port has a next step in the table below."
             ),
             "{text}"
@@ -1953,9 +1955,9 @@ mod tests {
             "{text}"
         );
         for row in [
-            "| `src/a.ts` | `rust/a-rs` | not recorded | 0 | not run | not run | record it with `rust-anything record rust/a-rs` |",
-            "| `src/b.ts` | `rust/b-rs` | differs | 40 | 31/40 | not run | fix the port until `rust-anything diff rust/b-rs` matches |",
-            "| `src/c.ts` | `rust/c-rs` | gate failed | 40 | 40/40 | failed | fix `clippy`, `size`, then run `rust-anything gate rust/c-rs` |",
+            "| `src/a.ts` | `rust/a-rs` | not recorded | 0 | not run | not run | record it with `rattle-anything record rust/a-rs` |",
+            "| `src/b.ts` | `rust/b-rs` | differs | 40 | 31/40 | not run | fix the port until `rattle-anything diff rust/b-rs` matches |",
+            "| `src/c.ts` | `rust/c-rs` | gate failed | 40 | 40/40 | failed | fix `clippy`, `size`, then run `rattle-anything gate rust/c-rs` |",
             "| `src/d.ts` | `rust/d-rs` | gate passed, switched on | 40 | 40/40 | passed | none |",
         ] {
             assert!(text.contains(row), "{row}\n{text}");
@@ -1971,7 +1973,7 @@ mod tests {
             "- **Switched on:** yes\n",
             "- **Last gate:** failed (`clippy`, `size`), 40/40 cases match, 2026-12-06\n",
             "- **Recording:** no cases yet\n",
-            "- **Speed:** not measured (`rust-anything report` measures it)\n",
+            "- **Speed:** not measured (`rattle-anything report` measures it)\n",
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
@@ -1990,7 +1992,7 @@ mod tests {
         let text = markdown(&map);
         assert!(
             text.contains(
-                "| `src/a.ts` | `rust/a-rs` | recorded | 40 | 40/40 (previous port) | passed (previous port) | diff it with `rust-anything diff rust/a-rs` |"
+                "| `src/a.ts` | `rust/a-rs` | recorded | 40 | 40/40 (previous port) | passed (previous port) | diff it with `rattle-anything diff rust/a-rs` |"
             ),
             "{text}"
         );
@@ -2083,12 +2085,12 @@ mod tests {
         let text = markdown(&map);
         assert!(
             text.contains(
-                "**Next:** `src/b.ts` (original changed): record it again with `rust-anything record rust/b-rs`, then diff it."
+                "**Next:** `src/b.ts` (original changed): record it again with `rattle-anything record rust/b-rs`, then diff it."
             ),
             "{text}"
         );
         assert!(
-            text.contains("- **Original:** **changed**: `rust-anything record rust/b-rs`\n"),
+            text.contains("- **Original:** **changed**: `rattle-anything record rust/b-rs`\n"),
             "{text}"
         );
         map.ports[0].recording_problems = vec!["cases edited".into()];
@@ -2122,7 +2124,7 @@ mod tests {
         let text = markdown_with(&map, Path::new("app"), false);
         assert!(
             text.contains(
-                "**Next:** port `src/b.ts`, the unit `analyze` suggests first: `rust-anything bridge app src/b.ts`."
+                "**Next:** port `src/b.ts`, the unit `analyze` suggests first: `rattle-anything bridge app src/b.ts`."
             ),
             "{text}"
         );

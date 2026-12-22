@@ -1,5 +1,5 @@
 //! `gate` on a port translated by hand and checked with `app replay` (#2804): no
-//! rust-anything.json, the recorded cases in rust/app-cases and the port's crate at rust/. Gate
+//! rattle-anything.json, the recorded cases in rust/app-cases and the port's crate at rust/. Gate
 //! runs the Rust checks and replays every recorded case against the port's build.
 #![cfg(unix)]
 
@@ -7,8 +7,8 @@ mod common;
 
 use std::path::Path;
 
-use rust_anything::app;
-use rust_anything::gate::{self, Check, GateOptions, GateOutcome};
+use rattle_anything::app;
+use rattle_anything::gate::{self, Check, GateOptions, GateOutcome};
 
 const BUILD: &str = "/bin/sh app.sh";
 
@@ -193,7 +193,7 @@ fn the_build_of_a_full_passing_app_replay_is_saved_for_gate() {
 fn obligations_the_repository_keeps_are_checked() {
     let repo = port("obligations");
     std::fs::write(
-        repo.join(rust_anything::obligations::standing::DECISIONS_FILE),
+        repo.join(rattle_anything::obligations::standing::DECISIONS_FILE),
         "this = = is not toml\n",
     )
     .unwrap();
@@ -221,7 +221,7 @@ fn a_folder_without_a_crate_keeps_its_refusal() {
     let empty = common::Scratch::unique("app-gate-empty");
     let err = format!("{:#}", gate::gate(&empty, &[]).unwrap_err());
     assert!(
-        err.contains("run `rust-anything bridge` first"),
+        err.contains("run `rattle-anything bridge` first"),
         "the refusal of a folder with neither changed: {err}"
     );
 

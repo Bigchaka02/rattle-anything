@@ -8,7 +8,7 @@ description: Measure one real run and find out whether a Rust port can pay off, 
 Before you port anything, run the program once the way it really runs and ask:
 
 ```sh
-rust-anything worth-it . -- python3 bench.py
+rattle-anything worth-it . -- python3 bench.py
 ```
 
 `worth-it` profiles that run, the same way [`profile`](/docs/concepts/analyze) does, and answers with one of four verdicts:
@@ -20,7 +20,7 @@ rust-anything worth-it . -- python3 bench.py
 | **Only a larger port could pay off** | No single function reaches the target, but several moving together could. |
 | **Not enough evidence** | The run was too short to say where the time goes. Run a longer, realistic workload. |
 
-`worth-it` needs Rust Anything 6.3.0 or newer.
+`worth-it` needs Rattle Anything 6.3.0 or newer.
 
 The target is how much faster the whole run has to get to be worth the work. It defaults to 1.3x. Set your own with `--target 1.5`. Add `--json` for a machine-readable answer.
 
@@ -48,7 +48,7 @@ Recommended means worth trying one port. It is not a promise: the ceiling is the
 [`projects`](/docs/reference/cli) lists what is in a folder, so you can decide where to measure:
 
 ```sh
-rust-anything projects ~/work
+rattle-anything projects ~/work
 ```
 
 It only reads. It runs no project code, writes nothing and sends nothing. It shows each project's language, how many units look portable and commands it found in the project's files. The scan says nothing about speed, so a project without a run is `not-measured`.
@@ -57,13 +57,13 @@ It only reads. It runs no project code, writes nothing and sends nothing. It sho
 2. **Measure it and keep the answer.**
 
    ```sh
-   rust-anything worth-it ~/work/shop --json -- python3 bench.py > shop.json
+   rattle-anything worth-it ~/work/shop --json -- python3 bench.py > shop.json
    ```
 
 3. **List again with the answers you have.** Repeat `--results` for each file.
 
    ```sh
-   rust-anything projects ~/work --results shop.json
+   rattle-anything projects ~/work --results shop.json
    ```
 
 An answer counts while the project's source files are the ones that were measured. After a change it is shown as out of date. The list is ordered by class, then by ceiling. A ceiling does not know how often a program runs, so a small gain in a program that runs all day can matter more than a large one in a script that runs once a month.
@@ -78,7 +78,7 @@ When a port could pay off, `worth-it` adds a rough agent cost per function: 0.3M
 
 If the free verdict says to keep the original, stop there. If it says “worth a closer look”, [compare a free result with a Pro assessment](/pro#sample-answer) before choosing a function to benchmark.
 
-[Rust Anything Pro](/pro#worth-it) tells you what you would get and what it would cost:
+[Rattle Anything Pro](/pro#worth-it) tells you what you would get and what it would cost:
 
 - **A realistic speedup range** for each plan, from the speedups recorded ports in your language actually reached, never above the ceiling.
 - **Token cost and pass rate** for each plan, by language and file size.

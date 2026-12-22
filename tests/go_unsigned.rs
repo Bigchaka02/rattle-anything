@@ -1,6 +1,6 @@
 mod common;
 
-use rust_anything::{bridge, harness};
+use rattle_anything::{bridge, harness};
 
 const SOURCE: &str = "package u
 
@@ -43,8 +43,10 @@ const HASH_OF_ONE: &str = "11400714819323198485";
 
 #[test]
 fn unsigned_64_bit_go_integers_keep_their_range_in_the_port() {
-    let root =
-        std::env::temp_dir().join(format!("rust-anything-go-unsigned-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "rattle-anything-go-unsigned-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("u")).unwrap();
     std::fs::write(root.join("go.mod"), "module example.com/u\n\ngo 1.21\n").unwrap();
@@ -78,7 +80,7 @@ fn unsigned_64_bit_go_integers_keep_their_range_in_the_port() {
         let _ = std::fs::remove_dir_all(&root);
         return;
     }
-    std::fs::write(out.join("src/port.rs"), PORT).unwrap();
+    rattle_anything::rattle::write_port(out.join("src/port.rs"), PORT).unwrap();
     let recorded = harness::record(&harness::RecordOptions {
         crate_dir: &out,
         count: 10,

@@ -426,7 +426,7 @@ mod tests {
         port: &str,
     ) -> Vec<Finding> {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-stdlib-copies-{}-{}",
+            "rattle-anything-stdlib-copies-{}-{}",
             std::process::id(),
             std::thread::current()
                 .name()
@@ -436,7 +436,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join(original_file), original).unwrap();
-        std::fs::write(dir.join("src/port.rs"), port).unwrap();
+        crate::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
         let found = find(
             &dir,
             &[dir.join("src/port.rs")],
@@ -971,8 +971,10 @@ mod tests {
 
     #[test]
     fn findings_are_notes_unless_the_crate_blocks_them() {
-        let root =
-            std::env::temp_dir().join(format!("rust-anything-stdlib-gate-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "rattle-anything-stdlib-gate-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(
@@ -995,7 +997,7 @@ mod tests {
             allocator: Default::default(),
         })
         .unwrap();
-        std::fs::write(
+        crate::rattle::write_port(
             crate_dir.join("src/port.rs"),
             "pub fn ext(name: String) -> Result<String, String> {\n    \
              Ok(name.rfind('.').map(|i| name[i..].to_string()).unwrap_or_default())\n}\n",
@@ -1009,7 +1011,7 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(
             notes[0].starts_with(
-                "src/port.rs:2: hand-written file extension split (`rfind('.'`) where the \
+                "src/port.rs:3: hand-written file extension split (`rfind('.'`) where the \
                  original calls `os.path.splitext` (names.py:5)"
             ),
             "{}",

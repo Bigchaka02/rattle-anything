@@ -1,0 +1,6 @@
+{
+  "schema": "rattle-anything/front-door@1",
+  "name": "eslint",
+  "commands": [],
+  "units": []
+}

@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::fuzz::{self, HeldOutOptions, HeldOutOutcome};
-use rust_anything::harness::{self, RecordOptions};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::fuzz::{self, HeldOutOptions, HeldOutOutcome};
+use rattle_anything::harness::{self, RecordOptions};
 use serde_json::{Value, json};
 
 const FOLD_1: &str = "export const fold = (text) => text.replaceAll(' ', '-')\n";
@@ -66,7 +66,7 @@ impl Unit {
     }
 
     fn recording(&self) -> Vec<(PathBuf, Vec<u8>)> {
-        ["cases.jsonl", "recorded-from.json", "rust-anything.json"]
+        ["cases.jsonl", "recorded-from.json", "rattle-anything.json"]
             .iter()
             .map(|name| self.dir.join(name))
             .filter(|path| path.exists())
@@ -158,7 +158,7 @@ fn record(repo: &Path, dir: &Path, inputs: &[Value], count: usize) {
 }
 
 fn port(unit: &Unit, text: &str) {
-    std::fs::write(unit.dir.join("src/port.rs"), text).unwrap();
+    rattle_anything::rattle::write_port(unit.dir.join("src/port.rs"), text).unwrap();
     bridge::refresh(&unit.dir).unwrap();
     harness::build(&unit.dir).unwrap();
 }
@@ -207,7 +207,7 @@ fn one_rare_answer_a_package_update_changed_is_found_on_every_run() {
         "{said}"
     );
     assert!(
-        said.contains("rust-anything drift") && !said.contains("make the port compute"),
+        said.contains("rattle-anything drift") && !said.contains("make the port compute"),
         "{said}"
     );
     assert!(!said.contains("a⅞b"), "the verdict holds no input: {said}");
@@ -253,7 +253,7 @@ fn each_changed_case_says_which_answer_the_port_gives() {
     assert!(
         drift["port_not_checked"]
             .as_str()
-            .is_some_and(|why| why.contains("rust-anything build")),
+            .is_some_and(|why| why.contains("rattle-anything build")),
         "{drift}"
     );
     assert!(drift["cases"][0].get("port").is_none(), "{drift}");
@@ -275,9 +275,9 @@ fn each_changed_case_says_which_answer_the_port_gives() {
         "{drift}"
     );
 
-    assert!(!unit.run(&["drift"], 1).contains("an older rust-anything"));
+    assert!(!unit.run(&["drift"], 1).contains("an older rattle-anything"));
     let facts = unit.dir.join("recorded-from.json");
-    let manifest = unit.dir.join("rust-anything.json");
+    let manifest = unit.dir.join("rattle-anything.json");
     let kept = [&facts, &manifest].map(|file| std::fs::read(file).unwrap());
     std::fs::remove_file(&facts).unwrap();
     let mut marked: Value = serde_json::from_slice(&kept[1]).unwrap();
@@ -285,7 +285,7 @@ fn each_changed_case_says_which_answer_the_port_gives() {
     std::fs::write(&manifest, marked.to_string()).unwrap();
     let said = unit.run(&["drift"], 1);
     assert!(
-        said.contains("an older rust-anything made this recording"),
+        said.contains("an older rattle-anything made this recording"),
         "{said}"
     );
     for (file, kept) in [&facts, &manifest].into_iter().zip(kept) {
@@ -459,7 +459,7 @@ fn a_python_package_update_is_found_and_the_original_is_named() {
     std::fs::write(&inputs, format!("{}\n", slug("a⅞b"))).unwrap();
     let inputs = inputs.to_string_lossy().into_owned();
     unit.run(&["record", "--count", "150", "--inputs", &inputs], 0);
-    std::fs::write(unit.dir.join("src/port.rs"), FAITHFUL).unwrap();
+    rattle_anything::rattle::write_port(unit.dir.join("src/port.rs"), FAITHFUL).unwrap();
     unit.run(&["refresh"], 0);
     unit.run(&["build"], 0);
     unit.run(&["gate"], 0);
@@ -498,7 +498,7 @@ fn drift_without_a_recording_says_what_to_run() {
     let said = String::from_utf8_lossy(&out.stderr).into_owned();
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     assert!(
-        said.contains("no recorded cases") && said.contains("rust-anything record"),
+        said.contains("no recorded cases") && said.contains("rattle-anything record"),
         "{said}"
     );
 }
@@ -511,5 +511,5 @@ fn both_drift_commands_name_the_other() {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     assert!(help(&["drift"]).contains("`app drift`"));
-    assert!(help(&["app", "drift"]).contains("`rust-anything drift"));
+    assert!(help(&["app", "drift"]).contains("`rattle-anything drift"));
 }

@@ -2,7 +2,7 @@
 //! (`lib.rs`, `index.cjs`) from the port's Rust signatures.
 //!
 //! The binding layer follows `port.rs`, not the TS: change a port's types, run
-//! `rust-anything refresh`, and the bindings and loader follow. Values cross three ways:
+//! `rattle-anything refresh`, and the bindings and loader follow. Values cross three ways:
 //!
 //! - native: strings, numbers, booleans and lists or options of those, with no extra cost;
 //! - JSON text: anything structured, as one string each way (`JSON.parse` is fast in V8), with
@@ -131,10 +131,10 @@ pub fn wire(ty: &str) -> Wire {
 /// `port.rs` with one stub per export, typed from the TS signature.
 pub fn port_rs(m: &Manifest) -> String {
     let mut out = format!(
-        "//! The Rust port of `{}`.\n//!\n\
+        "//! The port of `{}`, in Rattle's Rust dialect.\n//!\n\
          //! Replace each `unimplemented!` with the port of the source function. Return `Err` where\n\
          //! the source throws or raises: the caller gets an error there too. After changing a\n\
-         //! signature, run `rust-anything refresh` to regenerate the bindings. `rust-anything diff` checks\n\
+         //! signature, run `rattle-anything refresh` to regenerate the bindings. `rattle-anything diff` checks\n\
          //! behavior against what the source recorded.\n\n\
          #![forbid(unsafe_code)]\n",
         m.unit
@@ -689,7 +689,7 @@ fn class_rust_name(m: &Manifest, js: &str) -> String {
 
 /// The `fn`s `lib.rs` defines next to the bindings: the panic and run helpers `codegen.rs` writes
 /// (`run`, `run_async`, `panic_message`) and the binary wire `codegen_tswire` appends
-/// (`rust_anything_wire_init`/`_flush` for napi, `rust_anything_wire_memory`/`_in`/`_out` for
+/// (`rattle_anything_wire_init`/`_flush` for napi, `rattle_anything_wire_memory`/`_in`/`_out` for
 /// wasm, and `wire_io` for both). Read out of the very text that goes into `lib.rs`, so a helper
 /// added there is reserved without a second list to keep in sync.
 fn runtime_fn_names(runtime: &str) -> Vec<&str> {
@@ -759,8 +759,8 @@ pub struct Modules {
 
 pub fn lib_rs(m: &Manifest, api: &PortApi, modules: &Modules) -> String {
     let mut out = format!(
-        "//! JS bindings for `{}`: generated from the signatures in `port.rs` by rust-anything.\n\
-         //! Regenerate with `rust-anything refresh` after changing them.\n\n",
+        "//! JS bindings for `{}`: generated from the signatures in `port.rs` by rattle-anything.\n\
+         //! Regenerate with `rattle-anything refresh` after changing them.\n\n",
         m.unit
     );
     out.push_str(match m.kind {
@@ -1457,11 +1457,11 @@ fn needs_wrap(f: &PortFn) -> bool {
 pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
     let load = match m.kind {
         Kind::Napi => format!(
-            "// Loads the native module built by `rust-anything build`.\nconst native = require('./{}.node')\n",
+            "// Loads the native module built by `rattle-anything build`.\nconst native = require('./{}.node')\n",
             m.lib_name()
         ),
         Kind::Wasm | Kind::Pyo3 | Kind::CAbi | Kind::Ffi => format!(
-            "// Loads the wasm-bindgen (nodejs target) output built by `rust-anything build`.\nconst native = require('./pkg/{}.js')\n",
+            "// Loads the wasm-bindgen (nodejs target) output built by `rattle-anything build`.\nconst native = require('./pkg/{}.js')\n",
             m.lib_name()
         ),
     };
@@ -1594,7 +1594,7 @@ pub fn compile_once(m: &Manifest, api: &PortApi) -> Vec<CompileOnce> {
                 function: f.clone(),
                 at,
                 compile: compile.clone(),
-                class: format!("RustAnythingCompiled{class}"),
+                class: format!("RattleAnythingCompiled{class}"),
             })
         });
         out.extend(found);
@@ -1636,7 +1636,7 @@ pub fn compile_once_rs(api: &PortApi, once: &[CompileOnce]) -> String {
         }
         if !compiles.contains(&o.compile.rust_name.as_str()) {
             compiles.push(&o.compile.rust_name);
-            let name = format!("rust_anything_{}", o.compile.rust_name);
+            let name = format!("rattle_anything_{}", o.compile.rust_name);
             let allow = if needs_snake_allow(&name) {
                 "#[allow(non_snake_case)]\n"
             } else {
@@ -1685,7 +1685,7 @@ pub fn compile_once_rs(api: &PortApi, once: &[CompileOnce]) -> String {
             })
             .collect();
         let name = format!(
-            "rust_anything_compiled_{}",
+            "rattle_anything_compiled_{}",
             o.function.rust_name.trim_start_matches("r#")
         );
         let allow = if needs_snake_allow(&name) {
@@ -2526,9 +2526,9 @@ pub fn cargo_toml(m: &Manifest, api: &PortApi) -> String {
         ""
     };
     format!(
-        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"{MIN_RUST}\"\npublish = false\ndescription = \"Rust port of `{}`, generated by rust-anything\"\n\n\
+        "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"{MIN_RUST}\"\npublish = false\ndescription = \"Rust port of `{}`, generated by rattle-anything\"\n\n\
          [lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\n{deps}{build}\n\
-         [profile.release]\nlto = true\n\n[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\n\n[lints.rust]\nunused_lifetimes = \"warn\"\ntrivial_numeric_casts = \"warn\"\n",
+         [profile.release]\nlto = true\n\n[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(rattle)\"] }}\nunused_lifetimes = \"warn\"\ntrivial_numeric_casts = \"warn\"\n",
         m.crate_name, m.unit
     )
 }
@@ -2855,7 +2855,7 @@ mod tests {
         for name in [
             "n__inner",
             "counter__add__inner",
-            "rust_anything_compiled__run",
+            "rattle_anything_compiled__run",
         ] {
             assert!(needs_snake_allow(name), "{name}");
         }
@@ -2875,13 +2875,19 @@ mod tests {
         );
         let lib = compile_once_rs(&api, &compile_once(&m, &api));
 
-        for helper in ["rust_anything_compile__spec", "rust_anything_compiled__run"] {
+        for helper in [
+            "rattle_anything_compile__spec",
+            "rattle_anything_compiled__run",
+        ] {
             assert!(
                 lib.contains(&format!(")]\n#[allow(non_snake_case)]\npub fn {helper}(")),
                 "{helper}: {lib}"
             );
         }
-        for helper in ["rust_anything_compile_spec", "rust_anything_compiled_run"] {
+        for helper in [
+            "rattle_anything_compile_spec",
+            "rattle_anything_compiled_run",
+        ] {
             assert!(
                 lib.contains(&format!(")]\npub fn {helper}(")),
                 "{helper}: {lib}"
@@ -2936,8 +2942,8 @@ mod tests {
                     "run",
                     "panic_message",
                     "wire_io",
-                    "rust_anything_wire_init",
-                    "rust_anything_wire_flush",
+                    "rattle_anything_wire_init",
+                    "rattle_anything_wire_flush",
                 ],
                 "number",
             ),
@@ -2946,9 +2952,9 @@ mod tests {
                 Kind::Wasm,
                 &[
                     "wire_io",
-                    "rust_anything_wire_memory",
-                    "rust_anything_wire_in",
-                    "rust_anything_wire_out",
+                    "rattle_anything_wire_memory",
+                    "rattle_anything_wire_in",
+                    "rattle_anything_wire_out",
                 ],
                 "Record<string, number>",
             ),

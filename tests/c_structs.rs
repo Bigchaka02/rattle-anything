@@ -8,8 +8,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge;
-use rust_anything::harness::{self, DiffOptions, RecordOptions};
+use rattle_anything::bridge;
+use rattle_anything::harness::{self, DiffOptions, RecordOptions};
 
 const RATIONAL_H: &str = "#include <stdint.h>\ntypedef int32_t Int;\n\
 typedef struct Rational { Int num, den; } Rational;\n\
@@ -180,7 +180,8 @@ const INPUTS: &str = r#"{"fn": "mul_q", "args": [{"num": 1, "den": 2}, {"num": 2
 "#;
 
 fn project() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rust-anything-c-structs-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-c-structs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/rational.h"), RATIONAL_H).unwrap();
@@ -197,7 +198,7 @@ fn bridged(repo: &Path) -> PathBuf {
         name: None,
         force: true,
         keep: Vec::new(),
-        lang: Some(rust_anything::lang::Lang::C),
+        lang: Some(rattle_anything::lang::Lang::C),
         batch: Vec::new(),
         as_json: Vec::new(),
         allocator: Default::default(),
@@ -279,7 +280,7 @@ fn structs_by_value_and_pointers_into_strings_cross_the_c_bridge() {
     let slot_test = r#"
 #[test]
 fn writable_slot_beyond_nul() {
-    use __rust_anything_c_abi::{offset_in, set_offset};
+    use __rattle_anything_c_abi::{offset_in, set_offset};
     let backing = [0u8; 16];
     let mut out = std::ptr::null();
     assert_eq!(pick(backing.as_ptr().cast(), &mut out, 23, 7), 16);
@@ -302,7 +303,8 @@ fn writable_slot_beyond_nul() {
 "#;
     std::fs::write(dir.join("src/lib.rs"), format!("{lib}\n{slot_test}")).unwrap();
     let head = port.split("\n/// Port of").next().unwrap();
-    std::fs::write(dir.join("src/port.rs"), format!("{head}\n{PORT}")).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), format!("{head}\n{PORT}"))
+        .unwrap();
     let fmt = Command::new("cargo")
         .args(["fmt", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
@@ -408,13 +410,14 @@ fn writable_slot_beyond_nul() {
         "every function benchmarked"
     );
 
-    let gate = rust_anything::gate::gate(&dir, &[]).unwrap();
+    let gate = rattle_anything::gate::gate(&dir, &[]).unwrap();
     assert!(gate.passed, "{:?}", gate.checks);
 
     let wrong = PORT
         .replace("r.den = (den / g) as i32;", "r.den = den as i32;")
         .replace("*ptr = Some(pfx.len());", "*ptr = Some(pfx.len() + 1);");
-    std::fs::write(dir.join("src/port.rs"), format!("{head}\n{wrong}")).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), format!("{head}\n{wrong}"))
+        .unwrap();
     build(&dir);
     let outcome = diff(&dir);
     let failed: std::collections::BTreeSet<String> = outcome
@@ -446,9 +449,9 @@ fn a_packed_struct_stays_in_c() {
         "#include \"p.h\"\nint tag_of(Packed p) { return p.tag; }\n",
     )
     .unwrap();
-    rust_anything::lang::c::use_typedefs(&dir);
+    rattle_anything::lang::c::use_typedefs(&dir);
     let source = std::fs::read_to_string(dir.join("p.c")).unwrap();
-    let fns = rust_anything::lang::c::exports("p.c", &source);
+    let fns = rattle_anything::lang::c::exports("p.c", &source);
     let why = fns
         .iter()
         .find(|f| f.name == "tag_of")
@@ -482,9 +485,9 @@ fn a_struct_name_defined_twice_with_different_fields_is_refused() {
         "#include \"a/one.h\"\nint take(Item i) { return i.x; }\n",
     )
     .unwrap();
-    rust_anything::lang::c::use_typedefs(&dir);
+    rattle_anything::lang::c::use_typedefs(&dir);
     let source = std::fs::read_to_string(dir.join("unit.c")).unwrap();
-    let fns = rust_anything::lang::c::exports("unit.c", &source);
+    let fns = rattle_anything::lang::c::exports("unit.c", &source);
     let why = fns
         .iter()
         .find(|f| f.name == "take")

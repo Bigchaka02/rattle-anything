@@ -183,7 +183,7 @@ fn copy_tree_inner(from: &Path, to: &Path, is_root: bool) -> Result<()> {
                 "{} is a symlink to {target}: `lift` copies what it lifts into a stage and copies \
                  it back, and a link is not copied, so the stage would have no file here and the \
                  copy back would write over {target} instead; replace it with a regular file, then \
-                 run `rust-anything app lift` again",
+                 run `rattle-anything app lift` again",
                 entry.path().display()
             );
         }
@@ -399,7 +399,7 @@ pub fn strip_unit(dir: &Path) -> Result<Vec<PathBuf>> {
 
 fn lifted_units_rs(state: &State) -> String {
     let mut out = String::from(
-        "//! Written by `rust-anything app lift`: every command is answered in Rust.\n\n\
+        "//! Written by `rattle-anything app lift`: every command is answered in Rust.\n\n\
          use std::process::ExitCode;\n\n\
          use clap::ArgMatches;\n\n",
     );
@@ -691,7 +691,7 @@ fn cases_test_body(
     fresh: bool,
 ) -> String {
     let ignore = if reset.is_some() {
-        "#[ignore = \"the recording runs a --db-reset command before each case, which trycmd cannot: run `rust-anything app replay <repo> --build <the binary>`\"]\n"
+        "#[ignore = \"the recording runs a --db-reset command before each case, which trycmd cannot: run `rattle-anything app replay <repo> --build <the binary>`\"]\n"
     } else {
         ""
     };
@@ -793,7 +793,7 @@ fn same_code(a: &str, b: &str) -> bool {
     squash(a) == squash(b)
 }
 
-const MODE_GUARD: &str = "    if std::env::var_os(\"RUST_ANYTHING_MODE\").is_none_or(|mode| mode != \"old\")\n        && let Ok(matches) = cli::command().try_get_matches_from(&argv)\n    {\n";
+const MODE_GUARD: &str = "    if std::env::var_os(\"RATTLE_ANYTHING_MODE\").is_none_or(|mode| mode != \"old\")\n        && let Ok(matches) = cli::command().try_get_matches_from(&argv)\n    {\n";
 const BEFORE_MODE_GUARD: &str =
     "    if let Ok(matches) = cli::command().try_get_matches_from(&argv) {\n";
 
@@ -843,7 +843,7 @@ fn lift_library(stage_app: &Path, state: &mut State) -> Result<()> {
     let cargo = stage_app.join("Cargo.toml");
     let mut doc: DocumentMut = std::fs::read_to_string(&cargo)?.parse()?;
     doc["package"]["description"] = value(format!(
-        "`{}` in Rust, lifted by rust-anything from its units' ports",
+        "`{}` in Rust, lifted by rattle-anything from its units' ports",
         state.name
     ));
     ship_settings(&mut doc);
@@ -875,7 +875,7 @@ fn lift_app(
             return Err(e).with_context(|| {
                 format!(
                     "reading {}: `lift` keeps the `mod` lines it declares, so nothing was written; \
-                     make it a readable UTF-8 file, then run `rust-anything app lift` again",
+                     make it a readable UTF-8 file, then run `rattle-anything app lift` again",
                     units.display()
                 )
             });
@@ -932,7 +932,7 @@ fn lift_app(
         && description.starts_with("Front door for")
     {
         doc["package"]["description"] = value(format!(
-            "`{}` in Rust, lifted by rust-anything from its front door",
+            "`{}` in Rust, lifted by rattle-anything from its front door",
             state.name
         ));
     }
@@ -1423,7 +1423,7 @@ impl<'a> EscapeScan<'a> {
                         ));
                     }
                     if (!repo_path.is_empty() && line.contains(&repo_path))
-                        || line.contains("RUST_ANYTHING_REPO")
+                        || line.contains("RATTLE_ANYTHING_REPO")
                         || (line.contains("CARGO_MANIFEST_DIR") && line.contains(".."))
                     {
                         failures.push(format!(
@@ -1480,7 +1480,7 @@ struct HiddenOriginal {
     moved: Vec<(PathBuf, PathBuf)>,
 }
 
-const HIDDEN_SUFFIX: &str = ".rust-anything-hidden";
+const HIDDEN_SUFFIX: &str = ".rattle-anything-hidden";
 
 /// Fails when a top-level file or folder of the repository is still moved away by a lift that was
 /// stopped, or by one that is replaying now.
@@ -1616,7 +1616,7 @@ fn replay_in_ci_detail(info: &ReplayInCi<'_>) -> String {
     let library = info.kind == AppKind::Library;
     if !info.gaps.is_empty() && info.kind == AppKind::Cli && !library {
         format!(
-            "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which does not check {}{}: run `rust-anything app replay <repo> --build <the binary>` in CI for those",
+            "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which does not check {}{}: run `rattle-anything app replay <repo> --build <the binary>` in CI for those",
             info.gaps.join(", "),
             if info.across_count == 0 {
                 String::new()
@@ -1636,15 +1636,15 @@ fn replay_in_ci_detail(info: &ReplayInCi<'_>) -> String {
     } else if library {
         "the recorded cases ran through the units' bindings, which the lift removes: `cargo test` on the crates is what CI keeps; turn the cases that matter into Rust tests".to_string()
     } else if info.kind == AppKind::Http {
-        "trycmd runs command lines only: run `rust-anything app replay <repo> --build <the binary>` in CI for the HTTP cases".to_string()
+        "trycmd runs command lines only: run `rattle-anything app replay <repo> --build <the binary>` in CI for the HTTP cases".to_string()
     } else if info.has_reset {
-        "the recording resets state with a --db-reset command before each case, which trycmd cannot run: rust/app/tests/app_cases.rs is ignored on `cargo test`, so run `rust-anything app replay <repo> --build <the binary>` in CI".to_string()
+        "the recording resets state with a --db-reset command before each case, which trycmd cannot run: rust/app/tests/app_cases.rs is ignored on `cargo test`, so run `rattle-anything app replay <repo> --build <the binary>` in CI".to_string()
     } else if info.has_unordered {
-        "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which compares line order exactly, so it skips the cases whose order the original's own runs disagreed on: also run `rust-anything app replay <repo> --build <the binary>` in CI for them".to_string()
+        "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which compares line order exactly, so it skips the cases whose order the original's own runs disagreed on: also run `rattle-anything app replay <repo> --build <the binary>` in CI for them".to_string()
     } else if info.has_renamed {
-        "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which compares written files by their exact names, so it skips the cases that wrote a file named by a normalized value (a time, an id): also run `rust-anything app replay <repo> --build <the binary>` in CI for them".to_string()
+        "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which compares written files by their exact names, so it skips the cases that wrote a file named by a normalized value (a time, an id): also run `rattle-anything app replay <repo> --build <the binary>` in CI for them".to_string()
     } else if info.key_order {
-        "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which compares JSON as text: also run `rust-anything app replay <repo> --build <the binary>` in CI for the key-order normalizer".to_string()
+        "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which compares JSON as text: also run `rattle-anything app replay <repo> --build <the binary>` in CI for the key-order normalizer".to_string()
     } else {
         "rust/app/tests/app_cases.rs runs the recorded cases with trycmd on `cargo test`"
             .to_string()
@@ -2007,7 +2007,7 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
             .collect();
         if !failed.is_empty() {
             blockers.push(format!(
-                "{}: gate fails ({}): run `rust-anything gate {}`",
+                "{}: gate fails ({}): run `rattle-anything gate {}`",
                 unit.crate_name,
                 failed.join(", "),
                 crate::app::cli_path(dir)
@@ -2022,7 +2022,7 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
     }
 
     let stage = std::env::temp_dir().join(format!(
-        "rust-anything-lift-{}-{}",
+        "rattle-anything-lift-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2327,7 +2327,7 @@ mod tests {
         .unwrap();
         let state = |lifted: bool| {
             format!(
-                "{{\"schema\":\"rust-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":{lifted},\"kind\":\"cli\"}}\n"
+                "{{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":{lifted},\"kind\":\"cli\"}}\n"
             )
         };
         let test = app_dir.join("tests/app_cases.rs");
@@ -2622,7 +2622,7 @@ mod tests {
         // ignored, and names where the cases run.
         let reset = cases_test_rs("tool", "tool-app", &[], Some("sh fixtures/setup.sh"), false);
         assert!(reset.contains("#[ignore ="), "{reset}");
-        assert!(reset.contains("rust-anything app replay"), "{reset}");
+        assert!(reset.contains("rattle-anything app replay"), "{reset}");
         assert!(!reset.contains("trycmd::TestCases"), "{reset}");
     }
 
@@ -2662,7 +2662,7 @@ mod tests {
     #[test]
     fn a_read_of_a_system_path_is_not_an_asset() {
         let base =
-            std::env::temp_dir().join(format!("rust-anything-assets-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-assets-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let src = base.join("src");
         std::fs::create_dir_all(&src).unwrap();
@@ -2953,7 +2953,7 @@ mod tests {
     fn unused_macro_filter_only_affects_process_checks() {
         let source = r#"macro_rules! unused { () => {{
             original::run();
-            env!("RUST_ANYTHING_REPO");
+            env!("RATTLE_ANYTHING_REPO");
             std::process::Command::new("python3").status();
         }}; }"#;
         let (failures, _) = scan_exec_fixture(source);
@@ -3781,10 +3781,10 @@ mod tests {
             .err()
             .map(|e| e.to_string());
         let refused = refuse_leftover(&repo).err().map(|e| e.to_string());
-        std::fs::rename(repo.join("src.rust-anything-hidden"), repo.join("src")).unwrap();
+        std::fs::rename(repo.join("src.rattle-anything-hidden"), repo.join("src")).unwrap();
         std::fs::remove_dir_all(&repo).unwrap();
         let err = err.expect("the leftover must be refused");
-        assert!(err.contains("src.rust-anything-hidden"), "{err}");
+        assert!(err.contains("src.rattle-anything-hidden"), "{err}");
         assert!(err.contains("left over"), "{err}");
         assert_eq!(refused.as_deref(), Some(err.as_str()));
     }
@@ -3802,7 +3802,7 @@ mod tests {
         drop(second);
         drop(first);
         assert!(repo.join("src/cli.js").is_file());
-        assert!(!repo.join("src.rust-anything-hidden").exists());
+        assert!(!repo.join("src.rattle-anything-hidden").exists());
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
@@ -3818,7 +3818,7 @@ mod tests {
         }
         let state = |lifted: bool| {
             format!(
-                "{{\"schema\":\"rust-anything/front-door@1\",\"name\":\"t\",\"commands\":[],\"units\":[],\"lifted\":{lifted},\"kind\":\"cli\"}}\n"
+                "{{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"t\",\"commands\":[],\"units\":[],\"lifted\":{lifted},\"kind\":\"cli\"}}\n"
             )
         };
         std::fs::write(app_dir.join(STATE_FILE), state(false)).unwrap();
@@ -3826,8 +3826,8 @@ mod tests {
         std::fs::write(app_dir.join("src/fallback.rs"), "").unwrap();
         std::fs::write(stage_app.join("src/main.rs"), "fn main() {}\n").unwrap();
         std::fs::write(unit.join("index.cjs"), "binding").unwrap();
-        std::fs::write(unit.join("src/port.rs"), "").unwrap();
-        std::fs::write(stage_unit.join("src/port.rs"), "").unwrap();
+        crate::rattle::write_port(unit.join("src/port.rs"), "").unwrap();
+        crate::rattle::write_port(stage_unit.join("src/port.rs"), "").unwrap();
         let journal = Journal {
             stage,
             library: false,
@@ -3912,7 +3912,7 @@ mod tests {
         std::fs::write(app_dir.join("src/lib.rs"), "").unwrap();
         std::fs::write(
             app_dir.join(STATE_FILE),
-            "{\"schema\":\"rust-anything/front-door@1\",\"name\":\"t\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"library\"}\n",
+            "{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"t\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"library\"}\n",
         )
         .unwrap();
         std::fs::create_dir_all(repo.join(crate::audit::FILE)).unwrap();
@@ -4001,7 +4001,7 @@ mod tests {
     #[test]
     fn port_modules_follow_crate_paths() {
         let dir =
-            std::env::temp_dir().join(format!("rust-anything-lift-mods-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-lift-mods-{}", std::process::id()));
         let src = dir.join("src");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(
@@ -4053,7 +4053,7 @@ mod tests {
                 crate_name: "wordcount-rs".into(),
                 path: "../wordcount-rs".into(),
                 commands: vec!["words".into(), "tcli".into()],
-                switch: "RUST_ANYTHING_UNIT_WORDCOUNT".into(),
+                switch: "RATTLE_ANYTHING_UNIT_WORDCOUNT".into(),
                 routes: Vec::new(),
                 unit: None,
                 shadow: None,
@@ -4066,7 +4066,7 @@ mod tests {
         };
         let code = lifted_units_rs(&state);
         assert!(code.contains("\"words\" | \"tcli\" => Some(wordcount::run(command, matches)),"));
-        assert!(!code.contains("RUST_ANYTHING_UNIT"));
+        assert!(!code.contains("RATTLE_ANYTHING_UNIT"));
         assert!(!LIFTED_MAIN.contains("original"));
     }
 
@@ -4089,7 +4089,7 @@ mod tests {
                 crate_name: "wordcount-rs".into(),
                 path: "../wordcount-rs".into(),
                 commands: vec!["words".into()],
-                switch: "RUST_ANYTHING_UNIT_WORDCOUNT".into(),
+                switch: "RATTLE_ANYTHING_UNIT_WORDCOUNT".into(),
                 routes: Vec::new(),
                 unit: None,
                 shadow: None,
@@ -4112,7 +4112,7 @@ mod tests {
         write(
             &stage,
             "src/units/mod.rs",
-            "//! Written by `rust-anything app wire`.\n\nmod wordcount;\nmod helpers;\n",
+            "//! Written by `rattle-anything app wire`.\n\nmod wordcount;\nmod helpers;\n",
         );
         lift_app(&stage, &mut state, "tcli", &[], None, false).unwrap();
         let lifted = std::fs::read_to_string(&mod_rs).unwrap();
@@ -4134,7 +4134,7 @@ mod tests {
         let err = lift_app(&stage, &mut state, "tcli", &[], None, false).unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("mod.rs"), "{msg}");
-        assert!(msg.contains("rust-anything app lift"), "{msg}");
+        assert!(msg.contains("rattle-anything app lift"), "{msg}");
         assert_eq!(std::fs::read(&mod_rs).unwrap(), handwritten, "{msg}");
         // Refused before it wrote anything: the main it started from is the one still there.
         assert_eq!(
@@ -4170,7 +4170,7 @@ mod tests {
         let msg = format!("{err:#}");
         assert!(msg.contains("src/units/mod.rs"), "{msg}");
         assert!(msg.contains("handwritten.rs"), "{msg}");
-        assert!(msg.contains("rust-anything app lift"), "{msg}");
+        assert!(msg.contains("rattle-anything app lift"), "{msg}");
         // Nothing is written: the stage has no `mod.rs` to write the routing to and to copy back,
         // and the file the link points at still holds what it held.
         assert!(!root.join("stage/src/units/mod.rs").exists(), "{msg}");
@@ -4287,7 +4287,7 @@ mod tests {
         };
         assert_eq!(
             replay_in_ci_detail(&one_across),
-            "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which does not check the float tolerance, and skips the 1 case a normalizer that spans lines rewrote: run `rust-anything app replay <repo> --build <the binary>` in CI for those"
+            "rust/app/tests/app_cases.rs runs the cases with trycmd on `cargo test`, which does not check the float tolerance, and skips the 1 case a normalizer that spans lines rewrote: run `rattle-anything app replay <repo> --build <the binary>` in CI for those"
         );
         assert!(replay_detail(2, 2, &[], None).contains("did not report fallback"));
         assert_eq!(
@@ -4337,7 +4337,7 @@ mod tests {
         ] {
             let detail = replay_in_ci_detail(&case);
             assert!(
-                detail.contains("`rust-anything app replay <repo> --build <the binary>`"),
+                detail.contains("`rattle-anything app replay <repo> --build <the binary>`"),
                 "{detail}"
             );
         }
@@ -4514,7 +4514,7 @@ mod fresh_cases_tests {
         .unwrap();
         std::fs::write(
             app_dir.join(STATE_FILE),
-            "{\"schema\":\"rust-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"cli\"}\n",
+            "{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"cli\"}\n",
         )
         .unwrap();
         std::fs::write(
@@ -4573,7 +4573,7 @@ mod fresh_cases_tests {
         .unwrap();
         std::fs::write(
             app_dir.join(STATE_FILE),
-            "{\"schema\":\"rust-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"cli\"}\n",
+            "{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"cli\"}\n",
         )
         .unwrap();
         // The new recording adds an unordered case the old test has no skip for.

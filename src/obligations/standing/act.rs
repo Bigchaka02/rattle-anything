@@ -2,7 +2,7 @@
 //! Each writes the decision to `rust/DECISIONS.md` first, then the entry of
 //! `rust/obligations-decisions.toml` that cites it: an entry without an ADR would be refused on
 //! reading. A refusal writes nothing; what is written is written under the repository's file
-//! guard, one command at a time (`rust/.rust-anything/obligations.lock`).
+//! guard, one command at a time (`rust/.rattle-anything/obligations.lock`).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -20,7 +20,7 @@ use super::decisions::{self, DECISIONS_FILE};
 use super::fallbacks::Class;
 use super::{World, adr};
 
-const LOCK_FILE: &str = "rust/.rust-anything/obligations.lock";
+const LOCK_FILE: &str = "rust/.rattle-anything/obligations.lock";
 
 /// The refusal of `listed`, made before `lock` creates its folder: in a folder with no source
 /// that would create `rust/`. Once the folder is there, `waive` and `attest` read the repository
@@ -577,7 +577,7 @@ mod tests {
 
     fn scratch(tag: &str) -> PathBuf {
         let root =
-            std::env::temp_dir().join(format!("rust-anything-act-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-act-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         root
@@ -711,11 +711,11 @@ mod tests {
         let root = scratch("bom");
         let path = root.join(DECISIONS_FILE);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, "\u{feff}schema = \"rust-anything/decisions@1\"\n").unwrap();
+        fs::write(&path, "\u{feff}schema = \"rattle-anything/decisions@1\"\n").unwrap();
         let doc = open_doc(&root).unwrap();
         assert_eq!(
             doc.get("schema").and_then(|s| s.as_str()),
-            Some("rust-anything/decisions@1")
+            Some("rattle-anything/decisions@1")
         );
         let _ = fs::remove_dir_all(&root);
     }

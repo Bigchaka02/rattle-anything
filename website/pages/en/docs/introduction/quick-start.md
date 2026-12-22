@@ -11,9 +11,9 @@ description: Migrate an existing codebase to Rust one module at a time. Record t
 
 ## What tools help migrate an existing codebase to Rust step by step?
 
-[Rust Anything](https://github.com/erkamyaman/rust-anything) is a free CLI for moving one function or module at a time. Start by recording how the original handles a business rule. Then run the same inputs through Rust and compare the results. You can do this with or without a coding agent.
+[Rattle Anything](https://github.com/Bigchaka02/rattle-anything) is a free CLI for moving one function or module at a time. Start by recording how the original handles a business rule. Then run the same inputs through Rust and compare the results. You can do this with or without a coding agent.
 
-1. **Choose a small module.** Run `rust-anything analyze .` to see which functions you can move and which dependencies need attention.
+1. **Choose a small module.** Run `rattle-anything analyze .` to see which functions you can move and which dependencies need attention.
 2. **Record the original.** Use `bridge` to create the Rust crate and its bindings. Use `record` to save inputs, return values and errors. Include cases just below, at and above each business limit.
 3. **Compare the rewrite.** Write the Rust implementation, run `build`, then use `diff` to find the first difference on each failing input.
 4. **Look for gaps.** Inspect the recording with `coverage` and try fresh inputs with `fuzz` where supported. Run `gate` and read `confidence` for skipped cases, accepted differences and missing checks.
@@ -25,45 +25,35 @@ In a synthetic TypeScript checkout, **orders of $50 or more qualify for free shi
 
 After the fix, all three orders and 21 additional comparisons matched. Reintroducing the original mistake made the test fail. [A passing check](/verify) covers the inputs we tried.
 
-[Reproduce the example with the free CLI](#reproduce-the-checkout-example). [Rust Anything Pro](/pro#case-study) can also check for missing inputs around a cutoff you specify and summarize the evidence in a printable migration report.
+[Reproduce the example with the free CLI](#reproduce-the-checkout-example). [Rattle Anything Pro](/pro#case-study) can also check for missing inputs around a cutoff you specify and summarize the evidence in a printable migration report.
 
 ## Let your agent install it
 
 If you use Claude Code, Codex, Cursor, Gemini CLI or OpenCode, paste this request into your agent.
 
 ```text
-Install rust-anything: run `cargo install rust-anything`, then `rust-anything setup`.
+Install rattle-anything: run `cargo install --git https://github.com/Bigchaka02/rattle-anything`, then `rattle-anything setup`.
 Tell me when to restart you.
 ```
 
 ## Or install it yourself
 
-::: tabs
-== cargo
 ```sh
-cargo install rust-anything   # from crates.io
-rust-anything setup           # registers it with Claude Code, Codex, Cursor, Gemini CLI and OpenCode
+cargo install --git https://github.com/Bigchaka02/rattle-anything
+rattle-anything setup           # registers it with Claude Code, Codex, Cursor, Gemini CLI and OpenCode
 ```
-== npm
-```sh
-npm install -g rust-anything
-rust-anything setup
-```
-:::
-
-No Rust toolchain yet? See the [downloads and checksums for macOS, Linux and Windows](/docs/introduction/install#release-evidence). For JavaScript projects, npm installs a prebuilt binary.
 
 For CLI-only use, skip `setup`. Otherwise, `setup` adds the MCP server to each agent it finds and installs the workflow skill where the agent reads skills. See [Set up your agent](/docs/introduction/agents) for what it changes.
 
 ## Ask your agent
 
-- *"Use rust-anything to plan the migration of `src/parser/`. Record the original behavior of one function before writing Rust."*
+- *"Use rattle-anything to plan the migration of `src/parser/`. Record the original behavior of one function before writing Rust."*
 - *"Replay the recording and show me the smallest input that produces a different result."*
 - *"Review the gate and list any skipped cases, accepted differences or calls still handled by the original."*
 
 ## Reproduce the checkout example
 
-Run the following steps in order in a POSIX shell. You need Rust Anything v6, Node.js 22.6 or later, and a Rust toolchain with Cargo, rustfmt and Clippy.
+Run the following steps in order in a POSIX shell. You need Rattle Anything v6, Node.js 22.6 or later, and a Rust toolchain with Cargo, rustfmt and Clippy.
 
 ### Record the TypeScript rule
 
@@ -78,10 +68,10 @@ export function shipping(subtotal: number): number {
 }
 TS
 
-rust-anything analyze .
-rust-anything bridge . shop.ts --kind napi
+rattle-anything analyze .
+rattle-anything bridge . shop.ts --kind napi
 printf '%s\n' '{"fn":"shipping","args":[49]}' '{"fn":"shipping","args":[51]}' > inputs.jsonl
-rust-anything record rust/shop-rs --count 0 --inputs inputs.jsonl
+rattle-anything record rust/shop-rs --count 0 --inputs inputs.jsonl
 ```
 
 ### Test the first Rust version
@@ -89,14 +79,14 @@ rust-anything record rust/shop-rs --count 0 --inputs inputs.jsonl
 This implementation contains the deliberate mistake. We use a fixed seed so you can repeat the extra comparisons.
 
 ```sh
-cat > rust/shop-rs/src/port.rs <<'RS'
+cat > rust/shop-rs/src/port.rt <<'RS'
 pub fn shipping(subtotal: f64) -> Result<f64, String> {
     Ok(if subtotal > 50.0 { 0.0 } else { 5.0 })
 }
 RS
-rust-anything build rust/shop-rs
-rust-anything diff rust/shop-rs
-rust-anything gate rust/shop-rs --held-out-seed 42
+rattle-anything build rust/shop-rs
+rattle-anything diff rust/shop-rs
+rattle-anything gate rust/shop-rs --held-out-seed 42
 ```
 
 ### Add the missing order
@@ -105,11 +95,11 @@ Keep the first two orders and add the exact threshold. The final command should 
 
 ```sh
 printf '%s\n' '{"fn":"shipping","args":[50]}' >> inputs.jsonl
-rust-anything record rust/shop-rs --count 0 --inputs inputs.jsonl
-rust-anything diff rust/shop-rs
+rattle-anything record rust/shop-rs --count 0 --inputs inputs.jsonl
+rattle-anything diff rust/shop-rs
 ```
 
-Here is the relevant output from a local run with Rust Anything 6.1.0 and Node.js 24.15.0.
+Here is the relevant output from a local run with Rattle Anything 6.1.0 and Node.js 24.15.0.
 
 ```text
 2/3 cases match
@@ -121,13 +111,13 @@ Here is the relevant output from a local run with Rust Anything 6.1.0 and Node.j
 Save the faulty version outside the crate, then change `>` to `>=`. Leave the three recorded inputs unchanged.
 
 ```sh
-cp rust/shop-rs/src/port.rs wrong.rs
-sed 's/subtotal > 50/subtotal >= 50/' wrong.rs > rust/shop-rs/src/port.rs
-rust-anything build rust/shop-rs
-rust-anything diff rust/shop-rs
-rust-anything gate rust/shop-rs --held-out-seed 42
-rust-anything mutate rust/shop-rs --variant wrong.rs
-rust-anything confidence rust/shop-rs
+cp rust/shop-rs/src/port.rt wrong.rs
+sed 's/subtotal > 50/subtotal >= 50/' wrong.rs > rust/shop-rs/src/port.rt
+rattle-anything build rust/shop-rs
+rattle-anything diff rust/shop-rs
+rattle-anything gate rust/shop-rs --held-out-seed 42
+rattle-anything mutate rust/shop-rs --variant wrong.rs
+rattle-anything confidence rust/shop-rs
 ```
 
 In the same run, all three cases matched after the fix. The mutation check tried the faulty version in a temporary copy and the $50 order caught it.
@@ -143,5 +133,5 @@ which examples are missing. Mark any unclear business rule for review.
  For a larger project, see [the full migration workflow](/docs/concepts/the-loop).
 
 ::: tip When something is missing
-If a step fails because a runtime, the agent setup or the MCP server is missing or out of date, run [`rust-anything doctor`](/docs/introduction/doctor).
+If a step fails because a runtime, the agent setup or the MCP server is missing or out of date, run [`rattle-anything doctor`](/docs/introduction/doctor).
 :::

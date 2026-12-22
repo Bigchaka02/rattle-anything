@@ -8,14 +8,14 @@ mod common;
 
 use std::process::Command;
 
-use rust_anything::bridge;
+use rattle_anything::bridge;
 
 #[test]
 fn a_c_caller_links_against_a_port_of_a_function_named_self() {
     if !common::have("cc") || !common::have("cargo") {
         return;
     }
-    let repo = std::env::temp_dir().join(format!("rust-anything-c-self-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!("rattle-anything-c-self-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(repo.join("src/m.c"), "int self(int v) { return v + 1; }\n").unwrap();
@@ -27,7 +27,7 @@ fn a_c_caller_links_against_a_port_of_a_function_named_self() {
         name: Some("c-self-rs".into()),
         force: true,
         keep: Vec::new(),
-        lang: Some(rust_anything::lang::Lang::C),
+        lang: Some(rattle_anything::lang::Lang::C),
         batch: Vec::new(),
         as_json: Vec::new(),
         allocator: Default::default(),
@@ -37,7 +37,7 @@ fn a_c_caller_links_against_a_port_of_a_function_named_self() {
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     assert!(port.contains("pub fn self_("), "{port}");
     let head = port.split("\n/// Port of").next().unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         format!("{head}\npub fn self_(v: i32) -> i32 {{\n    v + 41\n}}\n"),
     )

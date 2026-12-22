@@ -8,12 +8,12 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge::{self, Kind, Manifest};
-use rust_anything::codegen_php;
-use rust_anything::harness::{self, DiffOptions, RecordOptions};
-use rust_anything::process;
-use rust_anything::shadow;
-use rust_anything::walk::Canonical;
+use rattle_anything::bridge::{self, Kind, Manifest};
+use rattle_anything::codegen_php;
+use rattle_anything::harness::{self, DiffOptions, RecordOptions};
+use rattle_anything::process;
+use rattle_anything::shadow;
+use rattle_anything::walk::Canonical;
 
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini")
@@ -21,7 +21,7 @@ fn fixture() -> PathBuf {
 
 /// A fresh crate for `util.ts` in a temp folder.
 fn bridged(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &fixture(),
@@ -41,7 +41,7 @@ fn bridged(name: &str) -> PathBuf {
     // an empty one marks the crate as built, which `diff` and `bench` check before starting node.
     let lib = bridge::Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
     dir
 }
 
@@ -67,7 +67,11 @@ fn refresh_keeps_the_original_name_for_raw_rust_identifiers() {
     manifest.exports.truncate(1);
     manifest.exports[0].name = "Type".into();
     manifest.save(&dir).unwrap();
-    std::fs::write(dir.join("src/port.rs"), "pub fn r#type() -> f64 { 1.0 }\n").unwrap();
+    rattle_anything::rattle::write_port(
+        dir.join("src/port.rs"),
+        "pub fn r#type() -> f64 { 1.0 }\n",
+    )
+    .unwrap();
 
     let refreshed = bridge::refresh(&dir).unwrap();
     assert_eq!(refreshed.functions, ["Type"]);
@@ -79,7 +83,7 @@ fn refresh_keeps_the_original_name_for_raw_rust_identifiers() {
 #[test]
 fn napi_bindings_of_raw_rust_identifiers_get_plain_names() {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-napi-raw-identifiers-{}",
+        "rattle-anything-napi-raw-identifiers-{}",
         std::process::id()
     )));
     std::fs::write(
@@ -125,7 +129,7 @@ fn napi_bindings_of_raw_rust_identifiers_get_plain_names() {
 /// A crate for one source file, bridged in a scratch repository named `name`.
 fn bridged_file(name: &str, file: &str, source: &str) -> (common::Scratch, PathBuf) {
     let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id())),
+        std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id())),
     );
     std::fs::write(root.join(file), source).unwrap();
     let dir = root.join("rust/mathx-rs");
@@ -150,7 +154,7 @@ fn bridged_file(name: &str, file: &str, source: &str) -> (common::Scratch, PathB
 fn add_helper(dir: &Path) {
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         source + "\npub fn helper_extra(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n",
     )
@@ -159,7 +163,7 @@ fn add_helper(dir: &Path) {
 
 /// The MCP `refresh` tool's result for a crate.
 fn refresh_tool(dir: &Path) -> serde_json::Value {
-    let response = rust_anything::mcp::handle(&serde_json::json!({
+    let response = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
@@ -213,7 +217,7 @@ fn refresh_keeps_the_doc_name_of_a_python_function_that_is_not_an_export() {
     );
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         source
             + "\n/// Port of `rescale`\npub fn rescale_it(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n\
@@ -240,7 +244,7 @@ fn refresh_does_not_let_a_python_helper_replace_a_name_the_loader_uses() {
     );
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         source
             + "\npub fn _native(x: i64) -> Result<i64, String> {\n    Ok(x)\n}\n\
@@ -325,7 +329,7 @@ fn bridge_writes_a_crate_and_never_overwrites_it() {
     assert!(again.contains("never overwrites"), "{again}");
     assert!(
         again.contains(&format!(
-            "Run `rust-anything refresh {}` to regenerate the bindings, pass --out or --name for a \
+            "Run `rattle-anything refresh {}` to regenerate the bindings, pass --out or --name for a \
              new crate, or remove the folder to start over",
             dir.display()
         )),
@@ -350,7 +354,7 @@ fn bridge_writes_a_crate_and_never_overwrites_it() {
 
 #[test]
 fn bridge_refuses_a_js_kind_for_a_unit_in_another_language() {
-    let root = std::env::temp_dir().join(format!("rust-anything-kind-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-kind-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -387,7 +391,7 @@ fn bridge_refuses_a_js_kind_for_a_unit_in_another_language() {
 
 #[test]
 fn python_batches_that_name_a_missing_parameter_are_refused() {
-    let root = std::env::temp_dir().join(format!("rust-anything-pybatch-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-pybatch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -414,7 +418,7 @@ fn python_batches_that_name_a_missing_parameter_are_refused() {
     assert!(!root.join("rust").exists(), "nothing is written");
 
     let dir = bridge::bridge(&options(Vec::new())).unwrap().crate_dir;
-    let manifest = dir.join("rust-anything.json");
+    let manifest = dir.join("rattle-anything.json");
     let lib = dir.join("src/lib.rs");
     let before = std::fs::read_to_string(&manifest).unwrap();
     let lib_before = std::fs::read_to_string(&lib).unwrap();
@@ -439,7 +443,7 @@ fn batch_crate_with_list_result(name: &str) -> (common::Scratch, PathBuf) {
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
     assert!(source.contains("Result<i64, String>"), "{source}");
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         source.replace("-> Result<i64, String>", "-> Result<Vec<i64>, String>"),
     )
@@ -456,7 +460,7 @@ fn refresh_says_how_to_drop_a_batch_it_refuses() {
     assert!(
         stderr.contains(
             "`add` returns `Vec<i64>`; drop the batch: leave out `--batch`, or, if the crate \
-             already has it, run `rust-anything refresh <crate> --no-batch add`"
+             already has it, run `rattle-anything refresh <crate> --no-batch add`"
         ),
         "{stderr}"
     );
@@ -464,9 +468,10 @@ fn refresh_says_how_to_drop_a_batch_it_refuses() {
 
 #[test]
 fn bridge_refusing_a_batch_does_not_send_the_user_to_a_crate_that_does_not_exist() {
-    let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-bridge-hint-{}", std::process::id())),
-    );
+    let root = common::Scratch::new(std::env::temp_dir().join(format!(
+        "rattle-anything-bridge-hint-{}",
+        std::process::id()
+    )));
     std::fs::write(
         root.join("calc.py"),
         "def tags(a: int) -> list[int]:\n    return [a]\n",
@@ -509,8 +514,8 @@ fn refresh_no_batch_drops_the_batches_the_port_cannot_serve() {
 fn refresh_no_batch_that_fails_says_nothing_about_the_allocator_and_changes_nothing() {
     let (_root, dir) = batch_crate_with_list_result("refresh-no-batch-fails");
     let port = dir.join("src/port.rs");
-    std::fs::write(&port, "").unwrap();
-    let manifest = dir.join("rust-anything.json");
+    rattle_anything::rattle::write_port(&port, "").unwrap();
+    let manifest = dir.join("rattle-anything.json");
     let before = std::fs::read_to_string(&manifest).unwrap();
     let out = common::cli()
         .args(["refresh", "--no-batch", "add"])
@@ -575,7 +580,7 @@ fn record_generates_bigint_arguments_that_do_not_throw() {
         return;
     }
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-record-bigint-{}",
+        "rattle-anything-record-bigint-{}",
         std::process::id()
     )));
     std::fs::write(
@@ -583,7 +588,7 @@ fn record_generates_bigint_arguments_that_do_not_throw() {
         "export function double(x: bigint): bigint { return x * 2n }\n",
     )
     .unwrap();
-    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    let bin = env!("CARGO_BIN_EXE_rattle-anything");
     let bridged = Command::new(bin)
         .arg("bridge")
         .arg(&*root)
@@ -622,7 +627,7 @@ fn record_points_a_decoded_parameter_at_inputs() {
     if !common::have("node") {
         return;
     }
-    let repo = std::env::temp_dir().join(format!("rust-anything-decoded-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!("rattle-anything-decoded-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::write(
@@ -656,7 +661,7 @@ fn record_points_a_decoded_parameter_at_inputs() {
         allocator: Default::default(),
     })
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .arg("record")
         .arg(&dir)
         .args(["--count", "5"])
@@ -730,7 +735,7 @@ fn record_and_diff_catch_a_behavior_change() {
     assert_eq!(buggy.groups[0].label(), "count: return $ (value)");
 
     let mut redacted = diff(&dir);
-    rust_anything::mismatch::redact_diff(&mut redacted);
+    rattle_anything::mismatch::redact_diff(&mut redacted);
     let text = serde_json::to_string(&redacted).unwrap();
     for m in &buggy.mismatches {
         for arg in m["args"].as_array().unwrap() {
@@ -852,7 +857,7 @@ fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
         return;
     }
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-lone-surrogate-message-{}",
+        "rattle-anything-lone-surrogate-message-{}",
         std::process::id()
     )));
     std::fs::write(
@@ -878,7 +883,7 @@ fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
     // A JS stand-in replaces the compiled module; an empty `.node` marks the crate as built.
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
     let inputs = root.join("inputs.jsonl");
     std::fs::write(&inputs, "{\"fn\":\"half\",\"args\":[\"\u{1F600}x\"]}\n").unwrap();
     let mut manifest = Manifest::load(&dir).unwrap();
@@ -949,7 +954,7 @@ fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
         return;
     }
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-lone-surrogate-stdout-{}",
+        "rattle-anything-lone-surrogate-stdout-{}",
         std::process::id()
     )));
     std::fs::write(
@@ -975,7 +980,7 @@ fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
     // A JS stand-in replaces the compiled module; an empty `.node` marks the crate as built.
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
     let inputs = root.join("inputs.jsonl");
     std::fs::write(&inputs, "{\"fn\":\"show\",\"args\":[\"\u{1F600}x\"]}\n").unwrap();
     let recorded = harness::record(&RecordOptions {
@@ -1024,7 +1029,7 @@ fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
 
 /// A port that loops on one recorded input left `diff` waiting for ever, with nothing to say which
 /// case it was on (a maskito port looped inside a regex on one of 16,256 cases). The driver now
-/// reports each case it starts, and a case past `RUST_ANYTHING_CASE_TIMEOUT` stops the run with
+/// reports each case it starts, and a case past `RATTLE_ANYTHING_CASE_TIMEOUT` stops the run with
 /// an error that names it.
 #[test]
 fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
@@ -1032,14 +1037,14 @@ fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
         return;
     }
     let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-diff-loops-{}", std::process::id())),
+        std::env::temp_dir().join(format!("rattle-anything-diff-loops-{}", std::process::id())),
     );
     std::fs::write(
         root.join("twice.ts"),
         "export function twice(n: number): number {\n  return n * 2\n}\n",
     )
     .unwrap();
-    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    let bin = env!("CARGO_BIN_EXE_rattle-anything");
     let bridged = Command::new(bin)
         .arg("bridge")
         .arg(&*root)
@@ -1066,14 +1071,14 @@ fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     // A JS stand-in replaces the compiled module; an empty `.node` marks the crate as built.
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
     let diff = |port: &str| {
         std::fs::write(dir.join("index.cjs"), port).unwrap();
         let started = std::time::Instant::now();
         let out = Command::new(bin)
             .arg("diff")
             .arg(&dir)
-            .env("RUST_ANYTHING_CASE_TIMEOUT", "1")
+            .env("RATTLE_ANYTHING_CASE_TIMEOUT", "1")
             .output()
             .unwrap();
         (out, started.elapsed())
@@ -1096,7 +1101,7 @@ fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     );
     assert!(said.contains("was still running after 1s"), "{said}");
     assert!(said.contains("`twice`") && said.contains("[7]"), "{said}");
-    assert!(said.contains("RUST_ANYTHING_CASE_TIMEOUT"), "{said}");
+    assert!(said.contains("RATTLE_ANYTHING_CASE_TIMEOUT"), "{said}");
     assert!(
         fine.status.success(),
         "{}{}",
@@ -1115,7 +1120,7 @@ fn diff_narrows_to_one_function_and_shows_each_difference() {
         return;
     }
     let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-diff-fn-{}", std::process::id())),
+        std::env::temp_dir().join(format!("rattle-anything-diff-fn-{}", std::process::id())),
     );
     std::fs::write(
         root.join("unit.ts"),
@@ -1124,7 +1129,7 @@ fn diff_narrows_to_one_function_and_shows_each_difference() {
          export function big(n: number): bigint {\n  return BigInt(n)\n}\n",
     )
     .unwrap();
-    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    let bin = env!("CARGO_BIN_EXE_rattle-anything");
     let bridged = Command::new(bin)
         .arg("bridge")
         .arg(&*root)
@@ -1159,7 +1164,7 @@ fn diff_narrows_to_one_function_and_shows_each_difference() {
     );
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
     std::fs::write(
         dir.join("index.cjs"),
         "exports.twice = n => n * 3\n\
@@ -1167,7 +1172,7 @@ fn diff_narrows_to_one_function_and_shows_each_difference() {
          exports.big = n => ({ $bigint: String(n) })\n",
     )
     .unwrap();
-    let last = dir.join(".rust-anything/last-diff.json");
+    let last = dir.join(".rattle-anything/last-diff.json");
     let diff = |args: &[&str]| {
         let out = Command::new(bin)
             .arg("diff")
@@ -1418,7 +1423,7 @@ fn shadow_returns_the_original_and_reports_mismatches() {
     let run = |mode: &str| {
         let o = Command::new("node")
             .arg(&script)
-            .env("RUST_ANYTHING_MODE", mode)
+            .env("RATTLE_ANYTHING_MODE", mode)
             .output()
             .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -1442,7 +1447,7 @@ fn mcp_app_record_refuses_a_string_argument_that_is_not_a_string() {
         ("db_reset", serde_json::json!(["sqlite3", "app.db"])),
         ("db_dump", serde_json::json!(true)),
     ] {
-        let response = rust_anything::mcp::handle(&serde_json::json!({
+        let response = rattle_anything::mcp::handle(&serde_json::json!({
             "jsonrpc": "2.0",
             "id": 11,
             "method": "tools/call",
@@ -1467,7 +1472,7 @@ fn mcp_app_record_refuses_a_string_argument_that_is_not_a_string() {
 fn mcp_app_record_with_no_http_names_ready_in_its_refusal() {
     // Issue #666: the check covers `--ready`, but the message left it out, and the CLI never shows
     // this one (clap refuses the pair first), so the MCP tool is where a caller sees it.
-    let response = rust_anything::mcp::handle(&serde_json::json!({
+    let response = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 9,
         "method": "tools/call",
@@ -1497,7 +1502,7 @@ fn mcp_app_record_with_no_http_names_ready_in_its_refusal() {
 
 #[test]
 fn mcp_runs_analyze() {
-    let response = rust_anything::mcp::handle(&serde_json::json!({
+    let response = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 7,
         "method": "tools/call",
@@ -1507,7 +1512,7 @@ fn mcp_runs_analyze() {
     assert_eq!(response["result"]["isError"], false);
     assert_eq!(
         response["result"]["structuredContent"]["schema"],
-        "rust-anything/analyze@1"
+        "rattle-anything/analyze@1"
     );
 }
 
@@ -1517,7 +1522,7 @@ fn record_follows_bundler_style_imports() {
         return;
     }
     // `fs.ts` imports `./util.js`, a file that only exists as `util.ts`.
-    let dir = std::env::temp_dir().join(format!("rust-anything-resolve-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-resolve-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &fixture(),
@@ -1575,7 +1580,7 @@ fn async_functions_get_async_bindings() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/async");
     for kind in [Kind::Napi, Kind::Wasm] {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-async-{kind:?}-{}",
+            "rattle-anything-async-{kind:?}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1625,7 +1630,7 @@ fn benchmark_awaits_async_typescript_calls_and_counts_rejections() {
         return;
     }
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-ts-async-bench-{}",
+        "rattle-anything-ts-async-bench-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -1682,7 +1687,7 @@ fn benchmark_marks_functions_whose_cases_do_not_match() {
         return;
     }
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-ts-bench-failing-{}",
+        "rattle-anything-ts-bench-failing-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -1745,7 +1750,7 @@ fn benchmark_marks_functions_whose_cases_do_not_match() {
     let rows = result.unwrap();
     let failing: Vec<(&str, bool)> = rows.iter().map(|r| (r.name.as_str(), r.failing)).collect();
     assert_eq!(failing, [("double", false), ("triple", true)], "{rows:?}");
-    let verdict = harness::verdict(&rows, rust_anything::lang::Lang::Ts, &dir);
+    let verdict = harness::verdict(&rows, rattle_anything::lang::Lang::Ts, &dir);
     assert_eq!(verdict.left_out, ["triple"]);
     assert!(
         (verdict.speedup - rows[0].speedup).abs() < 1e-9,
@@ -1839,7 +1844,7 @@ fn the_shadow_preserves_class_identity_and_destructured_fields_in_every_mode() {
                  assert.deepEqual([nested.x, nested.y], [4, 5]);",
             )
             .arg(&module)
-            .env("RUST_ANYTHING_MODE", mode)
+            .env("RATTLE_ANYTHING_MODE", mode)
             .output()
             .unwrap();
         assert!(
@@ -1856,7 +1861,7 @@ fn classes_are_bridged_recorded_and_replayed() {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/classes");
-    let dir = std::env::temp_dir().join(format!("rust-anything-classes-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-classes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -1934,7 +1939,7 @@ fn recording_substitutes_typescript_extensions_from_emitted_module_imports() {
         return;
     }
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-ts-extensions-{}",
+        "rattle-anything-ts-extensions-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -1983,7 +1988,7 @@ fn recording_substitutes_typescript_extensions_from_emitted_module_imports() {
 #[test]
 fn tsconfig_aliases_are_followed() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/aliases");
-    let report = rust_anything::analyze::analyze(&root).unwrap();
+    let report = rattle_anything::analyze::analyze(&root).unwrap();
     let greet = report
         .units
         .iter()
@@ -1993,7 +1998,7 @@ fn tsconfig_aliases_are_followed() {
     if !common::have("node") {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("rust-anything-alias-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-alias-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &root,
@@ -2028,8 +2033,10 @@ fn record_prefers_an_exact_tsconfig_alias_to_a_matching_wildcard() {
     if !common::have("node") {
         return;
     }
-    let root =
-        std::env::temp_dir().join(format!("rust-anything-exact-alias-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "rattle-anything-exact-alias-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
@@ -2082,7 +2089,7 @@ fn record_resolves_workspace_packages_to_source() {
     }
     // `@m/b` imports `@m/a` by name; `@m/a` has no build output (`dist/` does not exist).
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/monorepo");
-    let dir = std::env::temp_dir().join(format!("rust-anything-monorepo-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-monorepo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &root,
@@ -2115,8 +2122,10 @@ fn record_resolves_workspace_packages_to_source() {
 #[test]
 fn python_required_optional_port_local_type_compiles() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/python");
-    let dir =
-        std::env::temp_dir().join(format!("rust-anything-python-local-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "rattle-anything-python-local-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     let _gone = common::Scratch(dir.clone());
     bridge::bridge(&bridge::Options {
@@ -2142,7 +2151,7 @@ fn python_required_optional_port_local_type_compiles() {
     clipped.params[1].optional = false;
     clipped.params[1].default = None;
     manifest.save(&dir).unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub type Settings = serde_json::Value;\n\
          pub fn clipped(text: String, limits: Option<Settings>) -> String { let _ = limits; text }\n",
@@ -2164,8 +2173,8 @@ fn python_required_optional_port_local_type_compiles() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-fn error_checks(dir: &Path, fails: &str) -> Vec<rust_anything::gate::Check> {
-    let checks = rust_anything::error_paths::checks(dir, &Manifest::load(dir).unwrap());
+fn error_checks(dir: &Path, fails: &str) -> Vec<rattle_anything::gate::Check> {
+    let checks = rattle_anything::error_paths::checks(dir, &Manifest::load(dir).unwrap());
     let errors = &checks[0];
     assert_eq!(errors.name, "error cases");
     assert!(errors.passed, "{errors:?}");
@@ -2183,7 +2192,7 @@ fn python_record_and_doctor_use_the_configured_runtime() {
         return;
     };
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-python-selector-{}",
+        "rattle-anything-python-selector-{}",
         std::process::id()
     )));
     let root_path: &Path = &root;
@@ -2221,7 +2230,7 @@ fn python_record_and_doctor_use_the_configured_runtime() {
     let run = |args: &[&str], selected: &Path| {
         common::cli()
             .args(args)
-            .env("RUST_ANYTHING_PYTHON", selected)
+            .env("RATTLE_ANYTHING_PYTHON", selected)
             .current_dir(root_path)
             .output()
             .unwrap()
@@ -2263,7 +2272,7 @@ fn python_record_and_doctor_use_the_configured_runtime() {
     let invalid = run(&args, &root_path.join("missing-python"));
     let diagnostic = String::from_utf8_lossy(&invalid.stderr);
     assert!(
-        !invalid.status.success() && diagnostic.contains("RUST_ANYTHING_PYTHON"),
+        !invalid.status.success() && diagnostic.contains("RATTLE_ANYTHING_PYTHON"),
         "{diagnostic}"
     );
 }
@@ -2287,7 +2296,7 @@ fn python_gate_uses_the_selected_pyo3_interpreter() {
         std::env::current_dir().unwrap().join(temp_dir)
     };
     let root = common::Scratch::new(base_dir.join(format!(
-        "rust-anything-python-gate-pyo3-{}-{unique}",
+        "rattle-anything-python-gate-pyo3-{}-{unique}",
         std::process::id()
     )));
     let root_path: &Path = &root;
@@ -2325,7 +2334,7 @@ fn python_gate_uses_the_selected_pyo3_interpreter() {
     let run = |args: &[&str]| {
         common::cli()
             .args(args)
-            .env("RUST_ANYTHING_PYTHON", &selected)
+            .env("RATTLE_ANYTHING_PYTHON", &selected)
             .current_dir(root_path)
             .output()
             .unwrap()
@@ -2395,7 +2404,7 @@ fn python_gate_uses_the_selected_pyo3_interpreter() {
     let gate = common::cli()
         .args(["gate", "port", "--json"])
         .env_remove("PYO3_PYTHON")
-        .env("RUST_ANYTHING_PYTHON", &selected)
+        .env("RATTLE_ANYTHING_PYTHON", &selected)
         .env("PATH", &gate_path)
         .env("CARGO_SHIM_TRACE", &trace_path)
         .env("CARGO_SHIM_REAL", &real_cargo)
@@ -2508,7 +2517,7 @@ fn python_gate_uses_the_selected_pyo3_interpreter() {
 #[test]
 fn python_alias_probe_skips_spawn_errors() {
     let missing = std::env::temp_dir().join(format!(
-        "rust-anything-missing-python-{}",
+        "rattle-anything-missing-python-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_file(&missing);
@@ -2518,7 +2527,7 @@ fn python_alias_probe_skips_spawn_errors() {
 #[test]
 fn python_required_alias_probe_fails_spawn_errors() {
     let missing = std::env::temp_dir().join(format!(
-        "rust-anything-required-missing-python-{}",
+        "rattle-anything-required-missing-python-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_file(&missing);
@@ -2529,14 +2538,14 @@ fn python_required_alias_probe_fails_spawn_errors() {
                 "python_same_file_alias_bridges_and_records",
                 "--nocapture",
             ])
-            .env("RUST_ANYTHING_REQUIRE", required)
-            .env("RUST_ANYTHING_PYTHON", &missing)
+            .env("RATTLE_ANYTHING_REQUIRE", required)
+            .env("RATTLE_ANYTHING_PYTHON", &missing)
             .output()
             .unwrap();
         assert!(!output.status.success(), "{required}: {output:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains(&format!("{required} is required (RUST_ANYTHING_REQUIRE)")),
+            stderr.contains(&format!("{required} is required (RATTLE_ANYTHING_REQUIRE)")),
             "{stderr}"
         );
     }
@@ -2565,11 +2574,11 @@ fn python_type_alias_support(python: &std::ffi::OsStr) -> Option<bool> {
 #[test]
 fn python_same_file_alias_bridges_and_records() {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-python-alias-source-{}",
+        "rattle-anything-python-alias-source-{}",
         std::process::id()
     ));
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-python-alias-crate-{}",
+        "rattle-anything-python-alias-crate-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -2600,7 +2609,7 @@ fn python_same_file_alias_bridges_and_records() {
         Manifest::load(&dir).unwrap().exports[0].params[0].ts_type,
         "int[]"
     );
-    let python = std::env::var_os("RUST_ANYTHING_PYTHON")
+    let python = std::env::var_os("RATTLE_ANYTHING_PYTHON")
         .or_else(|| common::python().map(std::ffi::OsString::from));
     if let Some(python) = python {
         match python_type_alias_support(&python) {
@@ -2649,7 +2658,7 @@ fn python_same_file_alias_bridges_and_records() {
                 );
             }
             None => {
-                let required = std::env::var("RUST_ANYTHING_REQUIRE")
+                let required = std::env::var("RATTLE_ANYTHING_REQUIRE")
                     .ok()
                     .and_then(|list| {
                         list.split(',')
@@ -2662,7 +2671,7 @@ fn python_same_file_alias_bridges_and_records() {
                     });
                 assert!(
                     required.is_none(),
-                    "{} is required (RUST_ANYTHING_REQUIRE) but {} could not start",
+                    "{} is required (RATTLE_ANYTHING_REQUIRE) but {} could not start",
                     required.as_deref().unwrap(),
                     Path::new(&python).display()
                 );
@@ -2676,7 +2685,7 @@ fn python_same_file_alias_bridges_and_records() {
 #[test]
 fn python_modules_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/python");
-    let dir = std::env::temp_dir().join(format!("rust-anything-python-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-python-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -2737,13 +2746,13 @@ fn python_modules_bridge_record_and_diff() {
     let body = start + port[start..].find('{').unwrap() + 1;
     let mut panicky = port.clone();
     panicky.insert_str(body, "\n    let _ = \"1\".parse::<i64>().unwrap();");
-    std::fs::write(&port_path, &panicky).unwrap();
+    rattle_anything::rattle::write_port(&port_path, &panicky).unwrap();
     let checks = error_checks(&dir, "chunk");
     assert!(
         !checks[1].passed && checks[1].detail.contains("in chunk"),
         "{checks:?}"
     );
-    std::fs::write(&port_path, &port).unwrap();
+    rattle_anything::rattle::write_port(&port_path, &port).unwrap();
     // A pure-Python stand-in for the built package: `page_count` truncates instead of flooring.
     let package = dir.join("python/textkit_rs");
     std::fs::create_dir_all(&package).unwrap();
@@ -2785,7 +2794,7 @@ fn diff_stops_a_python_port_that_loops_on_one_case_and_names_it() {
         return;
     }
     let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-py-loops-{}", std::process::id())),
+        std::env::temp_dir().join(format!("rattle-anything-py-loops-{}", std::process::id())),
     );
     std::fs::write(
         root.join("pyproject.toml"),
@@ -2828,7 +2837,7 @@ fn diff_stops_a_python_port_that_loops_on_one_case_and_names_it() {
         let out = common::cli()
             .arg("diff")
             .arg(&dir)
-            .env("RUST_ANYTHING_CASE_TIMEOUT", "1")
+            .env("RATTLE_ANYTHING_CASE_TIMEOUT", "1")
             .output()
             .unwrap();
         (out, started.elapsed())
@@ -2863,7 +2872,7 @@ fn diff_stops_a_python_port_that_loops_on_one_case_and_names_it() {
 #[test]
 fn module_is_refused_for_a_python_crate() {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-module-python-{}",
+        "rattle-anything-module-python-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -2966,7 +2975,7 @@ fn module_is_refused_for_a_python_crate() {
 
     // Library entry points refuse `--node-arg` before reading cases or running the original.
     let node_args = vec!["--x".to_string()];
-    let err = rust_anything::fuzz::held_out(&rust_anything::fuzz::HeldOutOptions {
+    let err = rattle_anything::fuzz::held_out(&rattle_anything::fuzz::HeldOutOptions {
         crate_dir: &crate_dir,
         cases: 2,
         seed: Some(1),
@@ -2978,14 +2987,15 @@ fn module_is_refused_for_a_python_crate() {
         format!("{err:#}").contains("--node-arg is for TS/JS crates"),
         "{err:#}"
     );
-    let err = rust_anything::harness::diff_full_with_counts(&rust_anything::harness::DiffOptions {
-        crate_dir: &crate_dir,
-        module: None,
-        ignore_key_order: false,
-        node_args: &node_args,
-        float_tolerance: None,
-    })
-    .unwrap_err();
+    let err =
+        rattle_anything::harness::diff_full_with_counts(&rattle_anything::harness::DiffOptions {
+            crate_dir: &crate_dir,
+            module: None,
+            ignore_key_order: false,
+            node_args: &node_args,
+            float_tolerance: None,
+        })
+        .unwrap_err();
     assert!(
         format!("{err:#}").contains("--node-arg is for TS/JS crates"),
         "{err:#}"
@@ -2995,9 +3005,9 @@ fn module_is_refused_for_a_python_crate() {
     let app_dir = root.join("rust/app");
     std::fs::create_dir_all(&app_dir).unwrap();
     std::fs::write(
-        app_dir.join("rust-anything.json"),
+        app_dir.join("rattle-anything.json"),
         serde_json::json!({
-            "schema": "rust-anything/front-door@1",
+            "schema": "rattle-anything/front-door@1",
             "name": "words-app",
             "commands": [],
             "lifted": true,
@@ -3011,7 +3021,7 @@ fn module_is_refused_for_a_python_crate() {
         .to_string(),
     )
     .unwrap();
-    let state = rust_anything::front_door::State::load(&root).unwrap();
+    let state = rattle_anything::front_door::State::load(&root).unwrap();
     assert!(
         state.lifted && state.units.iter().any(|u| u.crate_name == "words-rs"),
         "{state:?}"
@@ -3029,7 +3039,7 @@ fn module_is_refused_for_a_python_crate() {
         "{stderr}"
     );
     assert!(
-        !crate_dir.join(".rust-anything/last-gate.json").exists(),
+        !crate_dir.join(".rattle-anything/last-gate.json").exists(),
         "lifted gate ran before refusing --node-arg"
     );
 
@@ -3040,7 +3050,7 @@ fn module_is_refused_for_a_python_crate() {
 
 #[test]
 fn record_refuses_an_input_integer_beyond_64_bits() {
-    let root = std::env::temp_dir().join(format!("rust-anything-big-int-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-big-int-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -3090,7 +3100,7 @@ fn record_refuses_an_input_integer_beyond_64_bits() {
 
 #[test]
 fn c_bridge_string_helper_does_not_collide_with_source_names() {
-    let root = std::env::temp_dir().join(format!("rust-anything-c-names-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-c-names-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -3107,7 +3117,7 @@ fn c_bridge_string_helper_does_not_collide_with_source_names() {
         name: None,
         force: false,
         keep: Vec::new(),
-        lang: Some(rust_anything::lang::Lang::C),
+        lang: Some(rattle_anything::lang::Lang::C),
         batch: Vec::new(),
         as_json: Vec::new(),
         allocator: Default::default(),
@@ -3125,7 +3135,7 @@ fn c_bridge_string_helper_does_not_collide_with_source_names() {
 #[test]
 fn c_units_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/c");
-    let dir = std::env::temp_dir().join(format!("rust-anything-c-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-c-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let options = |batch: Vec<String>| bridge::Options {
         root: &root,
@@ -3147,13 +3157,13 @@ fn c_units_bridge_record_and_diff() {
     assert!(!dir.exists());
     let outcome = bridge::bridge(&options(Vec::new())).unwrap();
     assert_eq!(outcome.kind, Kind::CAbi);
-    let before = std::fs::read_to_string(dir.join("rust-anything.json")).unwrap();
+    let before = std::fs::read_to_string(dir.join("rattle-anything.json")).unwrap();
     let refresh_batch = bridge::add_batches(&dir, &["count_words:s".into()])
         .unwrap_err()
         .to_string();
     assert_eq!(refresh_batch, "`--batch` is not available for C units yet");
     assert_eq!(
-        std::fs::read_to_string(dir.join("rust-anything.json")).unwrap(),
+        std::fs::read_to_string(dir.join("rattle-anything.json")).unwrap(),
         before
     );
     let manifest = Manifest::load(&dir).unwrap();
@@ -3185,7 +3195,7 @@ fn c_units_bridge_record_and_diff() {
     .unwrap();
     assert_eq!(recorded.cases - recorded.traps, 120);
     // `vowels` forgets upper case: the diff must notice.
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn count_words(s: Option<&[u8]>) -> usize {\n    s.map_or(0, |s| s.split(|b| b.is_ascii_whitespace() || *b == 0x0b).filter(|w| !w.is_empty()).count())\n}\n\
          pub fn vowels(s: Option<&[u8]>) -> std::ffi::c_int {\n    s.map_or(-1, |s| s.iter().filter(|b| b\"aeiou\".contains(b)).count() as std::ffi::c_int)\n}\n\
@@ -3216,7 +3226,7 @@ fn c_record_runs_the_configured_python() {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/c");
-    let dir = std::env::temp_dir().join(format!("rust-anything-c-python-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-c-python-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &root,
@@ -3237,14 +3247,14 @@ fn c_record_runs_the_configured_python() {
         .args(["record"])
         .arg(&dir)
         .args(["--count", "1"])
-        .env("RUST_ANYTHING_PYTHON", &missing)
+        .env("RATTLE_ANYTHING_PYTHON", &missing)
         .output()
         .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success()
-            && err.contains("RUST_ANYTHING_PYTHON")
+            && err.contains("RATTLE_ANYTHING_PYTHON")
             && err.contains("no such file")
             && !err.contains("workload"),
         "{err}"
@@ -3254,7 +3264,7 @@ fn c_record_runs_the_configured_python() {
 #[test]
 fn go_packages_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/go");
-    let dir = std::env::temp_dir().join(format!("rust-anything-go-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-go-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -3344,7 +3354,7 @@ fn go_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/go");
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-go-diff-timeout-{}",
+        "rattle-anything-go-diff-timeout-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -3413,13 +3423,13 @@ fn go_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
         node_args: &[],
     };
 
-    std::fs::write(&port_path, replace_port(&port, true)).unwrap();
+    rattle_anything::rattle::write_port(&port_path, replace_port(&port, true)).unwrap();
     harness::build(&dir).unwrap();
     let started = std::time::Instant::now();
     let output = common::cli()
         .arg("diff")
         .arg(&dir)
-        .env("RUST_ANYTHING_CASE_TIMEOUT", "2")
+        .env("RATTLE_ANYTHING_CASE_TIMEOUT", "2")
         .output()
         .unwrap();
     let elapsed = started.elapsed();
@@ -3434,9 +3444,12 @@ fn go_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
         message.contains("ParsePort") && message.contains("hang"),
         "{message}"
     );
-    assert!(message.contains("RUST_ANYTHING_CASE_TIMEOUT"), "{message}");
+    assert!(
+        message.contains("RATTLE_ANYTHING_CASE_TIMEOUT"),
+        "{message}"
+    );
 
-    std::fs::write(&port_path, replace_port(&port, false)).unwrap();
+    rattle_anything::rattle::write_port(&port_path, replace_port(&port, false)).unwrap();
     harness::build(&dir).unwrap();
     let diff = harness::diff(&options).unwrap();
     assert_eq!(diff.passed, recorded.cases, "{diff:?}");
@@ -3457,7 +3470,7 @@ fn diff_stops_a_port_that_loops_on_hang(
         .join("tests/fixtures")
         .join(fixture);
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-{fixture}-diff-timeout-{}",
+        "rattle-anything-{fixture}-diff-timeout-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -3491,14 +3504,14 @@ fn diff_stops_a_port_that_loops_on_hang(
     let port_path = dir.join("src/port.rs");
     let stub = std::fs::read_to_string(&port_path).unwrap();
 
-    std::fs::write(&port_path, port(&stub, true)).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port(&stub, true)).unwrap();
     harness::build(&dir).unwrap();
     // Its own deadline, so a broken watchdog fails the test instead of hanging it.
     let output = process::output(
         common::cli()
             .arg("diff")
             .arg(&dir)
-            .env("RUST_ANYTHING_CASE_TIMEOUT", "2"),
+            .env("RATTLE_ANYTHING_CASE_TIMEOUT", "2"),
         std::time::Duration::from_secs(120),
     )
     .unwrap();
@@ -3509,9 +3522,12 @@ fn diff_stops_a_port_that_loops_on_hang(
         message.contains(function) && message.contains("hang"),
         "{message}"
     );
-    assert!(message.contains("RUST_ANYTHING_CASE_TIMEOUT"), "{message}");
+    assert!(
+        message.contains("RATTLE_ANYTHING_CASE_TIMEOUT"),
+        "{message}"
+    );
 
-    std::fs::write(&port_path, port(&stub, false)).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port(&stub, false)).unwrap();
     harness::build(&dir).unwrap();
     let diff = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -3614,7 +3630,8 @@ fn c_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
 #[test]
 fn go_fixed_size_arrays_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/go");
-    let dir = std::env::temp_dir().join(format!("rust-anything-go-arrays-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-go-arrays-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &root,
@@ -3731,13 +3748,13 @@ fn go_fixed_size_arrays_bridge_record_and_diff() {
     };
     let good = ported("let mut a = a; a.reverse(); Ok(a)");
     assert_ne!(good, port, "the port stubs were not found");
-    std::fs::write(dir.join("src/port.rs"), &good).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &good).unwrap();
     harness::build(&dir).unwrap();
     let diff = harness::diff(&diff_options).unwrap();
     assert_eq!(diff.failed, 0, "{diff:?}");
     assert_eq!(diff.passed, recorded.cases, "{diff:?}");
     // A port that answers with five items is not cut to four on its way back.
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         ported("let mut a = a; a.reverse(); a.push(0); Ok(a)"),
     )
@@ -3758,7 +3775,7 @@ fn go_fixed_size_arrays_bridge_record_and_diff() {
 #[test]
 fn ruby_modules_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ruby");
-    let dir = std::env::temp_dir().join(format!("rust-anything-ruby-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-ruby-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -3860,7 +3877,7 @@ fn ruby_modules_bridge_record_and_diff() {
         assert!(port.contains(&stub), "{stub}");
         port = port.replace(&stub, body);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let (diff, counts) = harness::diff_full_with_counts(&DiffOptions {
         crate_dir: &dir,
@@ -3904,7 +3921,7 @@ fn ruby_modules_bridge_record_and_diff() {
         "Err(text)",
     );
     assert_ne!(echo_port, port);
-    std::fs::write(dir.join("src/port.rs"), echo_port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), echo_port).unwrap();
     harness::build(&dir).unwrap();
     let check_rb = dir.join("check_errors.rb");
     std::fs::write(
@@ -3962,7 +3979,7 @@ end
 fn ruby_extend_self_module_bridges_records_and_diffs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ruby-extend-self");
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-ruby-extend-self-{}",
+        "rattle-anything-ruby-extend-self-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -4010,7 +4027,7 @@ fn ruby_extend_self_module_bridges_records_and_diffs() {
         assert!(port.contains(&stub), "{stub}");
         port = port.replace(&stub, body);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let (diff, counts) = harness::diff_full_with_counts(&DiffOptions {
         crate_dir: &dir,
@@ -4046,7 +4063,7 @@ fn java_record_reads_classpath_for_classes_outside_the_tree() {
         return;
     }
     let tmp = std::env::temp_dir().join(format!(
-        "rust-anything-java-classpath-{}",
+        "rattle-anything-java-classpath-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -4134,7 +4151,7 @@ fn kotlin_record_reads_classpath_for_classes_outside_the_tree() {
         return;
     }
     let tmp = std::env::temp_dir().join(format!(
-        "rust-anything-kotlin-classpath-{}",
+        "rattle-anything-kotlin-classpath-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -4217,7 +4234,7 @@ fn kotlin_record_reads_classpath_for_classes_outside_the_tree() {
 #[test]
 fn java_classes_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/java");
-    let dir = std::env::temp_dir().join(format!("rust-anything-java-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-java-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -4241,7 +4258,7 @@ fn java_classes_bridge_record_and_diff() {
     );
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(
-        lib.contains("fn Java_rustanything_TextRsNative_call"),
+        lib.contains("fn Java_rattleanything_TextRsNative_call"),
         "{lib}"
     );
     assert!(
@@ -4334,7 +4351,7 @@ fn java_classes_bridge_record_and_diff() {
         assert!(port.contains(&stub), "{stub}");
         port = port.replace(&stub, body);
     }
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     harness::build(&dir).unwrap();
     let (diff, counts) = harness::diff_full_with_counts(&DiffOptions {
         crate_dir: &dir,
@@ -4384,7 +4401,7 @@ fn java_classes_bridge_record_and_diff() {
 #[test]
 fn kotlin_functions_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kotlin");
-    let dir = std::env::temp_dir().join(format!("rust-anything-kotlin-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-kotlin-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -4408,7 +4425,7 @@ fn kotlin_functions_bridge_record_and_diff() {
     );
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(
-        lib.contains("fn Java_rustanything_TextRsNative_call"),
+        lib.contains("fn Java_rattleanything_TextRsNative_call"),
         "{lib}"
     );
     // Kotlin type names must become Java ones, or javac rejects the wrapper.
@@ -4462,7 +4479,7 @@ fn kotlin_functions_bridge_record_and_diff() {
 /// Skips when there is no NDK or the Rust target is missing, as CI usually has neither.
 #[test]
 fn android_build_installs_a_jni_library() {
-    let Ok(ndk) = rust_anything::android::ndk_root(None) else {
+    let Ok(ndk) = rattle_anything::android::ndk_root(None) else {
         return;
     };
     let installed = Command::new("rustup")
@@ -4472,7 +4489,7 @@ fn android_build_installs_a_jni_library() {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
-    let Some(abi) = rust_anything::android::DEFAULT_ABIS
+    let Some(abi) = rattle_anything::android::DEFAULT_ABIS
         .iter()
         .find(|abi| installed.lines().any(|l| l.trim() == abi.triple()))
     else {
@@ -4480,7 +4497,7 @@ fn android_build_installs_a_jni_library() {
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kotlin");
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-android-{}-{}",
+        "rattle-anything-android-{}-{}",
         std::process::id(),
         abi.name()
     ));
@@ -4503,9 +4520,9 @@ fn android_build_installs_a_jni_library() {
     let jni_libs = dir.join("libs");
     let report = harness::build_android(
         &dir,
-        &rust_anything::android::Options {
+        &rattle_anything::android::Options {
             abis: vec![abi.name().into(), abi.name().into()], // duplicate ABIs build once
-            api: rust_anything::android::DEFAULT_API,
+            api: rattle_anything::android::DEFAULT_API,
             ndk: None,
             out: Some(jni_libs),
         },
@@ -4531,7 +4548,7 @@ fn android_build_installs_a_jni_library() {
 fn bridge_kind_advice_follows_the_goal() {
     let napi = bridge::kind_advice(
         Kind::Napi,
-        rust_anything::analyze::Bridge::WasmBindgen,
+        rattle_anything::analyze::Bridge::WasmBindgen,
         "m-rs",
     )
     .unwrap();
@@ -4541,10 +4558,11 @@ fn bridge_kind_advice_follows_the_goal() {
     );
     assert!(napi.contains("--kind wasm --name m-rs-wasm"), "{napi}");
     assert_eq!(
-        bridge::kind_advice(Kind::Napi, rust_anything::analyze::Bridge::NapiRs, "m-rs"),
+        bridge::kind_advice(Kind::Napi, rattle_anything::analyze::Bridge::NapiRs, "m-rs"),
         None
     );
-    let dir = std::env::temp_dir().join(format!("rust-anything-kind-wasm-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-kind-wasm-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &fixture(),
@@ -4575,7 +4593,7 @@ fn bridge_kind_advice_follows_the_goal() {
 #[test]
 fn refresh_drops_a_batch_the_port_can_no_longer_serve() {
     let dir = bridged("no-batch");
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn count(text: String) -> f64 { text.matches(' ').count() as f64 }\n\
          pub fn words(text: String) -> Vec<String> { vec![text] }\n",
@@ -4587,7 +4605,7 @@ fn refresh_drops_a_batch_the_port_can_no_longer_serve() {
             .unwrap()
             .contains("mimalloc::MiMalloc")
     );
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn count(text: String) -> Vec<String> { vec![text] }\n\
          pub fn words(text: String) -> Vec<String> { vec![text] }\n",
@@ -4617,7 +4635,7 @@ fn refresh_drops_a_batch_the_port_can_no_longer_serve() {
 #[test]
 fn batches_keep_items_in_rust() {
     let dir = bridged("batch");
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn range_of(text: String, word: String) -> Result<serde_json::Value, String> { let _ = (text, word); Ok(serde_json::Value::Null) }\n\
          pub fn words(text: String) -> Vec<String> { vec![text] }\n\
@@ -4653,7 +4671,7 @@ fn batches_keep_items_in_rust() {
          impl CountIndex {\n    pub fn new(items: Vec<String>) -> Self { Self(items) }\n    \
          pub fn run(&self) -> Result<Vec<f64>, String> { Ok(self.0.iter().map(|t| count(t.clone())).collect()) }\n}\n",
     );
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     bridge::refresh(&dir).unwrap();
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(lib.contains("inner: port::CountIndex,"));
@@ -4668,7 +4686,7 @@ fn batches_keep_items_in_rust() {
         "    pub fn run(&self)",
         "    pub fn rank(&self, min: f64) -> Result<Vec<u32>, String> {\n        let _ = min;\n        Ok(Vec::new())\n    }\n    pub fn run(&self)",
     );
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     bridge::refresh(&dir).unwrap();
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(lib.contains("self.inner.rank(min)"), "{lib}");
@@ -4680,8 +4698,10 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     if !common::have("node") {
         return;
     }
-    let root =
-        std::env::temp_dir().join(format!("rust-anything-batch-check-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "rattle-anything-batch-check-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
@@ -4744,7 +4764,7 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
             if !factor.is_finite() { return Ok(0.0); }\n    \
             Ok((text.matches(' ').count() as f64) * factor)\n\
         }\n";
-    std::fs::write(dir.join("src/port.rs"), base_port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), base_port).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
@@ -4763,11 +4783,11 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
         "default index must not be checked twice: {:?}",
         default_diff.batches
     );
-    assert!(!dir.join(rust_anything::batch_check::TEST_FILE).exists());
-    let default_gate = rust_anything::gate::gate_with(
+    assert!(!dir.join(rattle_anything::batch_check::TEST_FILE).exists());
+    let default_gate = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
@@ -4791,7 +4811,7 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), wrong_run).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), wrong_run).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
@@ -4809,10 +4829,10 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
         "diff must report batch check on its own line:\n{cli_out}"
     );
 
-    let gate_wrong_run = rust_anything::gate::gate_with(
+    let gate_wrong_run = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
@@ -4846,10 +4866,10 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     );
     assert!(!gate_wrong_run.passed, "{:?}", gate_wrong_run.checks);
     assert!(gate_wrong_run.failed.contains(&"batch"));
-    assert!(!dir.join(rust_anything::batch_check::TEST_FILE).exists());
+    assert!(!dir.join(rattle_anything::batch_check::TEST_FILE).exists());
 
     // MCP `diff` must mark a batch-only failure as `isError: true` / `verdict: "fail"`.
-    let mcp_diff = rust_anything::mcp::handle(&serde_json::json!({
+    let mcp_diff = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
@@ -4883,7 +4903,7 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), wrong_rank).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), wrong_rank).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
@@ -4895,10 +4915,10 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
         "{:?}",
         diff_wrong_rank.batches
     );
-    let gate_wrong_rank = rust_anything::gate::gate_with(
+    let gate_wrong_rank = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
@@ -4938,7 +4958,7 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), all_good).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), all_good).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
@@ -4957,10 +4977,10 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
         good_diff.batches[1]
     );
 
-    let good_gate = rust_anything::gate::gate_with(
+    let good_gate = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
@@ -4977,20 +4997,20 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     );
 
     // 5. Removing custom indexes cleans up the generated batch test and passes gate.
-    std::fs::write(dir.join("src/port.rs"), base_port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), base_port).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
-    let cleaned_gate = rust_anything::gate::gate_with(
+    let cleaned_gate = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
     )
     .unwrap();
     assert!(cleaned_gate.passed, "{:?}", cleaned_gate.checks);
-    assert!(!dir.join(rust_anything::batch_check::TEST_FILE).exists());
+    assert!(!dir.join(rattle_anything::batch_check::TEST_FILE).exists());
     assert!(!cleaned_gate.checks.iter().any(|c| c.name == "batch"));
 
     let _ = std::fs::remove_dir_all(&root);
@@ -5002,7 +5022,7 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
         return;
     }
     let root =
-        std::env::temp_dir().join(format!("rust-anything-batch-edge-{}", std::process::id()));
+        std::env::temp_dir().join(format!("rattle-anything-batch-edge-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
@@ -5077,22 +5097,22 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), &exact_index).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &exact_index).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
-    // 1. A handwritten `tests/rust_anything_batch.rs` is preserved (never overwritten/deleted),
+    // 1. A handwritten `tests/rattle_anything_batch.rs` is preserved (never overwritten/deleted),
     // `behavior` and `cargo test` stay green, `batch` fails with a collision error, and
     // `enable::select_matching` refuses to switch on the unverified custom batch export.
-    let handwritten_path = dir.join(rust_anything::batch_check::TEST_FILE);
+    let handwritten_path = dir.join(rattle_anything::batch_check::TEST_FILE);
     std::fs::create_dir_all(handwritten_path.parent().unwrap()).unwrap();
     let handwritten = "// handwritten integration test\n#[test]\nfn user_keeps_this() {}\n";
     std::fs::write(&handwritten_path, handwritten).unwrap();
 
-    let gate_collision = rust_anything::gate::gate_with(
+    let gate_collision = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
@@ -5132,12 +5152,12 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
     assert!(
         batch_collision
             .detail
-            .contains("not generated by rust-anything"),
+            .contains("not generated by rattle-anything"),
         "{batch_collision:?}"
     );
     assert!(
         batch_collision.fix.as_deref().is_some_and(|f| {
-            !f.contains("src/port.rs") && f.contains(rust_anything::batch_check::TEST_FILE)
+            !f.contains("src/port.rs") && f.contains(rattle_anything::batch_check::TEST_FILE)
         }),
         "collision fix must explain how to clear the collision instead of pointing to src/port.rs: {batch_collision:?}"
     );
@@ -5150,22 +5170,22 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
         node_args: &[],
     })
     .unwrap();
-    let err = rust_anything::enable::select_matching(&manifest, &diff_col, &counts_col, &[])
+    let err = rattle_anything::enable::select_matching(&manifest, &diff_col, &counts_col, &[])
         .unwrap_err()
         .to_string();
     assert!(
-        err.contains("not generated by rust-anything"),
+        err.contains("not generated by rattle-anything"),
         "unverified batch must block enable: {err}"
     );
     std::fs::remove_file(&handwritten_path).unwrap();
 
     // 2. Malformed `known-diffs.jsonl` must not abort `gate` before independent checks run.
-    let known_path = dir.join(rust_anything::recording::KNOWN_DIFFS);
+    let known_path = dir.join(rattle_anything::recording::KNOWN_DIFFS);
     std::fs::write(&known_path, "{not valid json\n").unwrap();
-    let gate_bad_known = rust_anything::gate::gate_with(
+    let gate_bad_known = rattle_anything::gate::gate_with(
         &dir,
         &[],
-        &rust_anything::gate::GateOptions {
+        &rattle_anything::gate::GateOptions {
             held_out_cases: 0,
             ..Default::default()
         },
@@ -5201,7 +5221,7 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), whole_bug_index).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), whole_bug_index).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let tol_diff = harness::diff(&DiffOptions {
@@ -5245,7 +5265,7 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), bad_rank_pow53).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), bad_rank_pow53).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let pow53_diff = harness::diff(&DiffOptions {
@@ -5285,7 +5305,7 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), wrong_ok_index).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), wrong_ok_index).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let kd_wrong = harness::diff(&DiffOptions {
@@ -5312,7 +5332,7 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), err_ok_index).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), err_ok_index).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let kd_err = harness::diff(&DiffOptions {
@@ -5339,7 +5359,7 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
              }}\n\
          }}\n"
     );
-    std::fs::write(dir.join("src/port.rs"), unrelated_err_index).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), unrelated_err_index).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let kd_unrelated = harness::diff(&DiffOptions {
@@ -5365,7 +5385,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
         return;
     }
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-batch-typed-errors-rank-partial-{}",
+        "rattle-anything-batch-typed-errors-rank-partial-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -5449,7 +5469,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
                 Ok(self.0.iter().map(|t| t.len() as f64).collect())\n    \
             }\n\
         }\n";
-    std::fs::write(dir.join("src/port.rs"), wrong_err_type).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), wrong_err_type).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let wrong_err_diff = harness::diff(&DiffOptions {
@@ -5480,7 +5500,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
 
     let right_err_type =
         wrong_err_type.replace("TypeError: wrong class", "RangeError: out of range");
-    std::fs::write(dir.join("src/port.rs"), &right_err_type).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &right_err_type).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let right_err_diff = harness::diff(&DiffOptions {
@@ -5525,7 +5545,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
         sandbox: false,
     })
     .unwrap();
-    let known_path = dir.join(rust_anything::recording::KNOWN_DIFFS);
+    let known_path = dir.join(rattle_anything::recording::KNOWN_DIFFS);
     std::fs::write(
         &known_path,
         "{\"fn\":\"alpha\",\"args\":[\"ok\"],\"actual\":{\"error\":\"RangeError: intentional\",\"error_type\":\"RangeError\"},\"reason\":\"singleton test\"}\n",
@@ -5552,7 +5572,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
                 Ok(self.0.iter().map(|t| t.len() as f64).collect())\n    \
             }\n\
         }\n";
-    std::fs::write(dir.join("src/port.rs"), singleton_bad_rank).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), singleton_bad_rank).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let rank_diff = harness::diff(&DiffOptions {
@@ -5583,7 +5603,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
         "pub fn run(&self) -> Result<Vec<f64>, String> { Ok(vec![1.0; self.0.len()]) }",
         "pub fn run(&self) -> Result<Vec<f64>, String> { Err(\"RangeError: intentional\".into()) }",
     );
-    std::fs::write(dir.join("src/port.rs"), singleton_accepted_err).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), singleton_accepted_err).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let err_rank_diff = harness::diff(&DiffOptions {
@@ -5624,7 +5644,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
         impl BetaIndex {\n    \
             pub fn new(items: Vec<String>) -> Self { Self(items) }\n    \
             pub fn run(&self) -> Result<Vec<f64>, String> {\n        \
-                if let Some(dir) = std::env::var_os(\"RUST_ANYTHING_BATCH_OUT_DIR\") {\n            \
+                if let Some(dir) = std::env::var_os(\"RATTLE_ANYTHING_BATCH_OUT_DIR\") {\n            \
                     let alpha_report = std::path::PathBuf::from(dir).join(\"0_alpha.json\");\n            \
                     for _ in 0..200 {\n                \
                         if alpha_report.is_file() { break; }\n                \
@@ -5634,7 +5654,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
                 std::process::exit(1);\n    \
             }\n\
         }\n";
-    std::fs::write(dir.join("src/port.rs"), partial_abort_port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), partial_abort_port).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let manifest = Manifest::load(&dir).unwrap();
@@ -5665,7 +5685,7 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
         "aborted beta index must carry an execution error: {beta_res:?}"
     );
     let (selected, skipped) =
-        rust_anything::enable::select_matching(&manifest, &partial_diff, &partial_counts, &[])
+        rattle_anything::enable::select_matching(&manifest, &partial_diff, &partial_counts, &[])
             .unwrap();
     assert_eq!(selected, vec!["alpha"]);
     assert!(
@@ -5710,7 +5730,7 @@ fn diff_compares_own_proto_named_properties_in_arguments_and_results() {
 
 /// A crate for `util.ts` with a `count:text` batch, bridged as `kind` with `allocator`.
 fn batch_crate(name: &str, kind: Kind, allocator: bridge::Allocator) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
         root: &fixture(),
@@ -5726,7 +5746,7 @@ fn batch_crate(name: &str, kind: Kind, allocator: bridge::Allocator) -> PathBuf 
         allocator,
     })
     .unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn count(text: String) -> f64 { text.matches(' ').count() as f64 }\n",
     )
@@ -5754,7 +5774,7 @@ fn batches_use_the_chosen_allocator() {
     assert!(read(&dir, "src/lib.rs").contains("static GLOBAL: mimalloc::MiMalloc"));
     let cargo = read(&dir, "Cargo.toml");
     assert!(cargo.contains(mimalloc) && cargo.contains(&v2), "{cargo}");
-    assert!(!read(&dir, "rust-anything.json").contains("allocator"));
+    assert!(!read(&dir, "rattle-anything.json").contains("allocator"));
     // A crate bridged before has `mimalloc = "0.1"` and no Apple table; `refresh` gives it both,
     // and keeps the version and features it was given.
     std::fs::write(
@@ -5811,7 +5831,7 @@ fn batches_use_the_chosen_allocator() {
         let cargo = read(&dir, "Cargo.toml");
         assert!(cargo.contains("rusty_alloc-api = \"2.6\""), "{cargo}");
         assert!(!cargo.contains("mimalloc"), "{cargo}");
-        assert!(read(&dir, "rust-anything.json").contains("\"allocator\": \"rusty_alloc\""));
+        assert!(read(&dir, "rattle-anything.json").contains("\"allocator\": \"rusty_alloc\""));
         assert_eq!(
             Manifest::load(&dir).unwrap().allocator,
             bridge::Allocator::RustyAlloc
@@ -5830,7 +5850,8 @@ fn batches_use_the_chosen_allocator() {
     assert!(read(&dir, "Cargo.toml").contains("rusty_alloc-api"));
     std::fs::remove_dir_all(&dir).unwrap();
 
-    let dir = std::env::temp_dir().join(format!("rust-anything-alloc-none-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-alloc-none-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let bridged = |allocator| {
         let _ = std::fs::remove_dir_all(&dir);
@@ -5891,7 +5912,7 @@ fn batches_use_the_chosen_allocator() {
 #[test]
 fn php_functions_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/php-functions");
-    let dir = std::env::temp_dir().join(format!("rust-anything-php-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-php-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let options = |batch: Vec<String>| bridge::Options {
         root: &root,
@@ -5912,7 +5933,7 @@ fn php_functions_bridge_record_and_diff() {
     assert_eq!(batch, "`--batch` is not available for PHP units yet");
     let outcome = bridge::bridge(&options(Vec::new())).unwrap();
     assert_eq!(outcome.kind, Kind::Ffi);
-    let before = std::fs::read_to_string(dir.join("rust-anything.json")).unwrap();
+    let before = std::fs::read_to_string(dir.join("rattle-anything.json")).unwrap();
     let refresh_batch = bridge::add_batches(&dir, &["slugify:text".into()])
         .unwrap_err()
         .to_string();
@@ -5921,7 +5942,7 @@ fn php_functions_bridge_record_and_diff() {
         "`--batch` is not available for PHP units yet"
     );
     assert_eq!(
-        std::fs::read_to_string(dir.join("rust-anything.json")).unwrap(),
+        std::fs::read_to_string(dir.join("rattle-anything.json")).unwrap(),
         before
     );
     let manifest = Manifest::load(&dir).unwrap();
@@ -5951,7 +5972,7 @@ fn php_functions_bridge_record_and_diff() {
     assert!(
         wrapper.contains(
             "function slugify(string $text, string $sep = '-', ?int $max = null)\n    {\n        \
-             return \\RustAnything\\NativeTextfnsRs::call('slugify', [$text, $sep, $max]);"
+             return \\RattleAnything\\NativeTextfnsRs::call('slugify', [$text, $sep, $max]);"
         ),
         "{wrapper}"
     );
@@ -6094,7 +6115,7 @@ fn php_functions_bridge_record_and_diff() {
         assert!(port.contains(&stub), "{stub}");
         port = port.replace(&stub, body);
     }
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     harness::build(&dir).unwrap();
     let diff = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -6127,9 +6148,10 @@ fn php_required_nullable_parameter_is_recorded_with_null() {
     if !common::have("php") {
         return;
     }
-    let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-php-nullable-{}", std::process::id())),
-    );
+    let root = common::Scratch::new(std::env::temp_dir().join(format!(
+        "rattle-anything-php-nullable-{}",
+        std::process::id()
+    )));
     std::fs::write(
         root.join("pick.php"),
         "<?php\nfunction orZero(?int $x, int $add = 0): int\n{\n    return ($x ?? 0) + $add;\n}\n",
@@ -6197,7 +6219,8 @@ fn php_static_methods_bridge_record_and_diff() {
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/php-static");
-    let dir = std::env::temp_dir().join(format!("rust-anything-php-static-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-php-static-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let outcome = bridge::bridge(&bridge::Options {
         root: &root,
@@ -6282,7 +6305,7 @@ fn php_static_methods_bridge_record_and_diff() {
         "final class Words",
         "public static function count(string $text)",
         "public static function clamp(int $value, int $lo = 0, int $hi = 10)",
-        "\\RustAnything\\NativeStaticTextRs::call('count', [$text]);",
+        "\\RattleAnything\\NativeStaticTextRs::call('count', [$text]);",
     ] {
         assert!(wrapper.contains(expected), "{expected}\n{wrapper}");
     }
@@ -6349,7 +6372,7 @@ fn php_static_methods_bridge_record_and_diff() {
         assert!(port.contains(&stub), "{stub}");
         port = port.replace(&stub, body);
     }
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     harness::build(&dir).unwrap();
     let diff = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -6380,7 +6403,7 @@ fn php_static_methods_with_same_name_bridge_record_and_diff() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/php-static-clash");
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-php-static-clash-{}",
+        "rattle-anything-php-static-clash-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -6441,7 +6464,7 @@ fn php_static_methods_with_same_name_bridge_record_and_diff() {
         let port = port_template
             .replace(str_stub, str_body)
             .replace(arr_stub, arr_body);
-        std::fs::write(dir.join("src/port.rs"), port).unwrap();
+        rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     };
 
     // Correct bodies pass.
@@ -6482,7 +6505,7 @@ fn php_static_methods_with_same_name_bridge_record_and_diff() {
 #[test]
 fn csharp_static_methods_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/csharp-units");
-    let dir = std::env::temp_dir().join(format!("rust-anything-csharp-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-csharp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let options = |batch: Vec<String>| bridge::Options {
         root: &root,
@@ -6506,13 +6529,13 @@ fn csharp_static_methods_bridge_record_and_diff() {
     );
     let outcome = bridge::bridge(&options(Vec::new())).unwrap();
     assert_eq!(outcome.kind, Kind::Ffi);
-    let before = std::fs::read_to_string(dir.join("rust-anything.json")).unwrap();
+    let before = std::fs::read_to_string(dir.join("rattle-anything.json")).unwrap();
     let refresh_batch = bridge::add_batches(&dir, &["Mean:xs".into()])
         .unwrap_err()
         .to_string();
     assert_eq!(refresh_batch, "`--batch` is not available for C# units yet");
     assert_eq!(
-        std::fs::read_to_string(dir.join("rust-anything.json")).unwrap(),
+        std::fs::read_to_string(dir.join("rattle-anything.json")).unwrap(),
         before
     );
     let manifest = Manifest::load(&dir).unwrap();
@@ -6547,7 +6570,7 @@ fn csharp_static_methods_bridge_record_and_diff() {
     for expected in [
         "namespace Acme.Geo.Rust\n{\n    public static class Geometry",
         "public static int Clamp(int value, int lo = 0, int hi = 100) =>\n            \
-         global::RustAnything.GeoRsNative.Call<int>(\"Clamp\", new object?[] { value, lo, hi });",
+         global::RattleAnything.GeoRsNative.Call<int>(\"Clamp\", new object?[] { value, lo, hi });",
         "public static Point Midpoint(Point a, Point b) =>",
         "using System.Collections.Generic;",
     ] {
@@ -6684,7 +6707,7 @@ fn csharp_static_methods_bridge_record_and_diff() {
          else if x.is_infinite() { serde_json::json!({\"$num\": if x > 0.0 { \"Infinity\" } else { \"-Infinity\" }}) } \
          else { serde_json::json!(x) } }\n",
     );
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     harness::build(&dir).unwrap();
     let (diff, counts) = harness::diff_full_with_counts(&DiffOptions {
         crate_dir: &dir,
@@ -6723,7 +6746,7 @@ fn csharp_nullable_list_items_are_recorded_with_null() {
         return;
     }
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-csharp-nullable-items-{}",
+        "rattle-anything-csharp-nullable-items-{}",
         std::process::id()
     )));
     std::fs::write(
@@ -6788,7 +6811,7 @@ fn python_record_catches_ports_that_reject_int_arguments_beyond_i64() {
     if common::python().is_none() {
         return;
     }
-    let root = common::Scratch::unique("rust-anything-pywide");
+    let root = common::Scratch::unique("rattle-anything-pywide");
     std::fs::create_dir_all(root.join("src/widekit")).unwrap();
     std::fs::write(
         root.join("pyproject.toml"),
@@ -6890,7 +6913,7 @@ fn python_float_subclass_records_as_its_float_value() {
     let Some(_) = common::python() else {
         return;
     };
-    let root = std::env::temp_dir().join(format!("rust-anything-pyfloat-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-pyfloat-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src/floatkit")).unwrap();
     std::fs::write(
@@ -7012,8 +7035,8 @@ fn gate_catches_hard_coded_results_edited_recordings_and_removed_tests() {
             "pub fn answer(i: u8) -> &'static str {{\n    match i {{\n{arms}        _ => \"\",\n    }}\n}}\n"
         )
     };
-    std::fs::write(dir.join("src/port.rs"), port("")).unwrap();
-    let check = rust_anything::gate::literals_check(&dir, &manifest).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port("")).unwrap();
+    let check = rattle_anything::gate::literals_check(&dir, &manifest).unwrap();
     assert!(!check.passed, "{check:?}");
     assert!(
         check.detail.starts_with("3 recorded values"),
@@ -7022,12 +7045,12 @@ fn gate_catches_hard_coded_results_edited_recordings_and_removed_tests() {
     );
     // A marker excuses a constant the original takes from a library, not a table of results:
     // three recorded values under markers still fail.
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         port(" // recorded-literal: a fixed table in the original's library"),
     )
     .unwrap();
-    let check = rust_anything::gate::literals_check(&dir, &manifest).unwrap();
+    let check = rattle_anything::gate::literals_check(&dir, &manifest).unwrap();
     assert!(!check.passed, "{check:?}");
     assert!(
         check.detail.contains("a marker excuses a constant"),
@@ -7048,31 +7071,31 @@ fn gate_catches_hard_coded_results_edited_recordings_and_removed_tests() {
             }
         })
         .collect();
-    std::fs::write(dir.join("src/port.rs"), two_marked).unwrap();
-    let check = rust_anything::gate::literals_check(&dir, &manifest).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), two_marked).unwrap();
+    let check = rattle_anything::gate::literals_check(&dir, &manifest).unwrap();
     assert!(check.passed, "{check:?}");
 
-    assert_eq!(rust_anything::recording::cases_tampered(&dir), None);
+    assert_eq!(rattle_anything::recording::cases_tampered(&dir), None);
     let first = cases.lines().next().unwrap();
     std::fs::write(
         dir.join(harness::CASES),
         cases.strip_prefix(&format!("{first}\n")).unwrap(),
     )
     .unwrap();
-    let why = rust_anything::recording::cases_tampered(&dir).expect("a removed case");
+    let why = rattle_anything::recording::cases_tampered(&dir).expect("a removed case");
     assert!(why.contains("cases.jsonl changed"), "{why}");
     std::fs::write(dir.join(harness::CASES), format!("{cases}{first}\n")).unwrap();
-    assert_eq!(rust_anything::recording::cases_tampered(&dir), None);
+    assert_eq!(rattle_anything::recording::cases_tampered(&dir), None);
 
     let tested = |asserts: &str| {
-        std::fs::write(
+        rattle_anything::rattle::write_port(
             dir.join("src/port.rs"),
             format!(
                 "pub fn two() -> u8 {{ 2 }}\n\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn two() {{\n{asserts}    }}\n}}\n"
             ),
         )
         .unwrap();
-        rust_anything::gate::tests_check(&dir)
+        rattle_anything::gate::tests_check(&dir)
     };
     let both = "        assert_eq!(super::two(), 2);\n        assert!(super::two() > 1);\n";
     let first_run = tested(both);
@@ -7081,7 +7104,7 @@ fn gate_catches_hard_coded_results_edited_recordings_and_removed_tests() {
         first_run.detail.contains("baseline once gate passes"),
         "{first_run:?}"
     );
-    rust_anything::gate::save_tests_baseline(&dir).unwrap();
+    rattle_anything::gate::save_tests_baseline(&dir).unwrap();
     assert!(tested(both).passed);
     let weaker = tested("        assert_eq!(super::two(), 2);\n");
     assert!(!weaker.passed, "{weaker:?}");
@@ -7097,7 +7120,7 @@ fn the_mcp_server_leaves_accepting_a_wrong_port_to_its_owner() {
     if !common::have("node") {
         return;
     }
-    let repo = common::Scratch::unique("rust-anything-mcp-owner");
+    let repo = common::Scratch::unique("rattle-anything-mcp-owner");
     let unit = repo.join("unit.ts");
     std::fs::write(
         repo.join("package.json"),
@@ -7125,7 +7148,7 @@ fn the_mcp_server_leaves_accepting_a_wrong_port_to_its_owner() {
     })
     .unwrap();
     let port = dir.join("src/port.rs");
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         "pub fn twice(n: f64) -> Result<f64, String> {\n    Ok(n * 2.0)\n}\n",
     )
@@ -7182,20 +7205,20 @@ fn the_mcp_server_leaves_accepting_a_wrong_port_to_its_owner() {
         "{honest}"
     );
 
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         "pub fn twice(n: f64) -> Result<f64, String> {\n    Ok(if n == 41.0 { 5.0 } else { n * 2.0 })\n}\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join(rust_anything::recording::KNOWN_DIFFS),
+        dir.join(rattle_anything::recording::KNOWN_DIFFS),
         "{\"fn\":\"twice\",\"args\":[41],\"actual\":{\"ok\":5},\"reason\":\"meant\"}\n",
     )
     .unwrap();
     let state = || {
         (
-            std::fs::read(repo.join(rust_anything::audit::FILE)).unwrap_or_default(),
-            std::fs::read(dir.join(".rust-anything/tests.json")).unwrap(),
+            std::fs::read(repo.join(rattle_anything::audit::FILE)).unwrap_or_default(),
+            std::fs::read(dir.join(".rattle-anything/tests.json")).unwrap(),
             std::fs::read(&unit).unwrap(),
         )
     };
@@ -7237,7 +7260,7 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = common::Scratch::unique("rust-anything-go-baseline");
+    let repo = common::Scratch::unique("rattle-anything-go-baseline");
     std::fs::write(
         repo.join("pyproject.toml"),
         "[project]\nname = \"calc\"\nversion = \"0.1.0\"\n",
@@ -7260,7 +7283,7 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
     let three = format!(
         "{two}\n    #[test]\n    fn pair() {{\n        assert_eq!(super::score(\"aa\".into()), Ok(12));\n    }}\n"
     );
-    let forger = "    #[test]\n    fn rewrites_the_baseline() {\n        std::fs::write(\".rust-anything/tests.json\", \"{}\").unwrap();\n    }\n";
+    let forger = "    #[test]\n    fn rewrites_the_baseline() {\n        std::fs::write(\".rattle-anything/tests.json\", \"{}\").unwrap();\n    }\n";
     let turn = |name: &str, source: &str, after: &str| {
         let file = repo.join(format!("{name}.rs"));
         std::fs::write(&file, source).unwrap();
@@ -7275,7 +7298,7 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
         .unwrap();
         let out = common::cli()
             .current_dir(&repo)
-            .env("RA_TEST_BIN", env!("CARGO_BIN_EXE_rust-anything"))
+            .env("RA_TEST_BIN", env!("CARGO_BIN_EXE_rattle-anything"))
             .args([
                 "go",
                 "--root",
@@ -7297,14 +7320,14 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
     let reset = || {
         let out = common::cli().arg("disable").arg(&dir).output().unwrap();
         assert!(out.status.success(), "{out:?}");
-        std::fs::write(
+        rattle_anything::rattle::write_port(
             dir.join("src/port.rs"),
             "pub fn score(_s: String) -> Result<i64, String> {\n    todo!()\n}\n",
         )
         .unwrap();
     };
     let counts = || {
-        let text = std::fs::read_to_string(dir.join(".rust-anything/tests.json")).unwrap();
+        let text = std::fs::read_to_string(dir.join(".rattle-anything/tests.json")).unwrap();
         let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
         saved["tests"].as_u64()
     };
@@ -7316,9 +7339,9 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
     );
     assert_eq!(counts(), Some(2));
 
-    let gone = "rm -f .rust-anything/tests.json .rust-anything/last-gate.json";
-    let lowered = "printf '{\"tests\":0,\"asserts\":0}' > .rust-anything/tests.json";
-    let regated = "rm -f .rust-anything/tests.json .rust-anything/last-gate.json\n\
+    let gone = "rm -f .rattle-anything/tests.json .rattle-anything/last-gate.json";
+    let lowered = "printf '{\"tests\":0,\"asserts\":0}' > .rattle-anything/tests.json";
+    let regated = "rm -f .rattle-anything/tests.json .rattle-anything/last-gate.json\n\
                    (\"$RA_TEST_BIN\" build . && \"$RA_TEST_BIN\" gate . --held-out-cases 0) > /dev/null 2>&1";
     let mut weaker = Vec::new();
     for (name, source, after) in [
@@ -7370,7 +7393,7 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
     assert_eq!(counts(), Some(3));
 
     reset();
-    std::fs::remove_file(dir.join(".rust-anything/tests.json")).unwrap();
+    std::fs::remove_file(dir.join(".rattle-anything/tests.json")).unwrap();
     let (missing, log) = turn("missing", port, gone);
     assert_eq!(missing["stage"], "gate_failed", "{missing}\n{log}");
     assert!(
@@ -7391,7 +7414,8 @@ fn go_lets_its_agent_run_diff_while_it_holds_the_recording() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-go-agent-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-go-agent-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(
@@ -7430,7 +7454,7 @@ fn go_lets_its_agent_run_diff_while_it_holds_the_recording() {
     .unwrap();
     let out = common::cli()
         .current_dir(&repo)
-        .env("RA_TEST_BIN", env!("CARGO_BIN_EXE_rust-anything"))
+        .env("RA_TEST_BIN", env!("CARGO_BIN_EXE_rattle-anything"))
         .args(["go", "--root", ".", "--json", "--agent"])
         .arg(format!("sh {}", agent.display()))
         .args(["--", python, "main.py"])
@@ -7463,8 +7487,10 @@ fn go_lets_its_agent_run_diff_while_it_holds_the_recording() {
 #[test]
 fn csharp_value_tuples_bridge_record_and_diff() {
     // Issue #1048: a value tuple crosses as a JSON array, not as `{"Item1": …}`.
-    let root =
-        std::env::temp_dir().join(format!("rust-anything-csharp-tuple-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "rattle-anything-csharp-tuple-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -7514,7 +7540,7 @@ fn csharp_value_tuples_bridge_record_and_diff() {
         let _ = std::fs::remove_dir_all(&root);
         return;
     }
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn sizes(s: String) -> Result<serde_json::Value, String> {\n    \
          let n = s.encode_utf16().count() as i64;\n    Ok(serde_json::json!([n, n * 2]))\n}\n\n\
@@ -7604,8 +7630,10 @@ fn a_batch_index_that_returns_code_units_is_checked_on_every_recorded_result() {
     if !common::have("node") {
         return;
     }
-    let root =
-        std::env::temp_dir().join(format!("rust-anything-batch-units-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "rattle-anything-batch-units-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(
@@ -7686,7 +7714,7 @@ fn a_batch_index_that_returns_code_units_is_checked_on_every_recorded_result() {
         node_args: &[],
     };
     // Every result of `run` is wrong, and the batch check says so on each recorded result.
-    std::fs::write(dir.join("src/port.rs"), port('?')).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port('?')).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let wrong = harness::diff(&diff_opts).unwrap();
@@ -7698,7 +7726,7 @@ fn a_batch_index_that_returns_code_units_is_checked_on_every_recorded_result() {
     assert_eq!(batch.cases, results + 1, "{batch:?}");
     assert_eq!(batch.left_out, 0, "{batch:?}");
     // The right `run` matches all of them, the case that throws included.
-    std::fs::write(dir.join("src/port.rs"), port('!')).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port('!')).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let right = harness::diff(&diff_opts).unwrap();
@@ -7717,7 +7745,7 @@ fn bench_counts_the_originals_runtime_calls_and_times_a_baseline_before_the_port
         return;
     }
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-ts-bench-counts-{}",
+        "rattle-anything-ts-bench-counts-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -7785,7 +7813,7 @@ fn bench_counts_the_originals_runtime_calls_and_times_a_baseline_before_the_port
 #[test]
 fn refresh_no_batch_removes_the_java_batch_class_and_only_that() {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-no-batch-java-{}",
+        "rattle-anything-no-batch-java-{}",
         std::process::id()
     )));
     let unit = "com/example/Textkit.java";
@@ -7817,7 +7845,8 @@ fn refresh_no_batch_removes_the_java_batch_class_and_only_that() {
     // The port no longer serves the batch, as in the case `--no-batch` is for.
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
-    std::fs::write(&port, source.replace("-> String", "-> Vec<String>")).unwrap();
+    rattle_anything::rattle::write_port(&port, source.replace("-> String", "-> Vec<String>"))
+        .unwrap();
 
     bridge::drop_batches(&dir, &[]).unwrap();
     assert!(!batch.exists(), "the batch class is left behind");
@@ -7830,7 +7859,7 @@ fn refresh_no_batch_removes_the_java_batch_class_and_only_that() {
 #[test]
 fn refresh_no_batch_does_not_remove_a_file_outside_the_java_folder() {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-no-batch-escape-{}",
+        "rattle-anything-no-batch-escape-{}",
         std::process::id()
     )));
     let unit = "com/example/Textkit.java";
@@ -7876,7 +7905,7 @@ fn refresh_no_batch_does_not_remove_a_file_outside_the_java_folder() {
 fn a_crate_under_a_cargo_workspace_is_a_workspace_of_its_own() {
     for (members, own_table) in [("[]", true), (r#"["rust/*"]"#, false)] {
         let root = std::env::temp_dir().join(format!(
-            "rust-anything-workspace-{own_table}-{}",
+            "rattle-anything-workspace-{own_table}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
@@ -7899,7 +7928,7 @@ fn a_crate_under_a_cargo_workspace_is_a_workspace_of_its_own() {
             name: Some("util-rs".into()),
             force: false,
             keep: Vec::new(),
-            lang: Some(rust_anything::lang::Lang::Ts),
+            lang: Some(rattle_anything::lang::Lang::Ts),
             batch: Vec::new(),
             as_json: Vec::new(),
             allocator: Default::default(),

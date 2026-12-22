@@ -1,77 +1,18 @@
 # Install, update and develop
 
-Every way to install rust-anything, keep it up to date, remove it, and build it from source. Back to the [README](../README.md).
-
-## Install the CLI
-
-Choose one installation method. With Rust and Cargo installed, run `cargo install rust-anything`.
-For a prebuilt binary, use `npm install -g rust-anything` or download one from
-[GitHub Releases](https://github.com/erkamyaman/rust-anything/releases/latest).
-For a local checkout, see [building from source](#install).
-
-Run `rust-anything doctor` to check your tools. It can exit with code 1 if it detects
-an agent without an MCP or skill configuration. If those are the only required items
-missing, you can still run `rust-anything analyze .` in a project you trust and
-[try a small port](examples/first-port.md).
-
-To [connect your agents](#agents), preview the changes with `rust-anything setup --dry-run`.
-Run `rust-anything setup` to apply them, then run `rust-anything doctor` again.
-
-## Release evidence
-
-[v6.1.0](https://github.com/erkamyaman/rust-anything/releases/tag/v6.1.0) was published on 2026-12-14. All 7 downloads below matched both the GitHub asset digests and [SHA256SUMS](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/SHA256SUMS). This checks the files published for that tag. Runtime compatibility requires separate testing.
-
-| Platform | Download | SHA-256 prefix |
-| --- | --- | --- |
-| macOS (Apple silicon) | [tar.gz](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything-v6.1.0-aarch64-apple-darwin.tar.gz) | `093a335896b5` |
-| macOS (Intel) | [tar.gz](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything-v6.1.0-x86_64-apple-darwin.tar.gz) | `6a8e6661d360` |
-| Linux (glibc, arm64) | [tar.gz](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything-v6.1.0-aarch64-unknown-linux-gnu.tar.gz) | `8cc614d892c6` |
-| Linux (glibc, x64) | [tar.gz](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything-v6.1.0-x86_64-unknown-linux-gnu.tar.gz) | `c4977e905bc7` |
-| Windows (x64) | [zip](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything-v6.1.0-x86_64-pc-windows-msvc.zip) | `853d7f429ada` |
-| Debian / Ubuntu (amd64) | [deb](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything_6.1.0-1_amd64.deb) | `5a68857faee7` |
-| Debian / Ubuntu (arm64) | [deb](https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/rust-anything_6.1.0-1_arm64.deb) | `0f0a574ab6b0` |
-
-Compare the **full** SHA-256 of your download with the linked checksum file. The prefixes above are for identification only.
-
-Checksum file SHA-256 · `e08cc64660690cd439d104387a15c8bd756dbc797c0cfbe66cb94573f02d5b8d`
-
-From a checkout, run `python3 scripts/release-proof.py` with Python 3.11+ and the authenticated GitHub CLI to check the latest stable release against this table. After reviewing a new release, add `--update` to refresh the table.
-
-## Package managers
-
-```sh
-brew install erkamyaman/tap/rust-anything                              # Homebrew (macOS, Linux)
-scoop bucket add erkamyaman https://github.com/erkamyaman/scoop-bucket  # Scoop (Windows)
-scoop install erkamyaman/rust-anything
-nix run github:erkamyaman/rust-anything -- --version                    # Nix, one run
-nix profile install github:erkamyaman/rust-anything                     # Nix, on your PATH
-```
-
-Homebrew and Scoop install the prebuilt binary from the GitHub release. Nix builds it from source
-with the Rust toolchain from nixpkgs-unstable.
-
-For Debian and Ubuntu, download the `.deb` for your architecture from the table above, then run
-
-```sh
-sudo apt install ./rust-anything_*_amd64.deb   # or ./rust-anything_*_arm64.deb
-```
-
-There is no apt repository yet, so `apt upgrade` does not update it; install the next release's
-`.deb` the same way.
+Back to the [README](../README.md).
 
 ## Install
 
-To build the CLI from your local checkout, run this in the repository root.
+You need Cargo with rustfmt and Clippy, and a C linker. This fork has no packages on crates.io, npm, Homebrew or Scoop, so install it from the repository:
 
 ```sh
+cargo install --git https://github.com/Bigchaka02/rattle-anything   # or, in a checkout:
 cargo install --path .
+rattle-anything doctor
 ```
 
-The plugin starts `rust-anything mcp` from `PATH`. If the binary is missing in a cloud
-environment, add an installation command to the environment's setup script.
-The npm package ships prebuilt binaries for macOS (arm64, x64), Linux with glibc (arm64, x64) and
-Windows x64 only; on Linux musl (such as Alpine) or any other platform, use `cargo install rust-anything`.
-On Windows the plugin cannot start npm's `.cmd` shim, so use Scoop or Cargo there.
+`doctor` exits with 1 when an agent on the machine has no MCP or skill configuration. If nothing else is missing, `analyze` and [a small port](examples/first-port.md) work already.
 
 `record`, `diff` and `bench` run the original in its own runtime: Node 22.6+ for TS (it runs `.ts`
 sources directly, adding `--experimental-strip-types` on 22.6 to 22.17), Python 3.9+ for Python
@@ -81,13 +22,35 @@ Swift toolchain). `profile` passes `--cpu-prof` to a `node` command as arguments
 `cargo install wasm-bindgen-cli --version <the crate's wasm-bindgen version> --locked`; `build` names
 the exact version.
 
+## Rattle
+
+Optional, and x86-64 Linux with AVX2 only. Without it, rustc compiles the port's Rust copy, and `build` and `gate` say so.
+
+Anthropic publishes the source and no binary, so you build the compiler once. Its README asks for rustup, Bash 4.4, 32 GiB of memory and four to six hours on 12 cores:
+
+```sh
+git clone https://github.com/anthropics/rattle
+cd rattle/rattle
+(cd ../antt && rustup target add x86_64-unknown-linux-musl)
+./bootstrap.sh
+export RATTLE_HOME=$PWD
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `RATTLE_HOME` | The `rattle/` folder of the checkout, with `library/`. When it is set, every build of a `.rt` port uses Rattle, and a wrong path is an error, never a silent rustc build. |
+| `RATTLE` | The compiler, if it isn't `$RATTLE_HOME/build/rattle` |
+| `RATTLE_OPT` | `O3` (default), `dev`, or `baseline` for no optimizer |
+
+The first build also compiles Rattle's standard library into your cache folder, once per compiler and level. `doctor` shows which compiler is in use. The crate's `.rattle-anything/engine.json` says what compiled the last build.
+
 ### Windows
 
 Native Windows CI uses the `x86_64-pc-windows-msvc` Rust target. Install the stable MSVC
 toolchain and Visual Studio Build Tools with the **Desktop development with C++** workload; the
 C compiler and linker are required for C bridges and native Rust extensions. Install the runtime
 for the source language you are migrating. Python may be available as either `python3` or
-`python`; rust-anything detects both. The GNU Windows target is not exercised by CI. C units
+`python`; rattle-anything detects both. The GNU Windows target is not exercised by CI. C units
 record and diff only on Linux or macOS (WSL on Windows): the C driver runs each case in a forked
 process, and Windows has no fork.
 
@@ -110,19 +73,17 @@ successful run.
 
 ## Agents
 
-An agent needs two things: the MCP server (`rust-anything mcp`, every step as a tool) and the
-skill in [`skills/rust-anything/`](../skills/rust-anything) (the workflow in `SKILL.md`, with
+An agent needs two things: the MCP server (`rattle-anything mcp`, every step as a tool) and the
+skill in [`skills/rattle-anything/`](../skills/rattle-anything) (the workflow in `SKILL.md`, with
 `whole-app.md` for a whole app, `new-app.md` for a new app (`new`, `spec approve`, `spec check`)
-and one file per language in `languages/`). Every route below still needs the `rust-anything` CLI
+and one file per language in `languages/`). Every route below still needs the `rattle-anything` CLI
 installed.
 
-### `rust-anything setup`
+### `rattle-anything setup`
 
-`rust-anything setup` registers the MCP server with Claude Code, Codex, Cursor, Gemini CLI and
+`rattle-anything setup` registers the MCP server with Claude Code, Codex, Cursor, Gemini CLI and
 OpenCode, and copies the skill to `~/.claude/skills/`, `~/.codex/skills/`, `~/.cursor/skills/`
-and `~/.config/opencode/skills/`. `setup` does not install the skill for Gemini. To try it
-without installing, `npx rust-anything@latest setup` sets
-each agent to start `npx -y rust-anything@<version> mcp`, because npm may clear the copy npx ran.
+and `~/.config/opencode/skills/`. `setup` does not install the skill for Gemini.
 
 ### Plugins
 
@@ -130,13 +91,13 @@ The repository is a Claude Code plugin marketplace (`.claude-plugin/marketplace.
 carries the skill and the MCP server:
 
 ```sh
-claude plugin marketplace add erkamyaman/rust-anything
-claude plugin install rust-anything@rust-anything
+claude plugin marketplace add Bigchaka02/rattle-anything
+claude plugin install rattle-anything@rattle-anything
 ```
 
 The same MCP server and skill ship as a Codex plugin from `.agents/plugins/marketplace.json`
-(`codex plugin marketplace add erkamyaman/rust-anything`, then
-`codex plugin add rust-anything@rust-anything`).
+(`codex plugin marketplace add Bigchaka02/rattle-anything`, then
+`codex plugin add rattle-anything@rattle-anything`).
 
 ### The skill alone
 
@@ -144,12 +105,12 @@ The [skills CLI](https://github.com/vercel-labs/skills) finds the skill in this 
 `skills/` folder and copies the whole folder, `languages/` included:
 
 ```sh
-npx skills add erkamyaman/rust-anything                    # into this project, for the agents it detects
-npx skills add erkamyaman/rust-anything -g -a claude-code   # into ~/.claude/skills/, for one agent
+npx skills add Bigchaka02/rattle-anything                    # into this project, for the agents it detects
+npx skills add Bigchaka02/rattle-anything -g -a claude-code   # into ~/.claude/skills/, for one agent
 ```
 
-Or copy [`skills/rust-anything/`](../skills/rust-anything) yourself, as a whole folder named
-`rust-anything`, into a folder the agent reads. One copy in `~/.agents/skills/` reaches Codex,
+Or copy [`skills/rattle-anything/`](../skills/rattle-anything) yourself, as a whole folder named
+`rattle-anything`, into a folder the agent reads. One copy in `~/.agents/skills/` reaches Codex,
 Cursor, GitHub Copilot, Gemini CLI and OpenCode.
 
 | Agent | Your home folder | A project |
@@ -169,7 +130,7 @@ route from its documentation and source (version 1.3.7), not from a run.
 To add the MCP server to one project (`.mcp.json`):
 
 ```json
-{ "mcpServers": { "rust-anything": { "command": "rust-anything", "args": ["mcp"] } } }
+{ "mcpServers": { "rattle-anything": { "command": "rattle-anything", "args": ["mcp"] } } }
 ```
 
 OpenCode takes a local server under `mcp.servers` and the whole argv in one `command` array, in
@@ -180,7 +141,7 @@ that shape):
 {
   "mcp": {
     "servers": {
-      "rust-anything": { "type": "local", "command": ["rust-anything", "mcp"] }
+      "rattle-anything": { "type": "local", "command": ["rattle-anything", "mcp"] }
     }
   }
 }
@@ -188,7 +149,7 @@ that shape):
 
 The server refuses `force`, the `accept_*` arguments of `gate` and `dumped` of `app_record`, and tells the agent to ask you.
 To let your agent use them, start it with `"args": ["mcp", "--allow-loosening"]`.
-`rust-anything doctor` accepts both forms. Running `rust-anything setup` again writes the entry
+`rattle-anything doctor` accepts both forms. Running `rattle-anything setup` again writes the entry
 without `--allow-loosening`, so add it again if you still want it.
 
 Every tool, its parameters and what it may touch: [docs/tools.md](tools.md). The server also
@@ -197,62 +158,38 @@ Both accept `rust_issue` and, with it, `domain`. For example, pass
 `{"path":".","rust_issue":"E0382","domain":"web"}` to `port_unit` to include
 checks for a moved value and the caller's HTTP response.
 
-### Optional Rust Skills
-
-Run `rust-anything explain rust` to list the supported diagnostics, topics and domains.
-Try `rust-anything explain rust E0382 --domain web`. It suggests testing what a second
-handle sees after a write. An agent that already has [Actionbook Rust Skills](https://github.com/actionbook/rust-skills)
-can also consult `m01-ownership` and `domain-web` for design choices.
-The links point to the [revision checked for these names](https://github.com/actionbook/rust-skills/tree/5c40d3ad785193231b7d0dbfb8e1eb447e5edd94/skills).
-The command works offline. Neither it nor `setup` fetches the plugin, runs its hooks
-or changes the project toolchain. Compare the original and port again after the fix.
-
 ### Skill resources
 
 The server also serves the skill itself through MCP's skills extension
 (`io.modelcontextprotocol/skills`): `skills/list` and `skills/get` describe it at
-`skill://rust-anything/SKILL.md`, and `resources/read` returns `SKILL.md`, `whole-app.md`,
+`skill://rattle-anything/SKILL.md`, and `resources/read` returns `SKILL.md`, `whole-app.md`,
 `new-app.md` and each `languages/` file. A client that supports the extension (VS Code shows
 server skills as slash commands) gets the skill from the MCP server alone, with no plugin and no
 copied files.
 
 ### Cloud sessions
 
-A cloud agent session (Claude Code on the web, Codex cloud) starts from a fresh container, and the
-MCP server in `.mcp.json` fails with `Executable not found in $PATH` until `rust-anything` is
-installed there. Install it in the environment's setup script, which runs before the session
-starts:
-
-```sh
-npm install -g rust-anything          # prebuilt binary, seconds
-cargo install rust-anything --locked  # or build it (a few minutes)
-cargo install --path . --locked       # in a clone of rust-anything itself
-```
-
-`rust-anything doctor` then lists the runtimes the port needs that the container lacks.
+A cloud agent starts from a fresh container, so put the `cargo install` line above in the environment's setup script.
 
 ## In CI
 
-The repository is also a GitHub Action that runs `rust-anything gate` on each crate and fails the
+The repository is also a GitHub Action that runs `rattle-anything gate` on each crate and fails the
 job when any of them fails. The runner needs Rust, plus the runtime of the original (Node is
 already on GitHub's images):
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: erkamyaman/rust-anything@main
+- uses: Bigchaka02/rattle-anything@main
   with:
     crates: |
       rust/parse-rs
       rust/format-rs
     base: ${{ github.event.pull_request.base.sha }}
-    accept-trust-changes: ${{ vars.RUST_ANYTHING_ACCEPTED }}
+    accept-trust-changes: ${{ vars.RATTLE_ANYTHING_ACCEPTED }}
 ```
 
-`version` picks the npm version to install (default `latest`).
-
 The Action writes the answer of each gate to the job summary: what was tested, what is unknown and
-what the result rests on. Recorded inputs and results are left out. A `version` older than
-`gate --summary-file` leaves the summary empty. What a port prints is shown in the log but not
+what the result rests on. Recorded inputs and results are left out. What a port prints is shown in the log but not
 obeyed as a workflow command. This covers output while the gate runs. It is not isolation: a process
 the port leaves behind can still print. The port runs with the permissions of the job, so give the
 job only the permissions it needs.
@@ -264,17 +201,17 @@ compares with:
 
 - a recorded call that is gone or has another answer, and a new entry in `known-diffs.jsonl` or
   `known-failures.txt`
-- in `rust-anything.json`: an export or batch that is gone or has another signature, a larger
+- in `rattle-anything.json`: an export or batch that is gone or has another signature, a larger
   tolerance, a narrower domain, ignored key order or error messages, another original
 - fewer tests or assertions, more ignored or `should_panic` tests, more `recorded-literal`,
   `INFALLIBLE` or `SPAWNS` marks
 - a looser `gate-settings.json`, a new waiver, attestation, size allowance or binding
 - a changed original, pinned clock, `.cargo/config.toml`, `rust-toolchain.toml` or `clippy.toml`,
   and a new or changed dependency or build setting in `Cargo.toml`
-- a crate newly marked lifted in `rust/app/rust-anything.json`, which skips the replay
+- a crate newly marked lifted in `rust/app/rattle-anything.json`, which skips the replay
 
 Some of these are meant. The check prints the list and its SHA-256. After reading the list, the
-owner adds that digest to the repository variable (`RUST_ANYTHING_ACCEPTED` above; several are
+owner adds that digest to the repository variable (`RATTLE_ANYTHING_ACCEPTED` above; several are
 separated by spaces). Another list has another digest, so an old approval does not cover a new
 change. A crate the base does not have is listed in a note and not compared.
 
@@ -282,40 +219,28 @@ This is only as strong as the branch protection around it. A branch that can edi
 can drop the input, so put `.github/` under a code owner's review. The check does not judge whether
 the base was right, does not see one test replaced by a weaker one when the counts stay the same or
 a test that returns early, and does not read `Cargo.lock`, build scripts, path dependencies, the
-proofs Anneal checks or a spec written inside a `.rs` file. `base` needs a rust-anything
+proofs Anneal checks or a spec written inside a `.rs` file. `base` needs a rattle-anything
 version that has `gate --base`.
 
-On your machine: `rust-anything gate rust/parse-rs --base origin/main`.
+On your machine: `rattle-anything gate rust/parse-rs --base origin/main`.
 
 ## Development
 
 ```sh
-cargo test                        # unit tests, fixture repo, record/diff/shadow loop (needs node), app record/replay per language
+scripts/test-area.sh gate         # one area's tests; with no area, the list
+cargo test                        # everything
 cargo clippy --all-targets -- -D warnings
 cargo fmt
-scripts/test-area.sh gate         # one area's suites; with no area, the list
 ```
 
-A debug build (`cargo build`) is enough to try a change on a real port, and some tests fail for
-reasons of the machine (root, `JAVA_TOOL_OPTIONS`, a POSIX locale): see "A fast loop" in
-[CONTRIBUTING.md](../CONTRIBUTING.md#a-fast-loop), or `rust-anything explain dev`.
-
-Design choices and their reasons: [DECISIONS.md](../DECISIONS.md).
+Some tests fail for reasons of the machine, such as root or `JAVA_TOOL_OPTIONS`: see [CONTRIBUTING.md](../CONTRIBUTING.md). Design choices: [DECISIONS.md](../DECISIONS.md).
 
 ## Update or remove
 
 ```sh
-cargo install rust-anything                                    # update (Cargo)
-npm install -g rust-anything@latest                            # update (npm)
-brew upgrade rust-anything                                     # update (Homebrew)
-scoop update rust-anything                                     # update (Scoop)
-rust-anything setup                                            # refresh agent settings
-rust-anything setup --remove && cargo uninstall rust-anything  # remove (Cargo)
-rust-anything setup --remove && npm uninstall -g rust-anything # remove (npm)
-rust-anything setup --remove && brew uninstall rust-anything   # remove (Homebrew)
-rust-anything setup --remove && scoop uninstall rust-anything  # remove (Scoop)
-rust-anything setup --remove && sudo apt remove rust-anything  # remove (.deb)
+cargo install --force --git https://github.com/Bigchaka02/rattle-anything
+rattle-anything setup                                              # refresh agent settings
+rattle-anything setup --remove && cargo uninstall rattle-anything  # remove
 ```
 
-`setup --remove` takes out only rust-anything's entries; the copies it saved
-(`<file>.rust-anything.bak`) stay until you delete them.
+`setup --remove` takes out only its own entries. The copies it saved (`<file>.rattle-anything.bak`) stay.

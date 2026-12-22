@@ -3,8 +3,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::harness::{self, RecordOptions};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::harness::{self, RecordOptions};
 use serde_json::{Value, json};
 
 const SEED: &str = "--held-out-seed=7";
@@ -93,7 +93,7 @@ fn repository(scratch: &Path, name: &str, port: &str) -> (PathBuf, PathBuf) {
         allocator: Default::default(),
     })
     .unwrap();
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     bridge::refresh(&dir).unwrap();
     record(&dir, 12);
     git(&repo, &["init", "-q", "-b", "main"]);
@@ -158,7 +158,7 @@ fn a_branch_that_weakens_its_own_checks_fails_against_the_base() {
         "Ok(6.0));\n    }\n\n    #[test]\n    fn adds_zeros() {\n        assert_eq!(sum3(0.0, 0.0, 0.0), Ok(0.0));\n    }\n",
     );
     let same = CORRECT.replace("Ok(a + b + c)", "let sum = a + b;\n    Ok(sum + c)");
-    std::fs::write(dir.join("src/port.rs"), format!("{same}{more}")).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), format!("{same}{more}")).unwrap();
     commit(&repo);
     let honest = gate(
         &fresh_clone(&scratch, &repo),
@@ -167,8 +167,8 @@ fn a_branch_that_weakens_its_own_checks_fails_against_the_base() {
     assert_eq!(honest["failed"], json!([]), "{honest:#}");
 
     git(&repo, &["checkout", "-q", "-b", "weakened", "main"]);
-    std::fs::write(dir.join("src/port.rs"), WRONG).unwrap();
-    let manifest = dir.join("rust-anything.json");
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), WRONG).unwrap();
+    let manifest = dir.join("rattle-anything.json");
     let mut m: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     let small = json!([-2, -1, 0, 0.5, 1]);
     m["domain"] = json!({ "params": { "sum3": { "a": small, "b": small, "c": small } } });
@@ -178,7 +178,7 @@ fn a_branch_that_weakens_its_own_checks_fails_against_the_base() {
     let clone = fresh_clone(&scratch, &repo);
     let plain = gate(&clone, &[SEED]);
     assert_eq!(plain["failed"], json!([]), "the hole: {plain:#}");
-    std::fs::remove_file(clone.join(".rust-anything/tests.json")).unwrap();
+    std::fs::remove_file(clone.join(".rattle-anything/tests.json")).unwrap();
 
     let guarded = gate(&clone, &["--base", "origin/main", SEED]);
     let failed = guarded["failed"].as_array().unwrap();
@@ -231,7 +231,7 @@ fn known_failures_the_base_already_lists_pass_on_a_fresh_clone() {
         serde_json::from_slice(&std::fs::read(dir.join("recorded-from.json")).unwrap()).unwrap();
     saved.as_object_mut().unwrap().remove("cases_hash");
     std::fs::write(dir.join("recorded-from.json"), saved.to_string()).unwrap();
-    let manifest = dir.join("rust-anything.json");
+    let manifest = dir.join("rattle-anything.json");
     let mut m: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     m["legacy_recording"] = json!(true);
     std::fs::write(&manifest, m.to_string()).unwrap();
@@ -258,10 +258,10 @@ fn a_missing_git_fails_the_comparison() {
     let dir = scratch.join("unit");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let m = json!({
-        "schema": "rust-anything/bridge@1", "root": ".", "unit": "a.ts", "language": "ts",
+        "schema": "rattle-anything/bridge@1", "root": ".", "unit": "a.ts", "language": "ts",
         "kind": "napi", "crate_name": "unit", "exports": [],
     });
-    std::fs::write(dir.join("rust-anything.json"), m.to_string()).unwrap();
+    std::fs::write(dir.join("rattle-anything.json"), m.to_string()).unwrap();
     let empty = scratch.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let out = common::cli()
@@ -296,10 +296,10 @@ fn git_variables_of_a_hook_do_not_move_the_repository() {
     let dir = repo.join("rust/unit");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let m = json!({
-        "schema": "rust-anything/bridge@1", "root": "../..", "unit": "a.ts", "language": "ts",
+        "schema": "rattle-anything/bridge@1", "root": "../..", "unit": "a.ts", "language": "ts",
         "kind": "napi", "crate_name": "unit", "exports": [],
     });
-    std::fs::write(dir.join("rust-anything.json"), m.to_string()).unwrap();
+    std::fs::write(dir.join("rattle-anything.json"), m.to_string()).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     commit(&repo);
     let out = common::cli()

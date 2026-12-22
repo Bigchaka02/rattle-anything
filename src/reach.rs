@@ -30,7 +30,7 @@ use crate::ts::exports::{ExportedFn, LocalType, Param};
 
 pub const SEARCH: &str = "search";
 /// Seconds the search may take; 0 turns it off.
-pub const TIME: &str = "RUST_ANYTHING_SEARCH_TIME";
+pub const TIME: &str = "RATTLE_ANYTHING_SEARCH_TIME";
 const DEFAULT_TIME: Duration = Duration::from_secs(20);
 const LONGEST_TIME: Duration = Duration::from_secs(86_400);
 const SEED: u64 = 0x5EA2_C4ED;

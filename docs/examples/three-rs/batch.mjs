@@ -172,7 +172,7 @@ try {
     method:'One operation processes every selected row. Timed work includes JS iteration, argument passing or packing, all output allocations, the actual sampler, and reading every returned value. GC requested only between samples. Compilation, setup, validation and warmup excluded.',
     implementations:{
       three_js:'Original Three.js sampler, one JS call per curve',
-      generated_scalar:'Generated Rust Anything N-API wire, one native call per curve, alternate route disabled',
+      generated_scalar:'Generated Rattle Anything N-API wire, one native call per curve, alternate route disabled',
       raw_scalar:'Same generated N-API addon, direct numeric scalar export, one native call per curve',
       packed_batch:'Single custom N-API call per operation, fresh interleaved Float64Array input and Float64Array result, same Rust sampler in a serial loop'
     },

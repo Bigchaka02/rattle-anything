@@ -7,10 +7,10 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Kind, Manifest};
-use rust_anything::evidence::Outcome;
-use rust_anything::gate::{self, Check, GateOptions, GateOutcome};
-use rust_anything::harness::{self, RecordOptions};
+use rattle_anything::bridge::{self, Kind, Manifest};
+use rattle_anything::evidence::Outcome;
+use rattle_anything::gate::{self, Check, GateOptions, GateOutcome};
+use rattle_anything::harness::{self, RecordOptions};
 
 struct Unit {
     _scratch: common::Scratch,
@@ -63,7 +63,7 @@ impl Unit {
 
     fn gate_with(&self, port: &str, opts: &GateOptions) -> GateOutcome {
         let file = self.dir.join("src/port.rs");
-        std::fs::write(
+        rattle_anything::rattle::write_port(
             &file,
             format!("//! A planted port.\n\n#![forbid(unsafe_code)]\n\n{port}"),
         )
@@ -87,7 +87,7 @@ impl Unit {
     }
 
     fn work(&self) -> String {
-        self.dir.join(".rust-anything").display().to_string()
+        self.dir.join(".rattle-anything").display().to_string()
     }
 }
 
@@ -619,7 +619,7 @@ fn a_replay_that_cannot_run_is_not_a_pass() {
     }
     let u = unit("canary-unbuilt", &GO);
     let manifest = Manifest::load(&u.dir).unwrap();
-    let check = rust_anything::canary::check(&u.dir, &manifest, &[]);
+    let check = rattle_anything::canary::check(&u.dir, &manifest, &[]);
     assert!(!check.passed, "{}", check.detail);
     assert!(
         check.detail.contains("could not be replayed"),
@@ -627,5 +627,5 @@ fn a_replay_that_cannot_run_is_not_a_pass() {
         check.detail
     );
     std::fs::remove_file(u.dir.join("cases.jsonl")).unwrap();
-    assert!(!rust_anything::canary::check(&u.dir, &manifest, &[]).passed);
+    assert!(!rattle_anything::canary::check(&u.dir, &manifest, &[]).passed);
 }

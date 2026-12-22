@@ -11,7 +11,7 @@ fn help_of(path: &[&str]) -> String {
     let out = common::cli().args(path).arg("--help").output().unwrap();
     assert!(
         out.status.success(),
-        "`rust-anything {} --help` failed",
+        "`rattle-anything {} --help` failed",
         path.join(" ")
     );
     String::from_utf8(out.stdout).unwrap()
@@ -113,9 +113,9 @@ fn website_cli_help_matches_the_binary() {
         .collect();
     let name = |command: &str| {
         if command.is_empty() {
-            "rust-anything".to_string()
+            "rattle-anything".to_string()
         } else {
-            format!("rust-anything {command}")
+            format!("rattle-anything {command}")
         }
     };
     let mut stale = Vec::new();

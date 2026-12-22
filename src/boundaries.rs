@@ -1310,7 +1310,7 @@ mod tests {
     fn manifest(language: &str, root: &std::path::Path, exports: Value) -> Manifest {
         let kind = if language == "python" { "pyo3" } else { "napi" };
         serde_json::from_value(json!({
-            "schema": "rust-anything/bridge@1",
+            "schema": "rattle-anything/bridge@1",
             "root": root,
             "unit": "unit",
             "language": language,

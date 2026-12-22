@@ -1,5 +1,17 @@
 # Changelog
 
+## Rattle Anything
+
+A derivative of rust-anything, from its commit 9a991c3 (after 6.3.0). What changed:
+
+- The tool, its crate, schemas, variables and skill are named `rattle-anything`.
+- `bridge` writes `src/port.rt`, in Rattle's Rust dialect. `src/port.rs` is generated from it.
+- `build` compiles the port with Rattle when `RATTLE_HOME` is set, and joins it to the bindings' library. `RATTLE_OPT` picks `O3`, `dev` or `baseline`.
+- `gate` notes which compiler built the port, and `doctor` checks the Rattle compiler.
+- The GitHub Action builds the tool from its own checkout, since there is no npm package.
+
+The rest of this file is rust-anything's changelog.
+
 ## Unreleased
 
 - Python: a function that `__all__` lists and that needs at least one argument is ported even when the module's `if __name__ == "__main__":` block calls it, for example to try it or time it. It used to stay in Python as a command-line entry point. A block that reads the command line or sets the exit status still keeps what it calls in Python (#33).

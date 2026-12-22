@@ -2,7 +2,7 @@ mod common;
 
 use std::path::Path;
 
-use rust_anything::{bridge, harness};
+use rattle_anything::{bridge, harness};
 
 #[test]
 fn record_reads_tabbed_go_mod_directives_with_comments() {
@@ -11,7 +11,7 @@ fn record_reads_tabbed_go_mod_directives_with_comments() {
     }
 
     let temp = std::env::temp_dir().join(format!(
-        "rust-anything-go-mod-directives {}",
+        "rattle-anything-go-mod-directives {}",
         std::process::id()
     ));
     let result = record(&temp, &temp, false);
@@ -80,7 +80,7 @@ fn record(root: &Path, module: &Path, escaped: bool) -> anyhow::Result<()> {
     })?;
     let manifest = bridge::Manifest::load(&out)?;
     assert_eq!(
-        rust_anything::harness_go::import_path(&manifest)?,
+        rattle_anything::harness_go::import_path(&manifest)?,
         if root == module {
             "example.com/textkit"
         } else {
@@ -97,13 +97,13 @@ fn record(root: &Path, module: &Path, escaped: bool) -> anyhow::Result<()> {
         sandbox: false,
     })?;
     assert!(recording.cases > 0);
-    let driver_mod = std::fs::read_to_string(out.join(".rust-anything/go-original/go.mod"))?;
+    let driver_mod = std::fs::read_to_string(out.join(".rattle-anything/go-original/go.mod"))?;
     assert!(
         driver_mod.lines().any(|line| line == "go 1.22"),
         "{driver_mod}"
     );
     assert_eq!(recording.errors, 0);
-    let receipt = rust_anything::contract::check(&out, None)?;
+    let receipt = rattle_anything::contract::check(&out, None)?;
     // Linux filesystems permit arbitrary bytes in names. Adding, editing and
     // removing a sibling in an imported package must change the fingerprint.
     #[cfg(target_os = "linux")]
@@ -113,33 +113,33 @@ fn record(root: &Path, module: &Path, escaped: bool) -> anyhow::Result<()> {
             .join("internal/norm")
             .join(std::ffi::OsStr::from_bytes(b"h\xff.go"));
         std::fs::write(&path, "package norm\nconst x = 1\n")?;
-        assert!(rust_anything::contract::check(&out, None).is_err());
-        let before = rust_anything::recording::snapshot(&manifest).unwrap();
+        assert!(rattle_anything::contract::check(&out, None).is_err());
+        let before = rattle_anything::recording::snapshot(&manifest).unwrap();
         std::fs::write(&path, "package norm\nconst x = 2\n")?;
-        let after = rust_anything::recording::snapshot(&manifest).unwrap();
+        let after = rattle_anything::recording::snapshot(&manifest).unwrap();
         assert_ne!(before.digests, after.digests);
         assert_ne!(before.hash, after.hash);
         std::fs::remove_file(&path)?;
-        assert!(rust_anything::contract::check(&out, None).is_ok());
+        assert!(rattle_anything::contract::check(&out, None).is_ok());
     }
     for name in ["go.mod", "go.sum"] {
         let path = module.join(name);
         let metadata = std::fs::read_to_string(&path)?;
         std::fs::write(&path, format!("{metadata}\n"))?;
         assert!(
-            rust_anything::contract::check(&out, None).is_err(),
+            rattle_anything::contract::check(&out, None).is_err(),
             "missed {name}"
         );
         std::fs::write(path, metadata)?;
     }
     std::fs::write(root.join("helper_test.go"), "package textkit\n")?;
     assert_eq!(
-        rust_anything::contract::check(&out, None)?.sha256,
+        rattle_anything::contract::check(&out, None)?.sha256,
         receipt.sha256
     );
     std::fs::write(&nested, nested_source.replace("return s", "return s + s"))?;
     assert!(
-        rust_anything::contract::check(&out, None).is_err(),
+        rattle_anything::contract::check(&out, None).is_err(),
         "the sibling's local import must be tracked too"
     );
     std::fs::write(&nested, nested_source)?;
@@ -148,12 +148,12 @@ fn record(root: &Path, module: &Path, escaped: bool) -> anyhow::Result<()> {
         source.replace("norm.Apply(s)", "norm.Apply(s + s)"),
     )?;
     assert!(
-        rust_anything::contract::check(&out, None).is_err(),
+        rattle_anything::contract::check(&out, None).is_err(),
         "sibling edit must invalidate a recording of one file"
     );
     std::fs::write(&helper, source)?;
     assert_eq!(
-        rust_anything::contract::check(&out, None)?.sha256,
+        rattle_anything::contract::check(&out, None)?.sha256,
         receipt.sha256
     );
     Ok(())
@@ -228,7 +228,7 @@ func Echo(s string) (string,error) {
     assert!(recording.contains("ErrEmpty"));
     assert!(recording.contains("ErrBusy"));
     assert!(recording.contains("context: ErrLimit"));
-    let original = rust_anything::contract::check(&out, None)?;
+    let original = rattle_anything::contract::check(&out, None)?;
     let port = r#"pub fn echo(s: String) -> Result<String, String> {
     match s.as_str() {
         "" => Err("ErrEmpty".into()),
@@ -240,15 +240,15 @@ func Echo(s string) (string,error) {
 }
 "#;
     let implementation = out.join("src/port.rs");
-    std::fs::write(&implementation, port)?;
+    rattle_anything::rattle::write_port(&implementation, port)?;
     harness::build(&out)?;
     std::fs::rename(&root, dir.join("removed"))?;
     // An escaped literal in the generated wrapper is still a static error.
     // The sentinel name alone must not excuse dropping its wrapping context.
-    let wrong = rust_anything::contract::check(&out, Some(&original.sha256))?;
+    let wrong = rattle_anything::contract::check(&out, Some(&original.sha256))?;
     assert!(!wrong.passed, "bare sentinels lost the original context");
     assert_eq!(wrong.matched, Some(recorded.cases - 2));
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &implementation,
         port.replace("ErrLimit", r"context: ErrLimit: \u{8}")
             .replace(
@@ -257,10 +257,10 @@ func Echo(s string) (string,error) {
             ),
     )?;
     harness::build(&out)?;
-    let checked = rust_anything::contract::check(&out, Some(&original.sha256))?;
+    let checked = rattle_anything::contract::check(&out, Some(&original.sha256))?;
     assert_eq!(checked.matched, Some(recorded.cases));
     assert!(checked.passed);
-    let module = std::fs::read_to_string(out.join(".rust-anything/go-rust/go.mod"))?;
+    let module = std::fs::read_to_string(out.join(".rattle-anything/go-rust/go.mod"))?;
     assert!(module.lines().any(|l| l == "go 1.21"), "{module}");
     assert!(!module.contains("example.com/shop"));
     Ok(())

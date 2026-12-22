@@ -682,8 +682,8 @@ pub(super) fn plan(
     }
 
     let mut groups: BTreeMap<(Reason, String), (usize, BTreeSet<String>)> = BTreeMap::new();
-    for i in 0..n {
-        if let Some((reason, what)) = &why[i] {
+    for (i, left) in why.iter().enumerate() {
+        if let Some((reason, what)) = left {
             let entry = groups.entry((*reason, what.clone())).or_default();
             entry.0 += 1;
             entry.1.insert(super::unit_id(

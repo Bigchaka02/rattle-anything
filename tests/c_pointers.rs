@@ -9,8 +9,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge;
-use rust_anything::harness::{self, DiffOptions, RecordOptions};
+use rattle_anything::bridge;
+use rattle_anything::harness::{self, DiffOptions, RecordOptions};
 
 const TYPES_H: &str = "#include <stdint.h>\n#include <stddef.h>\ntypedef uint32_t Sum;\n\
 typedef enum { MODE_LOW, MODE_HIGH } Mode;\n";
@@ -144,7 +144,8 @@ const INPUTS: &str = r#"{"fn": "sum_update", "args": [7, "00ff10"]}
 "#;
 
 fn project() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rust-anything-c-pointers-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything-c-pointers-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/types.h"), TYPES_H).unwrap();
@@ -162,7 +163,7 @@ fn bridged(repo: &Path) -> PathBuf {
         name: None,
         force: true,
         keep: Vec::new(),
-        lang: Some(rust_anything::lang::Lang::C),
+        lang: Some(rattle_anything::lang::Lang::C),
         batch: Vec::new(),
         as_json: Vec::new(),
         allocator: Default::default(),
@@ -206,17 +207,18 @@ fn pointer_arguments_cross_the_c_bridge() {
         "{port}"
     );
     let head = port.split("\n/// Port of").next().unwrap();
-    std::fs::write(dir.join("src/port.rs"), format!("{head}\n{PORT}")).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), format!("{head}\n{PORT}"))
+        .unwrap();
     let fmt = Command::new("cargo")
         .args(["fmt", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
         .status()
         .unwrap();
     assert!(fmt.success());
-    rust_anything::bridge::refresh(&dir).unwrap();
+    rattle_anything::bridge::refresh(&dir).unwrap();
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(
-        lib.contains("port::casecmp(\n        crate::__rust_anything_c_abi::c_chars(a),"),
+        lib.contains("port::casecmp(\n        crate::__rattle_anything_c_abi::c_chars(a),"),
         "{lib}"
     );
     assert!(
@@ -282,7 +284,7 @@ fn pointer_arguments_cross_the_c_bridge() {
     .unwrap();
     assert_eq!(rows.len(), 5, "every function benchmarked");
 
-    let gate = rust_anything::gate::gate(&dir, &[]).unwrap();
+    let gate = rattle_anything::gate::gate(&dir, &[]).unwrap();
     assert!(gate.passed, "{:?}", gate.checks);
     std::fs::remove_dir_all(&repo).unwrap();
 }

@@ -22,7 +22,7 @@
 //! # Checked against Node
 //!
 //! The paths in this section and the next are those of
-//! `crates/js-compat` in the rust-anything repository, the crate this
+//! `crates/js-compat` in the rattle-anything repository, the crate this
 //! module ships in, and its commands run there. `oracle/` holds a
 //! differential test against Node 24.22.3 (V8 13.6): case
 //! generators (`gen.js`: random patterns biased to tricky syntax, mostly

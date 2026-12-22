@@ -56,7 +56,7 @@ const INPUTS: &str = concat!(
 );
 
 fn cli(repo: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(args)
         .current_dir(repo)
         .output()
@@ -341,7 +341,7 @@ fn the_setting_is_kept_until_it_is_cleared() {
     assert_eq!(again["dumped"][0]["path"], "data/notes.db", "{again}");
     assert!(failing(&replay(&repo, "header.py")).is_empty());
 
-    let config = repo.join("rust/app-cases/rust-anything.json");
+    let config = repo.join("rust/app-cases/rattle-anything.json");
     let saved = std::fs::read_to_string(&config).unwrap();
     let mut without: Value = serde_json::from_str(&saved).unwrap();
     without["effects"]
@@ -439,7 +439,7 @@ fn a_case_without_a_recorded_dump_is_still_compared_byte_for_byte() {
         return;
     };
     recorded(&record(&repo, &[]));
-    let config = repo.join("rust/app-cases/rust-anything.json");
+    let config = repo.join("rust/app-cases/rattle-anything.json");
     let mut saved: Value =
         serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
     saved["effects"] = json!({ "db_dump": "python3 dump.py", "dumped": ["data/notes.db"] });

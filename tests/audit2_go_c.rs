@@ -2,7 +2,7 @@
 //! string, two fields with one JSON name are both dropped by encoding/json, and a
 //! look-alike tag key or a `,string` option Go ignores must not block the struct.
 
-use rust_anything::lang::go::{exports, struct_fields};
+use rattle_anything::lang::go::{exports, struct_fields};
 
 const STRING_OPTION: &str = "package p
 

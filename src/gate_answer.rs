@@ -92,7 +92,7 @@ pub(crate) fn step(
     let run = |command: &str, why: &str| {
         Next::run(
             vec![
-                "rust-anything".into(),
+                "rattle-anything".into(),
                 command.into(),
                 dir.to_string_lossy().into_owned(),
             ],
@@ -693,7 +693,7 @@ mod tests {
              \x20 tested    200 recorded calls, 150 new inputs\n\
              \x20 unknown   bench budgets for 1 function: not timed\n\
              \x20 rests on  float tolerance 1e-9\n\
-             \x20 next      rust-anything bench no-such-crate (bench budgets for 1 function)\n\
+             \x20 next      rattle-anything bench no-such-crate (bench budgets for 1 function)\n\
              This is a test result, not a proof. Other inputs may differ.\n"
         );
         let json = serde_json::to_value(&outcome).unwrap();

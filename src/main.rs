@@ -1,12 +1,12 @@
 mod bench_compare;
 mod explain;
 mod gate_junit;
-use rust_anything::walk::Canonical;
+use rattle_anything::walk::Canonical;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// `println!` that stops quietly when stdout is closed (`rust-anything ... | head`).
+/// `println!` that stops quietly when stdout is closed (`rattle-anything ... | head`).
 macro_rules! say {
     ($($arg:tt)*) => {{
         let _ = writeln!(std::io::stdout().lock(), $($arg)*);
@@ -21,20 +21,20 @@ macro_rules! say_raw {
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use rust_anything::{
+use rattle_anything::{
     analyze, app, app_capture, app_shadow, bridge, confidence, coverage, drift, equiv, front_door,
     gate, harness, lift, mcp, mutation, report, sarif, shadow,
 };
 
 #[derive(Parser)]
 #[command(
-    name = "rust-anything",
-    // clap would otherwise print argv[0]'s file name, `rust-anything.exe` on Windows, in every
+    name = "rattle-anything",
+    // clap would otherwise print argv[0]'s file name, `rattle-anything.exe` on Windows, in every
     // usage line and error, and the saved website help would differ by platform.
-    bin_name = "rust-anything",
+    bin_name = "rattle-anything",
     version,
-    about = "Rewrite TypeScript/JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell or Swift apps in Rust, one verified piece at a time",
-    after_help = "Loop per unit: analyze -> bridge -> record -> port src/port.rs -> build -> diff -> shadow (skip for PHP, C#, PowerShell, and Swift) -> gate\nOnly the slow part: go --agent claude -- <workload>, then enable/disable and report"
+    about = "Rewrite TypeScript/JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell or Swift apps in Rattle, one verified piece at a time",
+    after_help = "Loop per unit: analyze -> bridge -> record -> port src/port.rt -> build -> diff -> shadow (skip for PHP, C#, PowerShell, and Swift) -> gate\nOnly the slow part: go --agent claude -- <workload>, then enable/disable and report"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -77,7 +77,7 @@ enum Cmd {
         /// Repository root.
         #[arg(default_value = ".")]
         root: PathBuf,
-        /// Print the machine-readable report (schema `rust-anything/analyze@1`) instead of Markdown.
+        /// Print the machine-readable report (schema `rattle-anything/analyze@1`) instead of Markdown.
         #[arg(long)]
         json: bool,
         /// Export migration advisories as SARIF for code scanning; these are planning aids, not
@@ -89,17 +89,17 @@ enum Cmd {
         out: Option<PathBuf>,
         /// Source language; detected from the repository when omitted.
         #[arg(long, value_enum)]
-        lang: Option<rust_anything::lang::Lang>,
+        lang: Option<rattle_anything::lang::Lang>,
         /// Plan a whole-app port: entry points and shape, every dependency (imported or
         /// declared) with its crate, pieces in port order, and decisions for the user.
         #[arg(long)]
         whole_app: bool,
         /// With `--json`: `complete` (the default here) prints everything; `summary` prints the
-        /// summary view and keeps the complete report for `rust-anything result`; `auto` does
+        /// summary view and keeps the complete report for `rattle-anything result`; `auto` does
         /// what the MCP tool does, the complete report when its JSON fits the delivery budget
-        /// (32,768 bytes; RUST_ANYTHING_RESULT_BUDGET_BYTES sets it) and the summary otherwise.
+        /// (32,768 bytes; RATTLE_ANYTHING_RESULT_BUDGET_BYTES sets it) and the summary otherwise.
         #[arg(long, value_enum, requires = "json")]
-        detail: Option<rust_anything::delivery::Detail>,
+        detail: Option<rattle_anything::delivery::Detail>,
         /// Plan only this package (its name or folder); repeat for more. Without `--package` or
         /// `--include`, the plan covers the published code: packages not marked `"private":
         /// true`, from their entry files (package.json `exports`/`main`/`bin`, tsconfig `paths`),
@@ -114,7 +114,7 @@ enum Cmd {
         #[arg(long, value_name = "GLOB")]
         exclude: Vec<String>,
     },
-    /// 2. Scaffold a Rust crate with bindings for one unit.
+    /// 2. Scaffold a crate for one unit: a Rattle port to fill in, and its bindings in Rust.
     Bridge {
         /// Repository root.
         root: PathBuf,
@@ -147,12 +147,12 @@ enum Cmd {
         #[arg(long, value_name = "TYPE_PARAM")]
         as_json: Vec<String>,
         /// Global allocator of the crate: `mimalloc` (C; wasm keeps Rust's default) or
-        /// `rusty_alloc` (pure Rust, no C compiler; wasm too). Kept in `rust-anything.json`.
+        /// `rusty_alloc` (pure Rust, no C compiler; wasm too). Kept in `rattle-anything.json`.
         #[arg(long, value_enum, default_value = "mimalloc")]
         allocator: bridge::Allocator,
         /// What the bindings are for once the port is done: `replace` (the original is deleted
         /// after cut-over), `bindings` (callers keep importing it: public API) or `scaffold`
-        /// (the bindings are deleted at cut-over). Kept in `rust-anything.json`.
+        /// (the bindings are deleted at cut-over). Kept in `rattle-anything.json`.
         #[arg(long, value_enum)]
         end_state: Option<bridge::EndState>,
     },
@@ -170,7 +170,7 @@ enum Cmd {
         /// Maximum number of mutations to test (1 to 64).
         #[arg(long, default_value_t = 8)]
         limit: usize,
-        /// Whole replacement src/port.rs to test instead of automatic edits. Repeatable.
+        /// Whole replacement for the port to test instead of automatic edits. Repeatable.
         #[arg(long = "variant", value_name = "FILE", value_parser = absolute)]
         variants: Vec<PathBuf>,
         /// Look for an input that tells each surviving change from the port, and save it for
@@ -188,7 +188,7 @@ enum Cmd {
         /// Generated bridge directory (TypeScript/JavaScript napi or Python PyO3).
         #[arg(default_value = ".", value_parser = absolute)]
         crate_dir: PathBuf,
-        /// The reference: a whole src/port.rs. The crate's other files are shared.
+        /// The reference: a whole port, as Rust. The crate's other files are shared.
         #[arg(long, value_name = "FILE", value_parser = absolute, group = "earlier")]
         reference: Option<PathBuf>,
         /// The reference: the crate's src folder in this commit, branch or tag.
@@ -217,7 +217,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// 2b. Regenerate the bindings and the language wrapper from the signatures in `port.rs`.
+    /// 2b. Regenerate the bindings and the language wrapper from the signatures in `port.rt`.
     Refresh {
         /// Crate folder made by `bridge`.
         #[arg(default_value = ".", value_parser = absolute)]
@@ -307,7 +307,7 @@ enum Cmd {
         #[arg(long)]
         no_pin_clock: bool,
         /// Run the original with no network, its repository read-only and a CPU limit and, on Linux only, a memory limit
-        /// (RUST_ANYTHING_SANDBOX_CPU seconds, 600 by default; RUST_ANYTHING_SANDBOX_MEMORY_MB,
+        /// (RATTLE_ANYTHING_SANDBOX_CPU seconds, 600 by default; RATTLE_ANYTHING_SANDBOX_MEMORY_MB,
         /// 4096, Linux only): bubblewrap on Linux, sandbox-exec on macOS. Fails when the tool
         /// is missing rather than recording unsandboxed.
         #[arg(long)]
@@ -383,7 +383,7 @@ enum Cmd {
         #[arg(long)]
         jni_libs: Option<PathBuf>,
     },
-    /// 3c. Replay recorded cases against the Rust module.
+    /// 3c. Replay recorded cases against the ported module.
     Diff {
         /// Crate folder made by `bridge`.
         #[arg(default_value = ".", value_parser = absolute)]
@@ -503,7 +503,7 @@ enum Cmd {
         /// Append the mismatching cases (`--keep`) or every fresh case (`--keep=all`) to
         /// `cases.jsonl`, so the next diff and gate check them.
         #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "mismatches")]
-        keep: Option<rust_anything::fuzz::Keep>,
+        keep: Option<rattle_anything::fuzz::Keep>,
         /// Resolve npm packages the original imports from this folder's `node_modules`.
         #[arg(long)]
         resolve_from: Option<PathBuf>,
@@ -513,8 +513,8 @@ enum Cmd {
         #[arg(long)]
         sandbox: bool,
         /// Command that prints each round's inputs in `record --inputs` format, in place of the
-        /// built-in generator. It runs with `RUST_ANYTHING_SEED` (the round's seed) and
-        /// `RUST_ANYTHING_CASES` set; a non-zero exit or a bad line fails the run.
+        /// built-in generator. It runs with `RATTLE_ANYTHING_SEED` (the round's seed) and
+        /// `RATTLE_ANYTHING_CASES` set; a non-zero exit or a bad line fails the run.
         #[arg(long, value_name = "COMMAND")]
         generator: Option<String>,
         /// Explore the states of each class (TS/JS and Python) in every round, as `record` does,
@@ -526,7 +526,7 @@ enum Cmd {
         /// The longest call sequence state exploration follows.
         #[arg(long, value_name = "N", default_value_t = 8)]
         explore_depth: usize,
-        /// Replay the calls a shadow module journaled (the file `RUST_ANYTHING_SHADOW_JOURNAL`
+        /// Replay the calls a shadow module journaled (the file `RATTLE_ANYTHING_SHADOW_JOURNAL`
         /// named) in place of generated inputs. Each call runs twice through the original and is
         /// compared only when both answers agree; `--keep` appends the ones the port still gets
         /// wrong. The journal holds real inputs: keep it where such data may be kept.
@@ -576,9 +576,9 @@ enum Cmd {
         node_args: Vec<String>,
     },
     /// Run a real workload under the language's profiler and say what to port: hot functions,
-    /// their callers, and loops to batch. `rust-anything profile <repo> -- node bench.mjs` (also
+    /// their callers, and loops to batch. `rattle-anything profile <repo> -- node bench.mjs` (also
     /// `python3 x.py`, `go test -bench . ./pkg`, `java ...`, `ruby x.rb`). With `--hotpath`,
-    /// time every function of a port instead: `rust-anything profile --hotpath <crate>`
+    /// time every function of a port instead: `rattle-anything profile --hotpath <crate>`
     Profile {
         /// Repository root (with `--hotpath`, the crate folder made by `bridge`).
         root: PathBuf,
@@ -588,7 +588,7 @@ enum Cmd {
         /// Source language. Live profiling runs ts, python, go, java or ruby. Offline pprof imports
         /// can match source files for any supported language. Set this explicitly in a mixed repo.
         #[arg(long, value_enum, hide_possible_values = true)]
-        lang: Option<rust_anything::lang::Lang>,
+        lang: Option<rattle_anything::lang::Lang>,
         /// Replay the recorded cases through the port in Rust with hotpath
         /// (https://hotpath.rs) measuring every function of `port.rs`, and print calls, total,
         /// p95 and allocations per function. Builds an instrumented copy in
@@ -605,22 +605,22 @@ enum Cmd {
         #[arg(last = true, required_unless_present_any = ["hotpath", "pprof"])]
         command: Vec<String>,
     },
-    /// Is Rust worth it for this project? Run a real workload once and answer from the measured
+    /// Is a port worth it for this project? Run a real workload once and answer from the measured
     /// ceiling: "keep the original" when even porting all of the project's own code could not
     /// reach the target, otherwise which function is worth a closer look.
-    /// `rust-anything worth-it . -- python3 bench.py`
+    /// `rattle-anything worth-it . -- python3 bench.py`
     WorthIt {
         /// Repository root.
         root: PathBuf,
         /// How much faster the whole run has to get to be worth it.
-        #[arg(long, default_value_t = rust_anything::worth_it::DEFAULT_TARGET, value_parser = target_speedup)]
+        #[arg(long, default_value_t = rattle_anything::worth_it::DEFAULT_TARGET, value_parser = target_speedup)]
         target: f64,
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
         /// Source language, as `profile` takes it.
         #[arg(long, value_enum, hide_possible_values = true)]
-        lang: Option<rust_anything::lang::Lang>,
+        lang: Option<rattle_anything::lang::Lang>,
         /// The workload, after `--`.
         #[arg(last = true, required = true)]
         command: Vec<String>,
@@ -628,21 +628,21 @@ enum Cmd {
     /// List the projects in one or more folders, to see where to look first: each one's language,
     /// how many units look portable, and the answer of a `worth-it` run you saved. It only reads:
     /// it runs no project code, writes nothing and sends nothing.
-    /// `rust-anything projects ~/work`
+    /// `rattle-anything projects ~/work`
     Projects {
         /// Folders to look in. A folder with `.git` or a project file (`package.json`,
         /// `pyproject.toml`, `go.mod`...) is one project; nothing inside it is listed apart.
         #[arg(value_name = "FOLDER", required = true)]
         folders: Vec<PathBuf>,
         /// How many folders deep to look.
-        #[arg(long, value_name = "N", default_value_t = rust_anything::projects::DEFAULT_DEPTH)]
+        #[arg(long, value_name = "N", default_value_t = rattle_anything::projects::DEFAULT_DEPTH)]
         depth: usize,
         /// A saved answer of `worth-it --json`. It counts while the project's source is the one
         /// that was measured. Repeatable.
         #[arg(long, value_name = "FILE")]
         results: Vec<PathBuf>,
         /// How much faster the whole run has to get to be worth it.
-        #[arg(long, default_value_t = rust_anything::worth_it::DEFAULT_TARGET, value_parser = target_speedup)]
+        #[arg(long, default_value_t = rattle_anything::worth_it::DEFAULT_TARGET, value_parser = target_speedup)]
         target: f64,
         /// Print the list as JSON.
         #[arg(long)]
@@ -650,7 +650,7 @@ enum Cmd {
     },
     /// The hot-path loop in one command: profile the workload, bridge the top portable function,
     /// record it, hand the port to an agent, then build, diff and gate it, and switch it on only
-    /// when everything matches. `rust-anything go --agent claude -- python3 app.py`
+    /// when everything matches. `rattle-anything go --agent claude -- python3 app.py`
     Go {
         /// Repository root, as `profile` takes it.
         #[arg(value_name = "ROOT", conflicts_with = "root")]
@@ -659,7 +659,7 @@ enum Cmd {
         #[arg(long)]
         root: Option<PathBuf>,
         /// `claude`, `codex`, or any command that reads a prompt on stdin. Without it, `go` writes
-        /// the crate's TASK.md and stops; run it again once `src/port.rs` is ported.
+        /// the crate's TASK.md and stops; run it again once `src/port.rt` is ported.
         #[arg(long)]
         agent: Option<String>,
         /// Port this function instead of the profile's pick.
@@ -668,7 +668,7 @@ enum Cmd {
         /// Source language: ts, python, go, java or ruby; detected from the repository when
         /// omitted. Any other language stops with the profiler to use instead.
         #[arg(long, value_enum, hide_possible_values = true)]
-        lang: Option<rust_anything::lang::Lang>,
+        lang: Option<rattle_anything::lang::Lang>,
         /// Generated cases per function, on top of the calls the workload makes.
         #[arg(long, default_value_t = 200)]
         count: usize,
@@ -680,7 +680,7 @@ enum Cmd {
         stop_on_repeat: bool,
         /// Recorded cases that did not throw in the original, at least, before the port goes to
         /// an agent or is switched on. Lower it for a function with few possible inputs.
-        #[arg(long, default_value_t = rust_anything::go::DEFAULT_MIN_CASES)]
+        #[arg(long, default_value_t = rattle_anything::go::DEFAULT_MIN_CASES)]
         min_cases: usize,
         /// Print the machine-readable report as JSON.
         #[arg(long)]
@@ -741,7 +741,7 @@ enum Cmd {
         resolve_from: Option<PathBuf>,
     },
     /// Remove the build cache every port and bridge shares (CARGO_TARGET_DIR when set, else
-    /// rust-anything/target in your cache folder). Ports rebuild on their next build.
+    /// rattle-anything/target in your cache folder). Ports rebuild on their next build.
     Clean {
         /// Only print the folder and its size.
         #[arg(long)]
@@ -753,7 +753,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// 4. Generate a drop-in module that runs the original and Rust side by side.
+    /// 4. Generate a drop-in module that runs the original and the port side by side.
     Shadow {
         /// Crate folder made by `bridge`.
         #[arg(default_value = ".", value_parser = absolute)]
@@ -801,7 +801,7 @@ enum Cmd {
         /// Fresh inputs per function (and up to as many around constants, and as many perturbed
         /// recorded ones) the held-out check runs after `behavior` passes, from a seed taken from
         /// the clock; 0 turns it off.
-        #[arg(long, default_value_t = rust_anything::gate::HELD_OUT_CASES, value_name = "N")]
+        #[arg(long, default_value_t = rattle_anything::gate::HELD_OUT_CASES, value_name = "N")]
         held_out_cases: usize,
         /// Draw the held-out inputs from this seed, to replay a failing run (printed with it).
         #[arg(long, value_name = "SEED")]
@@ -824,7 +824,7 @@ enum Cmd {
         /// it, those fail the gate: a case that starts failing is a regression.
         #[arg(long, value_name = "N")]
         accept_known_failures: Option<usize>,
-        /// The tests baseline (.rust-anything/tests.json) is gone although the last gate here
+        /// The tests baseline (.rattle-anything/tests.json) is gone although the last gate here
         /// passed, for this reason, which goes into the verdict and the audit log.
         #[arg(long, value_name = "REASON")]
         accept_missing_baseline: Option<String>,
@@ -840,15 +840,15 @@ enum Cmd {
         /// The SHA-256 `--base` printed under its list of changes, after you have read the list
         /// (repeat for more crates). Another list has another digest.
         #[arg(long, value_name = "SHA256", requires = "base",
-              value_parser = rust_anything::guard::parse_digest)]
+              value_parser = rattle_anything::guard::parse_digest)]
         accept_trust_changes: Vec<String>,
-        /// A port translated by hand (no rust-anything.json, recorded cases in rust/app-cases):
+        /// A port translated by hand (no rattle-anything.json, recorded cases in rust/app-cases):
         /// the command line that runs its build, replayed against the cases as `app replay
         /// --build` does. Defaults to the build of the last full `app replay --build` that passed.
         #[arg(long, value_name = "COMMAND", conflicts_with = "history")]
         build: Option<String>,
         /// Print the passing, known-failing and failing counts of the last gate runs
-        /// (.rust-anything/progress.jsonl) instead of running the gate.
+        /// (.rattle-anything/progress.jsonl) instead of running the gate.
         #[arg(long, conflicts_with = "json_events")]
         history: bool,
     },
@@ -858,7 +858,7 @@ enum Cmd {
     Selftest {
         /// Languages to test: ts or python; any other language is listed as not run.
         #[arg(long, value_enum, hide_possible_values = true)]
-        lang: Vec<rust_anything::lang::Lang>,
+        lang: Vec<rattle_anything::lang::Lang>,
         /// Leave the scratch folder in place and print where it is.
         #[arg(long)]
         keep: bool,
@@ -917,20 +917,20 @@ enum Cmd {
         #[arg(long)]
         allow_loosening: bool,
     },
-    /// Register rust-anything with your coding agents (Claude Code, Codex, Cursor, Gemini CLI,
+    /// Register rattle-anything with your coding agents (Claude Code, Codex, Cursor, Gemini CLI,
     /// OpenCode): the MCP server and, where the agent reads skills, the workflow skill. Keeps your
     /// other settings; run it again any time.
     Setup {
         /// Agents to set up (repeatable); every agent found by default.
         #[arg(long = "agent", value_enum)]
-        agents: Vec<rust_anything::setup::Agent>,
-        /// Take the rust-anything entries out again.
+        agents: Vec<rattle_anything::setup::Agent>,
+        /// Take the rattle-anything entries out again.
         #[arg(long)]
         remove: bool,
         /// Show what would change, write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Change settings files in place without saving a `.rust-anything.bak` copy first.
+        /// Change settings files in place without saving a `.rattle-anything.bak` copy first.
         #[arg(long)]
         no_backup: bool,
         /// Print the machine-readable report as JSON.
@@ -1020,7 +1020,7 @@ enum Cmd {
         /// rust/obligations-decisions.toml is invalid, and when the folder has no source of a
         /// supported language, nothing listed and nothing recorded (no case, no stored fallback
         /// and no bindings file). With `--json` it prints the standing (schema
-        /// `rust-anything/standing@1`).
+        /// `rattle-anything/standing@1`).
         #[arg(long, conflicts_with_all = ["write", "evidence"])]
         check: bool,
         /// Source language; rust/obligations-source.toml gives it when omitted, or it is detected
@@ -1028,7 +1028,7 @@ enum Cmd {
         /// too. The same file names the original's executables (`entry`, read even when ignored
         /// or extensionless) and the commands and flags no detector can see.
         #[arg(long, value_enum)]
-        lang: Option<rust_anything::lang::Lang>,
+        lang: Option<rattle_anything::lang::Lang>,
         /// List only what this package offers (its name or folder); repeat for more. Without
         /// `--package` or `--include`, the ledger covers what `analyze` plans: the published
         /// code, leaving out packages marked `"private": true`, files no published entry imports,
@@ -1048,18 +1048,18 @@ enum Cmd {
         /// Write the ledger to rust/OBLIGATIONS.json in the repository instead of printing it.
         #[arg(long, conflicts_with = "json")]
         write: bool,
-        /// Print the machine-readable ledger (schema `rust-anything/obligations@1`).
+        /// Print the machine-readable ledger (schema `rattle-anything/obligations@1`).
         #[arg(long)]
         json: bool,
         /// With `--json`: `complete` (the default here) prints everything; `summary` prints the
-        /// summary view and keeps the complete result for `rust-anything result`; `auto` does
+        /// summary view and keeps the complete result for `rattle-anything result`; `auto` does
         /// what the MCP tools do, the complete result when its JSON fits the delivery budget
-        /// (32,768 bytes; RUST_ANYTHING_RESULT_BUDGET_BYTES sets it) and the summary otherwise.
+        /// (32,768 bytes; RATTLE_ANYTHING_RESULT_BUDGET_BYTES sets it) and the summary otherwise.
         #[arg(long, value_enum, requires = "json", conflicts_with = "write")]
-        detail: Option<rust_anything::delivery::Detail>,
+        detail: Option<rattle_anything::delivery::Detail>,
         /// Link each obligation to the recorded cases that exercise it, and list the ones with
         /// no case, each with a candidate input. With `--json` it prints the evidence (schema
-        /// `rust-anything/evidence@1`); with `--write` it also writes
+        /// `rattle-anything/evidence@1`); with `--write` it also writes
         /// rust/OBLIGATIONS.evidence.json. Only recorded files are read and nothing runs. A file
         /// that does not open (a link that leaves the repository, a link to nothing) or that is
         /// not text is listed under "Not read", and the exit code stays 0, as it does when cases
@@ -1077,7 +1077,7 @@ enum Cmd {
     /// Read a part of a result that was too large to give whole: `analyze`, `obligations` and
     /// `obligations --check` with `--detail summary` or `auto` keep the complete result (7 days,
     /// in the user cache) and print its id as `delivery.result_id`. Prints JSON.
-    /// `rust-anything result <id> --pointer /obligations --match family=flag`
+    /// `rattle-anything result <id> --pointer /obligations --match family=flag`
     Result {
         /// The 64 hexadecimal digits of `delivery.result_id`.
         id: String,
@@ -1106,7 +1106,7 @@ enum Cmd {
     },
     /// Start a new app in Rust, spec first: a binary crate with `spec/` (SPEC.md, cases the app
     /// must pass) and a `main` that fails them until the app is written.
-    /// `rust-anything new my-tool`
+    /// `rattle-anything new my-tool`
     New {
         /// Folder for the app: empty or not there yet.
         #[arg(value_parser = absolute)]
@@ -1180,7 +1180,7 @@ enum ObligationsCmd {
     /// could not be opened, and a reason that is empty or on several lines. A folder with no
     /// source of a supported language, nothing listed and nothing recorded (no case, no stored
     /// fallback and no bindings file) is refused the same way, though where
-    /// rust/.rust-anything/ is already there that refusal leaves its empty lock file.
+    /// rust/.rattle-anything/ is already there that refusal leaves its empty lock file.
     Waive {
         /// Obligation ids (`export:src/a.ts#f`) or patterns with `*` (`export:src/*`).
         #[arg(required = true)]
@@ -1197,12 +1197,12 @@ enum ObligationsCmd {
     /// ledger of that family changes. It refuses a family that is complete, one already attested
     /// with the current ledger, and an empty reason; and, without writing anything, a folder with
     /// no source of a supported language, nothing listed and nothing recorded (no case, no
-    /// stored fallback and no bindings file). Where rust/.rust-anything/ is already there, that
+    /// stored fallback and no bindings file). Where rust/.rattle-anything/ is already there, that
     /// refusal leaves its empty lock file.
     Attest {
         /// Families: export, command, flag, route, env or error-path.
         #[arg(required = true)]
-        families: Vec<rust_anything::obligations::Family>,
+        families: Vec<rattle_anything::obligations::Family>,
         /// Why a person vouches for the listed family; it goes in the ADR.
         #[arg(long)]
         reason: String,
@@ -1210,7 +1210,7 @@ enum ObligationsCmd {
         #[arg(long, default_value = ".")]
         repo: PathBuf,
     },
-    /// Read the fallback journals a generated front door wrote (set `RUST_ANYTHING_FALLBACK_JOURNAL`
+    /// Read the fallback journals a generated front door wrote (set `RATTLE_ANYTHING_FALLBACK_JOURNAL`
     /// to a file when running it) and sort each distinct command line or request: refused by the
     /// original (counted, not blocking), already recorded, explained by the registry, or outside
     /// the registry. A journal with a bad line is refused whole, with every fault and its file:line.
@@ -1233,7 +1233,7 @@ enum ObligationsCmd {
         /// Write `app record --inputs` lines to this file.
         #[arg(long)]
         inputs: Option<PathBuf>,
-        /// Print the machine-readable report (schema `rust-anything/fallbacks@1`).
+        /// Print the machine-readable report (schema `rattle-anything/fallbacks@1`).
         #[arg(long)]
         json: bool,
     },
@@ -1245,7 +1245,7 @@ enum AppCmd {
     /// Run the original CLI or server on cases (its own examples, `--inputs`, semantic traps), in
     /// two passes more than a second apart, and store them in `<repo>/rust/app-cases/`: trycmd
     /// files for a CLI, HTTP cases in `http/` for a server.
-    /// `rust-anything app record . -- python3 cli.py`
+    /// `rattle-anything app record . -- python3 cli.py`
     Record {
         /// Repository root.
         #[arg(default_value = ".")]
@@ -1349,7 +1349,7 @@ enum AppCmd {
         #[arg(long = "float-file", value_name = "PATH=FORMAT")]
         float_files: Vec<String>,
         /// Record what leaves the process too: `http` runs a local sink that answers every
-        /// request (set as HTTP_PROXY, http_proxy and RUST_ANYTHING_HTTP_SINK), `smtp` a local
+        /// request (set as HTTP_PROXY, http_proxy and RATTLE_ANYTHING_HTTP_SINK), `smtp` a local
         /// mail server (SMTP_HOST, SMTP_PORT) recording decoded headers and MIME parts, and
         /// `smtp-raw` the same server recording the raw MIME DATA. Each case stores what reached
         /// them, in order, and replay compares it. Comma-separated or repeated. Saved with the cases.
@@ -1482,7 +1482,7 @@ enum AppCmd {
     /// Print an offline client test plan, or check both captures against it.
     ClientCheck {
         #[arg(value_enum)]
-        suite: rust_anything::client_check::Suite,
+        suite: rattle_anything::client_check::Suite,
         /// Probe the built-in HTTP transport on this OS using loopback fixtures.
         #[arg(long,conflicts_with_all=["original","candidate"])]
         local: bool,
@@ -1567,9 +1567,9 @@ enum AppCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Hand commands to a unit's `port.rs` (after it passes gate): adds the crate to `rust/app`,
+    /// Hand commands to a unit's port (after it passes gate): adds the crate to `rust/app`,
     /// a glue file to write once, the routing and a kill switch
-    /// (`RUST_ANYTHING_UNIT_<NAME>=original`), then builds and replays.
+    /// (`RATTLE_ANYTHING_UNIT_<NAME>=original`), then builds and replays.
     Wire {
         /// Repository root.
         repo: PathBuf,
@@ -1600,8 +1600,8 @@ enum AppCmd {
     /// not complete and that nobody attested (or whose attestation no longer matches), an
     /// expected output file with a `...` line that matches any number of lines, or invalid
     /// obligations files. Each line names the command that unblocks it
-    /// (`rust-anything obligations waive`, `rust-anything obligations attest`), and
-    /// `rust-anything obligations <repo> --check` lists them all.
+    /// (`rattle-anything obligations waive`, `rattle-anything obligations attest`), and
+    /// `rattle-anything obligations <repo> --check` lists them all.
     Lift {
         /// Repository root.
         #[arg(default_value = ".")]
@@ -1634,7 +1634,7 @@ enum AppCmd {
     /// replays the original against rust/app-cases (cases it no longer matches changed upstream),
     /// lists examples in its docs that no case records, and replays the build. Writes
     /// rust/app-cases/drift-report.md; exits 1 on any change. For CI after a lift. For a whole CLI
-    /// or server; `rust-anything drift <crate>` asks the original of one unit.
+    /// or server; `rattle-anything drift <crate>` asks the original of one unit.
     Drift {
         /// Repository root.
         #[arg(default_value = ".")]
@@ -1655,7 +1655,7 @@ enum AppCmd {
 /// `3 distinct differences in 41 cases:` and a line per difference, most cases first.
 /// `cases` is the number of distinct failing cases: one case can differ in two ways, so it
 /// cannot be summed from the groups.
-fn group_lines(groups: &[rust_anything::mismatch::Group], cases: usize) -> Vec<String> {
+fn group_lines(groups: &[rattle_anything::mismatch::Group], cases: usize) -> Vec<String> {
     if groups.is_empty() {
         return Vec::new();
     }
@@ -1673,7 +1673,7 @@ fn group_lines(groups: &[rust_anything::mismatch::Group], cases: usize) -> Vec<S
     lines
 }
 
-fn say_groups(groups: &[rust_anything::mismatch::Group], cases: usize) {
+fn say_groups(groups: &[rattle_anything::mismatch::Group], cases: usize) {
     for line in group_lines(groups, cases) {
         say!("{line}");
     }
@@ -1689,7 +1689,7 @@ fn say_replay(replay: &app::ReplayOutcome) {
         say!("{selection} (--case).");
     }
     say!("{}", replay.fallback_summary());
-    if let Some(line) = rust_anything::dumped::replay_line(&replay.dumped) {
+    if let Some(line) = rattle_anything::dumped::replay_line(&replay.dumped) {
         say!("{line}");
     }
     say_groups(&replay.groups, replay.failures.len());
@@ -1732,9 +1732,9 @@ fn bench_summary_lines(
     }
     if !v.left_out.is_empty() {
         lines.push(format!(
-            "Left out of the overall: {} (their recorded cases do not all match, so their time is the cost of failing, not of the work; run `rust-anything diff {}`).",
+            "Left out of the overall: {} (their recorded cases do not all match, so their time is the cost of failing, not of the work; run `rattle-anything diff {}`).",
             v.left_out.join(", "),
-            rust_anything::app::cli_path(crate_dir)
+            rattle_anything::app::cli_path(crate_dir)
         ));
     }
     lines.push(v.advice.clone());
@@ -1752,7 +1752,7 @@ fn counted(n: usize, word: &str) -> String {
 
 /// `fuzz`'s mismatch lines, ending with `- ... and N more` when it failed more cases than it kept,
 /// as `app replay` does.
-fn fuzz_mismatch_lines(f: &rust_anything::fuzz::FuzzOutcome) -> Vec<String> {
+fn fuzz_mismatch_lines(f: &rattle_anything::fuzz::FuzzOutcome) -> Vec<String> {
     let mut lines: Vec<String> = f
         .mismatches
         .iter()
@@ -1837,30 +1837,30 @@ fn record_again(command: Cmd) -> Result<(Cmd, Vec<String>)> {
         .collect();
     anyhow::ensure!(
         others.is_empty(),
-        "`--again` runs the saved flags and takes no others ({} given): run `rust-anything record \
+        "`--again` runs the saved flags and takes no others ({} given): run `rattle-anything record \
          {}` with the flags you mean instead",
         others.join(" "),
-        rust_anything::app::cli_path(crate_dir)
+        rattle_anything::app::cli_path(crate_dir)
     );
-    let saved = rust_anything::recording::saved_invocation(crate_dir)?;
+    let saved = rattle_anything::recording::saved_invocation(crate_dir)?;
     let shown = shell_line(&saved.args);
     std::env::set_current_dir(&saved.cwd).with_context(|| {
         format!(
-            "the folder the last `rust-anything {shown}` ran from, {}, is not there any more: run \
-             `rust-anything record {}` with the flags you mean",
+            "the folder the last `rattle-anything {shown}` ran from, {}, is not there any more: run \
+             `rattle-anything record {}` with the flags you mean",
             saved.cwd.display(),
-            rust_anything::app::cli_path(crate_dir)
+            rattle_anything::app::cli_path(crate_dir)
         )
     })?;
     let replayed = Cli::try_parse_from(
-        std::iter::once("rust-anything".to_string()).chain(saved.args.iter().cloned()),
+        std::iter::once("rattle-anything".to_string()).chain(saved.args.iter().cloned()),
     )
     .map_err(|e| {
         anyhow::anyhow!(
-            "the saved `rust-anything {shown}` no longer parses ({}): run `rust-anything record {}` \
+            "the saved `rattle-anything {shown}` no longer parses ({}): run `rattle-anything record {}` \
              with the flags you mean",
             e.kind(),
-            rust_anything::app::cli_path(crate_dir)
+            rattle_anything::app::cli_path(crate_dir)
         )
     })?;
     let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
@@ -1874,15 +1874,15 @@ fn record_again(command: Cmd) -> Result<(Cmd, Vec<String>)> {
             ..
         } if same(replayed_dir, crate_dir) => {}
         _ => anyhow::bail!(
-            "the saved `rust-anything {shown}`, run from {}, does not record {}: the crate or the \
-             folder it was run from moved. Run `rust-anything record {}` with the flags you mean",
+            "the saved `rattle-anything {shown}`, run from {}, does not record {}: the crate or the \
+             folder it was run from moved. Run `rattle-anything record {}` with the flags you mean",
             saved.cwd.display(),
             crate_dir.display(),
-            rust_anything::app::cli_path(crate_dir)
+            rattle_anything::app::cli_path(crate_dir)
         ),
     }
     eprintln!(
-        "Recording again: rust-anything {shown} (in {})",
+        "Recording again: rattle-anything {shown} (in {})",
         std::env::current_dir()
             .unwrap_or_else(|_| saved.cwd.clone())
             .display()
@@ -1920,16 +1920,16 @@ fn error_code(e: &anyhow::Error) -> &'static str {
     let text = format!("{e:#}");
     if text.contains("recorded cases match") && text.contains("switch it on once they all do") {
         "cases_mismatch"
-    } else if text.contains("run `rust-anything bridge` first")
+    } else if text.contains("run `rattle-anything bridge` first")
         || text.contains(bridge::PASS_THE_CRATE)
     {
         "not_bridged"
-    } else if text.contains("run `rust-anything record` first")
+    } else if text.contains("run `rattle-anything record` first")
         // `enable`'s preflight names the crate to record (#2234). It is one line of the
         // "not switching ... on" error, so a path that holds the same words is not read as it.
         || (text.starts_with("not switching ")
             && text.lines().any(|l| {
-                l.starts_with("no cases.jsonl: nothing was recorded (run `rust-anything record ")
+                l.starts_with("no cases.jsonl: nothing was recorded (run `rattle-anything record ")
             }))
     {
         "not_recorded"
@@ -1947,12 +1947,12 @@ fn error_code(e: &anyhow::Error) -> &'static str {
 }
 
 fn version_json() -> String {
-    let schemas: serde_json::Map<String, serde_json::Value> = rust_anything::state::SCHEMAS
+    let schemas: serde_json::Map<String, serde_json::Value> = rattle_anything::state::SCHEMAS
         .iter()
-        .map(|c| ((*c).to_string(), rust_anything::state::schema(c).into()))
+        .map(|c| ((*c).to_string(), rattle_anything::state::schema(c).into()))
         .collect();
     serde_json::json!({
-        "name": "rust-anything",
+        "name": "rattle-anything",
         "version": env!("CARGO_PKG_VERSION"),
         "schemas": schemas,
     })
@@ -2000,14 +2000,14 @@ fn main() -> ExitCode {
                 println!(
                     "{}",
                     serde_json::json!({
-                        "schema": rust_anything::state::schema("error"),
+                        "schema": rattle_anything::state::schema("error"),
                         "error": { "code": error_code(&e), "message": format!("{e:#}") },
                     })
                 );
             }
             let message = format!("{e:#}");
             eprintln!("error: {message}");
-            if let Some(hint) = rust_anything::rust_guide::build_hint(&message) {
+            if let Some(hint) = rattle_anything::rust_guide::build_hint(&message) {
                 eprintln!("{hint}");
             }
             ExitCode::from(2)
@@ -2053,7 +2053,7 @@ fn run() -> Result<ExitCode> {
                         println!(
                             "{}",
                             serde_json::json!({
-                                "schema": rust_anything::state::schema("error"),
+                                "schema": rattle_anything::state::schema("error"),
                                 "error": { "code": "usage", "message": message },
                             })
                         );
@@ -2087,13 +2087,13 @@ fn run() -> Result<ExitCode> {
             }
             // A crate folder made by `bridge` stands for its repository, as `analyze` plans it:
             // the title and `--whole-app` describe the folder the plan is about, not the crate.
-            let root = rust_anything::rules::repo_of(&root);
+            let root = rattle_anything::rules::repo_of(&root);
             let scope = analyze::Scope::for_plan(package, include, exclude, whole_app);
             let (mut report, workspace) = analyze::analyze_scoped_workspace(&root, lang, &scope)
                 .with_context(|| format!("analyzing {}", root.display()))?;
             let mut nothing_to_port = false;
             if whole_app {
-                let planned = rust_anything::whole_app::whole_app_in(&root, &report, &workspace);
+                let planned = rattle_anything::whole_app::whole_app_in(&root, &report, &workspace);
                 // An empty plan says so in one sentence (whole_app::NOTHING_TO_PORT) instead of
                 // an empty table under a heading with nothing below it. JSON keeps the plan, so
                 // a machine consumer still reads the shape the app was found to have.
@@ -2120,11 +2120,11 @@ fn run() -> Result<ExitCode> {
                     &warnings,
                 ))? + "\n"
             } else if json {
-                let delivered = rust_anything::delivery::deliver(
+                let delivered = rattle_anything::delivery::deliver(
                     "analyze",
                     serde_json::to_value(&report)?,
-                    detail.unwrap_or(rust_anything::delivery::Detail::Complete),
-                    &rust_anything::delivery::Budget::from_env(),
+                    detail.unwrap_or(rattle_anything::delivery::Detail::Complete),
+                    &rattle_anything::delivery::Budget::from_env(),
                 );
                 serde_json::to_string_pretty(&delivered)? + "\n"
             } else {
@@ -2136,7 +2136,7 @@ fn run() -> Result<ExitCode> {
                 report::markdown(&report, &title)
             };
             if nothing_to_port {
-                text.push_str(rust_anything::whole_app::NOTHING_TO_PORT);
+                text.push_str(rattle_anything::whole_app::NOTHING_TO_PORT);
             }
             match out {
                 Some(path) => std::fs::write(&path, text)
@@ -2220,7 +2220,7 @@ fn run() -> Result<ExitCode> {
             );
             anyhow::ensure!(
                 !sandbox || !from_tests,
-                rust_anything::from_tests::not_sandboxed("--sandbox", "--from-tests")
+                rattle_anything::from_tests::not_sandboxed("--sandbox", "--from-tests")
             );
             anyhow::ensure!(
                 from_tests || test_command.is_empty(),
@@ -2232,9 +2232,9 @@ fn run() -> Result<ExitCode> {
                  --from-tests"
             );
             let float_tolerance = float_tolerance
-                .map(|t| rust_anything::tolerance::check_bounded(t, allow_large_tolerance))
+                .map(|t| rattle_anything::tolerance::check_bounded(t, allow_large_tolerance))
                 .transpose()?;
-            let mut _run_inputs = rust_anything::from_tests::RunInputsGuard::new(&crate_dir);
+            let mut _run_inputs = rattle_anything::from_tests::RunInputsGuard::new(&crate_dir);
             let mut captured_inputs = None;
             let inputs = if from_tests {
                 if !test_command.is_empty()
@@ -2248,7 +2248,7 @@ fn run() -> Result<ExitCode> {
                         &manifest,
                     )?;
                 }
-                let c = rust_anything::from_tests::capture(&crate_dir, &test_command)?;
+                let c = rattle_anything::from_tests::capture(&crate_dir, &test_command)?;
                 _run_inputs.track(&c.inputs);
                 let total_calls = c.per_function.values().sum::<usize>();
                 let call_noun = if total_calls == 1 { "call" } else { "calls" };
@@ -2270,7 +2270,7 @@ fn run() -> Result<ExitCode> {
                 if let Some(notice) = c.capped_notice() {
                     say!("  {notice}");
                 }
-                let combined = rust_anything::from_tests::with_own_inputs(
+                let combined = rattle_anything::from_tests::with_own_inputs(
                     &crate_dir,
                     inputs.as_deref(),
                     &c.inputs,
@@ -2281,11 +2281,11 @@ fn run() -> Result<ExitCode> {
             } else {
                 inputs
             };
-            let _lock = rust_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
+            let _lock = rattle_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             if let Some(captured) = &captured_inputs {
-                rust_anything::from_tests::publish_test_inputs(&crate_dir, captured)?;
+                rattle_anything::from_tests::publish_test_inputs(&crate_dir, captured)?;
             }
-            let settings = rust_anything::recording::Settings::save(&crate_dir)?;
+            let settings = rattle_anything::recording::Settings::save(&crate_dir)?;
             let recorded = (|| {
                 if let Some(t) = float_tolerance {
                     let mut manifest = bridge::Manifest::load(&crate_dir)?;
@@ -2304,10 +2304,10 @@ fn run() -> Result<ExitCode> {
                     manifest.save(&crate_dir)?;
                 }
                 if (pin_clock || no_pin_clock)
-                    && let Some(helper) = rust_anything::pin::set(&crate_dir, pin_clock)?
+                    && let Some(helper) = rattle_anything::pin::set(&crate_dir, pin_clock)?
                 {
                     say!(
-                        "Wrote {}: add `mod pinned;` to port.rs and call `pinned::now_ms()` and \
+                        "Wrote {}: add `mod pinned;` to port.rt and call `pinned::now_ms()` and \
                          `pinned::random()` where the original reads the clock or draws a number",
                         helper.display()
                     );
@@ -2325,7 +2325,7 @@ fn run() -> Result<ExitCode> {
                     Profile::Host => harness::record_exploring(
                         &opts,
                         allow_dropped.unwrap_or(0),
-                        rust_anything::explore::Bounds {
+                        rattle_anything::explore::Bounds {
                             states: explore_states,
                             depth: explore_depth,
                         },
@@ -2348,7 +2348,7 @@ fn run() -> Result<ExitCode> {
             if !command_line_is_text() {
                 // An earlier recording's flags may still be there (`--module` keeps the
                 // fingerprint, and with it the file, from being written again).
-                let forgot = rust_anything::recording::forget_invocation(&crate_dir);
+                let forgot = rattle_anything::recording::forget_invocation(&crate_dir);
                 eprintln!(
                     "warning: an argument is not UTF-8 text, so the flags of this recording are not \
                      saved and `record --again` will not find them{}",
@@ -2360,7 +2360,7 @@ fn run() -> Result<ExitCode> {
             } else if let Err(e) = std::env::current_dir()
                 .map_err(anyhow::Error::from)
                 .and_then(|cwd| {
-                    rust_anything::recording::save_invocation(&crate_dir, &invocation, &cwd)
+                    rattle_anything::recording::save_invocation(&crate_dir, &invocation, &cwd)
                 })
             {
                 eprintln!(
@@ -2380,22 +2380,22 @@ fn run() -> Result<ExitCode> {
                     bridge::MANIFEST
                 );
             }
-            for line in rust_anything::cases::summary_lines(&outcome.functions) {
+            for line in rattle_anything::cases::summary_lines(&outcome.functions) {
                 say!("{line}");
             }
             for explored in &outcome.explored {
                 say!(
                     "Explored the states of {}",
-                    rust_anything::explore::summary_line(
+                    rattle_anything::explore::summary_line(
                         explored,
-                        rust_anything::explore::Flags::Record
+                        rattle_anything::explore::Flags::Record
                     )
                 );
             }
             if let Some(why) = &outcome.explore_skipped {
                 say!("Not explored: {why}");
             }
-            let warnings = rust_anything::cases::throw_warnings(&outcome.functions);
+            let warnings = rattle_anything::cases::throw_warnings(&outcome.functions);
             for warning in &warnings {
                 say!("Warning: {warning}.");
             }
@@ -2423,7 +2423,7 @@ fn run() -> Result<ExitCode> {
                     "Clock pinned at {} ms (UTC), random numbers from seed {} ({})",
                     pin.now_ms,
                     pin.seed,
-                    rust_anything::pin::FILE
+                    rattle_anything::pin::FILE
                 );
             }
             if outcome.nested > 0 {
@@ -2447,7 +2447,7 @@ fn run() -> Result<ExitCode> {
                 };
                 say!(
                     "Left out {} {noun} the original ran too long on (over the per-case limit, \
-                     RUST_ANYTHING_CASE_TIMEOUT seconds, 10 by default). The original does this \
+                     RATTLE_ANYTHING_CASE_TIMEOUT seconds, 10 by default). The original does this \
                      itself, so the port need not match it there:",
                     outcome.timed_out.len()
                 );
@@ -2487,7 +2487,7 @@ fn run() -> Result<ExitCode> {
             if let Some(line) = outcome
                 .coverage
                 .as_ref()
-                .and_then(rust_anything::recording::coverage_line)
+                .and_then(rattle_anything::recording::coverage_line)
             {
                 say!("Coverage: {line}");
             }
@@ -2495,7 +2495,7 @@ fn run() -> Result<ExitCode> {
                 say!(
                     "Decoded inside: {}: {}",
                     outcome.decoded.join(", "),
-                    rust_anything::ts::scan::DECODED_INPUT_ADVICE
+                    rattle_anything::ts::scan::DECODED_INPUT_ADVICE
                 );
             }
         }
@@ -2506,11 +2506,11 @@ fn run() -> Result<ExitCode> {
             json,
             ..
         } => {
-            let report = rust_anything::cases::minimize(&crate_dir, write)?;
+            let report = rattle_anything::cases::minimize(&crate_dir, write)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                say_raw!("{}", rust_anything::cases::minimize_text(&report));
+                say_raw!("{}", rattle_anything::cases::minimize_text(&report));
             }
         }
         Cmd::Cases {
@@ -2519,15 +2519,15 @@ fn run() -> Result<ExitCode> {
             json,
             ..
         } => {
-            let cases = rust_anything::cases::read(&crate_dir)?;
-            let mut summaries = rust_anything::cases::summaries(&cases);
-            rust_anything::cases::count_sources(
+            let cases = rattle_anything::cases::read(&crate_dir)?;
+            let mut summaries = rattle_anything::cases::summaries(&cases);
+            rattle_anything::cases::count_sources(
                 &mut summaries,
                 &cases,
-                rust_anything::recording::sources_kept(&crate_dir),
+                rattle_anything::recording::sources_kept(&crate_dir),
             );
-            let warnings = rust_anything::cases::throw_warnings(&summaries);
-            let stats = stats.then(|| rust_anything::cases::stats(&cases, &summaries));
+            let warnings = rattle_anything::cases::throw_warnings(&summaries);
+            let stats = stats.then(|| rattle_anything::cases::stats(&cases, &summaries));
             if json {
                 let mut report = serde_json::json!({
                     "cases": cases.len(),
@@ -2546,12 +2546,12 @@ fn run() -> Result<ExitCode> {
                 );
                 match &stats {
                     Some(stats) => {
-                        for line in rust_anything::cases::stats_lines(stats) {
+                        for line in rattle_anything::cases::stats_lines(stats) {
                             say!("{line}");
                         }
                     }
                     None => {
-                        for line in rust_anything::cases::summary_lines(&summaries) {
+                        for line in rattle_anything::cases::summary_lines(&summaries) {
                             say!("{line}");
                         }
                     }
@@ -2639,7 +2639,7 @@ fn run() -> Result<ExitCode> {
             check,
             json,
         } => {
-            let c = rust_anything::contract::check(&crate_dir, check.as_deref())?;
+            let c = rattle_anything::contract::check(&crate_dir, check.as_deref())?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&c)?);
             } else {
@@ -2722,9 +2722,9 @@ fn run() -> Result<ExitCode> {
             Profile::Android => {
                 let report = harness::build_android(
                     &crate_dir,
-                    &rust_anything::android::Options {
+                    &rattle_anything::android::Options {
                         abis: abi,
-                        api: api.unwrap_or(rust_anything::android::DEFAULT_API),
+                        api: api.unwrap_or(rattle_anything::android::DEFAULT_API),
                         ndk,
                         out: jni_libs,
                     },
@@ -2761,10 +2761,10 @@ fn run() -> Result<ExitCode> {
             // A bad tolerance is refused before anything is read or run, as
             // `record` and `app record` do.
             if let Some(t) = float_tolerance {
-                rust_anything::tolerance::check_bounded(t, allow_large_tolerance)?;
+                rattle_anything::tolerance::check_bounded(t, allow_large_tolerance)?;
             }
             // Before the harness, which would otherwise say "run record first" for a crate that is not there.
-            rust_anything::bridge::Manifest::load(&crate_dir)?;
+            rattle_anything::bridge::Manifest::load(&crate_dir)?;
             let opts = harness::DiffOptions {
                 crate_dir: &crate_dir,
                 module: module.as_deref(),
@@ -2773,11 +2773,11 @@ fn run() -> Result<ExitCode> {
                 float_tolerance,
             };
             let update = if write_known_failures {
-                rust_anything::known_failures::Update::Write
+                rattle_anything::known_failures::Update::Write
             } else if prune_known_failures {
-                rust_anything::known_failures::Update::Prune
+                rattle_anything::known_failures::Update::Prune
             } else {
-                rust_anything::known_failures::Update::Read
+                rattle_anything::known_failures::Update::Read
             };
             let (mut d, mut known, updated) = match profile {
                 Profile::Host => {
@@ -2785,14 +2785,14 @@ fn run() -> Result<ExitCode> {
                         anyhow::bail!("`--device` and `--jni-libs` need `--profile android`");
                     }
                     let (d, p, said) =
-                        rust_anything::known_failures::diff_updating(&opts, update, &functions)?;
+                        rattle_anything::known_failures::diff_updating(&opts, update, &functions)?;
                     (d, Some(p), said)
                 }
                 Profile::Android => {
                     if !functions.is_empty() || group.is_some() {
                         anyhow::bail!("`--fn` and `--group` need `--profile host`");
                     }
-                    if update != rust_anything::known_failures::Update::Read {
+                    if update != rattle_anything::known_failures::Update::Read {
                         anyhow::bail!(
                             "`--write-known-failures` and `--prune-known-failures` need `--profile host`"
                         );
@@ -2815,18 +2815,18 @@ fn run() -> Result<ExitCode> {
                 d.mismatches = examples.clone();
             }
             if redact {
-                rust_anything::mismatch::redact_diff(&mut d);
+                rattle_anything::mismatch::redact_diff(&mut d);
                 if let Some(p) = &mut known {
                     p.redact();
                 }
             }
             // The same recording checks as `gate`: a recording whose fingerprint file is gone,
             // whose original changed, or whose lines were edited says nothing about the port.
-            let verified = match rust_anything::bridge::Manifest::load(&crate_dir) {
-                Ok(m) => rust_anything::recording::verify(
+            let verified = match rattle_anything::bridge::Manifest::load(&crate_dir) {
+                Ok(m) => rattle_anything::recording::verify(
                     &crate_dir,
                     &m,
-                    rust_anything::recording::VerifyOptions {
+                    rattle_anything::recording::VerifyOptions {
                         runtime: true,
                         ..Default::default()
                     },
@@ -2834,15 +2834,15 @@ fn run() -> Result<ExitCode> {
                 // A manifest that cannot be read leaves nothing to check the recording against:
                 // that is a failure, not a pass.
                 Err(e) => {
-                    let mut v = rust_anything::recording::Verification::default();
+                    let mut v = rattle_anything::recording::Verification::default();
                     v.problems.push(format!(
                         "{} could not be read, so the recording cannot be verified: {e:#}",
-                        rust_anything::bridge::MANIFEST
+                        rattle_anything::bridge::MANIFEST
                     ));
                     v
                 }
             };
-            let mut loosening = rust_anything::recording::Loosening::read(&crate_dir);
+            let mut loosening = rattle_anything::recording::Loosening::read(&crate_dir);
             if let Some(t) = float_tolerance {
                 loosening.float_tolerance = (t > 0.0).then_some(t);
             }
@@ -2853,8 +2853,8 @@ fn run() -> Result<ExitCode> {
                     report["group"] = serde_json::to_value(g)?;
                 }
                 report["comparison"] = serde_json::to_value(&loosening)?;
-                report["wording_only"] = rust_anything::mismatch::wording_cases(&d.groups).into();
-                if let Ok(m) = rust_anything::bridge::Manifest::load(&crate_dir)
+                report["wording_only"] = rattle_anything::mismatch::wording_cases(&d.groups).into();
+                if let Ok(m) = rattle_anything::bridge::Manifest::load(&crate_dir)
                     && let Some(line) = harness::wording_line(&d.groups, d.failed, &m, &crate_dir)
                 {
                     report["wording_hint"] = line.into();
@@ -2888,7 +2888,7 @@ fn run() -> Result<ExitCode> {
                 if let Some(line) = harness::marker_line(&d.groups) {
                     say!("{line}");
                 }
-                if let Ok(m) = rust_anything::bridge::Manifest::load(&crate_dir)
+                if let Ok(m) = rattle_anything::bridge::Manifest::load(&crate_dir)
                     && let Some(line) = harness::wording_line(&d.groups, d.failed, &m, &crate_dir)
                 {
                     say!("{line}");
@@ -2903,18 +2903,18 @@ fn run() -> Result<ExitCode> {
                     }
                 }
                 for b in &d.batches {
-                    say!("{}", rust_anything::batch_check::diff_line(b));
+                    say!("{}", rattle_anything::batch_check::diff_line(b));
                     for m in &b.mismatches {
-                        say!("  {}", rust_anything::batch_check::mismatch_line(m));
+                        say!("  {}", rattle_anything::batch_check::mismatch_line(m));
                     }
                 }
                 if let Some(t) = d.trend.as_ref().filter(|t| t.stalled) {
                     let shown: Vec<String> = t.passed.iter().map(ToString::to_string).collect();
                     say!(
-                        "Stalled: the last {} changes to port.rs gained no matching case ({} of {}). \
+                        "Stalled: the last {} changes to the port gained no matching case ({} of {}). \
                          Stop and look at the remaining mismatches with a person, or keep these \
                          functions in the original for now.",
-                        rust_anything::recording::STALL_AFTER,
+                        rattle_anything::recording::STALL_AFTER,
                         shown.join(", "),
                         t.total
                     );
@@ -2922,8 +2922,8 @@ fn run() -> Result<ExitCode> {
                 for e in &d.stale_known {
                     say!(
                         "Known diff no longer happens, remove it from {}: {}",
-                        rust_anything::recording::KNOWN_DIFFS,
-                        rust_anything::recording::entry_label(e)
+                        rattle_anything::recording::KNOWN_DIFFS,
+                        rattle_anything::recording::entry_label(e)
                     );
                 }
                 if !d.missing.is_empty() {
@@ -2977,14 +2977,14 @@ fn run() -> Result<ExitCode> {
                         );
                     }
                     if let Ok(at) =
-                        serde_json::from_value::<rust_anything::mismatch::At>(m["at"].clone())
+                        serde_json::from_value::<rattle_anything::mismatch::At>(m["at"].clone())
                     {
                         say!("  {}", at.describe());
                     }
-                    if let Some(from) = m.get(rust_anything::recording::FROM) {
+                    if let Some(from) = m.get(rattle_anything::recording::FROM) {
                         say!(
                             "  from {}",
-                            rust_anything::recording::source_label(Some(from), true)
+                            rattle_anything::recording::source_label(Some(from), true)
                         );
                     }
                 }
@@ -2992,7 +2992,7 @@ fn run() -> Result<ExitCode> {
             if d.failed > 0 || d.batches.iter().any(|b| !b.ok()) || !verified.ok() {
                 if !json {
                     say!(
-                        "Inspect saved evidence with rust-anything next {}",
+                        "Inspect saved evidence with rattle-anything next {}",
                         app::cli_path(&crate_dir)
                     );
                 }
@@ -3025,10 +3025,10 @@ fn run() -> Result<ExitCode> {
                     if t == 0.0 {
                         return Ok(std::time::Duration::ZERO);
                     }
-                    rust_anything::process::seconds(t).context("`--time` is too large")
+                    rattle_anything::process::seconds(t).context("`--time` is too large")
                 })
                 .transpose()?;
-            let f = rust_anything::fuzz::fuzz(&rust_anything::fuzz::FuzzOptions {
+            let f = rattle_anything::fuzz::fuzz(&rattle_anything::fuzz::FuzzOptions {
                 crate_dir: &crate_dir,
                 cases,
                 seed,
@@ -3038,7 +3038,7 @@ fn run() -> Result<ExitCode> {
                 node_args: &node_args,
                 sandbox,
                 generator: generator.as_deref(),
-                explore: rust_anything::explore::Bounds {
+                explore: rattle_anything::explore::Bounds {
                     states: explore_states,
                     depth: explore_depth,
                 },
@@ -3046,7 +3046,7 @@ fn run() -> Result<ExitCode> {
             })?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&f)?);
-            } else if let Some(lines) = rust_anything::fuzz::journal_lines(&f) {
+            } else if let Some(lines) = rattle_anything::fuzz::journal_lines(&f) {
                 for line in lines.iter().chain(&fuzz_mismatch_lines(&f)) {
                     say!("{line}");
                 }
@@ -3076,7 +3076,7 @@ fn run() -> Result<ExitCode> {
                         );
                     }
                 }
-                for line in rust_anything::fuzz::detail_lines(&f) {
+                for line in rattle_anything::fuzz::detail_lines(&f) {
                     say!("{line}");
                 }
                 if !f.missing.is_empty() {
@@ -3085,7 +3085,7 @@ fn run() -> Result<ExitCode> {
                 for line in fuzz_mismatch_lines(&f) {
                     say!("{line}");
                 }
-                for line in rust_anything::fuzz::smaller_lines(&f) {
+                for line in rattle_anything::fuzz::smaller_lines(&f) {
                     say!("{line}");
                 }
                 if f.kept > 0 {
@@ -3112,22 +3112,23 @@ fn run() -> Result<ExitCode> {
             sandbox,
             node_args,
         } => {
-            let graphs = rust_anything::explore::explore_crate(&rust_anything::explore::Options {
-                crate_dir: &crate_dir,
-                class: class.as_deref(),
-                bounds: rust_anything::explore::Bounds { states, depth },
-                resolve_from: resolve_from.as_deref(),
-                node_args: &node_args,
-                sandbox,
-                dot: dot.as_deref(),
-            })?;
+            let graphs =
+                rattle_anything::explore::explore_crate(&rattle_anything::explore::Options {
+                    crate_dir: &crate_dir,
+                    class: class.as_deref(),
+                    bounds: rattle_anything::explore::Bounds { states, depth },
+                    resolve_from: resolve_from.as_deref(),
+                    node_args: &node_args,
+                    sandbox,
+                    dot: dot.as_deref(),
+                })?;
             if json {
                 say!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
-                        "schema": rust_anything::state::schema("explore"),
+                        "schema": rattle_anything::state::schema("explore"),
                         "classes": graphs,
-                        "summaries": graphs.iter().map(rust_anything::explore::Graph::summary).collect::<Vec<_>>(),
+                        "summaries": graphs.iter().map(rattle_anything::explore::Graph::summary).collect::<Vec<_>>(),
                     }))?
                 );
             } else {
@@ -3195,7 +3196,7 @@ fn run() -> Result<ExitCode> {
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            let report = rust_anything::bench::run(&rust_anything::bench::Options {
+            let report = rattle_anything::bench::run(&rattle_anything::bench::Options {
                 bench,
                 explain,
                 counts,
@@ -3204,8 +3205,8 @@ fn run() -> Result<ExitCode> {
             })?;
             let runtime = bridge::Manifest::load(&crate_dir)
                 .ok()
-                .and_then(|m| rust_anything::recording::runtime_mismatch(&crate_dir, &m));
-            let machine = rust_anything::bench::machine_lines(&report.machine);
+                .and_then(|m| rattle_anything::recording::runtime_mismatch(&crate_dir, &m));
+            let machine = rattle_anything::bench::machine_lines(&report.machine);
             if json {
                 for line in machine.iter().skip(1).chain(&report.notes) {
                     eprintln!("{line}");
@@ -3226,11 +3227,12 @@ fn run() -> Result<ExitCode> {
                     say!("{line}");
                 }
                 if baseline {
-                    for line in rust_anything::bench::baseline_lines(&report.baseline, &crate_dir) {
+                    for line in rattle_anything::bench::baseline_lines(&report.baseline, &crate_dir)
+                    {
                         say!("{line}");
                     }
                 } else {
-                    for line in rust_anything::bench::table_lines(&report.rows) {
+                    for line in rattle_anything::bench::table_lines(&report.rows) {
                         say!("{line}");
                     }
                     let lang = bridge::Manifest::load(&crate_dir)
@@ -3258,11 +3260,11 @@ fn run() -> Result<ExitCode> {
             hotpath: true,
             ..
         } => {
-            let report = rust_anything::profile_hotpath::profile(&root)?;
+            let report = rattle_anything::profile_hotpath::profile(&root)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                say!("{}", rust_anything::profile_hotpath::markdown(&report));
+                say!("{}", rattle_anything::profile_hotpath::markdown(&report));
             }
         }
         Cmd::Profile {
@@ -3275,18 +3277,18 @@ fn run() -> Result<ExitCode> {
             ..
         } => {
             let report = match pprof {
-                Some(path) => rust_anything::profile::pprof::import(
+                Some(path) => rattle_anything::profile::pprof::import(
                     &root,
                     &path,
                     lang,
                     strip_prefix.as_deref(),
                 )?,
-                None => rust_anything::profile::profile(&root, &command, lang)?,
+                None => rattle_anything::profile::profile(&root, &command, lang)?,
             };
             if json {
                 say!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                say!("{}", rust_anything::profile::markdown(&report));
+                say!("{}", rattle_anything::profile::markdown(&report));
             }
         }
         Cmd::WorthIt {
@@ -3296,11 +3298,11 @@ fn run() -> Result<ExitCode> {
             lang,
             command,
         } => {
-            let result = rust_anything::worth_it::run(&root, &command, lang, target)?;
+            let result = rattle_anything::worth_it::run(&root, &command, lang, target)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&result)?);
             } else {
-                say!("{}", rust_anything::worth_it::markdown(&result));
+                say!("{}", rattle_anything::worth_it::markdown(&result));
             }
         }
         Cmd::Projects {
@@ -3310,7 +3312,7 @@ fn run() -> Result<ExitCode> {
             target,
             json,
         } => {
-            let list = rust_anything::projects::list(&rust_anything::projects::Options {
+            let list = rattle_anything::projects::list(&rattle_anything::projects::Options {
                 folders: &folders,
                 depth,
                 results: &results,
@@ -3319,7 +3321,7 @@ fn run() -> Result<ExitCode> {
             if json {
                 say!("{}", serde_json::to_string_pretty(&list)?);
             } else {
-                say_raw!("{}", rust_anything::projects::text(&list));
+                say_raw!("{}", rattle_anything::projects::text(&list));
             }
         }
         Cmd::Go {
@@ -3336,8 +3338,8 @@ fn run() -> Result<ExitCode> {
             command,
         } => {
             let root = path.or(root).unwrap_or_else(|| PathBuf::from("."));
-            let outcome = rust_anything::go::go_with_repeat_stop(
-                &rust_anything::go::Options {
+            let outcome = rattle_anything::go::go_with_repeat_stop(
+                &rattle_anything::go::Options {
                     root: &root,
                     command: &command,
                     lang,
@@ -3357,7 +3359,7 @@ fn run() -> Result<ExitCode> {
                 }
                 say!("{}", outcome.next);
             }
-            use rust_anything::go::Stage;
+            use rattle_anything::go::Stage;
             return Ok(match outcome.stage {
                 Stage::On | Stage::Passed | Stage::WaitingForPort => ExitCode::SUCCESS,
                 Stage::Mismatch
@@ -3376,12 +3378,12 @@ fn run() -> Result<ExitCode> {
         } => {
             // An unsupported crate gets switching advice before any build or diff.
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            rust_anything::enable::supported_in(&crate_dir, &manifest)?;
-            let _lock = rust_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
+            rattle_anything::enable::supported_in(&crate_dir, &manifest)?;
+            let _lock = rattle_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
             // The recording and the cheat guard first, as `gate` reads them: a switch-on must not
             // be easier to get than a passing gate.
-            let mut notes = rust_anything::enable::guard(
+            let mut notes = rattle_anything::enable::guard(
                 &crate_dir,
                 &manifest,
                 force,
@@ -3397,16 +3399,16 @@ fn run() -> Result<ExitCode> {
             let mut on = if partial || (!only.is_empty() && !force) {
                 harness::build(&crate_dir)?;
                 let (d, counts) = harness::diff_full_with_counts(&diff_opts)?;
-                rust_anything::enable::guard_cases(
+                rattle_anything::enable::guard_cases(
                     &crate_dir, d.accepted, d.total, force, &mut notes,
                 )?;
                 let manifest = bridge::Manifest::load(&crate_dir)?;
                 let (selected, skipped) =
-                    rust_anything::enable::select_matching(&manifest, &d, &counts, &only)?;
-                rust_anything::enable::enable_only(&crate_dir, Some(&selected), &skipped)?
+                    rattle_anything::enable::select_matching(&manifest, &d, &counts, &only)?;
+                rattle_anything::enable::enable_only(&crate_dir, Some(&selected), &skipped)?
             } else if !only.is_empty() {
                 notes.push("forced: the recorded cases were not diffed first".into());
-                rust_anything::enable::enable_only(&crate_dir, Some(&only), &[])?
+                rattle_anything::enable::enable_only(&crate_dir, Some(&only), &[])?
             } else {
                 if force {
                     notes.push("forced: the recorded cases were not diffed first".into());
@@ -3415,18 +3417,18 @@ fn run() -> Result<ExitCode> {
                     let d = harness::diff(&diff_opts)?;
                     if d.failed > 0 || d.batches.iter().any(|b| !b.ok()) || !d.missing.is_empty() {
                         anyhow::bail!(
-                            "{}/{} recorded cases match{}; switch it on once they all do (`rust-anything diff {}` shows them), or pass --partial / --only / --force",
+                            "{}/{} recorded cases match{}; switch it on once they all do (`rattle-anything diff {}` shows them), or pass --partial / --only / --force",
                             d.passed,
                             d.total,
-                            rust_anything::batch_check::failure_summary_suffix(&d.batches),
-                            rust_anything::app::cli_path(&crate_dir)
+                            rattle_anything::batch_check::failure_summary_suffix(&d.batches),
+                            rattle_anything::app::cli_path(&crate_dir)
                         );
                     }
-                    rust_anything::enable::guard_cases(
+                    rattle_anything::enable::guard_cases(
                         &crate_dir, d.accepted, d.total, force, &mut notes,
                     )?;
                 }
-                rust_anything::enable::enable(&crate_dir)?
+                rattle_anything::enable::enable(&crate_dir)?
             };
             on.notes = notes;
             let selection = if partial {
@@ -3436,11 +3438,13 @@ fn run() -> Result<ExitCode> {
             } else {
                 Some("only")
             };
-            rust_anything::audit::switched(&crate_dir, "enable", &on, selection, force, &on.notes);
+            rattle_anything::audit::switched(
+                &crate_dir, "enable", &on, selection, force, &on.notes,
+            );
             if json {
                 say!("{}", serde_json::to_string_pretty(&on)?);
             } else {
-                let comparison = rust_anything::recording::Loosening::read(&crate_dir).line();
+                let comparison = rattle_anything::recording::Loosening::read(&crate_dir).line();
                 say!("{comparison}");
                 for note in &on.notes {
                     if note != &comparison {
@@ -3468,15 +3472,15 @@ fn run() -> Result<ExitCode> {
                     say!("- {s}");
                 }
                 say!(
-                    "{}=original (or RUST_ANYTHING_MODE=old) runs the original for one run; `rust-anything disable {}` removes the block.",
+                    "{}=original (or RATTLE_ANYTHING_MODE=old) runs the original for one run; `rattle-anything disable {}` removes the block.",
                     on.switch,
-                    rust_anything::app::cli_path(&crate_dir)
+                    rattle_anything::app::cli_path(&crate_dir)
                 );
             }
         }
         Cmd::Disable { crate_dir, json } => {
-            let off = rust_anything::enable::disable(&crate_dir)?;
-            rust_anything::audit::switched(&crate_dir, "disable", &off, None, false, &off.notes);
+            let off = rattle_anything::enable::disable(&crate_dir)?;
+            rattle_anything::audit::switched(&crate_dir, "disable", &off, None, false, &off.notes);
             if json {
                 say!("{}", serde_json::to_string_pretty(&off)?);
             } else if off.files.is_empty() && off.notes.is_empty() {
@@ -3511,7 +3515,7 @@ fn run() -> Result<ExitCode> {
             node_args,
             resolve_from,
         } => {
-            let card = rust_anything::card::report(&rust_anything::card::Options {
+            let card = rattle_anything::card::report(&rattle_anything::card::Options {
                 crate_dir: &crate_dir,
                 out: out.as_deref(),
                 min_ms,
@@ -3521,7 +3525,7 @@ fn run() -> Result<ExitCode> {
             if json {
                 say!("{}", serde_json::to_string_pretty(&card)?);
             } else {
-                say_raw!("{}", rust_anything::card::markdown(&card));
+                say_raw!("{}", rattle_anything::card::markdown(&card));
                 say!(
                     "\nWrote {} and {}",
                     card.markdown.display(),
@@ -3534,7 +3538,7 @@ fn run() -> Result<ExitCode> {
             force,
             json,
         } => {
-            let c = rust_anything::cache::clean(dry_run, force)?;
+            let c = rattle_anything::cache::clean(dry_run, force)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&c)?);
             } else if !c.exists {
@@ -3543,25 +3547,25 @@ fn run() -> Result<ExitCode> {
                 say!(
                     "Removed {} ({})",
                     c.dir.display(),
-                    rust_anything::cache::human(c.bytes)
+                    rattle_anything::cache::human(c.bytes)
                 );
             } else if c.next.is_some() {
                 say!(
                     "{} ({}) is CARGO_TARGET_DIR, which other cargo projects may share; pass --force to remove it",
                     c.dir.display(),
-                    rust_anything::cache::human(c.bytes)
+                    rattle_anything::cache::human(c.bytes)
                 );
             } else if dry_run {
                 say!(
                     "would remove {} ({})",
                     c.dir.display(),
-                    rust_anything::cache::human(c.bytes)
+                    rattle_anything::cache::human(c.bytes)
                 );
             } else {
                 say!(
                     "{} ({})",
                     c.dir.display(),
-                    rust_anything::cache::human(c.bytes)
+                    rattle_anything::cache::human(c.bytes)
                 );
             }
         }
@@ -3591,16 +3595,16 @@ fn run() -> Result<ExitCode> {
             }
             if outcome.path.extension().is_some_and(|e| e == "java") {
                 say!(
-                    "Call the <Class>Shadow classes in place of the originals; compile them with the originals and {}. -Drust-anything.mode=old|shadow|new switches at runtime.",
-                    rust_anything::app::cli_path(crate_dir.join("java").join("rustanything"))
+                    "Call the <Class>Shadow classes in place of the originals; compile them with the originals and {}. -Drattle-anything.mode=old|shadow|new switches at runtime.",
+                    rattle_anything::app::cli_path(crate_dir.join("java").join("rattleanything"))
                 );
             } else if outcome.path.extension().is_some_and(|e| e == "rb") {
                 say!(
-                    "Require it after the original files. RUST_ANYTHING_MODE=old|shadow|new switches at runtime."
+                    "Require it after the original files. RATTLE_ANYTHING_MODE=old|shadow|new switches at runtime."
                 );
             } else if outcome.path.extension().is_some_and(|e| e == "go") {
                 say!(
-                    "Import it in place of the original package (require and replace both modules in go.mod). RUST_ANYTHING_MODE=old|shadow|new switches at runtime."
+                    "Import it in place of the original package (require and replace both modules in go.mod). RATTLE_ANYTHING_MODE=old|shadow|new switches at runtime."
                 );
             } else if outcome.path.extension().is_some_and(|e| e == "c") {
                 say!(
@@ -3608,11 +3612,11 @@ fn run() -> Result<ExitCode> {
                 );
             } else {
                 say!(
-                    "Import it in place of the original. RUST_ANYTHING_MODE=old|shadow|new switches at runtime."
+                    "Import it in place of the original. RATTLE_ANYTHING_MODE=old|shadow|new switches at runtime."
                 );
                 for note in shadow::journal_notes(
                     &outcome.exports,
-                    &rust_anything::app::cli_path(&crate_dir),
+                    &rattle_anything::app::cli_path(&crate_dir),
                 ) {
                     say!("{}", note);
                 }
@@ -3629,7 +3633,7 @@ fn run() -> Result<ExitCode> {
             dry_run,
             json,
         } => {
-            let outcome = rust_anything::package::package(&rust_anything::package::Options {
+            let outcome = rattle_anything::package::package(&rattle_anything::package::Options {
                 crate_dir: &crate_dir,
                 name,
                 version,
@@ -3688,19 +3692,19 @@ fn run() -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             if history {
-                rust_anything::bridge::Manifest::load(&crate_dir)?;
-                let h = rust_anything::known_failures::history_report(&crate_dir)?;
+                rattle_anything::bridge::Manifest::load(&crate_dir)?;
+                let h = rattle_anything::known_failures::history_report(&crate_dir)?;
                 if json {
                     say!("{}", serde_json::to_string_pretty(&h)?);
                 } else {
-                    say_raw!("{}", rust_anything::known_failures::history_text(&h));
+                    say_raw!("{}", rattle_anything::known_failures::history_text(&h));
                 }
                 return Ok(ExitCode::SUCCESS);
             }
             gate::set_events(json_events);
             let mut summary = summary_file
                 .as_deref()
-                .map(|path| rust_anything::gate_answer::Summary::open(path, &crate_dir))
+                .map(|path| rattle_anything::gate_answer::Summary::open(path, &crate_dir))
                 .transpose()?;
             let outcome = gate::gate_with(
                 &crate_dir,
@@ -3714,7 +3718,7 @@ fn run() -> Result<ExitCode> {
                     accept_known_failures,
                     accept_missing_baseline,
                     build,
-                    trust: rust_anything::guard::Trust {
+                    trust: rattle_anything::guard::Trust {
                         base,
                         accepted: accept_trust_changes,
                         reviewed: None,
@@ -3735,7 +3739,7 @@ fn run() -> Result<ExitCode> {
                 say_raw!("{}", gate::text(&outcome));
                 if !outcome.passed && outcome.app_port.is_none() {
                     say!(
-                        "Inspect saved evidence with rust-anything next {}",
+                        "Inspect saved evidence with rattle-anything next {}",
                         app::cli_path(&crate_dir)
                     );
                 }
@@ -3753,17 +3757,18 @@ fn run() -> Result<ExitCode> {
             json,
         } => {
             let progress = |line: &str| eprintln!("selftest: {line}");
-            let report = rust_anything::selftest::selftest(&rust_anything::selftest::Options {
-                langs: &lang,
-                keep,
-                strict,
-                only: &only,
-                progress: Some(&progress),
-            })?;
+            let report =
+                rattle_anything::selftest::selftest(&rattle_anything::selftest::Options {
+                    langs: &lang,
+                    keep,
+                    strict,
+                    only: &only,
+                    progress: Some(&progress),
+                })?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                say_raw!("{}", rust_anything::selftest::text(&report));
+                say_raw!("{}", rattle_anything::selftest::text(&report));
             }
             if !report.passed {
                 return Ok(ExitCode::FAILURE);
@@ -3779,11 +3784,11 @@ fn run() -> Result<ExitCode> {
             no_backup,
             json,
         } => {
-            let home = rust_anything::setup::home()?;
-            let command = rust_anything::setup::command_path(
-                &std::env::current_exe().context("finding the rust-anything executable")?,
+            let home = rattle_anything::setup::home()?;
+            let command = rattle_anything::setup::command_path(
+                &std::env::current_exe().context("finding the rattle-anything executable")?,
             );
-            let report = rust_anything::setup::setup(&rust_anything::setup::Options {
+            let report = rattle_anything::setup::setup(&rattle_anything::setup::Options {
                 home: &home,
                 agents,
                 command,
@@ -3794,7 +3799,7 @@ fn run() -> Result<ExitCode> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                print!("{}", rust_anything::setup::text(&report));
+                print!("{}", rattle_anything::setup::text(&report));
             }
             if !report.failed.is_empty() {
                 return Ok(ExitCode::FAILURE);
@@ -3808,18 +3813,19 @@ fn run() -> Result<ExitCode> {
             json,
             node_args,
         } => {
-            let outcome = rust_anything::ask_again::drift(&rust_anything::ask_again::Options {
-                crate_dir: &crate_dir,
-                resolve_from: resolve_from.as_deref(),
-                node_args: &node_args,
-                sandbox,
-            })?;
+            let outcome =
+                rattle_anything::ask_again::drift(&rattle_anything::ask_again::Options {
+                    crate_dir: &crate_dir,
+                    resolve_from: resolve_from.as_deref(),
+                    node_args: &node_args,
+                    sandbox,
+                })?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&outcome)?);
             } else {
                 say_raw!(
                     "{}",
-                    rust_anything::ask_again::text(&outcome, &crate_dir, all)
+                    rattle_anything::ask_again::text(&outcome, &crate_dir, all)
                 );
             }
             if !outcome.clean() {
@@ -3833,16 +3839,16 @@ fn run() -> Result<ExitCode> {
             check,
             json,
         } => {
-            let map = rust_anything::port_map::map(&repo, &crates)?;
+            let map = rattle_anything::port_map::map(&repo, &crates)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&map)?);
             } else if write {
-                let path = rust_anything::port_map::write(&map, &repo)?;
+                let path = rattle_anything::port_map::write(&map, &repo)?;
                 say!("Wrote {}", path.display());
             } else {
                 say_raw!(
                     "{}",
-                    rust_anything::port_map::markdown_with(&map, &repo, false)
+                    rattle_anything::port_map::markdown_with(&map, &repo, false)
                 );
             }
             if check && (map.changed() > 0 || map.untrusted() > 0) {
@@ -3850,11 +3856,11 @@ fn run() -> Result<ExitCode> {
             }
         }
         Cmd::Log { repo, json } => {
-            let log = rust_anything::audit::read(&repo)?;
+            let log = rattle_anything::audit::read(&repo)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&log)?);
             } else {
-                say_raw!("{}", rust_anything::audit::text(&log));
+                say_raw!("{}", rattle_anything::audit::text(&log));
             }
         }
         Cmd::Obligations {
@@ -3866,13 +3872,13 @@ fn run() -> Result<ExitCode> {
                 reason,
                 repo,
             } => {
-                let done = rust_anything::obligations::standing::waive(&repo, &items, &reason)?;
+                let done = rattle_anything::obligations::standing::waive(&repo, &items, &reason)?;
                 say!(
                     "Waived {} under {}, written in {} and {}:",
                     done.items.len(),
                     done.adr,
-                    rust_anything::obligations::standing::ADR_FILE,
-                    rust_anything::obligations::standing::DECISIONS_FILE
+                    rattle_anything::obligations::standing::ADR_FILE,
+                    rattle_anything::obligations::standing::DECISIONS_FILE
                 );
                 for id in &done.items {
                     say!("  {id}");
@@ -3883,14 +3889,15 @@ fn run() -> Result<ExitCode> {
                 reason,
                 repo,
             } => {
-                let done = rust_anything::obligations::standing::attest(&repo, &families, &reason)?;
+                let done =
+                    rattle_anything::obligations::standing::attest(&repo, &families, &reason)?;
                 let names: Vec<&str> = done.families.iter().map(|f| f.label()).collect();
                 say!(
                     "Attested {} under {}, written in {} and {}.",
                     names.join(", "),
                     done.adr,
-                    rust_anything::obligations::standing::ADR_FILE,
-                    rust_anything::obligations::standing::DECISIONS_FILE
+                    rattle_anything::obligations::standing::ADR_FILE,
+                    rattle_anything::obligations::standing::DECISIONS_FILE
                 );
             }
             ObligationsCmd::Fallbacks {
@@ -3900,8 +3907,8 @@ fn run() -> Result<ExitCode> {
                 inputs,
                 json,
             } => {
-                let report = rust_anything::obligations::standing::run_fallbacks(
-                    &rust_anything::obligations::standing::FallbacksOptions {
+                let report = rattle_anything::obligations::standing::run_fallbacks(
+                    &rattle_anything::obligations::standing::FallbacksOptions {
                         repo: &repo,
                         journals: &journals,
                         write,
@@ -3913,7 +3920,7 @@ fn run() -> Result<ExitCode> {
                 } else {
                     say_raw!(
                         "{}",
-                        rust_anything::obligations::standing::fallbacks_text(&report)
+                        rattle_anything::obligations::standing::fallbacks_text(&report)
                     );
                 }
             }
@@ -3931,8 +3938,8 @@ fn run() -> Result<ExitCode> {
             ..
         } => {
             if !(package.is_empty() && include.is_empty() && exclude.is_empty()) {
-                let root = rust_anything::walk::resolve_root(&repo)?;
-                let declared = rust_anything::obligations::source::read(&root)?;
+                let root = rattle_anything::walk::resolve_root(&repo)?;
+                let declared = rattle_anything::obligations::source::read(&root)?;
                 let same = |given: &[String], held: &[String]| {
                     let given: std::collections::BTreeSet<&str> =
                         given.iter().map(|s| s.trim()).collect();
@@ -3954,43 +3961,43 @@ fn run() -> Result<ExitCode> {
                     anyhow::bail!(
                         "`--check` reads the scope from {file}, as `app lift` does: write {lines} \
                          there, with no other `package`, `include` or `exclude`, then run \
-                         `rust-anything obligations {repo} --check` again",
-                        repo = rust_anything::app::cli_path(&repo),
-                        file = rust_anything::obligations::source::SOURCE_FILE,
+                         `rattle-anything obligations {repo} --check` again",
+                        repo = rattle_anything::app::cli_path(&repo),
+                        file = rattle_anything::obligations::source::SOURCE_FILE,
                         lines = lines.join(" and "),
                     );
                 }
             }
             if let Some(lang) = lang {
-                let root = rust_anything::walk::resolve_root(&repo)?;
-                let declared = rust_anything::obligations::source::read(&root)?;
+                let root = rattle_anything::walk::resolve_root(&repo)?;
+                let declared = rattle_anything::obligations::source::read(&root)?;
                 if declared.lang != Some(lang) {
                     anyhow::bail!(
                         "`--check` reads the language from {file}, as `app lift` does: write \
                          `lang = \"{name}\"` there (and `entry = [\"path/to/script\"]` for an \
                          executable that is ignored or has no extension), then run \
-                         `rust-anything obligations {repo} --check` again",
-                        repo = rust_anything::app::cli_path(&repo),
-                        file = rust_anything::obligations::source::SOURCE_FILE,
+                         `rattle-anything obligations {repo} --check` again",
+                        repo = rattle_anything::app::cli_path(&repo),
+                        file = rattle_anything::obligations::source::SOURCE_FILE,
                         name = clap::ValueEnum::to_possible_value(&lang)
                             .map(|v| v.get_name().to_string())
                             .unwrap_or_default(),
                     );
                 }
             }
-            let standing = rust_anything::obligations::standing::check(&repo)?;
+            let standing = rattle_anything::obligations::standing::check(&repo)?;
             if json {
-                let delivered = rust_anything::delivery::deliver(
+                let delivered = rattle_anything::delivery::deliver(
                     "obligations_check",
                     serde_json::to_value(&standing)?,
-                    detail.unwrap_or(rust_anything::delivery::Detail::Complete),
-                    &rust_anything::delivery::Budget::from_env(),
+                    detail.unwrap_or(rattle_anything::delivery::Detail::Complete),
+                    &rattle_anything::delivery::Budget::from_env(),
                 );
                 say!("{}", serde_json::to_string_pretty(&delivered)?);
             } else {
                 say_raw!(
                     "{}",
-                    rust_anything::obligations::standing::standing_text(&standing, &repo)
+                    rattle_anything::obligations::standing::standing_text(&standing, &repo)
                 );
             }
             if standing.blocks() {
@@ -4011,25 +4018,26 @@ fn run() -> Result<ExitCode> {
             exclude,
         } => {
             let deliver = |value: serde_json::Value| {
-                rust_anything::delivery::deliver(
+                rattle_anything::delivery::deliver(
                     "obligations",
                     value,
-                    detail.unwrap_or(rust_anything::delivery::Detail::Complete),
-                    &rust_anything::delivery::Budget::from_env(),
+                    detail.unwrap_or(rattle_anything::delivery::Detail::Complete),
+                    &rattle_anything::delivery::Budget::from_env(),
                 )
             };
             let ledger = if package.is_empty() && include.is_empty() && exclude.is_empty() {
-                rust_anything::obligations::ledger(&repo, lang)?
+                rattle_anything::obligations::ledger(&repo, lang)?
             } else {
                 let scope = analyze::Scope::for_plan(package, include, exclude, false);
-                rust_anything::obligations::ledger_in(&repo, lang, &scope)?
+                rattle_anything::obligations::ledger_in(&repo, lang, &scope)?
             };
             if evidence {
-                let found = rust_anything::obligations::evidence::evidence(&repo, &ledger)?;
+                let found = rattle_anything::obligations::evidence::evidence(&repo, &ledger)?;
                 if write {
-                    let path = rust_anything::obligations::write(&repo, &ledger)?;
+                    let path = rattle_anything::obligations::write(&repo, &ledger)?;
                     say!("Wrote {}", path.display());
-                    let path = rust_anything::obligations::evidence::write_evidence(&repo, &found)?;
+                    let path =
+                        rattle_anything::obligations::evidence::write_evidence(&repo, &found)?;
                     say!("Wrote {}", path.display());
                 } else if json {
                     let delivered = deliver(serde_json::to_value(&found)?);
@@ -4037,7 +4045,7 @@ fn run() -> Result<ExitCode> {
                 } else {
                     say_raw!(
                         "{}",
-                        rust_anything::obligations::evidence::evidence_text_for(
+                        rattle_anything::obligations::evidence::evidence_text_for(
                             &found, &repo, lang
                         )
                     );
@@ -4048,12 +4056,12 @@ fn run() -> Result<ExitCode> {
                 let delivered = deliver(serde_json::to_value(&ledger)?);
                 say!("{}", serde_json::to_string_pretty(&delivered)?);
             } else if write {
-                let path = rust_anything::obligations::write(&repo, &ledger)?;
+                let path = rattle_anything::obligations::write(&repo, &ledger)?;
                 say!("Wrote {}", path.display());
             } else if let Some(refusal) = ledger.nothing_to("list", &repo) {
                 say!("{refusal}");
             } else {
-                say_raw!("{}", rust_anything::obligations::text(&ledger));
+                say_raw!("{}", rattle_anything::obligations::text(&ledger));
             }
         }
         Cmd::Result {
@@ -4063,32 +4071,32 @@ fn run() -> Result<ExitCode> {
             offset,
             limit,
         } => {
-            let select = rust_anything::delivery::Select {
+            let select = rattle_anything::delivery::Select {
                 id,
                 pointer,
                 matches,
                 offset,
                 limit: limit.map(usize::try_from).transpose()?,
             };
-            let part = rust_anything::delivery::select(
+            let part = rattle_anything::delivery::select(
                 &select,
-                &rust_anything::delivery::Budget::from_env(),
+                &rattle_anything::delivery::Budget::from_env(),
             )?;
             say!("{}", serde_json::to_string_pretty(&part)?);
         }
         Cmd::Doctor { json } => {
-            let report = rust_anything::doctor::run();
+            let report = rattle_anything::doctor::run();
             if json {
                 say!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                say_raw!("{}", rust_anything::doctor::text(&report));
+                say_raw!("{}", rattle_anything::doctor::text(&report));
             }
             if !report.ok() {
                 return Ok(ExitCode::FAILURE);
             }
         }
         Cmd::New { dir, name, json } => {
-            let outcome = rust_anything::spec::new_app(&dir, name.as_deref())?;
+            let outcome = rattle_anything::spec::new_app(&dir, name.as_deref())?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&outcome)?);
             } else {
@@ -4097,28 +4105,28 @@ fn run() -> Result<ExitCode> {
                     say!("  {file}");
                 }
                 say!(
-                    "Next: write what the app does in {} and its cases in {} (hello is an example to replace), then approve them with `rust-anything spec approve {}`.",
+                    "Next: write what the app does in {} and its cases in {} (hello is an example to replace), then approve them with `rattle-anything spec approve {}`.",
                     dir.join("spec").join("SPEC.md").display(),
                     dir.join("spec").join("cases").display(),
-                    rust_anything::app::cli_path(&dir)
+                    rattle_anything::app::cli_path(&dir)
                 );
             }
         }
         Cmd::Spec { command } => match command {
             SpecCmd::Approve { dir, case, json } => {
-                let outcome = rust_anything::spec::approve(&dir, &case)?;
+                let outcome = rattle_anything::spec::approve(&dir, &case)?;
                 if json {
                     say!("{}", serde_json::to_string_pretty(&outcome)?);
                 } else {
-                    say_raw!("{}", rust_anything::spec::approve_text(&outcome));
+                    say_raw!("{}", rattle_anything::spec::approve_text(&outcome));
                 }
             }
             SpecCmd::Check { dir, case, json } => {
-                let outcome = rust_anything::spec::check(&dir, case.as_deref())?;
+                let outcome = rattle_anything::spec::check(&dir, case.as_deref())?;
                 if json {
                     say!("{}", serde_json::to_string_pretty(&outcome)?);
                 } else {
-                    say_raw!("{}", rust_anything::spec::text(&outcome));
+                    say_raw!("{}", rattle_anything::spec::text(&outcome));
                 }
                 if !outcome.done {
                     return Ok(ExitCode::FAILURE);
@@ -4126,7 +4134,7 @@ fn run() -> Result<ExitCode> {
             }
         },
         Cmd::Rules { root, add, json } => {
-            let outcome = rust_anything::rules::add(&root, &add)?;
+            let outcome = rattle_anything::rules::add(&root, &add)?;
             if json {
                 say!("{}", serde_json::to_string_pretty(&outcome)?);
             } else {
@@ -4194,9 +4202,9 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
             run,
         } => {
             let float_tolerance = float_tolerance
-                .map(|t| rust_anything::tolerance::check_bounded(t, allow_large_tolerance))
+                .map(|t| rattle_anything::tolerance::check_bounded(t, allow_large_tolerance))
                 .transpose()?;
-            let effects = rust_anything::effects::EffectsConfig::from_args_with_responses(
+            let effects = rattle_anything::effects::EffectsConfig::from_args_with_responses(
                 &effects,
                 &effect_env,
                 &effect_response,
@@ -4204,7 +4212,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 db_reset.as_deref(),
                 db_dump.as_deref(),
             )?;
-            let effects = rust_anything::effects::EffectsConfig::with_dumped(
+            let effects = rattle_anything::effects::EffectsConfig::with_dumped(
                 effects,
                 (no_dumped || !dumped.is_empty()).then_some(&dumped),
             )?;
@@ -4248,7 +4256,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
             })?;
             let error_text =
                 app::save_error_text(&repo, stderr.as_deref(), error_bodies.as_deref())?;
-            let personal_data = rust_anything::personal_data::in_app_recording(&mut outcome);
+            let personal_data = rattle_anything::personal_data::in_app_recording(&mut outcome);
             if json {
                 let mut outcome = serde_json::to_value(&outcome)?;
                 if let Some(found) = &personal_data {
@@ -4297,9 +4305,9 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 );
             }
             if let Some(missing) = &outcome.fresh_missing {
-                say!("{}", rust_anything::fresh_missing::warning(missing));
+                say!("{}", rattle_anything::fresh_missing::warning(missing));
             }
-            if let Some(note) = rust_anything::fresh_missing::failed_examples_note(
+            if let Some(note) = rattle_anything::fresh_missing::failed_examples_note(
                 &outcome.failed_examples,
                 outcome.fresh_missing.as_ref(),
             ) {
@@ -4349,13 +4357,13 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
             }
             if !outcome.kept.is_empty() {
                 say!(
-                    "Kept, not from a recording (written by hand, or recorded before rust-anything listed its cases; delete them if they no longer apply): {}",
+                    "Kept, not from a recording (written by hand, or recorded before rattle-anything listed its cases; delete them if they no longer apply): {}",
                     outcome.kept.join(", ")
                 );
             }
             say_raw!(
                 "{}",
-                rust_anything::obligations::evidence::after_record(&repo)
+                rattle_anything::obligations::evidence::after_record(&repo)
             );
         }
         AppCmd::Replay {
@@ -4386,7 +4394,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 say_replay(&outcome);
                 if let Some(saved) = saved {
                     say!(
-                        "Saved this build for `rust-anything gate` without --build: {}",
+                        "Saved this build for `rattle-anything gate` without --build: {}",
                         saved.display()
                     );
                 }
@@ -4452,7 +4460,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 say!("Trace: {}", outcome.trace.display());
                 if outcome.saved > 0 {
                     say!(
-                        "Replay with rust-anything app replay {} --build '<server command>'",
+                        "Replay with rattle-anything app replay {} --build '<server command>'",
                         app::cli_path(&out)
                     );
                 }
@@ -4470,7 +4478,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
             show_case,
             json,
         } => {
-            use rust_anything::app_inspect::{Filter, inspect};
+            use rattle_anything::app_inspect::{Filter, inspect};
             let report = inspect(
                 &dir,
                 &Filter {
@@ -4527,14 +4535,17 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
         } => {
             if local {
                 anyhow::ensure!(
-                    matches!(suite, rust_anything::client_check::Suite::Transport),
+                    matches!(suite, rattle_anything::client_check::Suite::Transport),
                     "--local requires transport"
                 );
-                say!("{}", rust_anything::client_check::local_transport()?);
+                say!("{}", rattle_anything::client_check::local_transport()?);
                 return Ok(ExitCode::SUCCESS);
             }
-            let (report, pass) =
-                rust_anything::client_check::run(suite, original.as_deref(), candidate.as_deref())?;
+            let (report, pass) = rattle_anything::client_check::run(
+                suite,
+                original.as_deref(),
+                candidate.as_deref(),
+            )?;
             say!("{}", serde_json::to_string(&report)?);
             if !pass {
                 return Ok(ExitCode::FAILURE);
@@ -4551,7 +4562,7 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 Some(path) => Box::new(std::io::BufReader::new(std::fs::File::open(path)?)),
                 None => Box::new(std::io::stdin().lock()),
             };
-            let report = rust_anything::shadow_replay::replay(
+            let report = rattle_anything::shadow_replay::replay(
                 reader,
                 &build,
                 std::time::Duration::from_secs(timeout),
@@ -4937,11 +4948,11 @@ fn toml_strings(values: &[String]) -> String {
 }
 
 fn parse_match(arg: &str) -> Result<(String, serde_json::Value), String> {
-    rust_anything::delivery::parse_match(arg).map_err(|e| e.to_string())
+    rattle_anything::delivery::parse_match(arg).map_err(|e| e.to_string())
 }
 
 fn target_speedup(arg: &str) -> Result<f64, String> {
-    rust_anything::worth_it::check_target(arg.parse().unwrap_or(f64::NAN))
+    rattle_anything::worth_it::check_target(arg.parse().unwrap_or(f64::NAN))
 }
 
 fn absolute(arg: &str) -> Result<PathBuf, String> {
@@ -4953,18 +4964,18 @@ fn absolute(arg: &str) -> Result<PathBuf, String> {
 /// the repository root printed a command that could not be run there.
 fn shadow_kept_hint(repo: &std::path::Path, inputs: &std::path::Path) -> String {
     format!(
-        "Kept: {} (`rust-anything app record {} --inputs {}` makes them cases)",
+        "Kept: {} (`rattle-anything app record {} --inputs {}` makes them cases)",
         inputs.display(),
-        rust_anything::app::cli_path(repo),
-        rust_anything::app::cli_path(inputs)
+        rattle_anything::app::cli_path(repo),
+        rattle_anything::app::cli_path(inputs)
     )
 }
 
 fn rules_empty_hint(root: &std::path::Path, file: &std::path::Path) -> String {
     format!(
-        "No port rules yet in {}. Add one with `rust-anything rules{} --add \"...\"`.",
+        "No port rules yet in {}. Add one with `rattle-anything rules{} --add \"...\"`.",
         file.display(),
-        rust_anything::app::cli_root_arg(root)
+        rattle_anything::app::cli_root_arg(root)
     )
 }
 
@@ -4974,9 +4985,9 @@ mod tests {
         bench_summary_lines, diff_group_lines, error_code, fuzz_mismatch_lines, group_lines,
         recorded_summary, rules_empty_hint, shadow_kept_hint,
     };
-    use rust_anything::harness::{BenchRow, DiffOutcome, verdict};
-    use rust_anything::lang::Lang;
-    use rust_anything::mismatch::Group;
+    use rattle_anything::harness::{BenchRow, DiffOutcome, verdict};
+    use rattle_anything::lang::Lang;
+    use rattle_anything::mismatch::Group;
     use serde_json::json;
     use std::path::Path;
 
@@ -5008,7 +5019,7 @@ mod tests {
     #[test]
     fn fuzz_says_how_many_mismatches_it_left_out() {
         let outcome = |shown: usize, failed: usize| {
-            rust_anything::fuzz::FuzzOutcome {
+            rattle_anything::fuzz::FuzzOutcome {
             seed: 7,
             rounds: 1,
             cases: 79,
@@ -5049,8 +5060,8 @@ mod tests {
             lines_all,
             vec![
                 String::new(),
-                "Left out of the overall: rangeOf, words, count (their recorded cases do not all match, so their time is the cost of failing, not of the work; run `rust-anything diff rust/text-rs`).".to_string(),
-                "Nothing to compare: no function matches all its recorded cases yet. Run `rust-anything diff rust/text-rs`.".to_string(),
+                "Left out of the overall: rangeOf, words, count (their recorded cases do not all match, so their time is the cost of failing, not of the work; run `rattle-anything diff rust/text-rs`).".to_string(),
+                "Nothing to compare: no function matches all its recorded cases yet. Run `rattle-anything diff rust/text-rs`.".to_string(),
             ]
         );
 
@@ -5099,8 +5110,8 @@ mod tests {
             vec![
                 String::new(),
                 "Timed as callers call it, crossing included. Overall 1.4x faster (geometric mean); 1 of 2 functions at least 1.1x faster.".to_string(),
-                "Left out of the overall: broken (their recorded cases do not all match, so their time is the cost of failing, not of the work; run `rust-anything diff rust/text-rs`).".to_string(),
-                "Ship the faster functions. Keep the slower one in the original (`rust-anything enable rust/text-rs --only double`) or move its callers to Rust too: triple.".to_string(),
+                "Left out of the overall: broken (their recorded cases do not all match, so their time is the cost of failing, not of the work; run `rattle-anything diff rust/text-rs`).".to_string(),
+                "Ship the faster functions. Keep the slower one in the original (`rattle-anything enable rust/text-rs --only double`) or move its callers to Rust too: triple.".to_string(),
             ]
         );
 
@@ -5195,14 +5206,14 @@ mod tests {
     fn rules_empty_hint_omits_dot_and_quotes_spaces() {
         assert_eq!(
             rules_empty_hint(Path::new("."), Path::new("./rust/RULES.md")),
-            "No port rules yet in ./rust/RULES.md. Add one with `rust-anything rules --add \"...\"`."
+            "No port rules yet in ./rust/RULES.md. Add one with `rattle-anything rules --add \"...\"`."
         );
         assert_eq!(
             rules_empty_hint(
                 Path::new("tests/fixtures/mini"),
                 Path::new("tests/fixtures/mini/rust/RULES.md")
             ),
-            "No port rules yet in tests/fixtures/mini/rust/RULES.md. Add one with `rust-anything rules tests/fixtures/mini --add \"...\"`."
+            "No port rules yet in tests/fixtures/mini/rust/RULES.md. Add one with `rattle-anything rules tests/fixtures/mini --add \"...\"`."
         );
         // Single quotes for POSIX shells, double quotes on Windows, where cmd takes no others.
         let quoted = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
@@ -5213,7 +5224,7 @@ mod tests {
         assert_eq!(
             rules_empty_hint(Path::new("my repo"), Path::new("my repo/rust/RULES.md")),
             format!(
-                "No port rules yet in my repo/rust/RULES.md. Add one with `rust-anything rules {quoted} --add \"...\"`."
+                "No port rules yet in my repo/rust/RULES.md. Add one with `rattle-anything rules {quoted} --add \"...\"`."
             )
         );
     }
@@ -5228,7 +5239,7 @@ mod tests {
                 Path::new("/tmp/sh/repo"),
                 Path::new("/tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl")
             ),
-            "Kept: /tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl (`rust-anything app record /tmp/sh/repo --inputs /tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl` makes them cases)"
+            "Kept: /tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl (`rattle-anything app record /tmp/sh/repo --inputs /tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl` makes them cases)"
         );
         // Recorded in the folder itself: `.`, spelled the way the rest of the hints spell it.
         assert_eq!(
@@ -5236,7 +5247,7 @@ mod tests {
                 Path::new("."),
                 Path::new("./rust/app-cases/shadow/inputs.jsonl")
             ),
-            "Kept: ./rust/app-cases/shadow/inputs.jsonl (`rust-anything app record . --inputs ./rust/app-cases/shadow/inputs.jsonl` makes them cases)"
+            "Kept: ./rust/app-cases/shadow/inputs.jsonl (`rattle-anything app record . --inputs ./rust/app-cases/shadow/inputs.jsonl` makes them cases)"
         );
     }
 
@@ -5246,7 +5257,7 @@ mod tests {
 
         for argv in [
             vec![
-                "rust-anything",
+                "rattle-anything",
                 "app",
                 "front-door",
                 ".",
@@ -5256,7 +5267,7 @@ mod tests {
                 "fmt",
             ],
             vec![
-                "rust-anything",
+                "rattle-anything",
                 "app",
                 "front-door",
                 ".",
@@ -5288,15 +5299,15 @@ mod tests {
         );
         assert_eq!(
             error_code(&anyhow::anyhow!(
-                "no folder rust/x (run `rust-anything bridge` first)"
+                "no folder rust/x (run `rattle-anything bridge` first)"
             )),
             "not_bridged"
         );
         // Issue #1590: the repository root names its crates instead of the bridge advice.
         assert_eq!(
             error_code(&anyhow::anyhow!(
-                "no rust-anything.json in /r; the crate here is rust/x-rs: {} `rust-anything gate rust/x-rs`",
-                rust_anything::bridge::PASS_THE_CRATE
+                "no rattle-anything.json in /r; the crate here is rust/x-rs: {} `rattle-anything gate rust/x-rs`",
+                rattle_anything::bridge::PASS_THE_CRATE
             )),
             "not_bridged"
         );
@@ -5307,7 +5318,7 @@ mod tests {
         // #2234: the preflight hint names the crate, as `enable` prints it.
         assert_eq!(
             error_code(&anyhow::anyhow!(
-                "not switching calc-rs on: `gate` fails these checks, and a unit that does not pass them says nothing about the original:\nno cases.jsonl: nothing was recorded (run `rust-anything record rust/calc-rs` first)\nFix them and run `rust-anything gate rust/calc-rs`; `--force` switches it on anyway and records that it did"
+                "not switching calc-rs on: `gate` fails these checks, and a unit that does not pass them says nothing about the original:\nno cases.jsonl: nothing was recorded (run `rattle-anything record rust/calc-rs` first)\nFix them and run `rattle-anything gate rust/calc-rs`; `--force` switches it on anyway and records that it did"
             )),
             "not_recorded"
         );
@@ -5316,7 +5327,7 @@ mod tests {
         for path in ["/tmp/", "/tmp/x\n"] {
             assert_eq!(
                 error_code(&anyhow::anyhow!(
-                    "no folder {path}no cases.jsonl: nothing was recorded (run `rust-anything record x` first)"
+                    "no folder {path}no cases.jsonl: nothing was recorded (run `rattle-anything record x` first)"
                 )),
                 "not_found",
                 "{path:?}"
@@ -5333,7 +5344,7 @@ mod tests {
             " (custom batch index differs and check failed to run)",
         ] {
             let e = anyhow::anyhow!(
-                "1/2 recorded cases match{note}; switch it on once they all do (`rust-anything diff` shows them), or pass --partial / --only / --force"
+                "1/2 recorded cases match{note}; switch it on once they all do (`rattle-anything diff` shows them), or pass --partial / --only / --force"
             );
             assert_eq!(error_code(&e), "cases_mismatch", "{e}");
         }
@@ -5343,7 +5354,7 @@ mod tests {
     fn a_build_older_than_the_sources_is_a_stale_build_error_code() {
         assert_eq!(
             error_code(&anyhow::anyhow!(
-                "rust/x/python/x/_native.abi3.so is older than the crate's sources, so diff would test the previous port; run `rust-anything build rust/x` first"
+                "rust/x/python/x/_native.abi3.so is older than the crate's sources, so diff would test the previous port; run `rattle-anything build rust/x` first"
             )),
             "stale_build"
         );

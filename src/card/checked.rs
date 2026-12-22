@@ -88,7 +88,7 @@ pub(super) fn checked(
             .filter(|_| step.argv.as_ref().is_some_and(|argv| inside(argv, &root)))
     };
     let gate = format!(
-        "rust-anything gate {}",
+        "rattle-anything gate {}",
         crate::app::cli_path(dir.strip_prefix(&root).unwrap_or(dir))
     );
     let run_gate = |what: &str, why: &str| NotKnown {
@@ -187,7 +187,7 @@ pub(super) fn checked(
             out.verdict = if of_this_port {
                 format!(
                     "The gate ran for this version of the port, but with another build, \
-                     toolchain or rust-anything, so its result is not used here. Run {rerun} \
+                     toolchain or rattle-anything, so its result is not used here. Run {rerun} \
                      again."
                 )
             } else {
@@ -356,7 +356,7 @@ pub(super) fn markdown(out: &mut String, checked: &Checked, data: &Data, shows_e
         "- No recorded input is shown on this page."
     });
     out.push_str(
-        " rust-anything uploads nothing; what a coding agent sent to its model is not known \
+        " rattle-anything uploads nothing; what a coding agent sent to its model is not known \
          here.\n\n",
     );
 }
@@ -383,7 +383,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
         let mut page = String::new();
         markdown(&mut page, &found, &Data::default(), false);
-        let command = "`` rust-anything gate 'rust/a`b' ``";
+        let command = "`` rattle-anything gate 'rust/a`b' ``";
         assert_eq!(page.matches(command).count(), 2, "{page}");
     }
 
@@ -394,7 +394,7 @@ mod tests {
         let other = std::path::absolute("elsewhere.jsonl").unwrap();
         let other = other.to_string_lossy().into_owned();
         let argv = |extra: &[String]| {
-            let mut argv = vec!["rust-anything".to_string(), "record".into()];
+            let mut argv = vec!["rattle-anything".to_string(), "record".into()];
             argv.extend(extra.iter().cloned());
             argv
         };

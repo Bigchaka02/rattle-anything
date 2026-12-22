@@ -6,8 +6,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::harness::{self, DiffOptions, RecordOptions, RecordOutcome};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::harness::{self, DiffOptions, RecordOptions, RecordOutcome};
 use serde_json::{Value, json};
 
 struct Unit {
@@ -22,7 +22,7 @@ impl Drop for Unit {
 }
 
 fn unit(name: &str, file: &str, source: &str) -> Unit {
-    let repo = std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     let python = file.ends_with(".py");
@@ -71,7 +71,7 @@ fn cases(dir: &Path) -> Vec<Value> {
 }
 
 fn matches(u: &Unit, port: &str) -> (usize, usize) {
-    std::fs::write(u.dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(u.dir.join("src/port.rs"), port).unwrap();
     bridge::refresh(&u.dir).unwrap();
     harness::build(&u.dir).unwrap();
     let d = harness::diff(&DiffOptions {
@@ -145,7 +145,7 @@ fn a_python_port_wrong_behind_three_joined_conditions_fails_and_a_correct_one_pa
     }
     let u = unit("reach-credit", "credit.py", CREDIT_PY);
     std::fs::write(
-        u.dir.join(rust_anything::recording::KNOWN_DIFFS),
+        u.dir.join(rattle_anything::recording::KNOWN_DIFFS),
         r#"{"fn":"credit","when":"int-beyond-i64","reason":"this fixture checks branch coverage for i64 callers"}"#,
     )
     .unwrap();
@@ -190,7 +190,7 @@ fn what_no_input_reaches_is_named_with_its_place() {
     );
     assert_eq!(one.line(), "half.ts:2:16 `n < 2` was never true");
     assert!(reach.lines().iter().any(|l| l.contains(&one.line())));
-    assert_eq!(rust_anything::reach::saved(&u.dir), Some(reach));
+    assert_eq!(rattle_anything::reach::saved(&u.dir), Some(reach));
     assert_eq!(outcome.coverage.unwrap()["reached"], 4);
 }
 
@@ -255,9 +255,9 @@ fn every_js_branch_form_is_watched() {
 }
 
 fn cli(dir: &Path, time: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(["record", dir.to_str().unwrap(), "--count", "20"])
-        .env("RUST_ANYTHING_SEARCH_TIME", time)
+        .env("RATTLE_ANYTHING_SEARCH_TIME", time)
         .output()
         .unwrap()
 }
@@ -275,7 +275,7 @@ fn a_search_that_is_off_says_unknown_and_never_complete() {
         said.contains("conditions: unknown which outcomes"),
         "{said}"
     );
-    let saved = rust_anything::reach::saved(&u.dir).unwrap();
+    let saved = rattle_anything::reach::saved(&u.dir).unwrap();
     assert_eq!(saved.complete(), None);
     assert!(
         cases(&u.dir)
@@ -336,7 +336,7 @@ fn a_condition_that_holds_a_secret_is_named_without_it() {
         return given === 'plain word' ? 3 : 4\n}\n";
     let u = unit("reach-secret", "check.ts", source);
     record(&u.dir, 1);
-    let saved = std::fs::read_to_string(u.dir.join(".rust-anything/recorded-from.json"))
+    let saved = std::fs::read_to_string(u.dir.join(".rattle-anything/recorded-from.json"))
         .or_else(|_| std::fs::read_to_string(u.dir.join("recorded-from.json")))
         .unwrap();
     for secret in ["hunter2", "swordfish", "opensesame", "sk_not_a_real"] {
@@ -451,10 +451,10 @@ fn an_inherited_search_setting_does_not_reach_an_ordinary_recording() {
             continue;
         }
         let u = unit("reach-inherited", file, source);
-        let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+        let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
             .args(["record", u.dir.to_str().unwrap(), "--count", "5"])
-            .env("RUST_ANYTHING_SEARCH_TIME", "0")
-            .env("RUST_ANYTHING_REACH", "/nowhere/reach.json")
+            .env("RATTLE_ANYTHING_SEARCH_TIME", "0")
+            .env("RATTLE_ANYTHING_REACH", "/nowhere/reach.json")
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
@@ -474,7 +474,7 @@ fn a_call_that_cannot_be_recorded_gives_its_conditions_to_no_other() {
     let inputs = u.repo.join("inputs.jsonl");
     let lines = "{\"fn\":\"look\",\"args\":[4242]}\n{\"fn\":\"look\",\"args\":[1]}\n";
     std::fs::write(&inputs, lines).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(["record", u.dir.to_str().unwrap(), "--count", "0"])
         .args(["--allow-dropped", "1", "--inputs"])
         .arg(&inputs)
@@ -485,7 +485,7 @@ fn a_call_that_cannot_be_recorded_gives_its_conditions_to_no_other() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let reach = rust_anything::reach::saved(&u.dir).unwrap();
+    let reach = rattle_anything::reach::saved(&u.dir).unwrap();
     assert_eq!(reach.unreached[0].never, "true", "{reach:?}");
 }
 
@@ -499,7 +499,7 @@ fn the_same_input_twice_counts_for_each_call() {
     let u = unit("reach-twice", "look.py", source);
     let inputs = u.repo.join("inputs.jsonl");
     std::fs::write(&inputs, "{\"fn\":\"look\",\"args\":[1]}\n".repeat(2)).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args([
             "record",
             u.dir.to_str().unwrap(),
@@ -516,7 +516,7 @@ fn the_same_input_twice_counts_for_each_call() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(cases(&u.dir).len(), 2);
-    let reach = rust_anything::reach::saved(&u.dir).unwrap();
+    let reach = rattle_anything::reach::saved(&u.dir).unwrap();
     assert_eq!(reach.complete(), Some(true), "{reach:?}");
 }
 
@@ -552,7 +552,7 @@ fn a_search_that_cannot_be_prepared_does_not_stop_the_recording() {
         return;
     }
     let u = unit("reach-setup", "fee.ts", FEE_TS);
-    std::fs::create_dir_all(u.dir.join(".rust-anything/reach.json")).unwrap();
+    std::fs::create_dir_all(u.dir.join(".rattle-anything/reach.json")).unwrap();
     let reach = record(&u.dir, 20).reach.unwrap();
     assert!(reach.unknown.is_some(), "{reach:?}");
     assert!(!cases(&u.dir).is_empty());
@@ -566,12 +566,12 @@ fn a_search_without_time_to_prepare_says_so_and_the_recording_goes_on() {
     let u = unit("reach-no-time", "fee.ts", FEE_TS);
     let out = cli(&u.dir, "0.000001");
     assert!(out.status.success());
-    let reach = rust_anything::reach::saved(&u.dir).unwrap();
+    let reach = rattle_anything::reach::saved(&u.dir).unwrap();
     assert!(
         reach
             .unknown
             .as_deref()
-            .is_some_and(|why| why.contains("RUST_ANYTHING_SEARCH_TIME")),
+            .is_some_and(|why| why.contains("RATTLE_ANYTHING_SEARCH_TIME")),
         "{reach:?}"
     );
     assert!(!cases(&u.dir).is_empty());
@@ -633,7 +633,7 @@ fn the_block_of_a_unit_that_is_on_is_not_the_original() {
     let u = unit("reach-on", "sign.ts", source);
     let before = record(&u.dir, 20).reach.unwrap();
     std::fs::write(u.dir.join("index.cjs"), "exports.sign = () => 'rust'\n").unwrap();
-    rust_anything::enable::enable(&u.dir).unwrap();
+    rattle_anything::enable::enable(&u.dir).unwrap();
     assert_ne!(
         std::fs::read_to_string(u.repo.join("sign.ts")).unwrap(),
         source

@@ -1,5 +1,5 @@
 {
-  "schema": "rust-anything/contract@1",
+  "schema": "rattle-anything/contract@1",
   "side": "original",
   "sha256": "8aae744a527643fb12190129ad4da1ff2480cbbbb70a4973d58b99cfd215507e",
   "language": "TypeScript/JavaScript",

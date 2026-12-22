@@ -42,7 +42,7 @@ pub(crate) use sources::{
 pub(crate) use unit::{Reach, exports_without_case, reach};
 
 /// Version of the evidence format.
-pub const EVIDENCE_SCHEMA: &str = "rust-anything/evidence@1";
+pub const EVIDENCE_SCHEMA: &str = "rattle-anything/evidence@1";
 /// Where `--write` puts the evidence, from the repository root.
 pub const EVIDENCE_FILE: &str = "rust/OBLIGATIONS.evidence.json";
 /// The file of declared bindings, from the repository root.
@@ -446,7 +446,7 @@ fn none_listed(repo: Option<&Path>, lang: Option<Lang>) -> String {
         .and_then(|lang| clap::ValueEnum::to_possible_value(&lang))
         .map_or_else(String::new, |value| format!(" --lang {}", value.get_name()));
     format!(
-        "No obligations were listed; run `rust-anything obligations{target}{lang}` to see which \
+        "No obligations were listed; run `rattle-anything obligations{target}{lang}` to see which \
          families could not be enumerated"
     )
 }
@@ -484,7 +484,7 @@ pub fn after_record(repo: &Path) -> String {
             }
             let _ = writeln!(
                 out,
-                "run `rust-anything obligations {} --evidence` for candidates",
+                "run `rattle-anything obligations {} --evidence` for candidates",
                 crate::app::cli_path(repo)
             );
             out
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(
             none,
             "Recorded cases for the obligations (1 CLI, 0 HTTP, 0 unit crates)\n\n\
-             No obligations were listed; run `rust-anything obligations` to see which \
+             No obligations were listed; run `rattle-anything obligations` to see which \
              families could not be enumerated\n"
         );
 
@@ -665,7 +665,7 @@ mod tests {
             evidence_text_for(&evidence_of(Vec::new()), "../my app", None),
             format!(
                 "Recorded cases for the obligations (1 CLI, 0 HTTP, 0 unit crates)\n\n\
-                 No obligations were listed; run `rust-anything obligations {repo}` to see \
+                 No obligations were listed; run `rattle-anything obligations {repo}` to see \
                  which families could not be enumerated\n"
             )
         );
@@ -673,7 +673,7 @@ mod tests {
             evidence_text_for(&evidence_of(Vec::new()), "../my app", Some(Lang::Csharp)),
             format!(
                 "Recorded cases for the obligations (1 CLI, 0 HTTP, 0 unit crates)\n\n\
-                 No obligations were listed; run `rust-anything obligations {repo} --lang \
+                 No obligations were listed; run `rattle-anything obligations {repo} --lang \
                  csharp` to see which families could not be enumerated\n"
             )
         );

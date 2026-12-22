@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 fn sandbox_runs() -> bool {
-    match rust_anything::process::sandbox_ready() {
+    match rattle_anything::process::sandbox_ready() {
         Ok(_) => true,
         Err(why) => {
             let required = cfg!(target_os = "linux")
-                && std::env::var("RUST_ANYTHING_REQUIRE").is_ok_and(|list| {
+                && std::env::var("RATTLE_ANYTHING_REQUIRE").is_ok_and(|list| {
                     list.split(',')
                         .any(|runtime| runtime.trim().eq_ignore_ascii_case("bubblewrap"))
                 });
@@ -29,7 +29,7 @@ fn sandbox_runs() -> bool {
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-sandbox-{name}-{}",
+        "rattle-anything-sandbox-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -185,7 +185,7 @@ fn a_sandboxed_fuzz_run_cannot_write_the_source() {
         crate_dir.as_os_str(),
     ]));
     // A pure-Python stand-in for the built package, so the port side needs no build.
-    let lib = rust_anything::bridge::Manifest::load(&crate_dir)
+    let lib = rattle_anything::bridge::Manifest::load(&crate_dir)
         .unwrap()
         .lib_name();
     let package = crate_dir.join("python").join(&lib);
@@ -328,8 +328,10 @@ fn a_sandboxed_server_still_answers_on_loopback_or_says_why_not() {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_memory_limit_is_enforced() {
-    if std::env::var("RUST_ANYTHING_SANDBOX_MEMORY_MB").as_deref() != Ok("64") {
-        eprintln!("skipped: set RUST_ANYTHING_SANDBOX_MEMORY_MB=64 to run the memory-limit probe");
+    if std::env::var("RATTLE_ANYTHING_SANDBOX_MEMORY_MB").as_deref() != Ok("64") {
+        eprintln!(
+            "skipped: set RATTLE_ANYTHING_SANDBOX_MEMORY_MB=64 to run the memory-limit probe"
+        );
         return;
     }
     if !common::have("python3") || !sandbox_runs() {
@@ -337,7 +339,7 @@ fn linux_memory_limit_is_enforced() {
     }
 
     let root = project("memory", &[("probe.py", "")]);
-    let sandbox = rust_anything::process::Sandbox {
+    let sandbox = rattle_anything::process::Sandbox {
         read_only: &root,
         scratch: &root,
         writable: &[],
@@ -348,7 +350,7 @@ fn linux_memory_limit_is_enforced() {
     command.args(["-c", script]);
     let mut command = sandbox.wrap(&command, true).unwrap();
     let output =
-        rust_anything::process::output(&mut command, std::time::Duration::from_secs(30)).unwrap();
+        rattle_anything::process::output(&mut command, std::time::Duration::from_secs(30)).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
 
     assert_eq!(

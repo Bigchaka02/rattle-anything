@@ -301,7 +301,7 @@ pub(super) fn steps(r: &Report, steps: &[Step]) -> Vec<Next> {
                 .map_or(item.at.as_str(), |(path, _)| path);
             let separator = if file.starts_with('-') { "-- " } else { "" };
             let command = crate::app::code_span(&format!(
-                "rust-anything bridge <root> {separator}{}",
+                "rattle-anything bridge <root> {separator}{}",
                 crate::app::cli_arg(file)
             ));
             out.push(Next {

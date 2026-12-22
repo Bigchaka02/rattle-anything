@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::Scratch;
-use rust_anything::bridge::{self, Kind};
-use rust_anything::equiv::{self, Reference, Report};
-use rust_anything::evidence::{Against, Level, Outcome};
-use rust_anything::harness::{self, CASES, RecordOptions};
-use rust_anything::mutation::{Hunted, Status};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::equiv::{self, Reference, Report};
+use rattle_anything::evidence::{Against, Level, Outcome};
+use rattle_anything::harness::{self, CASES, RecordOptions};
+use rattle_anything::mutation::{Hunted, Status};
 
 const GRADE_TS: &str = "export function grade(score: number): string {\n  if (score >= 90) return 'A'\n  if (score >= 60) return 'B'\n  return 'C'\n}\n";
 const GRADE: &str = r#"pub fn grade(score: f64) -> Result<String, String> {
@@ -36,7 +36,7 @@ struct Unit {
 }
 
 fn unit(tag: &str, file: &str, source: &str, kind: Kind, port: &str) -> Unit {
-    let repo = Scratch::unique(&format!("rust-anything-equiv-{tag}"));
+    let repo = Scratch::unique(&format!("rattle-anything-equiv-{tag}"));
     std::fs::create_dir_all(repo.join("src")).unwrap();
     let (marker, text) = if kind == Kind::Pyo3 {
         (
@@ -69,7 +69,7 @@ fn unit(tag: &str, file: &str, source: &str, kind: Kind, port: &str) -> Unit {
     let cargo = dir.join("Cargo.toml");
     let text = std::fs::read_to_string(&cargo).unwrap();
     std::fs::write(&cargo, text.replace("lto = true", "opt-level = 0")).unwrap();
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::record(&RecordOptions {
         crate_dir: &dir,
@@ -151,7 +151,7 @@ fn an_honest_faster_port_matches_and_the_claim_names_the_reference_only() {
     }
     assert_eq!(unit.recording(), before);
     assert!(!unit.dir.join("target").exists());
-    assert!(!unit.dir.join(".rust-anything/diff-progress").exists());
+    assert!(!unit.dir.join(".rattle-anything/diff-progress").exists());
 }
 
 #[test]
@@ -208,7 +208,7 @@ fn an_input_that_ends_the_port_is_a_difference_and_the_others_are_still_compared
     assert_eq!(report.mismatches[0]["input"]["args"][0], 60.0, "{report:?}");
     assert_eq!(report.unanswered, 0);
 
-    std::fs::write(unit.dir.join("src/port.rs"), GRADE).unwrap();
+    rattle_anything::rattle::write_port(unit.dir.join("src/port.rs"), GRADE).unwrap();
     let report = unit.against(&abort);
     assert_eq!((report.differ, report.unanswered), (0, 1), "{report:?}");
     assert_eq!(report.claims[1].id(), "equiv-not-compared");
@@ -244,7 +244,7 @@ fn a_port_that_changes_its_own_answer_is_not_excused_by_the_comparison_rules() {
             marker.to_str().unwrap()
         ),
     );
-    std::fs::write(unit.dir.join("src/port.rs"), flaky).unwrap();
+    rattle_anything::rattle::write_port(unit.dir.join("src/port.rs"), flaky).unwrap();
     let report = unit.against(GRADE);
     assert!(marker.is_dir());
     assert!(report.differ > 0 && !report.passed, "{report:?}");
@@ -262,7 +262,7 @@ fn the_crates_own_comparison_rules_apply_and_are_named() {
     let strict = unit.against(plain);
     assert!(strict.differ > 0 && !strict.passed, "{strict:?}");
 
-    let manifest = unit.dir.join("rust-anything.json");
+    let manifest = unit.dir.join("rattle-anything.json");
     let mut json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
     json["float_tolerance"] = 1e-9.into();
@@ -284,7 +284,7 @@ fn a_commit_is_a_reference_with_its_own_helper_files() {
     }
     let helped = "#[path = \"limits.rs\"]\nmod limits;\n\npub fn grade(score: f64) -> Result<String, String> {\n    let name = if score >= limits::TOP { \"A\" } else if score >= 60.0 { \"B\" } else { \"C\" };\n    Ok(name.into())\n}\n";
     let unit = grade("commit", GRADE);
-    std::fs::write(unit.dir.join("src/port.rs"), helped).unwrap();
+    rattle_anything::rattle::write_port(unit.dir.join("src/port.rs"), helped).unwrap();
     let limits = unit.dir.join("src/limits.rs");
     std::fs::write(&limits, "pub const TOP: f64 = 90.0;\n").unwrap();
     let git = |args: &[&str]| {
@@ -307,7 +307,7 @@ fn a_commit_is_a_reference_with_its_own_helper_files() {
     assert!(report.differ > 0, "the helper changed: {report:?}");
     assert!(report.reference.starts_with("commit "), "{report:?}");
 
-    std::fs::write(unit.dir.join("src/port.rs"), FAST_GRADE).unwrap();
+    rattle_anything::rattle::write_port(unit.dir.join("src/port.rs"), FAST_GRADE).unwrap();
     std::fs::remove_file(&limits).unwrap();
     let report = unit.equiv(Reference::Commit("HEAD")).unwrap();
     assert!(report.passed, "{report:?}");
@@ -347,17 +347,17 @@ fn a_threshold_in_a_method_is_tried_by_equiv_and_by_the_hunt() {
     assert!(report.passed, "{report:?}");
 
     let before = unit.recording();
-    let report = rust_anything::mutation::run(&unit.dir, 8, &[], true).unwrap();
+    let report = rattle_anything::mutation::run(&unit.dir, 8, &[], true).unwrap();
     assert_eq!(report.surviving, 1, "{report:?}");
     let hunt = report.mutants[0].hunt.as_ref().unwrap();
     assert_eq!(hunt.outcome, Hunted::Found, "{report:?}");
     assert_eq!(unit.recording(), before);
     harness::build(&unit.dir).unwrap();
-    let words = rust_anything::app::shell_split(&report.keep.unwrap()).unwrap();
+    let words = rattle_anything::app::shell_split(&report.keep.unwrap()).unwrap();
     let out = common::cli().args(&words[1..]).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     assert!(unit.recording().starts_with(&before));
-    let again = rust_anything::mutation::run(&unit.dir, 8, &[], false).unwrap();
+    let again = rattle_anything::mutation::run(&unit.dir, 8, &[], false).unwrap();
     assert_eq!((again.detected, again.surviving), (1, 0), "{again:?}");
 }
 
@@ -448,7 +448,7 @@ fn what_cannot_be_compared_is_an_error_and_never_a_pass() {
     );
     std::fs::write(&recording, whole).unwrap();
 
-    let manifest = unit.dir.join("rust-anything.json");
+    let manifest = unit.dir.join("rattle-anything.json");
     let wasm = std::fs::read_to_string(&manifest)
         .unwrap()
         .replace("\"napi\"", "\"wasm\"");
@@ -468,11 +468,11 @@ fn a_hunt_finds_the_input_for_a_survivor_and_recording_it_detects_the_change() {
     );
     let unit = grade_recorded_away_from_its_thresholds("hunt", &same);
     let before = unit.recording();
-    let plain = rust_anything::mutation::run(&unit.dir, 8, &[], false).unwrap();
+    let plain = rattle_anything::mutation::run(&unit.dir, 8, &[], false).unwrap();
     assert_eq!((plain.surviving, plain.detected), (3, 0), "{plain:?}");
     assert!(plain.mutants.iter().all(|m| m.hunt.is_none()));
 
-    let report = rust_anything::mutation::run(&unit.dir, 8, &[], true).unwrap();
+    let report = rattle_anything::mutation::run(&unit.dir, 8, &[], true).unwrap();
     assert_eq!((report.surviving, report.detected), (3, 0), "{report:?}");
     let hunts: Vec<_> = report
         .mutants
@@ -497,7 +497,7 @@ fn a_hunt_finds_the_input_for_a_survivor_and_recording_it_detects_the_change() {
     );
     let receipt = serde_json::to_string(&report).unwrap();
     assert!(!receipt.contains("\"args\""), "{receipt}");
-    let text = rust_anything::mutation::text(&report);
+    let text = rattle_anything::mutation::text(&report);
     assert!(
         text.contains("fuzz") && !text.contains("equivalent"),
         "{text}"
@@ -505,14 +505,14 @@ fn a_hunt_finds_the_input_for_a_survivor_and_recording_it_detects_the_change() {
 
     harness::build(&unit.dir).unwrap();
     let keep = report.keep.unwrap();
-    let words = rust_anything::app::shell_split(&keep).unwrap();
+    let words = rattle_anything::app::shell_split(&keep).unwrap();
     let out = common::cli().args(&words[1..]).output().unwrap();
     assert!(out.status.success(), "{keep}: {out:?}");
     let after = unit.recording();
     assert!(after.starts_with(&before));
     assert_eq!(after.lines().count(), before.lines().count() + 2);
 
-    let again = rust_anything::mutation::run(&unit.dir, 8, &[], true).unwrap();
+    let again = rattle_anything::mutation::run(&unit.dir, 8, &[], true).unwrap();
     assert_eq!((again.detected, again.surviving), (2, 1), "{again:?}");
     assert_eq!(again.mutants[0].status, Status::Detected);
     assert!(again.hunt_inputs.is_none() && !file.exists(), "{again:?}");
@@ -531,7 +531,7 @@ fn a_change_that_only_fails_is_not_called_told_apart() {
     );
     std::fs::write(&variant, panics).unwrap();
     let report =
-        rust_anything::mutation::run(&unit.dir, 1, std::slice::from_ref(&variant), true).unwrap();
+        rattle_anything::mutation::run(&unit.dir, 1, std::slice::from_ref(&variant), true).unwrap();
     let hunt = report.mutants[0].hunt.as_ref().unwrap();
     assert_eq!(hunt.outcome, Hunted::OnlyFails, "{report:?}");
     assert_eq!(report.surviving, 1);

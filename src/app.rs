@@ -24,14 +24,14 @@ use crate::analyze::par_map;
 use crate::obligations::stack_for;
 
 pub const CASES_DIR: &str = "rust/app-cases";
-pub const CONFIG_FILE: &str = "rust-anything.json";
+pub const CONFIG_FILE: &str = "rattle-anything.json";
 pub const REPORT_FILE: &str = "replay-report.md";
-pub const FALLBACK_ENV: &str = "RUST_ANYTHING_FALLBACK_LOG";
+pub const FALLBACK_ENV: &str = "RATTLE_ANYTHING_FALLBACK_LOG";
 /// The variable that makes a generated front door journal its fallbacks (`obligations fallbacks`
 /// reads the file). The writer is `front_door_journal.rs.in`, which spells the same name.
-pub const JOURNAL_ENV: &str = "RUST_ANYTHING_FALLBACK_JOURNAL";
+pub const JOURNAL_ENV: &str = "RATTLE_ANYTHING_FALLBACK_JOURNAL";
 pub const BUILTIN_NORMALIZERS: [&str; 4] = ["timestamps", "uuids", "key-order", "json"];
-pub(crate) const SCHEMA: &str = "rust-anything/app-cases@1";
+pub(crate) const SCHEMA: &str = "rattle-anything/app-cases@1";
 pub(crate) const MAX_TRAPS: usize = 300;
 pub(crate) const FRESH_DIR: &str = "files";
 const REMOVED_EXT: &str = "removed";
@@ -92,7 +92,7 @@ const NOT_APP_NAMES: [&str; 29] = [
     "bundle", "run", "exec", "env", "sudo", "php", "dotnet",
 ];
 
-/// `rust/app-cases/rust-anything.json`: how to run the original, and the normalizers.
+/// `rust/app-cases/rattle-anything.json`: how to run the original, and the normalizers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub schema: String,
@@ -282,11 +282,11 @@ pub fn cases_dir(repo: &Path) -> PathBuf {
     }
 }
 
-/// `rust/app-cases/rust-anything.cases.json`: what `app record` wrote for each case, kept next to
+/// `rust/app-cases/rattle-anything.cases.json`: what `app record` wrote for each case, kept next to
 /// the cases so a replay can tell an edited, skipped or removed case from the recording, and
 /// which fields hold wildcards the recording made (every other field is compared as written).
 /// A recording without it is a legacy one: its `[..]` and `...` lines are read as wildcards.
-pub(crate) const META_FILE: &str = "rust-anything.cases.json";
+pub(crate) const META_FILE: &str = "rattle-anything.cases.json";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct CaseMeta {
@@ -320,7 +320,7 @@ impl CaseMeta {
             .with_context(|| format!("reading {}", path.display()))?;
         Ok(Some(Self::parse(&text).with_context(|| {
             format!(
-                "parsing {}: record again with `rust-anything app record`",
+                "parsing {}: record again with `rattle-anything app record`",
                 path.display()
             )
         })?))
@@ -333,7 +333,7 @@ impl CaseMeta {
     }
 
     pub(crate) fn save(&mut self, dir: &Path) -> Result<()> {
-        self.schema = "rust-anything-cases/1".to_string();
+        self.schema = "rattle-anything-cases/1".to_string();
         std::fs::write(
             dir.join(META_FILE),
             serde_json::to_string_pretty(self)? + "\n",
@@ -664,7 +664,7 @@ fn sort_json_text(text: &str) -> String {
 pub(crate) fn temp_dir(tag: &str) -> Result<PathBuf> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-app-{tag}-{}-{}",
+        "rattle-anything-app-{tag}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)
     ));
@@ -698,7 +698,7 @@ pub(crate) fn sweep_temp_dirs(tag: &str) {
     if !cfg!(unix) {
         return;
     }
-    let prefix = format!("rust-anything-app-{tag}-");
+    let prefix = format!("rattle-anything-app-{tag}-");
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
     };
@@ -2496,7 +2496,7 @@ pub fn only_no_args_hint(outcome: &RecordOutcome, repo: &Path) -> Option<String>
         "Only the run with no arguments was recorded: for a command that takes arguments, that is \
          its usage message, not what it does. Write the command lines to record into a JSONL file, \
          one case per line, for example `{{\"args\": [\"word\", \"--flag\"]}}` (also \"stdin\", \
-         \"env\" and \"files\"), then record again: `rust-anything app record {} --inputs \
+         \"env\" and \"files\"), then record again: `rattle-anything app record {} --inputs \
          inputs.jsonl -- {run}`",
         cli_path(repo)
     ))
@@ -3231,7 +3231,7 @@ impl AppRecordLock {
     fn ignore_files(path: &Path) -> Result<()> {
         // replace_bytes stages the repair beside .gitignore using its process ID and sequence.
         const RULES: &str =
-            "/.gitignore\n/app-record.lock\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n";
+            "/.gitignore\n/app-record.lock\n/.gitignore.rattle-anything.[0-9]*.[0-9]*.tmp\n";
         match std::fs::File::create_new(path) {
             Ok(mut file) => {
                 return file
@@ -3308,7 +3308,7 @@ fn custom_normalizer(spec: &str) -> Result<Option<(&str, &str)>> {
 /// recording holds none of its own. It names the file that holds no `run`, and spells the command
 /// with the folder it was asked to record. The sentence it replaces read as "you left out `--`"
 /// even for a folder that holds no recording, its `.` recorded into the folder `app record <repo>`
-/// was run from instead of the one named, and a config with an empty `run` (what `rust-anything
+/// was run from instead of the one named, and a config with an empty `run` (what `rattle-anything
 /// new` writes) ended at "empty command" with no folder in it (review of #1702).
 fn no_recorded_command(repo: &Path, saved: Option<&Config>) -> String {
     let dir = cases_dir(repo);
@@ -3318,7 +3318,7 @@ fn no_recorded_command(repo: &Path, saved: Option<&Config>) -> String {
     };
     format!(
         "{why}: this folder has no command that runs the original, so give it after `--`, e.g. \
-         `rust-anything app record {} -- python3 cli.py`",
+         `rattle-anything app record {} -- python3 cli.py`",
         cli_path(repo)
     )
 }
@@ -3974,7 +3974,7 @@ fn original_runtime(repo: &Path, run: &[String]) -> BTreeMap<String, String> {
 
 /// Set to accept a recording that lost cases to timeouts or errors (the cases that did answer are
 /// kept either way).
-const ALLOW_DROPPED_ENV: &str = "RUST_ANYTHING_ALLOW_DROPPED";
+const ALLOW_DROPPED_ENV: &str = "RATTLE_ANYTHING_ALLOW_DROPPED";
 
 /// Why a recording cannot stand: cases that did not answer, or none that did. `had_recording`:
 /// the folder held cases from an earlier record, which stay; on a first recording there are none
@@ -4795,8 +4795,8 @@ fn locate_in_text(
 
 /// Where the crate of a port translated by hand keeps the build of its last full `app replay
 /// --build` that passed, for `gate` to replay when it is given no `--build`. Under the crate's
-/// `.rust-anything/`, as `gate` keeps its last result: the command may name a local path.
-pub const PASSING_BUILD: &str = ".rust-anything/app-replay-build.json";
+/// `.rattle-anything/`, as `gate` keeps its last result: the command may name a local path.
+pub const PASSING_BUILD: &str = ".rattle-anything/app-replay-build.json";
 
 /// A full `app replay --build` that passed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4809,7 +4809,7 @@ pub struct PassingBuild {
 }
 
 /// The crate at `rust/` of a port translated by hand and checked against the app's recorded
-/// cases: `rust/Cargo.toml` next to `rust/app-cases`, with no `rust-anything.json` from `bridge`
+/// cases: `rust/Cargo.toml` next to `rust/app-cases`, with no `rattle-anything.json` from `bridge`
 /// in it and no front door at `rust/app`.
 pub fn port_crate(repo: &Path) -> Option<PathBuf> {
     let repo = std::path::absolute(repo).ok()?;
@@ -4936,7 +4936,7 @@ impl FallbackBasis {
 }
 
 /// Cases the build handed to the original: the front door appends a line to the file named by
-/// `RUST_ANYTHING_FALLBACK_LOG` for every fallback (and may create it empty to report none).
+/// `RATTLE_ANYTHING_FALLBACK_LOG` for every fallback (and may create it empty to report none).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Fallback {
     #[serde(default, skip_serializing_if = "FallbackBasis::is_cases")]
@@ -5392,8 +5392,10 @@ pub(crate) fn stable_paths(text: &str) -> String {
         text.to_string()
     };
     SANDBOX
-        .get_or_init(|| regex::Regex::new(r"rust-anything-app-(\w+)-\d+-\d+").expect("valid regex"))
-        .replace_all(&text, "rust-anything-app-$1")
+        .get_or_init(|| {
+            regex::Regex::new(r"rattle-anything-app-(\w+)-\d+-\d+").expect("valid regex")
+        })
+        .replace_all(&text, "rattle-anything-app-$1")
         .into_owned()
 }
 
@@ -5477,7 +5479,7 @@ fn report_body(outcome: &ReplayOutcome) -> String {
 }
 
 fn load_specs(dir: &Path) -> Result<Vec<Spec>> {
-    load_specs_or(dir, "rust-anything app record")
+    load_specs_or(dir, "rattle-anything app record")
 }
 
 fn load_specs_or(dir: &Path, record: &str) -> Result<Vec<Spec>> {
@@ -5667,7 +5669,7 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
         return crate::library::replay_unwritten(&repo, &state, opts.case);
     }
     let record = format!(
-        "rust-anything app record {}{}",
+        "rattle-anything app record {}{}",
         cli_path(opts.repo),
         if config.is_none() {
             " -- <command>"
@@ -5741,7 +5743,7 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
                 if case_digest(&dir, &spec.name) != entry.digest {
                     edited.insert(
                         spec.name.clone(),
-                        "the case's files differ from what `app record` wrote (edited by hand?): record again, or delete its entry from rust-anything.cases.json to accept the edit",
+                        "the case's files differ from what `app record` wrote (edited by hand?): record again, or delete its entry from rattle-anything.cases.json to accept the edit",
                     );
                 }
             }
@@ -5766,7 +5768,7 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
         // Hand-written cases or a build-only replay: nothing was recorded to compare with.
     } else if meta.is_none() {
         note_once(
-            "note: legacy recording: it has no rust-anything.cases.json, so file edits cannot be detected and `[..]` / `...` lines are read as wildcards. Record again to fix both.",
+            "note: legacy recording: it has no rattle-anything.cases.json, so file edits cannot be detected and `[..]` / `...` lines are read as wildcards. Record again to fix both.",
         );
     } else if !legacy.is_empty() {
         let (verb, their) = if legacy.len() == 1 {
@@ -5784,7 +5786,7 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
             names.push_str(&format!(" and {} more", legacy.len() - 5));
         }
         note_once(&format!(
-            "note: {} {verb} not in rust-anything.cases.json (written by hand or by an older recording): {names}; {their} `[..]` and `...` lines are read as wildcards.",
+            "note: {} {verb} not in rattle-anything.cases.json (written by hand or by an older recording): {names}; {their} `[..]` and `...` lines are read as wildcards.",
             crate::report::count(legacy.len(), "case")
         ));
     }
@@ -5876,7 +5878,7 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
                 problems: vec![
                     Problem::new(
                         "recording",
-                        "the case was recorded and its files are gone: record again, or remove the name from the recorded list in rust-anything.json and from rust-anything.cases.json if present\n",
+                        "the case was recorded and its files are gone: record again, or remove the name from the recorded list in rattle-anything.json and from rattle-anything.cases.json if present\n",
                     )
                     .at(crate::mismatch::At::new("removed")),
                 ],
@@ -5974,7 +5976,7 @@ mod tests {
         std::fs::remove_dir_all(&repo).unwrap();
 
         let no_cases = format!(
-            "no cases in {}: run `rust-anything app record {} -- <command>` first",
+            "no cases in {}: run `rattle-anything app record {} -- <command>` first",
             dir.display(),
             cli_path(&repo)
         );
@@ -5998,16 +6000,16 @@ mod tests {
         assert_eq!(
             no_recorded_command(Path::new("."), None),
             format!(
-                "no rust-anything.json in {}: this folder has no command that runs the original, \
-                 so give it after `--`, e.g. `rust-anything app record . -- python3 cli.py`",
+                "no rattle-anything.json in {}: this folder has no command that runs the original, \
+                 so give it after `--`, e.g. `rattle-anything app record . -- python3 cli.py`",
                 cases(".")
             )
         );
         assert_eq!(
             no_recorded_command(Path::new("apps/one"), None),
             format!(
-                "no rust-anything.json in {}: this folder has no command that runs the original, \
-                 so give it after `--`, e.g. `rust-anything app record apps/one -- python3 cli.py`",
+                "no rattle-anything.json in {}: this folder has no command that runs the original, \
+                 so give it after `--`, e.g. `rattle-anything app record apps/one -- python3 cli.py`",
                 cases("apps/one")
             )
         );
@@ -6020,18 +6022,18 @@ mod tests {
         assert_eq!(
             no_recorded_command(Path::new("/tmp/two apps"), None),
             format!(
-                "no rust-anything.json in {}: this folder has no command that runs the original, \
-                 so give it after `--`, e.g. `rust-anything app record {two_apps} -- python3 cli.py`",
+                "no rattle-anything.json in {}: this folder has no command that runs the original, \
+                 so give it after `--`, e.g. `rattle-anything app record {two_apps} -- python3 cli.py`",
                 cases("/tmp/two apps")
             )
         );
-        // A recording whose `run` is empty (what `rust-anything new` writes) is the other state
+        // A recording whose `run` is empty (what `rattle-anything new` writes) is the other state
         // that gave `record` no command: it used to end at "empty command", with no folder in it.
         assert_eq!(
             no_recorded_command(Path::new("apps/two"), Some(&Config::new("app"))),
             format!(
                 "{} holds no `run`: this folder has no command that runs the original, so give it \
-                 after `--`, e.g. `rust-anything app record apps/two -- python3 cli.py`",
+                 after `--`, e.g. `rattle-anything app record apps/two -- python3 cli.py`",
                 Path::new("apps/two")
                     .join(CASES_DIR)
                     .join(CONFIG_FILE)
@@ -6089,15 +6091,16 @@ mod tests {
     fn recording_lock_repairs_missing_ignore_rules_on_retry() {
         let repo = temp_dir("record-lock-ignore").unwrap();
         let ignore = repo.join("rust/.app-record/.gitignore");
-        let rules = b"/.gitignore\n/app-record.lock\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n";
+        let rules =
+            b"/.gitignore\n/app-record.lock\n/.gitignore.rattle-anything.[0-9]*.[0-9]*.tmp\n";
         drop(AppRecordLock::take(&repo).unwrap());
         assert_eq!(std::fs::read(&ignore).unwrap(), rules);
         for (before, after) in [
             (&b""[..], &rules[..]),
-            (b"/app-record.lock", b"/app-record.lock\n/.gitignore\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\n"),
+            (b"/app-record.lock", b"/app-record.lock\n/.gitignore\n/.gitignore.rattle-anything.[0-9]*.[0-9]*.tmp\n"),
             (
-                b"# mine\r\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\r\n/app-record.lock\r\n/.gitignore",
-                b"# mine\r\n/.gitignore.rust-anything.[0-9]*.[0-9]*.tmp\r\n/app-record.lock\r\n/.gitignore",
+                b"# mine\r\n/.gitignore.rattle-anything.[0-9]*.[0-9]*.tmp\r\n/app-record.lock\r\n/.gitignore",
+                b"# mine\r\n/.gitignore.rattle-anything.[0-9]*.[0-9]*.tmp\r\n/app-record.lock\r\n/.gitignore",
             ),
         ] {
             std::fs::write(&ignore, before).unwrap();
@@ -6168,7 +6171,7 @@ mod tests {
             sandbox: false,
         };
         record(&opts(Some(7))).unwrap();
-        // Move the recording where `rust-anything new` puts it: a folder named after the config it
+        // Move the recording where `rattle-anything new` puts it: a folder named after the config it
         // holds, with no legacy `rust/app-cases` beside it.
         let legacy = cases_dir(&repo);
         let new_app = repo.join(crate::spec::CASES);
@@ -6525,7 +6528,7 @@ mod tests {
         );
         assert!(
             hint.ends_with(&format!(
-                "`rust-anything app record {} --inputs inputs.jsonl -- python3 cli.py`",
+                "`rattle-anything app record {} --inputs inputs.jsonl -- python3 cli.py`",
                 cli_path(Path::new("my app"))
             )),
             "{hint}"
@@ -6566,7 +6569,7 @@ mod tests {
 
     #[test]
     fn the_case_folder_is_redacted_where_a_program_escapes_its_backslashes() {
-        let work = r"C:\Users\me\AppData\Local\Temp\rust-anything-app-run-4242-7\cwd";
+        let work = r"C:\Users\me\AppData\Local\Temp\rattle-anything-app-run-4242-7\cwd";
         let forms = with_escaped_backslashes(vec![work.to_string()]);
         // Node's ENOENT error: the message has the plain path, the `path` field the escaped one.
         let stderr = format!(
@@ -6583,7 +6586,7 @@ mod tests {
         let other = r"C:\Users\me\AppData\Local\Temp\other".to_string();
         assert_eq!(redact_cwd(other.clone(), &forms), other);
 
-        let posix = "/tmp/rust-anything-app-run-4242-7/cwd";
+        let posix = "/tmp/rattle-anything-app-run-4242-7/cwd";
         let forms = with_escaped_backslashes(vec![posix.to_string()]);
         assert_eq!(forms, [posix]);
         assert_eq!(
@@ -6677,12 +6680,12 @@ mod tests {
         // A pasted hint is split the way `app record` splits a command line.
         for windows in [false, true] {
             let hint = format!(
-                "rust-anything record {}",
+                "rattle-anything record {}",
                 cli_word("/home/me/my project/rust/x", windows)
             );
             assert_eq!(
                 shell_split(&hint).unwrap(),
-                ["rust-anything", "record", "/home/me/my project/rust/x"],
+                ["rattle-anything", "record", "/home/me/my project/rust/x"],
                 "{hint}"
             );
         }
@@ -6693,7 +6696,7 @@ mod tests {
         let tmp = std::env::temp_dir();
         let line = format!(
             "-cwd {}\n",
-            tmp.join("rust-anything-app-run-4242-7")
+            tmp.join("rattle-anything-app-run-4242-7")
                 .join("cwd")
                 .display()
         );
@@ -7077,9 +7080,9 @@ mod tests {
         let dead = done.id();
         done.wait().unwrap();
         let base = std::env::temp_dir();
-        let gone = base.join(format!("rust-anything-app-sweep-check-{dead}-0"));
+        let gone = base.join(format!("rattle-anything-app-sweep-check-{dead}-0"));
         let ours = base.join(format!(
-            "rust-anything-app-sweep-check-{}-0",
+            "rattle-anything-app-sweep-check-{}-0",
             std::process::id()
         ));
         for dir in [&gone, &ours] {
@@ -7498,7 +7501,7 @@ mod tests {
         let repo = temp_dir("normalize-empty-match").unwrap();
         let err = record(&RecordOptions {
             repo: &repo,
-            run: &["no-such-program-rust-anything".to_string()],
+            run: &["no-such-program-rattle-anything".to_string()],
             inputs: None,
             normalize: &["id=".into()],
             name: None,
@@ -8019,8 +8022,8 @@ mod tests {
         );
         #[cfg(windows)]
         assert_eq!(
-            shell_split(r"C:\tools\rust-anything\app.exe --flag").unwrap(),
-            [r"C:\tools\rust-anything\app.exe", "--flag"]
+            shell_split(r"C:\tools\rattle-anything\app.exe --flag").unwrap(),
+            [r"C:\tools\rattle-anything\app.exe", "--flag"]
         );
         #[cfg(windows)]
         assert_eq!(
@@ -8380,7 +8383,7 @@ mod tests {
                 .contains("The status (400) and headers match; only the body differs.")
         );
         let mut trap = failure("body", Some("error message; status 404 matches"));
-        trap.args = vec!["GET".into(), "/rust-anything-missing".into()];
+        trap.args = vec!["GET".into(), "/rattle-anything-missing".into()];
         let report = report_body(&outcome(vec![trap]));
         assert!(
             report.contains("This is the unknown-route trap: the original's framework 404 page."),

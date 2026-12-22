@@ -6,24 +6,24 @@ description: bench times the recorded cases on the original and on the Rust, bri
 # Bench
 
 ```sh
-rust-anything bench <crate>
+rattle-anything bench <crate>
 ```
 
 `bench` times the recorded cases on the original and on the built Rust module, bridge included, and returns the rows and a verdict with advice: ship, keep the slower functions in the source language, or port a bigger unit. When the port is slower, `bench` prints it as "N.Nx slower" (the speedup turned round), in each row and in the overall line, never as a number below 1; `--json` gives the raw ratio in `speedup`, below 1 when the port is slower. `--min-ms` sets the minimum measured time per function and side (default 200).
 
 Follow the verdict. Do not ship a port that makes callers slower without saying so.
 
-`bench` saves its rows in `.rust-anything/last-bench.json`, stamped with the port version. A budget in the crate's `gate-settings.json` (`{"budgets": {"slugify": {"max_times_original": 1.5}}}`) then makes `gate` fail when the port is slower than allowed. See [Gate](/docs/concepts/gate#budgets).
+`bench` saves its rows in `.rattle-anything/last-bench.json`, stamped with the port version. A budget in the crate's `gate-settings.json` (`{"budgets": {"slugify": {"max_times_original": 1.5}}}`) then makes `gate` fail when the port is slower than allowed. See [Gate](/docs/concepts/gate#budgets).
 
 ## Compare two runs
 
 Save each run before and after changing the port. Use the same machine and recording.
 
 ```sh
-rust-anything bench <crate> --json > before.json
+rattle-anything bench <crate> --json > before.json
 # Change and rebuild the port, then repeat the measurement.
-rust-anything bench <crate> --json > after.json
-rust-anything bench --compare before.json after.json
+rattle-anything bench <crate> --json > after.json
+rattle-anything bench --compare before.json after.json
 ```
 
 If Rust went from 80 to 100 ns per call, the change is +25%. The original
@@ -49,8 +49,8 @@ measure how many items it takes to beat a loop over the original. For example,
 if you built a batch for `score:text`, run the following in the crate directory.
 
 ```sh
-rust-anything bench --batch-sweep score
-rust-anything bench --batch-sweep score --batch-sizes 1,2,5,10,20 --json
+rattle-anything bench --batch-sweep score
+rattle-anything bench --batch-sweep score --batch-sizes 1,2,5,10,20 --json
 ```
 
 The report names the JavaScript baseline in `original_file`. The sweep imports
@@ -104,7 +104,7 @@ Measured per call on real code ([six languages](/docs/real-world/six-languages))
 | Java | 5.6x slower | port bigger units |
 | Go | about 25x slower | port bigger units |
 
-All 29 functions of x18n's core that can move without an API change were ported: every gate passes and 7,925 recorded cases match exactly, and `bench` showed the ports are slower than the TS as called from JS, because the bridge costs more than the work ([report](https://github.com/erkamyaman/rust-anything/blob/main/demo/x18n-core/README.md)). The Rust port of vercel/ms ran at 1.8x slower per call over its recorded cases ([case study](/docs/real-world/vercel-ms)).
+All 29 functions of x18n's core that can move without an API change were ported: every gate passes and 7,925 recorded cases match exactly, and `bench` showed the ports are slower than the TS as called from JS, because the bridge costs more than the work ([report](https://github.com/Bigchaka02/rattle-anything/blob/main/demo/x18n-core/README.md)). The Rust port of vercel/ms ran at 1.8x slower per call over its recorded cases ([case study](/docs/real-world/vercel-ms)).
 
 ## What wins: moving the loop
 

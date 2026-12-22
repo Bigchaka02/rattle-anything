@@ -2,16 +2,17 @@
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::card;
-use rust_anything::enable;
-use rust_anything::harness::{self, RecordOptions};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::card;
+use rattle_anything::enable;
+use rattle_anything::harness::{self, RecordOptions};
 
 struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         TempDir(dir)
@@ -166,7 +167,7 @@ fn report_on_a_built_crate_writes_markdown_and_svg_and_reflects_enable() {
     let (port_without_mul, _) = ported
         .split_once("/// Port of `mul`")
         .expect("expected mul in port.rs");
-    std::fs::write(&port_path, port_without_mul.trim_end()).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port_without_mul.trim_end()).unwrap();
 
     bridge::refresh(&crate_dir).unwrap();
 
@@ -199,7 +200,7 @@ fn report_on_a_built_crate_writes_markdown_and_svg_and_reflects_enable() {
     assert_eq!(saved["language"], "TypeScript/JavaScript");
     assert_eq!(
         saved["port"],
-        rust_anything::state::port_version(&crate_dir.canonicalize().unwrap())
+        rattle_anything::state::port_version(&crate_dir.canonicalize().unwrap())
     );
 
     let md_before = std::fs::read_to_string(&card_before.markdown).unwrap();
@@ -304,7 +305,7 @@ fn report_refuses_a_recording_that_cannot_be_trusted() {
     assert!(!crate_dir.join("report").exists(), "no card was written");
     // The original changed after it was recorded.
     let manifest = bridge::Manifest::load(&crate_dir).unwrap();
-    rust_anything::recording::save_fingerprint(&crate_dir, &manifest, None).unwrap();
+    rattle_anything::recording::save_fingerprint(&crate_dir, &manifest, None).unwrap();
     write_file(
         &root.join("src/math.ts"),
         "export function add(a: number, b: number): number { return a + b + 1; }\n",

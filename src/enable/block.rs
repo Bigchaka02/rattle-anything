@@ -3,11 +3,11 @@ use std::borrow::Cow;
 use super::{END, START, find_block};
 use crate::lang::Lang;
 
-pub(super) const NOTE: &str = "While this block is here, callers get the Rust port: edits to the functions it lists have no effect until the port changes too. `rust-anything map --check` tells when the original changed.";
+pub(super) const NOTE: &str = "While this block is here, callers get the Rust port: edits to the functions it lists have no effect until the port changes too. `rattle-anything map --check` tells when the original changed.";
 
-const ANY: &str = "rust-anything any string";
-const LISTED: &str = "rust_anything_listed_names";
-const SWITCHED: &str = "rust_anything_switched_names";
+const ANY: &str = "rattle-anything any string";
+const LISTED: &str = "rattle_anything_listed_names";
+const SWITCHED: &str = "rattle_anything_switched_names";
 const INDENT: char = '\u{1}';
 const DEDENT: char = '\u{2}';
 
@@ -37,7 +37,7 @@ pub(super) fn js_variable(crate_name: &str) -> String {
 }
 
 pub(super) fn python_function(crate_name: &str) -> String {
-    format!("_rust_anything_{}", crate::front_door::ident(crate_name))
+    format!("_rattle_anything_{}", crate::front_door::ident(crate_name))
 }
 
 pub(super) fn js(
@@ -51,7 +51,7 @@ pub(super) fn js(
     format!(
         "// {NOTE}\n\
          // @ts-ignore\n\
-         const {var} = ((p) => p && p.env.RUST_ANYTHING_MODE !== 'old' && p.env.{switch} !== 'original' && (() => {{ try {{ const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join({here}, {module}); const rust = m.createRequire(at)(at); const missing = [{listed}].filter((n) => typeof rust[n] !== 'function'); if (missing.length) throw new Error('the Rust module does not provide ' + missing.join(', ')); return rust }} catch (e) {{ if (p.env.RUST_ANYTHING_MODE === 'new') throw e }} }})())(globalThis.process)\n\
+         const {var} = ((p) => p && p.env.RATTLE_ANYTHING_MODE !== 'old' && p.env.{switch} !== 'original' && (() => {{ try {{ const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join({here}, {module}); const rust = m.createRequire(at)(at); const missing = [{listed}].filter((n) => typeof rust[n] !== 'function'); if (missing.length) throw new Error('the Rust module does not provide ' + missing.join(', ')); return rust }} catch (e) {{ if (p.env.RATTLE_ANYTHING_MODE === 'new') throw e }} }})())(globalThis.process)\n\
          // @ts-ignore\n\
          if ({var}) {{ {assignments} }}\n"
     )
@@ -59,7 +59,7 @@ pub(super) fn js(
 
 fn js_until_6_3(var: &str, switch: &str, here: &str, module: &str, assignments: &str) -> String {
     format!(
-        "const {var} = ((p) => p && p.env.RUST_ANYTHING_MODE !== 'old' && p.env.{switch} !== 'original' && (() => {{ try {{ const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join({here}, {module}); return m.createRequire(at)(at) }} catch (e) {{ if (p.env.RUST_ANYTHING_MODE === 'new') throw e }} }})())(globalThis.process)\n\
+        "const {var} = ((p) => p && p.env.RATTLE_ANYTHING_MODE !== 'old' && p.env.{switch} !== 'original' && (() => {{ try {{ const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join({here}, {module}); return m.createRequire(at)(at) }} catch (e) {{ if (p.env.RATTLE_ANYTHING_MODE === 'new') throw e }} }})())(globalThis.process)\n\
          if ({var}) {{ {assignments} }}\n"
     )
 }
@@ -98,7 +98,7 @@ fn python_with(
         "# {NOTE}\n\
          def {fun}():\n\
          \x20   import importlib, os, sys\n\
-         \x20   mode = os.environ.get(\"RUST_ANYTHING_MODE\")\n\
+         \x20   mode = os.environ.get(\"RATTLE_ANYTHING_MODE\")\n\
          \x20   if mode == \"old\" or os.environ.get(\"{switch}\") == \"original\":\n\
          \x20       return\n\
          \x20   at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), {package}))\n\
@@ -123,11 +123,11 @@ fn python_with(
 pub(super) fn powershell(switch: &str, wrapper: &str) -> String {
     format!(
         "# {NOTE}\n\
-         if ($env:RUST_ANYTHING_MODE -ne 'old' -and $env:{switch} -ne 'original') {{\n\
+         if ($env:RATTLE_ANYTHING_MODE -ne 'old' -and $env:{switch} -ne 'original') {{\n\
          \x20   try {{\n\
          \x20       . (Join-Path $PSScriptRoot '{wrapper}')\n\
          \x20   }} catch {{\n\
-         \x20       if ($env:RUST_ANYTHING_MODE -eq 'new') {{ throw }}\n\
+         \x20       if ($env:RATTLE_ANYTHING_MODE -eq 'new') {{ throw }}\n\
          \x20   }}\n\
          }}\n"
     )
@@ -538,14 +538,14 @@ mod tests {
 
     fn block(body: &str, comment: &str) -> String {
         format!(
-            "{comment} {START} text-rs is on. `rust-anything disable x` removes this block.\n{body}{comment} {END} text-rs\n"
+            "{comment} {START} text-rs is on. `rattle-anything disable x` removes this block.\n{body}{comment} {END} text-rs\n"
         )
     }
 
     fn python_text() -> String {
         let body = python(
-            "_rust_anything_text_rs",
-            "RUST_ANYTHING_UNIT_TEXT",
+            "_rattle_anything_text_rs",
+            "RATTLE_ANYTHING_UNIT_TEXT",
             "\"./x\"",
             "\"text_rs\"",
             "\"a\", \"b\"",
@@ -564,7 +564,7 @@ mod tests {
         );
         let body = js(
             "__rustAnything_text_rs",
-            "RUST_ANYTHING_UNIT_TEXT",
+            "RATTLE_ANYTHING_UNIT_TEXT",
             "__dirname",
             "\"./index.cjs\"",
             "\"a\", \"é_é\"",
@@ -578,7 +578,7 @@ mod tests {
         );
         let body = js(
             "__rustAnything_text_rs",
-            "RUST_ANYTHING_UNIT_TEXT",
+            "RATTLE_ANYTHING_UNIT_TEXT",
             "__dirname",
             "\"./index.cjs\"",
             "\"default\"",
@@ -590,7 +590,7 @@ mod tests {
                 names: vec!["default".into()]
             }
         );
-        let body = powershell("RUST_ANYTHING_UNIT_TEXT", "it''s/x.ps1");
+        let body = powershell("RATTLE_ANYTHING_UNIT_TEXT", "it''s/x.ps1");
         assert_eq!(
             read(&block(&body, "#"), "text-rs", Lang::Powershell),
             State::On { names: Vec::new() }
@@ -599,13 +599,13 @@ mod tests {
 
     #[test]
     fn a_powershell_block_without_its_marker_lines_is_still_seen() {
-        let body = powershell("RUST_ANYTHING_UNIT_TEXT", "x.ps1");
+        let body = powershell("RATTLE_ANYTHING_UNIT_TEXT", "x.ps1");
         let text = format!("function A {{}}\n{body}function B {{}}\n");
         assert!(matches!(
             read(&text, "text-rs", Lang::Powershell),
             State::Broken(why) if why.contains("marker lines")
         ));
-        let own = "if ($env:RUST_ANYTHING_UNIT_TEXT -ne 'original') { 'on' }\n";
+        let own = "if ($env:RATTLE_ANYTHING_UNIT_TEXT -ne 'original') { 'on' }\n";
         assert_eq!(read(own, "text-rs", Lang::Powershell), State::Off);
     }
 
@@ -625,11 +625,14 @@ mod tests {
             text.replace("            raise\n", "            return\n"),
             text.replace("    sys.path.insert(0, at)\n", ""),
             text.replace("    globals().update", "globals().update"),
-            text.replace("\n_rust_anything_text_rs()\n", "\n_rust_anything_text_rs\n"),
+            text.replace(
+                "\n_rattle_anything_text_rs()\n",
+                "\n_rattle_anything_text_rs\n",
+            ),
             text.replace("# >>>", "x = 1 # >>>"),
             text.replace("# <<<", "x = 1 # <<<"),
             text.replace("[\"a\"]", "[\"a\"] + EXTRA"),
-            text.replace("del _rust_anything_text_rs\n", ""),
+            text.replace("del _rattle_anything_text_rs\n", ""),
         ] {
             assert_ne!(edited, text);
             assert!(
@@ -658,7 +661,7 @@ mod tests {
     fn blank_keeps_the_line_numbers_and_every_edited_block() {
         let text = format!("{}LAST = 1\n", python_text());
         let blanked = blank(&text, Lang::Python);
-        assert!(!blanked.contains("RUST_ANYTHING"), "{blanked}");
+        assert!(!blanked.contains("RATTLE_ANYTHING"), "{blanked}");
         assert_eq!(blanked.lines().count(), text.lines().count());
         assert_eq!(blanked.lines().last(), Some("LAST = 1"));
         let edited = text.replace("# <<<", "raise ValueError('mine')\n# <<<");

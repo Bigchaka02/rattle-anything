@@ -10,12 +10,12 @@ use serde_json::Value;
 use crate::bridge::Manifest;
 use crate::harness::{BenchRow, CASES, DiffOutcome};
 
-const WORK_DIR: &str = ".rust-anything";
+const WORK_DIR: &str = ".rattle-anything";
 
 /// Environment variable overriding the Python interpreter executable.
-pub(crate) const PYTHON_ENV: &str = "RUST_ANYTHING_PYTHON";
+pub(crate) const PYTHON_ENV: &str = "RATTLE_ANYTHING_PYTHON";
 
-/// Returns the validated Python interpreter configured via `RUST_ANYTHING_PYTHON`, if set.
+/// Returns the validated Python interpreter configured via `RATTLE_ANYTHING_PYTHON`, if set.
 pub(crate) fn python_override() -> Result<Option<std::ffi::OsString>> {
     let Some(raw) = std::env::var_os(PYTHON_ENV) else {
         return Ok(None);
@@ -31,7 +31,7 @@ pub(crate) fn python_override() -> Result<Option<std::ffi::OsString>> {
     Ok(Some(resolved))
 }
 
-/// Selects the Python interpreter from `RUST_ANYTHING_PYTHON` or implicit discovery.
+/// Selects the Python interpreter from `RATTLE_ANYTHING_PYTHON` or implicit discovery.
 pub(crate) fn python() -> Result<std::ffi::OsString> {
     if let Some(configured) = python_override()? {
         return Ok(configured);
@@ -184,7 +184,7 @@ fn driver(crate_dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// A file under `.rust-anything/` that only this run uses, removed when dropped: two runs on
+/// A file under `.rattle-anything/` that only this run uses, removed when dropped: two runs on
 /// one crate never read each other's.
 struct RunFile(PathBuf);
 
@@ -243,10 +243,10 @@ pub(crate) fn batch_error_driver(
 ) -> Result<impl Drop + use<>> {
     let dir = crate_dir.canonicalize()?;
     let sources = source_files(&dir, manifest, "batch-sources")?;
-    cmd.env("RUST_ANYTHING_BATCH_PYTHON", python()?)
-        .env("RUST_ANYTHING_BATCH_DRIVER", driver(&dir)?)
-        .env("RUST_ANYTHING_BATCH_SOURCES", &sources.0)
-        .env("RUST_ANYTHING_BATCH_MODULE", manifest.lib_name());
+    cmd.env("RATTLE_ANYTHING_BATCH_PYTHON", python()?)
+        .env("RATTLE_ANYTHING_BATCH_DRIVER", driver(&dir)?)
+        .env("RATTLE_ANYTHING_BATCH_SOURCES", &sources.0)
+        .env("RATTLE_ANYTHING_BATCH_MODULE", manifest.lib_name());
     crate::pin::apply(cmd, &dir)?;
     crate::enable::original_only(cmd, manifest);
     Ok(sources)
@@ -282,8 +282,8 @@ pub fn record(
                 .arg("record")
                 .arg(inputs)
                 .arg(part)
-                .env("RUST_ANYTHING_COVERAGE", &coverage_dir)
-                .env("RUST_ANYTHING_COVERAGE_FILES", &coverage_files.0)
+                .env("RATTLE_ANYTHING_COVERAGE", &coverage_dir)
+                .env("RATTLE_ANYTHING_COVERAGE_FILES", &coverage_files.0)
                 .env("PYTHONHASHSEED", "0")
                 // Recording must not leave `__pycache__` folders in the source tree.
                 .env("PYTHONDONTWRITEBYTECODE", "1");
@@ -308,10 +308,8 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
         .with_context(|| format!("reading {}", cargo_path.display()))?
         .parse()
         .context("parsing Cargo.toml")?;
-    let mut cmd = Command::new("cargo");
-    cmd.args(["build", "--release", "--manifest-path"])
-        .arg(&cargo_path)
-        .env("CARGO_TARGET_DIR", &target);
+    let lib = manifest.lib_name();
+    let (mut cmd, rattle) = crate::rattle::start(crate_dir, &target, &lib)?;
     if crate::codegen::has_python_module_feature(&cargo) {
         // A workspace root may set default-members that exclude the root package.
         let name = cargo
@@ -329,6 +327,9 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     if let Some(python) = pyo3_python(manifest.kind)? {
         cmd.env("PYO3_PYTHON", python);
     }
+    if let Some(build) = &rattle {
+        build.rustc_args(&mut cmd);
+    }
     let output = cmd
         .output()
         .map_err(|e| crate::process::spawn_error(&cmd, "cargo build", e))?;
@@ -338,7 +339,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let lib = manifest.lib_name();
     let release = target.join("release");
     let built = [
         format!("lib{lib}.so"),
@@ -349,6 +349,7 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     .map(|n| release.join(n))
     .find(|p| p.exists())
     .with_context(|| format!("no extension module for `{lib}` in {}", release.display()))?;
+    crate::rattle::finish(crate_dir, rattle.as_ref(), &built)?;
     let (dir, name) = package(crate_dir, manifest);
     let package_dir = dir.join(&name);
     std::fs::create_dir_all(&package_dir)?;
@@ -386,7 +387,7 @@ pub(crate) fn diff_from(
 ) -> Result<DiffOutcome> {
     let Some(text) = text else {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             crate_dir.display()
         );
     };
@@ -394,7 +395,7 @@ pub(crate) fn diff_from(
     if !native.exists() {
         let dir = native.parent().unwrap_or(crate_dir);
         bail!(
-            "no built library in {} (run `rust-anything build {}` first)",
+            "no built library in {} (run `rattle-anything build {}` first)",
             dir.display(),
             crate::app::cli_path(crate_dir)
         );
@@ -432,7 +433,7 @@ pub fn bench(crate_dir: &Path, manifest: &Manifest, min_ms: u64) -> Result<Vec<B
     let cases = crate_dir.join(CASES);
     if !cases.exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             crate_dir.display()
         );
     }
@@ -440,7 +441,7 @@ pub fn bench(crate_dir: &Path, manifest: &Manifest, min_ms: u64) -> Result<Vec<B
     if !native.exists() {
         let dir = native.parent().unwrap_or(crate_dir);
         bail!(
-            "no built library in {} (run `rust-anything build {}` first)",
+            "no built library in {} (run `rattle-anything build {}` first)",
             dir.display(),
             crate::app::cli_path(crate_dir)
         );
@@ -851,17 +852,17 @@ PIN_CASE = None
 
 
 def pin_clock():
-    """With RUST_ANYTHING_NOW_MS set: a fixed clock and mulberry32 behind `random`, restarted
-    from RUST_ANYTHING_SEED by PIN_CASE before each case (see rust-anything's `pinned.rs`)."""
+    """With RATTLE_ANYTHING_NOW_MS set: a fixed clock and mulberry32 behind `random`, restarted
+    from RATTLE_ANYTHING_SEED by PIN_CASE before each case (see rattle-anything's `pinned.rs`)."""
     global PIN_CASE
-    now = os.environ.get("RUST_ANYTHING_NOW_MS")
+    now = os.environ.get("RATTLE_ANYTHING_NOW_MS")
     if now is None:
         return
     import datetime as dt
     import random as rnd
     now_ms = int(now)
     seconds = now_ms / 1000
-    seed = int(os.environ.get("RUST_ANYTHING_SEED", "0")) & 0xFFFFFFFF
+    seed = int(os.environ.get("RATTLE_ANYTHING_SEED", "0")) & 0xFFFFFFFF
     time.time = lambda: seconds
     time.time_ns = lambda: now_ms * 1_000_000
     base_datetime, base_date = dt.datetime, dt.date
@@ -921,7 +922,7 @@ def pin_clock():
     def pin_case(index):
         state[0] = seed
         inst.gauss_next = None
-        os.environ["RUST_ANYTHING_CASE"] = str(index)
+        os.environ["RATTLE_ANYTHING_CASE"] = str(index)
 
     PIN_CASE = pin_case
 
@@ -1226,15 +1227,15 @@ def code_lines(path):
 
 
 def coverage_start():
-    """Notes the lines the cases run in the unit's files (`RUST_ANYTHING_COVERAGE_FILES`), with
+    """Notes the lines the cases run in the unit's files (`RATTLE_ANYTHING_COVERAGE_FILES`), with
     the standard library only: `sys.monitoring` from 3.12, `sys.settrace` before. Each line is
     noted once (on 3.12+ its event is then turned off, so a long recording does not slow down).
-    Returns a function that writes the report to `RUST_ANYTHING_COVERAGE` when a line was reached
+    Returns a function that writes the report to `RATTLE_ANYTHING_COVERAGE` when a line was reached
     since the last write: `record` calls it after each case, so a driver killed on a case that
     timed out keeps what the cases before it reached. Under `--sandbox` that folder is read-only,
     as it is for Node's V8 coverage, and no report is written."""
-    out_dir = os.environ.get("RUST_ANYTHING_COVERAGE")
-    files_path = os.environ.get("RUST_ANYTHING_COVERAGE_FILES")
+    out_dir = os.environ.get("RATTLE_ANYTHING_COVERAGE")
+    files_path = os.environ.get("RATTLE_ANYTHING_COVERAGE_FILES")
     if not out_dir or not files_path:
         return None
     import atexit
@@ -1255,7 +1256,7 @@ def coverage_start():
         if not free:
             return None
         tool = monitoring.COVERAGE_ID if monitoring.COVERAGE_ID in free else free[0]
-        monitoring.use_tool_id(tool, "rust-anything")
+        monitoring.use_tool_id(tool, "rattle-anything")
 
         def line(code, number):
             f = watched(code.co_filename)
@@ -1314,12 +1315,12 @@ def coverage_start():
 def record(inputs_path, out_path):
     save_coverage = coverage_start()
     reach = None
-    if os.environ.get("RUST_ANYTHING_REACH"):
-        reach = importlib.import_module("rust_anything_reach").start(os.environ["RUST_ANYTHING_REACH"])
+    if os.environ.get("RATTLE_ANYTHING_REACH"):
+        reach = importlib.import_module("rattle_anything_reach").start(os.environ["RATTLE_ANYTHING_REACH"])
     cases = json.load(open(inputs_path, encoding="utf-8"))
     modules = {}
-    progress = os.environ.get("RUST_ANYTHING_PROGRESS")
-    limit = int(os.environ.get("RUST_ANYTHING_CASE_MAX_BYTES") or 0)
+    progress = os.environ.get("RATTLE_ANYTHING_PROGRESS")
+    limit = int(os.environ.get("RATTLE_ANYTHING_CASE_MAX_BYTES") or 0)
     with open(out_path, "w", encoding="utf-8") as out:
         for index, c in enumerate(cases):
             if progress:
@@ -1371,16 +1372,16 @@ def batch_errors():
     # the response channel. As in diff, the unit may live under a src/ root.
     stream = sys.stdout.buffer
     with contextlib.redirect_stdout(sys.stderr):
-        name = os.environ["RUST_ANYTHING_BATCH_MODULE"]
+        name = os.environ["RATTLE_ANYTHING_BATCH_MODULE"]
         mod = native(os.path.abspath("python"), name + "._native")
-        with open(os.environ["RUST_ANYTHING_BATCH_SOURCES"], encoding="utf-8") as f:
+        with open(os.environ["RATTLE_ANYTHING_BATCH_SOURCES"], encoding="utf-8") as f:
             for source in json.load(f):
                 directory = import_root(source)[0]
                 if directory not in sys.path:
                     sys.path.insert(0, directory)
         replay = getattr(mod, "_replay_error", None)
         if not callable(replay):
-            raise SystemExit("Python batch error replay unavailable. Run rust-anything refresh and rebuild.")
+            raise SystemExit("Python batch error replay unavailable. Run rattle-anything refresh and rebuild.")
         stream.write(b"ready\n")
         stream.flush()
         for line in sys.stdin.buffer:
@@ -1448,7 +1449,7 @@ def diff(recorded, out_path, package_dir, name, key_order, sources=(), error_tex
     sort = key_order == "sort"
     messages = error_text == "messages"
     summary = {"total": 0, "passed": 0, "failed": 0, "missing": [], "mismatches": [], "legacy_cases": 0, "empty_writes": 0}
-    progress = os.environ.get("RUST_ANYTHING_PROGRESS")
+    progress = os.environ.get("RATTLE_ANYTHING_PROGRESS")
     progress = os.open(progress, os.O_WRONLY | os.O_APPEND | os.O_CREAT) if progress else None
     for index, line in enumerate(recorded):
         if not line.strip():
@@ -1729,7 +1730,7 @@ mod tests {
             return;
         }
         let dir =
-            std::env::temp_dir().join(format!("rust-anything-driver-py-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-driver-py-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let driver = dir.join("driver.py");
         std::fs::write(&driver, DRIVER_PY).unwrap();
@@ -2203,7 +2204,7 @@ print(json.dumps(out))
             return;
         }
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-driver-py-fields-{}",
+            "rattle-anything-driver-py-fields-{}",
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();

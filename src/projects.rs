@@ -144,11 +144,11 @@ fn read_result(path: &Path) -> Result<Saved> {
         .context("not a JSON file `worth-it --json` wrote")?;
     ensure!(
         value["schema"] == crate::state::schema("worth-it").as_str(),
-        "not an answer of `rust-anything worth-it --json`"
+        "not an answer of `rattle-anything worth-it --json`"
     );
     ensure!(
         value["candidates"].is_array() && value["root"].is_string(),
-        "an older rust-anything wrote it, without the project and its source: run `worth-it` again"
+        "an older rattle-anything wrote it, without the project and its source: run `worth-it` again"
     );
     serde_json::from_value(value).context("not a complete answer of `worth-it --json`")
 }
@@ -218,7 +218,7 @@ impl Found {
 pub fn list(opts: &Options) -> Result<List> {
     let target = worth_it::check_target(opts.target).map_err(anyhow::Error::msg)?;
     if opts.folders.is_empty() {
-        bail!("give at least one folder to look in, e.g. `rust-anything projects ~/work`");
+        bail!("give at least one folder to look in, e.g. `rattle-anything projects ~/work`");
     }
     let mut found = Found::default();
     for folder in opts.folders {
@@ -260,7 +260,7 @@ pub fn list(opts: &Options) -> Result<List> {
         match looked {
             Ok(Ok(project)) => projects.push(project),
             Ok(Err(e)) => found.skip(&root, format!("{e:#}")),
-            Err(_) => found.skip(&root, "the analysis stopped on a bug in rust-anything"),
+            Err(_) => found.skip(&root, "the analysis stopped on a bug in rattle-anything"),
         }
     }
     let top = |p: &Project| p.candidates.first().map_or(0.0, |c| c.ceiling);
@@ -430,13 +430,13 @@ fn next(
     } else {
         format!(" --target {target}")
     };
-    let measure = |workload: &str| format!("`rust-anything worth-it {at}{option} -- {workload}`");
+    let measure = |workload: &str| format!("`rattle-anything worth-it {at}{option} -- {workload}`");
     let workload = measured.map(|m| words(&m.command));
     match class {
         Class::Recommended => {
             let picked = candidates.iter().find(|c| c.class == Class::Recommended);
             format!(
-                "Try one port on a branch or a copy: `rust-anything go {at} --function {} -- {}`.",
+                "Try one port on a branch or a copy: `rattle-anything go {at} --function {} -- {}`.",
                 cli_arg(picked.map_or("", |c| &c.name)),
                 workload.unwrap_or_default()
             )
@@ -455,11 +455,11 @@ fn next(
                 .find(|c| c.class == class && c.ceiling >= target)
             {
                 Some(c) => format!(
-                    "Read the risks of {} first: `rust-anything analyze {at}`.",
+                    "Read the risks of {} first: `rattle-anything analyze {at}`.",
                     c.file
                 ),
                 None => format!(
-                    "See which functions would have to move together: `rust-anything profile {at} \
+                    "See which functions would have to move together: `rattle-anything profile {at} \
                      -- {workload}`."
                 ),
             }
@@ -468,11 +468,11 @@ fn next(
             "Keep the original.".into()
         }
         Class::Unsuitable => {
-            format!("Keep the original. `rust-anything analyze {at}` says why.")
+            format!("Keep the original. `rattle-anything analyze {at}` says why.")
         }
         Class::NotMeasured if !runs_live(lang) => format!(
             "`worth-it` does not run {} programs. Profile it with its own tools and import a pprof \
-             file: `rust-anything profile {at} --pprof FILE`.",
+             file: `rattle-anything profile {at} --pprof FILE`.",
             lang.name()
         ),
         Class::NotMeasured => match (measured, workload, commands.first()) {

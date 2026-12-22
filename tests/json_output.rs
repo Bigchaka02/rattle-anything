@@ -9,8 +9,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use rust_anything::walk::Canonical;
-use rust_anything::{bridge, state};
+use rattle_anything::walk::Canonical;
+use rattle_anything::{bridge, state};
 use serde_json::Value;
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -26,8 +26,10 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 fn bridged(name: &str) -> (PathBuf, PathBuf) {
-    let repo =
-        std::env::temp_dir().join(format!("rust-anything-json-{name}-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!(
+        "rattle-anything-json-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&repo);
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini"),
@@ -93,7 +95,7 @@ fn version_json_lists_the_schema_of_every_output() {
     let out = run(&["--version", "--json"], None);
     assert!(out.status.success());
     let v = json(&out);
-    assert_eq!(v["name"], "rust-anything");
+    assert_eq!(v["name"], "rattle-anything");
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
     let schemas = v["schemas"].as_object().expect("schema map");
     for command in state::SCHEMAS {
@@ -101,7 +103,7 @@ fn version_json_lists_the_schema_of_every_output() {
     }
     assert_eq!(
         schemas.get("worth-it").and_then(|v| v.as_str()),
-        Some("rust-anything/worth-it@1"),
+        Some("rattle-anything/worth-it@1"),
         "`worth-it --json` prints a schema and `--version --json` must advertise it"
     );
 
@@ -136,7 +138,7 @@ fn version_json_lists_the_schema_of_every_output() {
         assert!(plain.status.success(), "{flag}");
         assert_eq!(
             String::from_utf8_lossy(&plain.stdout).trim(),
-            format!("rust-anything {}", env!("CARGO_PKG_VERSION")),
+            format!("rattle-anything {}", env!("CARGO_PKG_VERSION")),
             "{flag}"
         );
     }
@@ -145,7 +147,7 @@ fn version_json_lists_the_schema_of_every_output() {
 #[test]
 fn spec_approve_json_uses_its_advertised_schema() {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-json-spec-approve-{}",
+        "rattle-anything-json-spec-approve-{}",
         std::process::id()
     )));
     let app = root.join("greet");
@@ -156,13 +158,13 @@ fn spec_approve_json_uses_its_advertised_schema() {
     assert!(out.status.success(), "{out:?}");
     let approval = json(&out);
     let version = json(&run(&["--version", "--json"], None));
-    assert_eq!(approval["schema"], "rust-anything/spec-approve@1");
+    assert_eq!(approval["schema"], "rattle-anything/spec-approve@1");
     assert_eq!(approval["schema"], version["schemas"]["spec-approve"]);
 
     let saved: Value =
-        serde_json::from_slice(&std::fs::read(app.join(rust_anything::spec::APPROVED)).unwrap())
+        serde_json::from_slice(&std::fs::read(app.join(rattle_anything::spec::APPROVED)).unwrap())
             .unwrap();
-    assert_eq!(saved["schema"], "rust-anything/spec-approved@1");
+    assert_eq!(saved["schema"], "rattle-anything/spec-approved@1");
     assert_eq!(saved["schema"], version["schemas"]["spec-approved"]);
 }
 
@@ -170,7 +172,7 @@ fn spec_approve_json_uses_its_advertised_schema() {
 fn map_says_which_units_are_on_and_which_port_version_it_saw() {
     let (repo, crate_dir) = bridged("map");
     let before = map(&repo);
-    assert_eq!(before["schema"], "rust-anything/map@1");
+    assert_eq!(before["schema"], "rattle-anything/map@1");
     let port = &before["ports"][0];
     assert_eq!(port["language"], "ts");
     assert_eq!(port["language_name"], "TypeScript/JavaScript");
@@ -192,13 +194,13 @@ fn map_says_which_units_are_on_and_which_port_version_it_saw() {
         String::from_utf8_lossy(&on.stderr)
     );
     let on = json(&on);
-    assert_eq!(on["schema"], "rust-anything/enable@1");
+    assert_eq!(on["schema"], "rattle-anything/enable@1");
     assert!(is_time(&on["at"]), "{on}");
     assert_eq!(map(&repo)["ports"][0]["enabled"], true);
 
     let port_rs = crate_dir.join("src/port.rs");
     let text = std::fs::read_to_string(&port_rs).unwrap();
-    std::fs::write(&port_rs, text + "\n// changed\n").unwrap();
+    rattle_anything::rattle::write_port(&port_rs, text + "\n// changed\n").unwrap();
     let after = map(&repo);
     assert_ne!(
         after["ports"][0]["port"], version,
@@ -206,7 +208,7 @@ fn map_says_which_units_are_on_and_which_port_version_it_saw() {
     );
 
     let off = json(&run(&["disable", "--json"], Some(&crate_dir)));
-    assert_eq!(off["schema"], "rust-anything/disable@1");
+    assert_eq!(off["schema"], "rattle-anything/disable@1");
     assert_eq!(map(&repo)["ports"][0]["enabled"], false);
     std::fs::remove_dir_all(&repo).unwrap();
 }
@@ -220,7 +222,7 @@ fn a_failure_under_json_from_usage_is_json_on_stdout() {
         let out = run(&args, None);
         assert_eq!(out.status.code(), Some(2));
         let v = json(&out);
-        assert_eq!(v["schema"], "rust-anything/error@1");
+        assert_eq!(v["schema"], "rattle-anything/error@1");
         assert_eq!(v["error"]["code"], "usage");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert_eq!(
@@ -241,7 +243,7 @@ fn a_failure_under_json_from_usage_is_json_on_stdout() {
     let out = run(&["app", "wire", "--json"], None);
     assert_eq!(out.status.code(), Some(2));
     let v = json(&out);
-    assert_eq!(v["schema"], "rust-anything/error@1");
+    assert_eq!(v["schema"], "rattle-anything/error@1");
     assert_eq!(v["error"]["code"], "usage");
     let message = v["error"]["message"].as_str().unwrap();
     assert!(message.contains("<REPO>"), "{message}");
@@ -254,20 +256,20 @@ fn a_failure_under_json_from_usage_is_json_on_stdout() {
 #[test]
 fn a_failure_under_json_is_json_on_stdout() {
     for args in [["gate", "--json"], ["diff", "--json"], ["cases", "--json"]] {
-        let out = run(&args, Some(Path::new("/no/such/rust-anything-crate")));
+        let out = run(&args, Some(Path::new("/no/such/rattle-anything-crate")));
         assert_eq!(out.status.code(), Some(2));
         let v = json(&out);
-        assert_eq!(v["schema"], "rust-anything/error@1");
+        assert_eq!(v["schema"], "rattle-anything/error@1");
         assert_eq!(v["error"]["code"], "not_bridged", "{args:?}: {v}");
         assert!(
             v["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("rust-anything bridge")
+                .contains("rattle-anything bridge")
         );
         assert!(String::from_utf8_lossy(&out.stderr).starts_with("error: "));
     }
-    let plain = run(&["gate"], Some(Path::new("/no/such/rust-anything-crate")));
+    let plain = run(&["gate"], Some(Path::new("/no/such/rattle-anything-crate")));
     assert!(plain.stdout.is_empty(), "without --json stdout stays empty");
 }
 
@@ -277,7 +279,7 @@ fn a_failure_under_json_is_json_on_stdout() {
 #[test]
 fn clean_json_says_why_it_removed_nothing() {
     let scratch = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-json-clean-{}", std::process::id())),
+        std::env::temp_dir().join(format!("rattle-anything-json-clean-{}", std::process::id())),
     );
     let shared = scratch.join("shared");
     std::fs::create_dir_all(&shared).unwrap();
@@ -302,7 +304,10 @@ fn clean_json_says_why_it_removed_nothing() {
     assert_eq!(refused["removed"], false, "{refused}");
     assert_eq!(refused["from_env"], true, "{refused}");
     assert_eq!(refused["dry_run"], false, "{refused}");
-    assert_eq!(refused["next"], "rust-anything clean --force", "{refused}");
+    assert_eq!(
+        refused["next"], "rattle-anything clean --force",
+        "{refused}"
+    );
     assert!(shared.join("file").is_file(), "the file was left alone");
 
     let out = clean(&[]);
@@ -314,7 +319,7 @@ fn clean_json_says_why_it_removed_nothing() {
         format!(
             "{} ({}) is CARGO_TARGET_DIR, which other cargo projects may share; pass --force to remove it",
             shared.display(),
-            rust_anything::cache::human(bytes)
+            rattle_anything::cache::human(bytes)
         ),
         "the text names the reason the JSON now carries"
     );
@@ -329,7 +334,7 @@ fn clean_json_says_why_it_removed_nothing() {
         format!(
             "would remove {} ({})",
             shared.display(),
-            rust_anything::cache::human(bytes)
+            rattle_anything::cache::human(bytes)
         ),
     );
     assert!(shared.join("file").is_file(), "a dry run removes nothing");
@@ -345,12 +350,13 @@ fn result_failures_emit_error_json_on_stdout() {
     let usage = run(&["result"], None);
     assert_eq!(usage.status.code(), Some(2));
     let v = json(&usage);
-    assert_eq!(v["schema"], "rust-anything/error@1");
+    assert_eq!(v["schema"], "rattle-anything/error@1");
     assert_eq!(v["error"]["code"], "usage");
 
-    let scratch = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-json-result-{}", std::process::id())),
-    );
+    let scratch = common::Scratch::new(std::env::temp_dir().join(format!(
+        "rattle-anything-json-result-{}",
+        std::process::id()
+    )));
     let mut cmd = common::cli();
     cmd.args(["result", &"c".repeat(64)])
         .env("HOME", &scratch.0)
@@ -360,7 +366,7 @@ fn result_failures_emit_error_json_on_stdout() {
     let missing = cmd.output().unwrap();
     assert_eq!(missing.status.code(), Some(2));
     let v = json(&missing);
-    assert_eq!(v["schema"], "rust-anything/error@1");
+    assert_eq!(v["schema"], "rattle-anything/error@1");
     assert_eq!(v["error"]["code"], "result_not_kept", "{v}");
     assert!(
         v["error"]["message"]
@@ -377,7 +383,7 @@ fn result_failures_emit_error_json_on_stdout() {
 
 #[test]
 fn cases_summarizes_a_recording_per_function() {
-    let dir = std::env::temp_dir().join(format!("rust-anything-cases-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rattle-anything-cases-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -419,7 +425,7 @@ fn cases_summarizes_a_recording_per_function() {
         String::from_utf8_lossy(&out.stderr)
     );
     let v = json(&out);
-    assert_eq!(v["schema"], "rust-anything/minimize@1");
+    assert_eq!(v["schema"], "rattle-anything/minimize@1");
     assert_eq!(
         (v["cases"].as_u64(), v["written"].as_bool()),
         (Some(2), Some(false))
@@ -429,8 +435,10 @@ fn cases_summarizes_a_recording_per_function() {
 
 #[test]
 fn analyze_json_warns_about_a_ported_function_that_logs_or_warns() {
-    let repo =
-        std::env::temp_dir().join(format!("rust-anything-json-logging-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!(
+        "rattle-anything-json-logging-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(repo.join("py/pkg")).unwrap();
     std::fs::create_dir_all(repo.join("ts/src")).unwrap();
@@ -590,7 +598,7 @@ fn bench_compare_joins_saved_reports_without_a_crate() {
     assert!(rows[0].get("change_pct").is_none());
     let text = String::from_utf8(compare(&[]).stdout).unwrap();
     assert!(text.contains("+25.0%") && text.contains("parse"), "{text}");
-    assert!(!dir.join(".rust-anything").exists());
+    assert!(!dir.join(".rattle-anything").exists());
     for arg in [
         "--baseline",
         "--counts",

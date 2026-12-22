@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use rust_anything::obligations::standing::{DECISIONS_FILE, Standing, standing, waive};
+use rattle_anything::obligations::standing::{DECISIONS_FILE, Standing, standing, waive};
 
 const RARE: &str = "error:src/levy.ts#levy:throw new TypeError(\"blocked amount\");";
 const RARE_PY: &str = "error:ledger.py#levy:raise TypeError(\"blocked amount\")";
@@ -15,7 +15,7 @@ const PY: &str = "def levy(amount: int) -> int:\n\
 
 fn repo(tag: &str, file: &str, text: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-waiver-code-{tag}-{}",
+        "rattle-anything-waiver-code-{tag}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -161,7 +161,7 @@ fn a_waiver_written_before_code_was_kept_still_holds() {
 fn an_enable_block_is_not_a_change_of_the_code() {
     let root = repo("enable", "src/levy.ts", TS);
     waive(&root, &[RARE.to_string()], "cannot happen").unwrap();
-    let block = "{\n// >>> rust-anything: levy-rs is on. `rust-anything disable rust/levy-rs` removes this block.\nif (globalThis.levy) return globalThis.levy(amount);\n// <<< rust-anything: levy-rs\n";
+    let block = "{\n// >>> rattle-anything: levy-rs is on. `rattle-anything disable rust/levy-rs` removes this block.\nif (globalThis.levy) return globalThis.levy(amount);\n// <<< rattle-anything: levy-rs\n";
     put(&root, "src/levy.ts", &TS.replacen("{\n", block, 1));
     assert!(waived(&standing(&root).unwrap(), RARE));
     let own = "{\nif (globalThis.levy) return globalThis.levy(amount);\n";

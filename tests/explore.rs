@@ -2,11 +2,11 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::explore::{self, Bounds};
-use rust_anything::fuzz::{self, FuzzOptions, HeldOutOptions};
-use rust_anything::harness::{self, DiffOptions, DiffOutcome, RecordOptions};
-use rust_anything::lang::Lang;
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::explore::{self, Bounds};
+use rattle_anything::fuzz::{self, FuzzOptions, HeldOutOptions};
+use rattle_anything::harness::{self, DiffOptions, DiffOutcome, RecordOptions};
+use rattle_anything::lang::Lang;
 
 const TS_LRU: &str = "\
 export class Lru {
@@ -120,7 +120,7 @@ impl Drop for Project {
 
 fn project(name: &str, file: &str, source: &str, kind: Option<Kind>, lang: Lang) -> Project {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-explore-{name}-{}",
+        "rattle-anything-explore-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -360,7 +360,7 @@ fn fuzz_and_the_held_out_check_explore_a_class_the_recording_did_not() {
     );
     assert_eq!(h.total(), h.fresh + h.explored + h.perturbed);
     assert_eq!(std::fs::read_to_string(&recording).unwrap(), before);
-    assert!(!p.crate_dir.join(".rust-anything/fuzz-restore").exists());
+    assert!(!p.crate_dir.join(".rattle-anything/fuzz-restore").exists());
 
     std::fs::write(&port, TS_GOOD).unwrap();
     let on = fuzz_once(&p, 9, Bounds::default());
@@ -402,7 +402,7 @@ fn explore_lists_the_states_as_text_json_and_dot_and_leaves_the_recording() {
         String::from_utf8_lossy(&out.stderr)
     );
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(json["schema"], rust_anything::state::schema("explore"));
+    assert_eq!(json["schema"], rattle_anything::state::schema("explore"));
     assert_eq!(json["summaries"][0]["states"], 10);
     assert_eq!(
         json["summaries"][0]["stopped_by"],

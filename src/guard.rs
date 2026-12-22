@@ -69,7 +69,7 @@ impl Change {
 fn list_digest(crate_path: &str, changes: &[Change]) -> String {
     let lines: Vec<_> = changes.iter().map(|c| (&c.text, &c.content)).collect();
     sha256_hex(
-        json!(["rust-anything/trust-changes@1", crate_path, lines])
+        json!(["rattle-anything/trust-changes@1", crate_path, lines])
             .to_string()
             .as_bytes(),
     )
@@ -1667,7 +1667,7 @@ mod tests {
             })
         };
         json!({
-            "schema": "rust-anything/bridge@1", "root": "../..", "unit": "src/a.ts",
+            "schema": "rattle-anything/bridge@1", "root": "../..", "unit": "src/a.ts",
             "language": "ts", "kind": "napi", "crate_name": "unit", "messages": true,
             "exports": [function("f"), function("g")],
             "domain": { "params": { "g": { "s": ["a", "b"] } } },
@@ -2230,12 +2230,12 @@ mod tests {
         );
     }
 
-    const STATE: &str = "{\"schema\":\"rust-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[{\"name\":\"a\",\"crate\":\"unit\",\"path\":\"src/a.ts\",\"switch\":\"A\"}],\"lifted\":true}";
+    const STATE: &str = "{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[{\"name\":\"a\",\"crate\":\"unit\",\"path\":\"src/a.ts\",\"switch\":\"A\"}],\"lifted\":true}";
 
     #[test]
     fn a_crate_newly_marked_lifted_is_named() {
         let repo = Repo::new();
-        repo.write("rust/app/rust-anything.json", STATE);
+        repo.write("rust/app/rattle-anything.json", STATE);
         let (found, _, _) = repo.check("main", &[]);
         assert!(
             !found.passed && found.detail.contains("now marked lifted"),

@@ -4,7 +4,7 @@
 //! an older date (`mv port.rs.bak port.rs`, `cp -p`, `tar x`, a restored backup) looks built
 //! already. `build` therefore hashes what the crate is built from. When that is not what the last
 //! build compiled, the crate's earlier builds are dropped from the target folder first, so Cargo
-//! has to compile what is there now. Afterwards it writes `.rust-anything/built-from.json`: the
+//! has to compile what is there now. Afterwards it writes `.rattle-anything/built-from.json`: the
 //! hashes of the sources and of the installed library. A replay runs only when both still hold.
 //! Cargo's dep-info adds the files a scan of the sources misses: `#[path]` modules outside `src/`
 //! and the files a build script declares.
@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::bridge::{Kind, Manifest};
 use crate::{cache, contract, gate, harness, state};
 
-pub(crate) const FILE: &str = ".rust-anything/built-from.json";
+pub(crate) const FILE: &str = ".rattle-anything/built-from.json";
 pub(crate) const RELEASE: &str = "release";
 pub(crate) const DEBUG: &str = "debug";
 const UNREADABLE: &str =
@@ -293,7 +293,7 @@ fn attempt(
     if now.sources_sha256 != seal.sources_sha256 {
         discard(crate_dir)?;
         bail!(
-            "the crate's sources changed while cargo was building; run `rust-anything build {}` again",
+            "the crate's sources changed while cargo was building; run `rattle-anything build {}` again",
             crate::app::cli_path(crate_dir)
         );
     }
@@ -302,7 +302,7 @@ fn attempt(
         discard(crate_dir)?;
         bail!(
             "cargo kept {} from before the crate's sources changed; save `src/lib.rs` again, so \
-             its new date makes cargo compile it, and run `rust-anything build {}`",
+             its new date makes cargo compile it, and run `rattle-anything build {}`",
             linked.display(),
             crate::app::cli_path(crate_dir)
         );
@@ -383,7 +383,7 @@ pub(crate) fn require_current(crate_dir: &Path, manifest: &Manifest) -> Result<(
         }
     };
     bail!(
-        "{} {why}, so this would not test the current port; run `rust-anything build {}` first",
+        "{} {why}, so this would not test the current port; run `rattle-anything build {}` first",
         library.display(),
         crate::app::cli_path(crate_dir)
     )
@@ -416,7 +416,7 @@ impl Place {
     pub(crate) fn app(app_dir: &Path, target: &Path) -> Self {
         let (crate_dir, target) = (real(app_dir), real(target));
         Self {
-            record: target.join("rust-anything-built-from.json"),
+            record: target.join("rattle-anything-built-from.json"),
             crate_dir,
             target,
         }
@@ -425,7 +425,7 @@ impl Place {
     pub(crate) fn android(crate_dir: &Path, target: &Path) -> Self {
         let (crate_dir, target) = (real(crate_dir), real(target));
         Self {
-            record: crate_dir.join(".rust-anything/built-from-android.json"),
+            record: crate_dir.join(".rattle-anything/built-from-android.json"),
             crate_dir,
             target,
         }

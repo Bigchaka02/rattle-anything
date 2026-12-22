@@ -2,7 +2,7 @@
 //!
 //! The cases are generated on the host (same generator as `record`), but the original Kotlin
 //! runs under ART and the result comes back as the same `cases.jsonl`. Both sides use the
-//! generated `RustAnythingDriver`: it is compiled to Java classes, dexed with d8 together with
+//! generated `RattleAnythingDriver`: it is compiled to Java classes, dexed with d8 together with
 //! the original Kotlin jar (record) or the generated JNI wrappers (diff), and started with
 //! `app_process`. This covers logic units; Android UI, lifecycle and SDK-only classes stay
 //! outside the profile.
@@ -44,7 +44,7 @@ fn scratch_dir() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     format!(
-        "/data/local/tmp/rust-anything-{}-{nanos}-{}",
+        "/data/local/tmp/rattle-anything-{}-{nanos}-{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
@@ -121,14 +121,14 @@ impl Device {
         progress: Option<&str>,
     ) -> Result<()> {
         let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-        // The env assignments must come first: `CLASSPATH=x RUST_ANYTHING_PROGRESS=y app_process
+        // The env assignments must come first: `CLASSPATH=x RATTLE_ANYTHING_PROGRESS=y app_process
         // -D... /system/bin ...`.
         let mut parts = vec![format!("CLASSPATH={}", q(jar))];
         if let Some(progress) = progress {
             // Where the driver writes `N` as it starts input N, and `N invalid` when the arguments
             // do not fit the parameter types the original declares. `record` pulls it back to tell
             // a short recording from a whole one, as the drivers on the host report it.
-            parts.push(format!("RUST_ANYTHING_PROGRESS={}", q(progress)));
+            parts.push(format!("RATTLE_ANYTHING_PROGRESS={}", q(progress)));
         }
         parts.extend([
             "app_process".to_string(),
@@ -140,7 +140,7 @@ impl Device {
                 .map(|(key, value)| q(&format!("-D{key}={value}"))),
         );
         parts.extend(
-            ["/system/bin", "rustanything.RustAnythingDriver", mode]
+            ["/system/bin", "rattleanything.RattleAnythingDriver", mode]
                 .iter()
                 .map(|s| q(s)),
         );
@@ -430,7 +430,7 @@ pub(crate) fn diff_from(
     check_language(m)?;
     if !cases.is_file() {
         bail!(
-            "no {} in {} (run `rust-anything record --profile android` first)",
+            "no {} in {} (run `rattle-anything record --profile android` first)",
             crate::harness::CASES,
             crate_dir.display()
         );
@@ -452,7 +452,7 @@ pub(crate) fn diff_from(
     let lib = base.join(abi).join(format!("lib{lib_name}.so"));
     if !lib.is_file() {
         bail!(
-            "no {} for the device ABI {abi}; run `rust-anything build {crate} --profile android --abi {abi}` first",
+            "no {} for the device ABI {abi}; run `rattle-anything build {crate} --profile android --abi {abi}` first",
             lib.display(),
             crate = crate::app::cli_path(crate_dir)
         );
@@ -474,13 +474,13 @@ pub(crate) fn diff_from(
     let remote_cases = device.push(&cases, "cases.jsonl")?;
     let remote_lib = device.push(&lib, "port.so")?;
     let remote_out = format!("{}/diff.json", device.dir);
-    let lib_property = format!("rust-anything.lib.{}", m.lib_name());
+    let lib_property = format!("rattle-anything.lib.{}", m.lib_name());
     let mut properties = vec![(lib_property.as_str(), remote_lib.as_str())];
     if m.messages {
-        properties.push(("rust-anything.messages", "true"));
+        properties.push(("rattle-anything.messages", "true"));
     }
     if m.ignore_key_order {
-        properties.push(("rust-anything.keyorder", "sort"));
+        properties.push(("rattle-anything.keyorder", "sort"));
     }
     device.driver(
         &remote_jar,
@@ -499,14 +499,14 @@ fn require_current(crate_dir: &Path, lib: &Path, abi: &str) -> Result<()> {
     if crate::harness::sources_newer_than(crate_dir, lib) {
         bail!(
             "{} is older than the crate's sources, so diff would test the previous port; run \
-             `rust-anything build {krate} --profile android --abi {abi}` first",
+             `rattle-anything build {krate} --profile android --abi {abi}` first",
             lib.display()
         );
     }
     let target = crate::cache::target_for(crate_dir)?.dir;
     if let Some(why) = crate::built_from::Place::android(crate_dir, &target).stale(abi, lib)? {
         bail!(
-            "{} {why}, so diff would not test the current port; run `rust-anything build {krate} \
+            "{} {why}, so diff would not test the current port; run `rattle-anything build {krate} \
              --profile android --abi {abi}` first",
             lib.display()
         );
@@ -605,7 +605,7 @@ mod tests {
     fn two_runs_get_two_device_folders() {
         let (a, b) = (scratch_dir(), scratch_dir());
         assert_ne!(a, b);
-        assert!(a.starts_with("/data/local/tmp/rust-anything-"), "{a}");
+        assert!(a.starts_with("/data/local/tmp/rattle-anything-"), "{a}");
     }
 
     #[test]
@@ -617,7 +617,7 @@ mod tests {
     fn android_profile_reports_non_jvm_language() {
         let manifest: Manifest = serde_json::from_str(
             r#"{
-                "schema": "rust-anything/bridge@1",
+                "schema": "rattle-anything/bridge@1",
                 "root": ".",
                 "unit": "src/add.ts",
                 "language": "ts",

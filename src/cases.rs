@@ -39,7 +39,7 @@ pub fn read(crate_dir: &Path) -> Result<Vec<Value>> {
                 return Err(crate::bridge::Manifest::missing(crate_dir));
             }
             bail!(
-                "no {CASES} in {} (run `rust-anything record` first)",
+                "no {CASES} in {} (run `rattle-anything record` first)",
                 crate_dir.display()
             );
         }
@@ -778,7 +778,7 @@ pub fn minimize(crate_dir: &Path, write: bool) -> Result<Minimized> {
     let path = crate_dir.join(CASES);
     if !path.exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             crate_dir.display()
         );
     }
@@ -1212,7 +1212,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-minimize-known-failures-{}-{nanos}",
+            "rattle-anything-minimize-known-failures-{}-{nanos}",
             std::process::id()
         ));
         let cases_path = dir.join(CASES);
@@ -1533,7 +1533,7 @@ mod tests {
     #[test]
     fn read_distinguishes_unbridged_folder_from_unrecorded_crate() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-cases-missing-{}",
+            "rattle-anything-cases-missing-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1543,7 +1543,7 @@ mod tests {
 
         let root_err = read(&dir).unwrap_err().to_string();
         assert!(
-            root_err.contains("no rust-anything.json in") && root_err.contains("rust/calc-rs"),
+            root_err.contains("no rattle-anything.json in") && root_err.contains("rust/calc-rs"),
             "root_err: {root_err}"
         );
 
@@ -1551,7 +1551,7 @@ mod tests {
         assert_eq!(
             crate_err,
             format!(
-                "no {CASES} in {} (run `rust-anything record` first)",
+                "no {CASES} in {} (run `rattle-anything record` first)",
                 crate_dir.display()
             )
         );

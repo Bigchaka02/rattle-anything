@@ -10,7 +10,7 @@ description: Find where the time goes with profile, then plan units, port order,
 When the goal is speed, measure before choosing anything:
 
 ```sh
-rust-anything profile <repo> -- node bench.mjs      # or: python3 bench.py, ruby bench.rb,
+rattle-anything profile <repo> -- node bench.mjs      # or: python3 bench.py, ruby bench.rb,
                                                     #     java -cp out Main, go test -run X -bench . ./pkg
 ```
 
@@ -22,10 +22,10 @@ rust-anything profile <repo> -- node bench.mjs      # or: python3 bench.py, ruby
 ## Analyze: plan the port
 
 ```sh
-rust-anything analyze <repo> -o plan.md        # for people
-rust-anything analyze <repo> --json            # for agents: schema rust-anything/analyze@1
-rust-anything analyze <repo> --sarif           # migration advisories for code scanning
-rust-anything analyze <repo> --whole-app       # plus entry points, shape, dependencies, decisions
+rattle-anything analyze <repo> -o plan.md        # for people
+rattle-anything analyze <repo> --json            # for agents: schema rattle-anything/analyze@1
+rattle-anything analyze <repo> --sarif           # migration advisories for code scanning
+rattle-anything analyze <repo> --whole-app       # plus entry points, shape, dependencies, decisions
 ```
 
 `analyze` lists units, the port order, risks with `file:line`, the bridge per unit, how well each dependency maps to a crate, and `start_here`: the best first ports. `--whole-app` adds the app's shape (CLI, server or library) and entry points, every dependency (imported or declared) with its crate, pieces (units that import each other move together) and numbered decisions with a recommended answer. See [Port a whole app](/docs/whole-apps/overview).
@@ -50,14 +50,14 @@ permissions:
   security-events: write
 steps:
 - uses: actions/checkout@v4
-- run: npm install -g rust-anything
+- run: cargo install --git https://github.com/Bigchaka02/rattle-anything
 - name: Export Rust migration advisories
-  run: rust-anything analyze . --sarif --out rust-anything.sarif
+  run: rattle-anything analyze . --sarif --out rattle-anything.sarif
 - name: Upload Rust migration advisories
   uses: github/codeql-action/upload-sarif@v4
   with:
-    sarif_file: rust-anything.sarif
-    category: rust-anything-analyze
+    sarif_file: rattle-anything.sarif
+    category: rattle-anything-analyze
 ```
 
 <!-- include: docs/how-it-works.md#what-analyze-looks-at -->

@@ -16,7 +16,7 @@ fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
 }
 
 fn cli(repo: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(args)
         .current_dir(repo)
         .output()

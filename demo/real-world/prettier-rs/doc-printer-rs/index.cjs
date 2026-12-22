@@ -1,4 +1,4 @@
-// Loads the native module built by `rust-anything build`.
+// Loads the native module built by `rattle-anything build`.
 const native = require('./doc_printer_rs.node')
 
 // Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
@@ -75,7 +75,7 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
   module.exports[name] = Wrapped
 }
 
-// The binary wire (see rust-anything's `wire.rs`): arguments are written into `wIn`, results read
+// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
 // from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 const wLen = new Uint32Array(1)

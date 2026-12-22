@@ -1,6 +1,6 @@
 //! One cargo target folder for every port and bridge, so dependencies compile once.
 //!
-//! The folder is `CARGO_TARGET_DIR` when set, else `rust-anything/target` in the user's cache
+//! The folder is `CARGO_TARGET_DIR` when set, else `rattle-anything/target` in the user's cache
 //! folder. Cargo files a crate's build under its package name and its library under the library
 //! name alone, so two crates with one of those names would overwrite each other's artifact there.
 //! Each name therefore belongs to one crate folder (`owners.json`, written under a file lock);
@@ -23,7 +23,7 @@ pub fn shared_dir() -> PathBuf {
         let dir = PathBuf::from(dir);
         return std::path::absolute(&dir).unwrap_or(dir);
     }
-    user_cache().join("rust-anything").join("target")
+    user_cache().join("rattle-anything").join("target")
 }
 
 fn non_empty_dir(val: Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -366,7 +366,7 @@ pub(crate) fn clean_in(
     let removed = !dry_run && (!from_env || force) && exists;
     // Only an actual cleanup request can be refused because the cache is shared.
     let next = (!dry_run && exists && from_env && !force)
-        .then(|| "rust-anything clean --force".to_string());
+        .then(|| "rattle-anything clean --force".to_string());
     if removed {
         let lock = lock(&dir)?;
         for entry in std::fs::read_dir(&dir)? {
@@ -435,8 +435,10 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("rust-anything-cache-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "rattle-anything-cache-{name}-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.canonicalize().unwrap()

@@ -1,6 +1,6 @@
-use rust_anything::lang::java::exports;
+use rattle_anything::lang::java::exports;
 
-fn names(out: &[rust_anything::ts::exports::ExportedFn]) -> Vec<&str> {
+fn names(out: &[rattle_anything::ts::exports::ExportedFn]) -> Vec<&str> {
     out.iter().map(|f| f.name.as_str()).collect()
 }
 
@@ -60,7 +60,7 @@ fn a_public_nested_class_exports_under_its_outer_name() {
         Some("acme.Outer.Inner.twice(int n)")
     );
     assert_eq!(
-        rust_anything::lang::java::receiver(&out[1]),
+        rattle_anything::lang::java::receiver(&out[1]),
         ("acme.Outer$Inner".into(), "twice".into())
     );
 }

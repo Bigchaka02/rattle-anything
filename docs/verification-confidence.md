@@ -3,9 +3,9 @@
 A match says what happened on the calls you recorded under the comparison rules you chose. To decide what to test next, look for inputs the recording missed and try a deliberate mistake. These commands work on a generated bridge. Install the development build with `cargo install --path . --locked` from a trusted checkout if your installed release lacks them.
 
 ```sh
-rust-anything next . --json
-rust-anything coverage rust/check-rs
-rust-anything confidence rust/check-rs --json
+rattle-anything next . --json
+rattle-anything coverage rust/check-rs
+rattle-anything confidence rust/check-rs --json
 ```
 
 Use the [two-call walkthrough](examples/first-port.md) to create `rust/check-rs`. Run `diff` and `gate` on the build under review. The inspection commands do not compile or run the port. They take the recording lock and can recover the original cases from an interrupted fuzz round.
@@ -19,7 +19,7 @@ Use the [two-call walkthrough](examples/first-port.md) to create `rust/check-rs`
 Use `coverage` to inspect input shapes, duplicates, class calls and error counts. Specify numeric domains you care about. The tool cannot infer a business rule from a number type. Each `--interval` names the function, zero-based recorded argument position and finite lower and upper bounds. C lengths derived from a buffer do not take up a recorded position. Supply up to 16 intervals per function.
 
 ```sh
-rust-anything coverage "$VERIFY_DIR/bridge" \
+rattle-anything coverage "$VERIFY_DIR/bridge" \
   --interval sampleCurve:0:0:1 --interval sampleCurve:1:0:1 --interval sampleCurve:3:0:1
 ```
 
@@ -32,12 +32,12 @@ The report separates endpoints, strict interiors, outside values and non-finite 
 For a trusted generated JS/TS N-API bridge, start with one experiment.
 
 ```sh
-rust-anything mutate rust/check-rs --limit 1
+rattle-anything mutate rust/check-rs --limit 1
 ```
 
-The baseline must compile and match the entire verified recording. The tool makes deterministic source edits such as flipping a comparison, swapping call arguments or changing `min` to `max`. In the walkthrough this changes `contains('@')` to `starts_with('@')` and one of the two calls catches it. It tries at most eight by default, configurable from 1 to 64. A small wrapper may have no eligible edits. For a specific hypothesis, supply one or more complete replacements for `src/port.rs` with `--variant`. This CLI-only option replaces automatic generation.
+The baseline must compile and match the entire verified recording. The tool makes deterministic source edits such as flipping a comparison, swapping call arguments or changing `min` to `max`. In the walkthrough this changes `contains('@')` to `starts_with('@')` and one of the two calls catches it. It tries at most eight by default, configurable from 1 to 64. A small wrapper may have no eligible edits. For a specific hypothesis, supply one or more complete replacements for `src/port.rt` with `--variant`. This CLI-only option replaces automatic generation.
 
-For the walkthrough, save the earlier `starts_with` implementation to `wrong.rs` outside the bridge, leaving the corrected `contains` implementation in place. Run `rust-anything mutate rust/check-rs --variant wrong.rs`. One mismatch is enough to detect that change. On the isolated Three-rs math build, a shortcut returning `t` for equal control points at interior times differed from the original on 63 calls.
+For the walkthrough, save the earlier `starts_with` implementation to `wrong.rs` outside the bridge, leaving the corrected `contains` implementation in place. Run `rattle-anything mutate rust/check-rs --variant wrong.rs`. One mismatch is enough to detect that change. On the isolated Three-rs math build, a shortcut returning `t` for equal control points at interior times differed from the original on 63 calls.
 
 | Outcome | What to do |
 | --- | --- |
@@ -46,7 +46,7 @@ For the walkthrough, save the earlier `starts_with` implementation to `wrong.rs`
 | `invalid` | The changed program failed to compile. Choose a meaningful change. |
 | `inconclusive` | Inspect the build, timeout, panic or replay failure before drawing a conclusion. |
 
-`rust-anything mutate rust/check-rs --hunt` looks for an input that tells each surviving change from the port and prints the command that records it. [When a change survives](how-it-works.md#when-a-change-survives) explains the answers.
+`rattle-anything mutate rust/check-rs --hunt` looks for an input that tells each surviving change from the port and prints the command that records it. [When a change survives](how-it-works.md#when-a-change-survives) explains the answers.
 
 Each trial uses a private copy and a fresh release library. The tool checks the recording, ignores known-difference allowances and keeps the configured comparison policy. Custom batch indexes must pass the baseline too. A broken batch trial is inconclusive. Use standalone manifests for dependencies inheriting workspace settings. Staging refuses symbolic links, special files, incomplete fuzz recovery and oversized copies. Staging limits include 64 local crates, 20,000 files and 256 MiB. Variant files have a combined 64 MiB limit. Cargo and Node can execute arbitrary local code, including build scripts. A temporary copy provides no sandbox. Use only trusted code.
 
@@ -76,7 +76,7 @@ The Node and Python bench drivers get their input over stdin and seal the timing
 `confidence` shows the original contract digest, match counts, exceptions, unchecked effects, input gaps, held-out comparisons by source (fresh, boundary, explored and perturbed), and mutation outcomes. The local assessment is `blocked`, `incomplete`, `review` or `checked`. Even `checked` requires a human decision about callers, [fallbacks](how-it-works.md#switch-a-port-on-and-off), live traffic and rollback.
 
 - `current` means a saved result has a matching local fingerprint. Read the outcome too. A current failure is still a failure.
-- `stale` means the port, recording, comparison settings, local Rust dependencies or built library changed, or the result was made by another rust-anything release, toolchain, runtime or Cargo setting. In the second case the `reason` field says so. Rebuild first if sources changed, then rerun the command.
+- `stale` means the port, recording, comparison settings, local Rust dependencies or built library changed, or the result was made by another rattle-anything release, toolchain, runtime or Cargo setting. In the second case the `reason` field says so. Rebuild first if sources changed, then rerun the command.
 - `absent` or `invalid` means there is no usable result. Partial replays, custom Node flags and command-line comparison overrides cannot certify the full default replay. A custom diff leaves the last default host observation available for inspection. A gate with Node overrides requires a default run to establish fresh evidence. A skipped or disabled held-out check supplies no fresh evidence.
 - `logged_gate` is there when this machine has no gate result of its own for the port, as in a fresh clone. It is the newest gate line of the committed `rust/audit.jsonl`, with its date and port version. Anyone who can edit the repository can edit that line, so it is never a check made here: `gate` stays `absent` or `stale`, and the assessment does not change. Run `gate` to check it.
 
@@ -84,11 +84,11 @@ The hashes cover the manifest, recording, approvals, gate settings, generated lo
 
 The scan follows nested `include!` expressions relative to each source file. It hashes `include_str!` and `include_bytes!` targets as data. A linked or out-of-crate target or more than 4,096 literal includes across the dependency graph can prevent a current result. A literal include inside a `macro_rules!` definition prevents a current result because the expansion site determines the path. Renamed macros and computed paths need separate review.
 
-When Rust Anything cannot establish build freshness, `confidence` reports an unverified build and default replay stops. For a macro include, move the include to a direct constant at the intended location and rebuild. For a JS-only diagnostic you can explicitly select a module with `diff --module PATH`. This bypasses the native build check and cannot establish a current default result.
+When Rattle Anything cannot establish build freshness, `confidence` reports an unverified build and default replay stops. For a macro include, move the include to a direct constant at the intended location and rebuild. For a JS-only diagnostic you can explicitly select a module with `diff --module PATH`. This bypasses the native build check and cannot establish a current default result.
 
-`build` writes `.rust-anything/built-from.json` with the content hashes of the sources and the installed library, including `#[path]` modules and files a `build.rs` declares with `rerun-if-changed`. A replay runs only while both match, and `gate` does the same for the tests. File dates can only cause an extra refusal. A `build.rs` that reads files it does not declare, or that declares a folder, is outside the hash, and registry crates are covered only through `Cargo.lock`.
+`build` writes `.rattle-anything/built-from.json` with the content hashes of the sources and the installed library, including `#[path]` modules and files a `build.rs` declares with `rerun-if-changed`. A replay runs only while both match, and `gate` does the same for the tests. File dates can only cause an extra refusal. A `build.rs` that reads files it does not declare, or that declares a folder, is outside the hash, and registry crates are covered only through `Cargo.lock`.
 
-Replay and gate observations also include the built artifact. Mutation trials rebuild privately. Local receipts in `.rust-anything/` can be edited, so they catch mistakes and not a person who forges them. They cannot attest to remote packages, undeclared build-script inputs or runtime state. Rerun after any such change. For an independent check, pass the [contract digest](how-it-works.md#check-one-boundary-in-two-jobs) from the original job to a separate replay.
+Replay and gate observations also include the built artifact. Mutation trials rebuild privately. Local receipts in `.rattle-anything/` can be edited, so they catch mistakes and not a person who forges them. They cannot attest to remote packages, undeclared build-script inputs or runtime state. Rerun after any such change. For an independent check, pass the [contract digest](how-it-works.md#check-one-boundary-in-two-jobs) from the original job to a separate replay.
 
 `next` returns one reason, a stable `code`, an argument vector `argv` or null, `review_required` and `settles`. With `settles: true` the command changes the answer, for example `compare_messages` with `record --messages`. With `false` it only shows more, for example a failing case again. `argv` is null when only a person can settle the question: an original that varies for a reason `--pin-clock` does not reach, an accepted difference, a setting that loosens the comparison. `next` can reproduce a held-out failure with its seed and input budget. Check the command and working directory, use an argument array without shell evaluation, and stop for human review when flagged. No suggestion automatically accepts a difference.
 

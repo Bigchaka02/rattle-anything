@@ -4,12 +4,12 @@
 
 use std::collections::HashMap;
 
-use rust_anything::bridge::{RType, js_only_reason, param_type};
-use rust_anything::codegen_go::unsigned_port_type;
-use rust_anything::codegen_swift::unsigned_port_type as swift_unsigned_port;
-use rust_anything::lang::{c, csharp, go, java, kotlin, php, powershell, python, ruby, swift};
-use rust_anything::ts::exports::{ExportedFn, Param, exported_functions};
-use rust_anything::ts::jsdoc;
+use rattle_anything::bridge::{RType, js_only_reason, param_type};
+use rattle_anything::codegen_go::unsigned_port_type;
+use rattle_anything::codegen_swift::unsigned_port_type as swift_unsigned_port;
+use rattle_anything::lang::{c, csharp, go, java, kotlin, php, powershell, python, ruby, swift};
+use rattle_anything::ts::exports::{ExportedFn, Param, exported_functions};
+use rattle_anything::ts::jsdoc;
 
 const DOC: &str = include_str!("../docs/types.md");
 

@@ -330,7 +330,7 @@ fn concurrent_trials_get_distinct_private_directories() {
 fn a_pending_restore_is_left_for_the_command_that_recovers_recordings() {
     let scratch = stage::scratch(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
     let dir = scratch.path();
-    let restore = dir.join(".rust-anything/fuzz-restore");
+    let restore = dir.join(".rattle-anything/fuzz-restore");
     fs::create_dir_all(&restore).unwrap();
     fs::write(dir.join("cases.jsonl"), "temporary").unwrap();
     let error = run(dir, 2, &[], false).unwrap_err();
@@ -586,7 +586,7 @@ pub fn sum(a:f64,b:f64) -> Result<f64,String> {
     Ok(if a > b { helper::sum(a,b) } else { a+b })
 }
 "#;
-    fs::write(dir.join("src/port.rs"), src).unwrap();
+    crate::rattle::write_port(dir.join("src/port.rs"), src).unwrap();
     let artifact = dir.join(format!("{}.node", Manifest::load(&dir).unwrap().lib_name()));
     fs::write(&artifact, "stale native library").unwrap();
     let original = state::evidence_id(&dir).unwrap();
@@ -629,7 +629,7 @@ pub fn sum(a:f64,b:f64) -> Result<f64,String> {
     assert!(!dir.join("target").exists());
 
     // Stop at the baseline, even though one generated edit would correct it.
-    fs::write(dir.join("src/port.rs"), src.replace("a+b", "a-b")).unwrap();
+    crate::rattle::write_port(dir.join("src/port.rs"), src.replace("a+b", "a-b")).unwrap();
     let error = run(&dir, 8, &[], false).unwrap_err();
     assert!(error.to_string().contains("baseline differs"), "{error:#}");
 }
@@ -654,7 +654,7 @@ impl SumIndex {
 "#;
     let bad = source.replace("|a| a + b", "|a| a - b");
     let port = dir.join("src/port.rs");
-    fs::write(&port, source).unwrap();
+    crate::rattle::write_port(&port, source).unwrap();
     bridge::add_batches(&dir, &["sum:a".into()]).unwrap();
     let cargo = dir.join("Cargo.toml");
     let text = fs::read_to_string(&cargo)
@@ -673,7 +673,7 @@ impl SumIndex {
     assert!(!dir.join(crate::batch_check::TEST_FILE).exists());
     assert!(!dir.join("target").exists());
 
-    fs::write(port, bad).unwrap();
+    crate::rattle::write_port(port, bad).unwrap();
     let error = run(&dir, 1, &[], false).unwrap_err();
     assert!(format!("{error:#}").contains("custom batch"), "{error:#}");
     assert!(error.to_string().contains("baseline"), "{error:#}");
@@ -691,7 +691,7 @@ fn cancellation_in_the_final_trial_does_not_return_partial_evidence() {
         .replace("lto = true", "lto = false\nopt-level = 0");
     fs::write(cargo, text).unwrap();
     let src = "pub fn sum(a:f64, b:f64) -> Result<f64,String> { Ok(a+b) }";
-    fs::write(dir.join("src/port.rs"), src).unwrap();
+    crate::rattle::write_port(dir.join("src/port.rs"), src).unwrap();
     let marker = root.join("last-trial-running");
     let variant = root.join("variant.rs");
     let body = format!(

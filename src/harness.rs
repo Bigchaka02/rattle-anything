@@ -22,7 +22,7 @@ use crate::ts::exports::LocalType;
 use crate::ts::shape::{self, Shape};
 
 pub const CASES: &str = "cases.jsonl";
-pub(crate) const WORK_DIR: &str = ".rust-anything";
+pub(crate) const WORK_DIR: &str = ".rattle-anything";
 pub(crate) const COVERAGE_DIR: &str = "coverage";
 
 /// Strings that break naive ports: empty, case, whitespace, non-ASCII, astral, combining.
@@ -257,7 +257,7 @@ pub fn compared_of_available(compared: usize, left_out: &[LeftOut]) -> String {
 }
 
 /// Stamps a diff of the crate's own port with `port`, the version taken before it ran, and saves
-/// it as `.rust-anything/last-diff.json`, with the first mismatches, as `diff` prints them, and a
+/// it as `.rattle-anything/last-diff.json`, with the first mismatches, as `diff` prints them, and a
 /// few of every distinct difference, each marked with its group.
 fn keep_last(
     crate_dir: &Path,
@@ -1218,7 +1218,7 @@ fn refuse_recorded_secrets(
         .collect();
     bail!(
         "the recording held the value of {}, and {} is meant to be committed: it was {done}. \
-         Record without those variables (`env -u NAME rust-anything record ...`), or change \
+         Record without those variables (`env -u NAME rattle-anything record ...`), or change \
          the functions or inputs that return them",
         listed.join("; "),
         CASES,
@@ -1231,7 +1231,7 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
 }
 
 /// [`record`] that may leave out up to `allowed` generated inputs it could not record
-/// (`--allow-dropped N`); `RUST_ANYTHING_ALLOW_DROPPED` raises it. With 0 a recording that lost
+/// (`--allow-dropped N`); `RATTLE_ANYTHING_ALLOW_DROPPED` raises it. With 0 a recording that lost
 /// an input fails and the previous one is kept.
 pub fn record_allowing_dropped(opts: &RecordOptions, allowed: usize) -> Result<RecordOutcome> {
     record_exploring(opts, allowed, crate::explore::Bounds::default())
@@ -1429,7 +1429,7 @@ fn check_original(module: Option<&Path>, manifest: &Manifest) -> Result<()> {
     if module.is_none() && matches!(unit.try_exists(), Ok(false)) {
         bail!(
             "the original {} is not at {}: there is nothing to record. If the repository moved \
-             or was cloned since `bridge`, run `rust-anything bridge` again from where it is now",
+             or was cloned since `bridge`, run `rattle-anything bridge` again from where it is now",
             manifest.unit,
             unit.display()
         );
@@ -1438,7 +1438,7 @@ fn check_original(module: Option<&Path>, manifest: &Manifest) -> Result<()> {
 }
 
 fn allow_dropped(allowed: usize) -> usize {
-    let env = std::env::var("RUST_ANYTHING_ALLOW_DROPPED")
+    let env = std::env::var("RATTLE_ANYTHING_ALLOW_DROPPED")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(0);
@@ -1528,7 +1528,7 @@ fn dropped_refusal(
     let _ = write!(
         text,
         "\nChange the original or the inputs so each one records. To accept the loss, run \
-         `rust-anything record {}{profile} --allow-dropped {}`. {}",
+         `rattle-anything record {}{profile} --allow-dropped {}`. {}",
         crate::app::cli_path(crate_dir),
         dropped.len(),
         if had_previous {
@@ -1761,10 +1761,10 @@ fn record_node(
                 .arg(inputs)
                 .arg(part)
                 .env("NODE_V8_COVERAGE", work.join(COVERAGE_DIR))
-                .env("RUST_ANYTHING_PATHS", &aliases)
-                .env("RUST_ANYTHING_WORKSPACE", workspace_env(manifest));
+                .env("RATTLE_ANYTHING_PATHS", &aliases)
+                .env("RATTLE_ANYTHING_WORKSPACE", workspace_env(manifest));
             if let Some(dir) = &resolve_from {
-                cmd.env("RUST_ANYTHING_RESOLVE_FROM", dir);
+                cmd.env("RATTLE_ANYTHING_RESOLVE_FROM", dir);
             }
             match reach {
                 Some(copies) => cmd.env(crate::reach::ENV, copies),
@@ -1934,7 +1934,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             let node_file = crate_dir.join(format!("{}.node", manifest.lib_name()));
             if !node_file.exists() {
                 bail!(
-                    "no built library in {} (run `rust-anything build {}` first)",
+                    "no built library in {} (run `rattle-anything build {}` first)",
                     crate_dir.display(),
                     crate::app::cli_path(crate_dir)
                 );
@@ -1945,7 +1945,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             let js = pkg.join(format!("{}.js", manifest.lib_name()));
             if !pkg.is_dir() || !js.exists() {
                 bail!(
-                    "no built library in {} (run `rust-anything build {}` first)",
+                    "no built library in {} (run `rattle-anything build {}` first)",
                     pkg.display(),
                     crate::app::cli_path(crate_dir)
                 );
@@ -1956,7 +1956,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
             if !native.exists() {
                 let dir = native.parent().unwrap_or(crate_dir);
                 bail!(
-                    "no built library in {} (run `rust-anything build {}` first)",
+                    "no built library in {} (run `rattle-anything build {}` first)",
                     dir.display(),
                     crate::app::cli_path(crate_dir)
                 );
@@ -1973,7 +1973,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 && crate::harness_php::built_file(crate_dir, manifest).is_none() =>
         {
             bail!(
-                "no built library in {} (run `rust-anything build {}` first)",
+                "no built library in {} (run `rattle-anything build {}` first)",
                 crate_dir.join("php").display(),
                 crate::app::cli_path(crate_dir)
             );
@@ -1983,7 +1983,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 && crate::harness_csharp::built_file(crate_dir, manifest).is_none() =>
         {
             bail!(
-                "no built library in {} (run `rust-anything build {}` first)",
+                "no built library in {} (run `rattle-anything build {}` first)",
                 crate_dir.join("cs").display(),
                 crate::app::cli_path(crate_dir)
             );
@@ -1993,7 +1993,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 && crate::harness_powershell::built_file(crate_dir, manifest).is_none() =>
         {
             bail!(
-                "no built library in {} (run `rust-anything build {}` first)",
+                "no built library in {} (run `rattle-anything build {}` first)",
                 crate_dir.join("ps").display(),
                 crate::app::cli_path(crate_dir)
             );
@@ -2003,7 +2003,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 && crate::harness_ruby::built_file(crate_dir, manifest).is_none() =>
         {
             bail!(
-                "no built library in {} (run `rust-anything build {}` first)",
+                "no built library in {} (run `rattle-anything build {}` first)",
                 crate_dir.join("ruby").display(),
                 crate::app::cli_path(crate_dir)
             );
@@ -2013,7 +2013,7 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
                 && crate::harness_swift::built_file(crate_dir, manifest).is_none() =>
         {
             bail!(
-                "no built library in {} (run `rust-anything build {}` first)",
+                "no built library in {} (run `rattle-anything build {}` first)",
                 crate_dir.join("swift").display(),
                 crate::app::cli_path(crate_dir)
             );
@@ -2352,15 +2352,12 @@ fn build_unit(crate_dir: &Path) -> Result<PathBuf> {
         Kind::Napi => {
             let target = crate::cache::target_for(crate_dir)?;
             let started = std::time::SystemTime::now();
-            run(
-                Command::new("cargo")
-                    .args(["build", "--release", "--manifest-path"])
-                    .arg(crate_dir.join("Cargo.toml"))
-                    .env("CARGO_TARGET_DIR", &target.dir),
-                "cargo build",
-            )
-            .map_err(explain_libnode)?;
             let lib = manifest.lib_name();
+            let (mut cmd, rattle) = crate::rattle::start(crate_dir, &target.dir, &lib)?;
+            if let Some(build) = &rattle {
+                build.rustc_args(&mut cmd);
+            }
+            run(&mut cmd, "cargo build").map_err(explain_libnode)?;
             let release = target.dir.join("release");
             let built = [
                 format!("lib{lib}.so"),
@@ -2371,6 +2368,7 @@ fn build_unit(crate_dir: &Path) -> Result<PathBuf> {
             .map(|name| release.join(name))
             .find(|p| p.exists())
             .with_context(|| format!("no native library for `{lib}` in {}", release.display()))?;
+            crate::rattle::finish(crate_dir, rattle.as_ref(), &built)?;
             let artifact = crate_dir.join(format!("{lib}.node"));
             install_dated(&built, &artifact, crate_dir, started)?;
             Ok(artifact)
@@ -2473,7 +2471,7 @@ pub fn verdict(rows: &[BenchRow], lang: crate::lang::Lang, crate_dir: &std::path
         .join(" ");
     let advice = if rows.is_empty() && !left_out.is_empty() {
         format!(
-            "Nothing to compare: no function matches all its recorded cases yet. Run `rust-anything diff {q}`."
+            "Nothing to compare: no function matches all its recorded cases yet. Run `rattle-anything diff {q}`."
         )
     } else if rows.is_empty() {
         "Nothing to compare: record cases that do not throw first.".to_string()
@@ -2514,7 +2512,7 @@ pub fn verdict(rows: &[BenchRow], lang: crate::lang::Lang, crate_dir: &std::path
         };
         let mut advice = if can_enable {
             format!(
-                "Ship the faster functions. {keep} (`rust-anything enable {q} {only_flags}`) {remedy}: {}.",
+                "Ship the faster functions. {keep} (`rattle-anything enable {q} {only_flags}`) {remedy}: {}.",
                 slower.join(", ")
             )
         } else {
@@ -2534,7 +2532,7 @@ pub fn verdict(rows: &[BenchRow], lang: crate::lang::Lang, crate_dir: &std::path
     } else if !port_slow.is_empty() && port_slow.len() == slower.len() {
         format!(
             "Do not ship this unit for speed: {} {} slower in Rust even without the crossing (the port alone, called from Rust). \
-             Speed up the port (`rust-anything bench {q} --explain --counts`); porting a bigger unit would not help.",
+             Speed up the port (`rattle-anything bench {q} --explain --counts`); porting a bigger unit would not help.",
             port_slow.join(", "),
             if port_slow.len() == 1 { "is" } else { "are" }
         )
@@ -2819,7 +2817,7 @@ fn time_functions(opts: &BenchOptions, manifest: &Manifest, counts: bool) -> Res
     }
     if !opts.crate_dir.join(CASES).exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             opts.crate_dir.display()
         );
     }
@@ -2844,7 +2842,7 @@ fn run_bench_js(
     let cases = opts.crate_dir.join(CASES);
     if !cases.exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             opts.crate_dir.display()
         );
     }
@@ -2926,11 +2924,14 @@ fn run_bench_js(
         .arg(format!("--import={}", file_url(&register)))
         .args(opts.node_args)
         .arg(&script)
-        .env("RUST_ANYTHING_PATHS", alias_env(manifest))
-        .env("RUST_ANYTHING_WORKSPACE", workspace_env(manifest))
-        .env("RUST_ANYTHING_BENCH_COUNTS", if counts { "1" } else { "0" });
+        .env("RATTLE_ANYTHING_PATHS", alias_env(manifest))
+        .env("RATTLE_ANYTHING_WORKSPACE", workspace_env(manifest))
+        .env(
+            "RATTLE_ANYTHING_BENCH_COUNTS",
+            if counts { "1" } else { "0" },
+        );
     if let Some(dir) = opts.resolve_from {
-        cmd.env("RUST_ANYTHING_RESOLVE_FROM", dir);
+        cmd.env("RATTLE_ANYTHING_RESOLVE_FROM", dir);
     }
     run_bench_driver(&mut cmd, "node", input, &key, &out)
 }
@@ -3016,23 +3017,23 @@ pub(crate) fn error_text(crate_dir: &Path) -> &'static str {
     }
 }
 
-/// Passes [`error_text`] to a compiled driver as `RUST_ANYTHING_MESSAGES=1`, and clears a value
+/// Passes [`error_text`] to a compiled driver as `RATTLE_ANYTHING_MESSAGES=1`, and clears a value
 /// the caller's environment set.
 pub(crate) fn pass_error_text(cmd: &mut Command, m: &Manifest) {
     if m.messages {
-        cmd.env("RUST_ANYTHING_MESSAGES", "1");
+        cmd.env("RATTLE_ANYTHING_MESSAGES", "1");
     } else {
-        cmd.env_remove("RUST_ANYTHING_MESSAGES");
+        cmd.env_remove("RATTLE_ANYTHING_MESSAGES");
     }
     if m.no_messages && crate::recording::by_text(m.language) {
-        cmd.env("RUST_ANYTHING_ERROR_TEXT", "ignore");
+        cmd.env("RATTLE_ANYTHING_ERROR_TEXT", "ignore");
     } else {
-        cmd.env_remove("RUST_ANYTHING_ERROR_TEXT");
+        cmd.env_remove("RATTLE_ANYTHING_ERROR_TEXT");
     }
     if m.ignore_key_order {
-        cmd.env("RUST_ANYTHING_KEY_ORDER", "sort");
+        cmd.env("RATTLE_ANYTHING_KEY_ORDER", "sort");
     } else {
-        cmd.env_remove("RUST_ANYTHING_KEY_ORDER");
+        cmd.env_remove("RATTLE_ANYTHING_KEY_ORDER");
     }
 }
 
@@ -3078,7 +3079,7 @@ pub fn diff_keeping_all(opts: &DiffOptions, functions: &[String]) -> Result<Diff
     outcome.stale_known.retain(|e| case_named(e, functions));
     anyhow::ensure!(
         outcome.total > 0,
-        "no recorded cases of {} to compare; record some with `rust-anything record --inputs`",
+        "no recorded cases of {} to compare; record some with `rattle-anything record --inputs`",
         functions.join(", ")
     );
     if opts.module.is_none() {
@@ -3184,7 +3185,7 @@ pub fn wording_line(
     Some(format!(
         "{which}: the port fails on the same inputs as the original, with other text. {compared}. \
          Return the original's text, built the same way{quoting}; each mismatch shows it. If no \
-         caller reads the text, ask the user whether to run `rust-anything record {q} \
+         caller reads the text, ask the user whether to run `rattle-anything record {q} \
          --no-messages` to {loosened}. Do not list these cases in known-diffs.jsonl"
     ))
 }
@@ -3306,7 +3307,7 @@ pub(crate) fn diff_reviewed(opts: &DiffOptions, entries: &[Value]) -> Result<Dif
     )?);
     anyhow::ensure!(
         outcome.total > 0,
-        "no recorded cases to compare; run `rust-anything record` first"
+        "no recorded cases to compare; run `rattle-anything record` first"
     );
     if opts.module.is_none() {
         outcome.batches = crate::batch_check::run_replay(
@@ -3367,7 +3368,7 @@ pub fn diff_full_with_counts(opts: &DiffOptions) -> Result<(DiffOutcome, Functio
     let cases_path = opts.crate_dir.join(CASES);
     if !cases_path.exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             opts.crate_dir.display()
         );
     }
@@ -3440,7 +3441,7 @@ pub fn diff_android(
     )?);
     anyhow::ensure!(
         outcome.total > 0,
-        "no recorded cases to compare; run `rust-anything record` first"
+        "no recorded cases to compare; run `rattle-anything record` first"
     );
     if opts.module.is_none() {
         keep_last(opts.crate_dir, &mut outcome, port, None, None, true);
@@ -3535,7 +3536,7 @@ pub(crate) fn settle_replay(
     if outcome.untyped_errors > 0 {
         outcome.notes.push(format!(
             "{} recorded error{} carry no error class (recorded by an older version): for them \
-             the port only has to throw. Run `rust-anything record` again to compare the class",
+             the port only has to throw. Run `rattle-anything record` again to compare the class",
             outcome.untyped_errors,
             if outcome.untyped_errors == 1 { "" } else { "s" }
         ));
@@ -3544,7 +3545,7 @@ pub(crate) fn settle_replay(
         outcome.notes.push(format!(
             "legacy recording: {} of {} cases hold no post-call state, so for them only the return \
              value was compared, not the arguments after the call or what it printed. Run \
-             `rust-anything record` again to compare both",
+             `rattle-anything record` again to compare both",
             outcome.legacy_cases, outcome.total
         ));
     }
@@ -3654,7 +3655,7 @@ fn check_replayable(opts: &DiffOptions, manifest: &Manifest) -> Result<()> {
     {
         bail!(
             "{} is older than the crate's sources, so diff would test the previous port; run \
-             `rust-anything build {}` first",
+             `rattle-anything build {}` first",
             built.display(),
             crate::app::cli_path(opts.crate_dir)
         );
@@ -3697,7 +3698,7 @@ pub(crate) fn with_recording_text(
 
 fn changed_during_diff(crate_dir: &Path) -> String {
     format!(
-        "{CASES} changed while diff was running; rerun `rust-anything diff {}`",
+        "{CASES} changed while diff was running; rerun `rattle-anything diff {}`",
         crate::app::cli_path(crate_dir)
     )
 }
@@ -3770,7 +3771,7 @@ fn run_diff_driver(
     }
     let Some(text) = text else {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             opts.crate_dir.display()
         );
     };
@@ -3817,7 +3818,7 @@ fn run_diff_driver(
         // `new` makes it throw instead, so a diff through a package never passes without Rust
         // running. Set after `original_only`, which removes the variable, and harmless to the
         // original's side: an enabled unit there is switched off by its own `UNIT` variable.
-        cmd.env("RUST_ANYTHING_MODE", "new");
+        cmd.env("RATTLE_ANYTHING_MODE", "new");
     }
     let output = match limit {
         None => watched_with_input(&mut cmd, &work, input, text),
@@ -5019,9 +5020,9 @@ impl Drop for Deadline {
 }
 
 /// How long one recorded case may run before the original is stopped on it:
-/// `RUST_ANYTHING_CASE_TIMEOUT` seconds, 10 by default.
+/// `RATTLE_ANYTHING_CASE_TIMEOUT` seconds, 10 by default.
 pub(crate) fn case_timeout() -> std::time::Duration {
-    std::env::var("RUST_ANYTHING_CASE_TIMEOUT")
+    std::env::var("RATTLE_ANYTHING_CASE_TIMEOUT")
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
         .and_then(crate::process::seconds)
@@ -5029,12 +5030,12 @@ pub(crate) fn case_timeout() -> std::time::Duration {
 }
 
 /// Names the largest recorded line, in bytes, that a record driver writes for one input.
-pub const CASE_MAX_BYTES_ENV: &str = "RUST_ANYTHING_CASE_MAX_BYTES";
+pub const CASE_MAX_BYTES_ENV: &str = "RATTLE_ANYTHING_CASE_MAX_BYTES";
 /// A width or precision argument of `2147483647` makes a two-billion-character result, and a
 /// recording of it checks nothing a short one does not.
 const DEFAULT_CASE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-/// `RUST_ANYTHING_CASE_MAX_BYTES`, 64 MiB by default.
+/// `RATTLE_ANYTHING_CASE_MAX_BYTES`, 64 MiB by default.
 fn case_max_bytes() -> u64 {
     std::env::var(CASE_MAX_BYTES_ENV)
         .ok()
@@ -5044,7 +5045,7 @@ fn case_max_bytes() -> u64 {
 }
 
 /// Runs a record driver over `cases` with a watchdog. The driver appends the index of each case
-/// it starts to `RUST_ANYTHING_PROGRESS` and flushes each recorded line. A case that runs past
+/// it starts to `RATTLE_ANYTHING_PROGRESS` and flushes each recorded line. A case that runs past
 /// the time limit (an input that makes the original allocate or loop for ever) stops the driver;
 /// the lines recorded so far are kept, that input is left out, and the driver goes on with the
 /// rest. An input on which the original ends the process with an error status is left out the
@@ -5100,7 +5101,7 @@ pub(crate) fn record_cases(
         std::fs::write(&progress, "")?;
         let _ = std::fs::remove_file(&part);
         let mut cmd = command(&inputs, &part)?;
-        cmd.env("RUST_ANYTHING_PROGRESS", &progress);
+        cmd.env("RATTLE_ANYTHING_PROGRESS", &progress);
         cmd.env(CASE_MAX_BYTES_ENV, case_max_bytes().to_string());
         let scratch = scratch_cwd(&mut cmd)?;
         if let Some(read_only) = sandbox {
@@ -5168,7 +5169,7 @@ pub(crate) fn record_cases(
         recorded.push_str(own);
         // A driver writes `N` as it starts input N, `N invalid` when the arguments do not fit
         // the parameter types the original declares (it cannot be called with them), and
-        // `N too-large` when the line it would record is over `RUST_ANYTHING_CASE_MAX_BYTES`.
+        // `N too-large` when the line it would record is over `RATTLE_ANYTHING_CASE_MAX_BYTES`.
         let progress_text = std::fs::read_to_string(&progress).unwrap_or_default();
         if let Some(d) = &run_dir {
             let _ = std::fs::remove_dir_all(d);
@@ -5345,7 +5346,7 @@ const ENDED: &str =
 /// no behavior is lost. Listed, but not a failure.
 pub(crate) const INAPPLICABLE: &str = "not recorded: the arguments do not fit the original's parameter types, so it cannot be called with them";
 /// A result whose recorded line is over the size limit (a width argument of `2147483647`).
-const TOO_LARGE: &str = "not recorded: its recorded line is over the size limit for one case (RUST_ANYTHING_CASE_MAX_BYTES, 64 MiB by default)";
+const TOO_LARGE: &str = "not recorded: its recorded line is over the size limit for one case (RATTLE_ANYTHING_CASE_MAX_BYTES, 64 MiB by default)";
 
 fn case_name(case: &Value) -> &str {
     case["fn"]
@@ -5531,7 +5532,7 @@ fn result_text(crate_dir: &Path, out: &Path, what: &str) -> Result<String> {
         anyhow::anyhow!(
             "{what} wrote no result this run, so nothing was compared. The port or the original \
              probably ended the process (exit, abort) before the driver finished; run \
-             `rust-anything diff {}` again after fixing it",
+             `rattle-anything diff {}` again after fixing it",
             crate::app::cli_path(crate_dir)
         )
     })?;
@@ -5698,7 +5699,7 @@ fn check_counts_against(
             && outcome.passed.checked_add(outcome.failed) == Some(lines)
             && outcome.not_rerun <= outcome.passed,
         "{what} counted {} passed and {} failed of {} cases, but {CASES} holds {lines}; the \
-         verdict is not trusted. Run `rust-anything diff {}` again",
+         verdict is not trusted. Run `rattle-anything diff {}` again",
         outcome.passed,
         outcome.failed,
         outcome.total,
@@ -5790,7 +5791,7 @@ pub(crate) fn case_stopped(
     format!(
         "case {} of {CASES} (`{name}`) was still running after {}s {DIFF_STOPPED}: the port loops \
          on it, or is far slower on it than the original. The case:\n{shown}\n\
-         Set RUST_ANYTHING_CASE_TIMEOUT (seconds) to allow longer.",
+         Set RATTLE_ANYTHING_CASE_TIMEOUT (seconds) to allow longer.",
         index + 1,
         crate::process::seconds_text(timeout)
     )
@@ -5826,7 +5827,7 @@ fn watched_run(
 ) -> Result<crate::process::Output> {
     let _scratch = scratch_cwd(cmd)?;
     let progress = work.join("diff-progress");
-    cmd.env("RUST_ANYTHING_PROGRESS", &progress);
+    cmd.env("RATTLE_ANYTHING_PROGRESS", &progress);
     let timeout = case_timeout();
     let output = match crate::process::output_watched(cmd, input, &progress, timeout)? {
         crate::process::Watched::Done(output) => output,
@@ -6208,18 +6209,18 @@ const REGISTER_JS: &str =
     "import { register } from 'node:module'\nregister('./resolve.mjs', import.meta.url)\n";
 
 /// Node resolve hook: bundler-style relative imports, and npm packages from
-/// `RUST_ANYTHING_RESOLVE_FROM` when the source tree has none installed.
+/// `RATTLE_ANYTHING_RESOLVE_FROM` when the source tree has none installed.
 pub(crate) const RESOLVE_JS: &str = r#"
 import { existsSync, statSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const extra = process.env.RUST_ANYTHING_RESOLVE_FROM
+const extra = process.env.RATTLE_ANYTHING_RESOLVE_FROM
 // tsconfig `paths`: exact keys first, then wildcard keys by longest prefix.
 const aliasPriority = pattern => pattern.includes('*') ? pattern.indexOf('*') : Number.POSITIVE_INFINITY
-const aliases = JSON.parse(process.env.RUST_ANYTHING_PATHS || '[]')
+const aliases = JSON.parse(process.env.RATTLE_ANYTHING_PATHS || '[]')
   .sort(([a], [b]) => aliasPriority(b) - aliasPriority(a))
 // Workspace packages by name: `@x18n/core` and `@x18n/core/sub` resolve to source.
-const workspace = JSON.parse(process.env.RUST_ANYTHING_WORKSPACE || '{}')
+const workspace = JSON.parse(process.env.RATTLE_ANYTHING_WORKSPACE || '{}')
 const workspaceTargets = (specifier) => {
   for (const [name, src] of Object.entries(workspace)) {
     if (specifier === name)
@@ -6461,7 +6462,7 @@ import { pathToFileURL } from 'node:url'
 const [inputsPath, outPath] = process.argv.slice(2)
 const inputs = JSON.parse(readFileSync(inputsPath, 'utf8'))
 const modules = new Map()
-const progress = process.env.RUST_ANYTHING_PROGRESS
+const progress = process.env.RATTLE_ANYTHING_PROGRESS
 writeFileSync(outPath, '')
 const lines = { push: line => appendFileSync(outPath, `${line}\n`) }
 // What one call did, as a recorded step: `{ ok }` or `{ error }`. `undefined` means `enc` could not
@@ -6565,7 +6566,7 @@ const { functions: modules, classes: classModules, asyncFunctions } = config
 const baseline = nativePath === null
 const loaded = baseline ? {} : await import(pathToFileURL(nativePath).href)
 const native = { ...(loaded.default ?? {}), ...loaded, default: exported(loaded, 'default') }
-const counting = process.env.RUST_ANYTHING_BENCH_COUNTS === '1'
+const counting = process.env.RATTLE_ANYTHING_BENCH_COUNTS === '1'
 const RealDate = globalThis.Date
 const countCalls = async (fn, argsList, isAsync) => {
   const counts = {}
@@ -6762,7 +6763,7 @@ const errorsAgree = (want, got) => {
 const stepsMatch = (want, got) => want.length === got.length && want.every((w, i) =>
   ('error' in w && 'error' in got[i] && errorsAgree(w, got[i])) || ('ok' in w && 'ok' in got[i] && same(w.ok, got[i].ok, keyOrder === 'sort')))
 // The index of each case as it starts, for the watchdog that stops a port looping on one.
-const progress = process.env.RUST_ANYTHING_PROGRESS ? openSync(process.env.RUST_ANYTHING_PROGRESS, 'a') : null
+const progress = process.env.RATTLE_ANYTHING_PROGRESS ? openSync(process.env.RATTLE_ANYTHING_PROGRESS, 'a') : null
 for (const [index, c] of cases.entries()) {
   if (progress !== null) writeSync(progress, `${index}\n`)
   pinCase(index)
@@ -7147,7 +7148,7 @@ mod tests {
             super::dropped_case("exit", &serde_json::json!({"fn": "half", "args": [4]})),
         ];
         let dir = std::path::Path::new("rust/calc-rs");
-        let command = "`rust-anything record rust/calc-rs --allow-dropped 2`";
+        let command = "`rattle-anything record rust/calc-rs --allow-dropped 2`";
         let kept = super::dropped_refusal(25, &dropped, dir, true, "");
         assert!(kept.contains(command), "{kept}");
         assert!(
@@ -7354,7 +7355,7 @@ mod tests {
     ) -> anyhow::Result<std::process::Command> {
         let script = r#"i=0; c=0
 for n in $(grep -o '"args":\[[-0-9]*\]' "$1" | sed 's/.*\[//; s/\]//'); do
-  echo $i >> "$RUST_ANYTHING_PROGRESS"
+  echo $i >> "$RATTLE_ANYTHING_PROGRESS"
   if [ "$n" -lt 0 ]; then echo "ended on $n" >&2; exit 3; fi
   c=$((c+1))
   echo "{\"fn\":\"f\",\"args\":[$n],\"ok\":$c}" >> "$2"
@@ -7498,7 +7499,7 @@ done"#;
         std::fs::write(dir.join("built.so"), b"lib").unwrap();
         let started = std::time::SystemTime::now();
         std::thread::sleep(std::time::Duration::from_millis(20));
-        std::fs::write(dir.join("src/port.rs"), "pub fn f() {}\n").unwrap();
+        crate::rattle::write_port(dir.join("src/port.rs"), "pub fn f() {}\n").unwrap();
         let dest = dir.join("x.node");
         super::install_dated(&dir.join("built.so"), &dest, &dir, started).unwrap();
         let newer = super::sources_newer_than(&dir, &dest);
@@ -7543,7 +7544,7 @@ done"#;
         fs::write(
             dir.join(crate::bridge::MANIFEST),
             serde_json::json!({
-                "schema":"rust-anything/bridge@1", "root":"..", "unit":"unit.ts",
+                "schema":"rattle-anything/bridge@1", "root":"..", "unit":"unit.ts",
                 "language":"ts", "kind":"napi", "crate_name":"unit", "exports":[]
             })
             .to_string(),
@@ -7796,7 +7797,7 @@ name = \"x\"
         )
         .unwrap();
         std::fs::write(dir.join("Cargo.lock"), "").unwrap();
-        std::fs::write(
+        crate::rattle::write_port(
             dir.join("src/port.rs"),
             "pub fn f() {}
 ",
@@ -8001,9 +8002,9 @@ name = \"x\"
     fn a_diff_is_stamped_with_the_port_it_started_on() {
         let dir = crate::app::temp_dir("diff-stamp-start").unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
-        std::fs::write(dir.join("src/port.rs"), "pub fn f() {}\n").unwrap();
+        crate::rattle::write_port(dir.join("src/port.rs"), "pub fn f() {}\n").unwrap();
         let checked = crate::state::port_version(&dir);
-        std::fs::write(dir.join("src/port.rs"), "pub fn f() { todo!() }\n").unwrap();
+        crate::rattle::write_port(dir.join("src/port.rs"), "pub fn f() { todo!() }\n").unwrap();
         let mut outcome = super::DiffOutcome::default();
         super::keep_last(&dir, &mut outcome, checked.clone(), None, None, false);
         let saved: serde_json::Value = crate::state::load(&dir, crate::state::LAST_DIFF).unwrap();
@@ -8065,7 +8066,7 @@ name = \"x\"
     fn a_recording_that_cannot_be_removed_is_emptied() {
         use std::os::unix::fs::PermissionsExt;
         let dir =
-            std::env::temp_dir().join(format!("rust-anything-discard-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-discard-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("cases.jsonl");
@@ -8088,8 +8089,10 @@ name = \"x\"
     #[test]
     fn a_bench_that_cannot_clear_the_earlier_timings_stops() {
         use std::os::unix::fs::PermissionsExt;
-        let root =
-            std::env::temp_dir().join(format!("rust-anything-bench-clear-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "rattle-anything-bench-clear-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("work");
         std::fs::create_dir_all(&dir).unwrap();
@@ -8552,7 +8555,7 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         let dir = crate::app::temp_dir("harness-android-lock").unwrap();
         std::fs::write(
             dir.join(crate::bridge::MANIFEST),
-            r#"{"schema": "rust-anything/bridge@1", "root": ".", "unit": "src/X.java", "language": "java", "kind": "ffi", "crate_name": "x-rs", "exports": []}"#,
+            r#"{"schema": "rattle-anything/bridge@1", "root": ".", "unit": "src/X.java", "language": "java", "kind": "ffi", "crate_name": "x-rs", "exports": []}"#,
         )
         .unwrap();
         let held = crate::fuzz::RecordingLock::take(&dir).unwrap();
@@ -8605,7 +8608,7 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
 
     #[test]
     fn run_reports_missing_program_clearly() {
-        let program = "rust-anything-nonexistent-build-tool-498";
+        let program = "rattle-anything-nonexistent-build-tool-498";
         let err = run(&mut Command::new(program), "cargo build").unwrap_err();
         let msg = format!("{err:#}");
         assert!(
@@ -9806,7 +9809,7 @@ mod verdict_tests {
         let none = verdict(&[failing("words", 0.0058)], crate::lang::Lang::Ts, cd);
         assert!(
             none.advice
-                .contains("Run `rust-anything diff rust/unit-rs`"),
+                .contains("Run `rattle-anything diff rust/unit-rs`"),
             "{}",
             none.advice
         );
@@ -9832,7 +9835,7 @@ mod verdict_tests {
             mixed.advice.contains("Keep the slower one")
                 && mixed
                     .advice
-                    .contains("`rust-anything enable rust/unit-rs --only a`")
+                    .contains("`rattle-anything enable rust/unit-rs --only a`")
                 && !mixed.advice.contains("bridge --keep")
                 && mixed.advice.ends_with("b."),
             "{}",
@@ -9843,7 +9846,7 @@ mod verdict_tests {
             mixed_many.advice.contains("Keep the slower ones")
                 && mixed_many
                     .advice
-                    .contains("`rust-anything enable rust/unit-rs --only a`")
+                    .contains("`rattle-anything enable rust/unit-rs --only a`")
                 && mixed_many.advice.ends_with("c."),
             "{}",
             mixed_many.advice
@@ -10035,7 +10038,7 @@ pub(crate) fn readable_recording(crate_dir: &Path) -> Result<String> {
     }
     text.filter(|t| !t.trim().is_empty()).with_context(|| {
         format!(
-            "no recorded cases in {}: run `rust-anything record {}` first",
+            "no recorded cases in {}: run `rattle-anything record {}` first",
             crate_dir.display(),
             crate::app::cli_path(crate_dir)
         )

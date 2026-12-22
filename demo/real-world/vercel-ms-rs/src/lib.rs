@@ -1,5 +1,5 @@
-//! JS bindings for `src/index.ts`: generated from the signatures in `port.rs` by rust-anything.
-//! Regenerate with `rust-anything refresh` after changing them.
+//! JS bindings for `src/index.ts`: generated from the signatures in `port.rs` by rattle-anything.
+//! Regenerate with `rattle-anything refresh` after changing them.
 
 use napi_derive::napi;
 
@@ -255,7 +255,7 @@ thread_local! {
 
 /// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rustAnythingWireInit")]
-pub fn rust_anything_wire_init(
+pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
     output: napi::bindgen_prelude::Uint8Array,
     len: napi::bindgen_prelude::Uint32Array,
@@ -265,7 +265,7 @@ pub fn rust_anything_wire_init(
 
 /// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rustAnythingWireFlush")]
-pub fn rust_anything_wire_flush() -> f64 {
+pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
     WIRE.with(|w| {
         let mut w = w.borrow_mut();
@@ -289,7 +289,7 @@ fn wire_io(
         let mut guard = cell.borrow_mut();
         let Some((input, output, len)) = guard.as_mut() else {
             return Err(napi::Error::from_reason(
-                "rust-anything: the wire buffers are not registered",
+                "rattle-anything: the wire buffers are not registered",
             ));
         };
         let len = (len.first().copied().unwrap_or(0) as usize).min(input.len());

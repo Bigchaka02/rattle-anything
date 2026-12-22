@@ -1,8 +1,37 @@
 # Porting guide
 
-What to keep in mind while the Rust is being written: exact output, behavior that is not output,
-patterns that make the wrong port hard to write, and when to port a whole path. Moving traffic is
-in [Rollout](rollout.md). Back to the [README](../README.md).
+What to keep in mind while you write a port: Rattle's rules, exact output, behavior that isn't output, and when to port a whole path. Moving traffic is in [Rollout](rollout.md). Back to the [README](../README.md).
+
+## Write Rattle
+
+`src/port.rt` is in Rattle's Rust dialect: Rust syntax under a first line `#![dialect(Rust)]`. Rattle's own [notes on the dialect](https://github.com/anthropics/rattle/blob/main/rattle/tests/dialect/README.md) list every difference. These matter most in a port:
+
+- **No panic can be caught.** Overflow, division by zero, a bad index and `unwrap` on `None` end the host process. Use `checked_add`, `get` and `?`, and return the original's error.
+- **No packages.** Only `std`, and `serde_json`'s `Value`, `Map`, `Number` and `json!`. For a regex, write the matcher by hand or keep the function in the original.
+- **Reserved words.** `requires`, `ensures`, `ghost` and `gen` can't be names in a `.rt` file.
+- **Only `cfg(test)`.** A `.rt` file has no other `cfg`.
+- **Owned types cross.** An exported function takes and returns numbers, `String`, `Vec`, `Option`, `Result`, tuples of up to six, maps, sets and `Value`. `&str`, `&[T]` and `&mut` parameters work too. A closure, a generic or your own struct doesn't, except a ported class.
+- **Split a large port** into `src/port/<name>.rt` files, each with the dialect line, and `mod <name>;` in `port.rt`.
+
+Don't edit `src/port.rs`. It is the copy that rustc, Clippy and `cargo test` read, with the same line numbers, and the next command writes it again.
+
+### Contracts
+
+You can state what a function promises:
+
+```rust
+#[total]
+pub fn clamp(value: u8, low: u8, high: u8) -> u8
+    requires { low ≤ high }
+    ensures { low ≤ result × result ≤ high }
+{
+    if value < low { low } else if value > high { high } else { value }
+}
+```
+
+Nothing here checks it. `rattle-anything` blanks contracts for rustc and builds with `--unproved` for Rattle, because Rattle refuses to prove a library that foreign code calls. To check a contract, move the function to a Rattle crate of its own and build that with Rattle's [Bazel rules](https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#setting-up-a-crate).
+
+A proof and a recording answer different questions. The proof covers every input but only the contract you wrote. The recording covers only the inputs it has, but compares with the original.
 
 ## How Shopify did it
 
@@ -23,7 +52,7 @@ The numbers, as the article states them:
 - it served about 350 billion requests in the five days of Black Friday and Cyber Monday, without
   a single incident.
 
-Shopify did not use Rust Anything. Rust Anything is the same approach, packaged for your app:
+Shopify did not use Rattle Anything. Rattle Anything is the same approach, packaged for your app:
 recorded cases are the specs, `diff`, `gate` and `app replay` are the local judge, `fuzz --keep`,
 `shadow`, `app shadow --keep` and the front door's fallback journals find the cases nobody wrote,
 and the front door moves one unit at a time with a way back. The sections below are what their
@@ -37,7 +66,7 @@ as `a and (b or c)`, and `{% if cart.item_count %}` is true on an empty cart, be
 and `false` are false. A port that fixes either one breaks a store that relied on it. So the bar
 is the same bytes for the same input, not output that looks equivalent.
 
-Rust Anything holds a port to that bar. A unit's `diff` compares the return value, the error
+Rattle Anything holds a port to that bar. A unit's `diff` compares the return value, the error
 type, the arguments after the call and what the function printed; a whole app's `app replay`
 compares exit code, stdout, stderr, written files, HTTP status, headers and body, and the side
 effects you record. A port that is "better" than the original fails, and that is the point: port
@@ -96,10 +125,10 @@ Run discovery as its own lane, apart from fixing the failing cases:
 - `shadow` runs a unit's original and port side by side in the app, and `app shadow --keep`
   saves each live request a server's build answered differently as an input for `app record`.
   A TS/JS or Python shadow can compare a sample of calls until a given day, skip exports with side
-  effects, and journal each mismatching function call (`RUST_ANYTHING_SHADOW_JOURNAL`; a class
+  effects, and journal each mismatching function call (`RATTLE_ANYTHING_SHADOW_JOURNAL`; a class
   mismatch is printed, not journaled); `fuzz --journal <file> --keep` turns the journaled calls
   that reproduce into recorded cases.
-- A front door run with `RUST_ANYTHING_FALLBACK_JOURNAL` set logs every command or request it
+- A front door run with `RATTLE_ANYTHING_FALLBACK_JOURNAL` set logs every command or request it
   handed to the original; `obligations fallbacks --inputs` turns the unexplained ones into inputs.
 
 Keep a candidate only when it reproduces: the original gives the same answer twice (`app record`
@@ -133,7 +162,7 @@ served one request, and something else in a process that serves thousands. Revie
 
 **Retries and timeouts are behavior.** Ruby failed a request at once on a refused connection;
 early Rust held it through blind retries. Port the original's attempts, backoff, timeouts and
-fail-fast cases as they are. With Rust Anything:
+fail-fast cases as they are. With Rattle Anything:
 
 - `app record --effects http --effect-response 'POST /hooks/*=500'` makes the outbound service
   fail, and every call that reaches the sink is recorded in order: a port that retries a
@@ -176,7 +205,7 @@ not check a string and keep passing the string.
 struct is the list of what its output depends on. In Ruby that list was kept by hand, and nothing
 flagged a missing input. Give each entry point of the port one struct of what it reads
 (arguments, environment variables, headers, cookies, settings) and nothing ambient. If you cache
-its output, that struct is the cache key. `rust-anything obligations <repo>` lists what the
+its output, that struct is the cache key. `rattle-anything obligations <repo>` lists what the
 original offers, environment variables, flags and routes included; check the structs against it.
 
 **Batch IO under every call site.** Shopify's Ruby batched reads by hand at each call site, one
@@ -201,7 +230,7 @@ Ruby over the foreign function interface, which Ruby's JIT could not optimize; R
 limited threads; nearly half the CPU time stayed in Ruby. Porting one more piece would only have moved the boundary, so they rewrote the whole
 renderer.
 
-Each crossing costs a little, and many small crossings cost a lot. Rust Anything measures it:
+Each crossing costs a little, and many small crossings cost a lot. Rattle Anything measures it:
 `profile` says when a hot function is called once per item and should be batched or ported with
 its callers, and `bench` times the port as its callers call it, bridge included, and says when to
 port a bigger unit. Port the whole path when:

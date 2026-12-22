@@ -209,9 +209,9 @@ pub fn from_report(report: &Report, prefix: Option<&str>, warnings: &[String]) -
         "version": "2.1.0",
         "runs": [{
             "tool": { "driver": {
-                "name": "rust-anything",
+                "name": "rattle-anything",
                 "version": env!("CARGO_PKG_VERSION"),
-                "informationUri": "https://github.com/erkamyaman/rust-anything",
+                "informationUri": "https://github.com/Bigchaka02/rattle-anything",
                 "rules": rules
             }},
             "invocations": [{

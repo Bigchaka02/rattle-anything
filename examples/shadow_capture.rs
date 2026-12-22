@@ -1,5 +1,5 @@
 //! Capture two synthetic responses for the same prompt, without a provider.
-use rust_anything::shadow_replay::Capture;
+use rattle_anything::shadow_replay::Capture;
 use std::{io::Write, sync::mpsc::sync_channel};
 
 fn main() -> anyhow::Result<()> {

@@ -317,7 +317,7 @@ mod tests {
 
     fn manifest(tolerance: Option<f64>) -> Manifest {
         serde_json::from_value(serde_json::json!({
-            "schema": "rust-anything/bridge@1", "root": ".", "unit": "grade.go", "language": "go", "kind": "ffi",
+            "schema": "rattle-anything/bridge@1", "root": ".", "unit": "grade.go", "language": "go", "kind": "ffi",
             "crate_name": "grade-rs", "exports": [], "float_tolerance": tolerance,
         }))
         .unwrap()

@@ -6,9 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::obligations::standing::standing;
+use rattle_anything::obligations::standing::standing;
 
-const CLI: &str = env!("CARGO_BIN_EXE_rust-anything");
+const CLI: &str = env!("CARGO_BIN_EXE_rattle-anything");
 
 const GREET: &str = "export:cli/main.js#greet";
 const SAMPLE: &str = "export:research/sample.mjs#sample";
@@ -20,7 +20,7 @@ struct Repo(PathBuf);
 impl Repo {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-obligations-scope-{}-{tag}",
+            "rattle-anything-obligations-scope-{}-{tag}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -107,7 +107,7 @@ fn a_private_package_that_analyze_leaves_out_is_not_listed() {
     let repo = Repo::new("default");
     assert_eq!(repo.ids(&[]), [GREET]);
     assert_eq!(repo.uncovered(), [GREET]);
-    let summary = rust_anything::obligations::evidence::after_record(repo.path());
+    let summary = rattle_anything::obligations::evidence::after_record(repo.path());
     assert!(
         summary.starts_with("Obligations without a recorded case: 1 of 1"),
         "{summary}"
@@ -143,7 +143,7 @@ fn the_source_file_scopes_the_check_lift_and_record_summary() {
     repo.source("include = [\"**\"]\nexclude = [\"cli/\"]\n");
     assert_eq!(repo.ids(&[]), [SAMPLE, WORDS]);
     assert_eq!(repo.uncovered(), [SAMPLE, WORDS]);
-    let summary = rust_anything::obligations::evidence::after_record(repo.path());
+    let summary = rattle_anything::obligations::evidence::after_record(repo.path());
     assert!(
         summary.starts_with("Obligations without a recorded case: 2 of 2"),
         "{summary}"
@@ -180,7 +180,7 @@ fn check_with_a_scope_the_file_does_not_hold_points_to_the_file_lift_reads() {
 fn a_faulty_scope_in_the_source_file_is_an_error() {
     let repo = Repo::new("faulty");
     repo.source("package = \"tool\"\ninclude = [1]\n");
-    let err = rust_anything::obligations::ledger(repo.path(), None)
+    let err = rattle_anything::obligations::ledger(repo.path(), None)
         .unwrap_err()
         .to_string();
     assert!(

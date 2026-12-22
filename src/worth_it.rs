@@ -144,9 +144,9 @@ pub struct WorthIt {
     pub profile: Report,
 }
 
-const PRO: &str = "Rust Anything Pro turns this measurement into a realistic speedup range, the \
-                   token cost and pass rate of each plan, and which unit to port first, from \
-                   recorded ports: https://rustanything.ai/pro#worth-it";
+const PORT_ONE: &str = "Port the first candidate with `rattle-anything go` and measure it with \
+                        `rattle-anything bench`. The ceiling counts the port as taking no time, \
+                        so expect less.";
 
 pub(crate) fn source_of(root: &Path, workspace: &Workspace) -> Option<String> {
     let mut files: Vec<&str> = workspace.files.iter().map(|f| f.path.as_str()).collect();
@@ -445,7 +445,7 @@ pub fn assess(
             "Look at the runtime, libraries and I/O instead: they hold the rest of the run."
                 .to_string()
         }
-        Verdict::WorthACloserLook | Verdict::OnlyALargerPort => PRO.to_string(),
+        Verdict::WorthACloserLook | Verdict::OnlyALargerPort => PORT_ONE.to_string(),
     };
     WorthIt {
         schema: crate::state::schema("worth-it"),
@@ -627,7 +627,7 @@ mod tests {
         assert_eq!(w.verdict, Verdict::WorthACloserLook);
         let best = w.best.as_ref().unwrap();
         assert_eq!((best.name.as_str(), best.ceiling), ("parse", 1.79));
-        assert!(w.next.contains("rustanything.ai/pro#worth-it"));
+        assert!(w.next.contains("rattle-anything bench"));
         assert!(markdown(&w).contains("0.3M to 3.9M tokens (middle 1.1M)"));
     }
 
@@ -832,7 +832,7 @@ mod tests {
             1.3,
         );
         let v = serde_json::to_value(&w).unwrap();
-        assert_eq!(v["schema"], "rust-anything/worth-it@1");
+        assert_eq!(v["schema"], "rattle-anything/worth-it@1");
         assert_eq!(v["root"], "/repo");
         assert_eq!(v["language"], "python");
         assert_eq!(v["class"], "recommended");

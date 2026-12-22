@@ -144,7 +144,7 @@ pub fn explain(issue: Option<&str>, domain: Option<&str>) -> Result<String, Stri
             return Err("choose a Rust issue before specifying a domain".into());
         }
         let mut text =
-            String::from("rust-anything explain rust <code-or-topic> [--domain <domain>]\n\n");
+            String::from("rattle-anything explain rust <code-or-topic> [--domain <domain>]\n\n");
         for r in ROUTES {
             let _ = writeln!(
                 text,
@@ -156,14 +156,14 @@ pub fn explain(issue: Option<&str>, domain: Option<&str>) -> Result<String, Stri
         }
         let _ = writeln!(
             text,
-            "\nDomains: {}\nExample: rust-anything explain rust E0382 --domain web",
+            "\nDomains: {}\nExample: rattle-anything explain rust E0382 --domain web",
             domains()
         );
         return Ok(text);
     };
     let r = route(issue).ok_or_else(|| {
         format!(
-            "unknown Rust issue. Run `rust-anything explain rust` for supported codes or choose {}",
+            "unknown Rust issue. Run `rattle-anything explain rust` for supported codes or choose {}",
             topics()
         )
     })?;
@@ -256,7 +256,7 @@ pub fn build_hint(message: &str) -> Option<String> {
     lines.find(|line| line.contains("cargo build") && line.contains("failed"))?;
     let (code, skill) = lines.find_map(diagnostic)?;
     Some(format!(
-        "For a behavior check, run `rust-anything explain rust {code}` (optional skill: {skill})."
+        "For a behavior check, run `rattle-anything explain rust {code}` (optional skill: {skill})."
     ))
 }
 

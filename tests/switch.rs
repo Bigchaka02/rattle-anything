@@ -7,8 +7,8 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::walk::Canonical;
-use rust_anything::{bridge, cache, enable};
+use rattle_anything::walk::Canonical;
+use rattle_anything::{bridge, cache, enable};
 
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -27,7 +27,7 @@ fn copy_tree(from: &Path, to: &Path) {
 
 fn scratch(name: &str, fixture: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-switch-{name}-{}",
+        "rattle-anything-switch-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -130,9 +130,9 @@ fn python_callers_get_rust_until_disabled() {
         cmd.args(["-c", "import fuzzy; print(fuzzy.dedupe(['ab', 'ac'], 1))"])
             .current_dir(&root)
             .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env_remove("RUST_ANYTHING_MODE");
+            .env_remove("RATTLE_ANYTHING_MODE");
         if let Some(v) = switch {
-            cmd.env("RUST_ANYTHING_UNIT_DEDUPE", v);
+            cmd.env("RATTLE_ANYTHING_UNIT_DEDUPE", v);
         }
         run(&mut cmd)
     };
@@ -140,7 +140,7 @@ fn python_callers_get_rust_until_disabled() {
 
     let on = enable::enable(&crate_dir).unwrap();
     assert_eq!(on.functions, ["dedupe"]);
-    assert_eq!(on.switch, "RUST_ANYTHING_UNIT_DEDUPE");
+    assert_eq!(on.switch, "RATTLE_ANYTHING_UNIT_DEDUPE");
     assert!(enable::is_enabled(&crate_dir).unwrap());
     let text = std::fs::read_to_string(root.join("fuzzy.py")).unwrap();
     assert!(
@@ -212,11 +212,11 @@ fn the_mcp_enable_tool_waits_for_the_recording_lock() {
     let root = scratch("mcp-enable-lock", "go-fuzzy");
     let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
     stand_in_python(&crate_dir, "dedupe_rs", &["dedupe"]);
-    let lock = rust_anything::fuzz::RecordingLock::take(&crate_dir).unwrap();
+    let lock = rattle_anything::fuzz::RecordingLock::take(&crate_dir).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let dir = crate_dir.clone();
     let call = std::thread::spawn(move || {
-        let response = rust_anything::mcp::handle_as(
+        let response = rattle_anything::mcp::handle_as(
             &serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -265,9 +265,9 @@ fn typescript_callers_get_rust_until_disabled() {
             "const u = await import('./packages/a/src/util.ts'); console.log(u.count('a b c'), u.words('$x'))",
         ])
         .current_dir(&root)
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
         if let Some(v) = switch {
-            cmd.env("RUST_ANYTHING_UNIT_UTIL", v);
+            cmd.env("RATTLE_ANYTHING_UNIT_UTIL", v);
         }
         run(&mut cmd)
     };
@@ -330,7 +330,7 @@ fn a_wasm_crate_is_switched_on_through_its_wrapper() {
         "const u = await import('./packages/a/src/util.ts'); console.log(u.count('a b c'), u.words('$x'))",
     ])
     .current_dir(&root)
-    .env_remove("RUST_ANYTHING_MODE");
+    .env_remove("RATTLE_ANYTHING_MODE");
     assert_eq!(run(&mut cmd), "42 [ 'rust' ]");
     enable::disable(&crate_dir).unwrap();
     assert_eq!(std::fs::read(&file).unwrap(), before);
@@ -341,7 +341,7 @@ fn a_wasm_crate_is_switched_on_through_its_wrapper() {
 /// not share it: the second builds in its own `target/`, and each keeps its own library.
 #[test]
 fn two_crates_with_one_name_keep_their_own_library() {
-    let root = std::env::temp_dir().join(format!("rust-anything-shared-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-shared-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let shared = root.join("shared");
     let krate = |dir: &str, value: u32| -> PathBuf {
@@ -401,7 +401,7 @@ fn two_crates_with_one_name_keep_their_own_library() {
 #[test]
 fn go_takes_the_root_as_profile_does() {
     let cwd = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-go-args-{}", std::process::id())),
+        std::env::temp_dir().join(format!("rattle-anything-go-args-{}", std::process::id())),
     );
     let parse = |args: &[&str]| {
         let out = common::cli()
@@ -452,7 +452,7 @@ fn enable_only_rebinds_selected_functions_and_updates_when_expanded() {
         cmd.args(["-c", expr])
             .current_dir(&root)
             .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env_remove("RUST_ANYTHING_MODE");
+            .env_remove("RATTLE_ANYTHING_MODE");
         run(&mut cmd)
     };
 
@@ -528,7 +528,7 @@ fn disable_after_enable_only_work_does_not_report_old() {
     // The Python block itself says `"old"` (`mode == "old"`), so an export of that
     // name is only on when it is in the block's own list of names.
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-switch-work-old-{}",
+        "rattle-anything-switch-work-old-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -578,7 +578,7 @@ fn disable_after_enable_only_work_does_not_report_old() {
 #[test]
 fn disable_after_enable_only_sum_sum_does_not_report_sum() {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-switch-sum-sum-{}",
+        "rattle-anything-switch-sum-sum-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -631,7 +631,7 @@ fn disable_after_enable_only_sum_sum_does_not_report_sum() {
 #[test]
 fn disable_after_enable_only_a_multibyte_name_restores_the_file() {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-switch-multibyte-{}",
+        "rattle-anything-switch-multibyte-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -700,7 +700,7 @@ fn enable_on_a_crate_without_shadow_names_the_generated_wrapper() {
 
     for (unit, source, wrapper, verb) in fixtures {
         let project = common::Scratch::new(std::env::temp_dir().join(format!(
-            "rust-anything-switch-wrapper-{}-{unit}",
+            "rattle-anything-switch-wrapper-{}-{unit}",
             std::process::id()
         )));
         std::fs::write(project.0.join(unit), source).unwrap();
@@ -740,7 +740,7 @@ fn enable_on_a_crate_without_shadow_names_the_generated_wrapper() {
             "{unit}: {old_api}"
         );
 
-        let response = rust_anything::mcp::handle(&serde_json::json!({
+        let response = rattle_anything::mcp::handle(&serde_json::json!({
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
@@ -758,7 +758,7 @@ fn enable_on_a_crate_without_shadow_names_the_generated_wrapper() {
 fn enable_on_a_go_crate_says_use_the_shadow_module_before_any_build() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/go");
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-switch-go-enable-{}",
+        "rattle-anything-switch-go-enable-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -778,7 +778,7 @@ fn enable_on_a_go_crate_says_use_the_shadow_module_before_any_build() {
     .unwrap();
     assert_eq!(
         bridge::Manifest::load(&dir).unwrap().language,
-        rust_anything::lang::Lang::Go
+        rattle_anything::lang::Lang::Go
     );
 
     for extra in [
@@ -798,7 +798,7 @@ fn enable_on_a_go_crate_says_use_the_shadow_module_before_any_build() {
         assert!(stderr.contains("for Go use the shadow module"), "{stderr}");
         // The issue asks that Go keeps today's sentence, so pin its tail too.
         assert!(
-            stderr.contains("original, and RUST_ANYTHING_MODE=old|shadow|new"),
+            stderr.contains("original, and RATTLE_ANYTHING_MODE=old|shadow|new"),
             "{stderr}"
         );
         assert!(!stderr.contains("recorded cases match"), "{stderr}");
@@ -822,16 +822,16 @@ fn enable_on_a_java_kotlin_or_ruby_crate_names_the_switch_its_shadow_reads() {
         &[],
     );
     let stderr = refusal(&java);
-    assert!(stderr.contains("run `rust-anything shadow`"), "{stderr}");
+    assert!(stderr.contains("run `rattle-anything shadow`"), "{stderr}");
     assert!(
         stderr.contains("`<Class>Shadow` classes in place of the originals"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("`-Drust-anything.mode=old|shadow|new`"),
+        stderr.contains("`-Drattle-anything.mode=old|shadow|new`"),
         "{stderr}"
     );
-    assert!(!stderr.contains("RUST_ANYTHING_MODE"), "{stderr}");
+    assert!(!stderr.contains("RATTLE_ANYTHING_MODE"), "{stderr}");
 
     let kotlin_root = scratch("kotlin-enable", "kotlin");
     let kotlin = bridged(
@@ -842,21 +842,21 @@ fn enable_on_a_java_kotlin_or_ruby_crate_names_the_switch_its_shadow_reads() {
     );
     let stderr = refusal(&kotlin);
     assert!(
-        stderr.contains("for Kotlin run `rust-anything shadow`"),
+        stderr.contains("for Kotlin run `rattle-anything shadow`"),
         "{stderr}"
     );
-    assert!(!stderr.contains("RUST_ANYTHING_MODE"), "{stderr}");
+    assert!(!stderr.contains("RATTLE_ANYTHING_MODE"), "{stderr}");
 
     let ruby_root = scratch("ruby-enable", "ruby");
     let ruby = bridged(&ruby_root, "lib/textkit/", "textkit-rs", &[]);
     let stderr = refusal(&ruby);
-    assert!(stderr.contains("run `rust-anything shadow`"), "{stderr}");
+    assert!(stderr.contains("run `rattle-anything shadow`"), "{stderr}");
     assert!(
         stderr.contains("require the shadow file after the original files"),
         "{stderr}"
     );
     assert!(
-        stderr.contains("`RUST_ANYTHING_MODE=old|shadow|new`"),
+        stderr.contains("`RATTLE_ANYTHING_MODE=old|shadow|new`"),
         "{stderr}"
     );
 
@@ -880,7 +880,7 @@ fn the_python_shadow_reports_the_keyword_arguments_of_a_mismatching_call() {
         "def dedupe(names, limit):\n    return [[\"from rust\"]]\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import dedupe_shadow as s\n\
@@ -893,7 +893,7 @@ fn the_python_shadow_reports_the_keyword_arguments_of_a_mismatching_call() {
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     let reports = reports.as_array().unwrap();
     assert_eq!(reports.len(), 2, "{reports:?}");
@@ -928,7 +928,7 @@ fn the_python_shadow_counts_an_empty_write_it_cannot_compare() {
         "def whisper(s):\n    return s\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import quiet_shadow as s\n\
@@ -937,7 +937,7 @@ fn the_python_shadow_counts_an_empty_write_it_cannot_compare() {
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let report: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     assert_eq!(report["out"], "x");
     assert_eq!(report["stats"]["mismatches"], 0, "{report}");
@@ -966,7 +966,7 @@ fn the_python_shadow_counts_an_empty_write_when_the_arguments_cannot_be_copied()
         "def whisper(s):\n    return s\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import quiet_shadow as s\n\
@@ -976,7 +976,7 @@ fn the_python_shadow_counts_an_empty_write_when_the_arguments_cannot_be_copied()
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let report: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     assert_eq!(report["out"], "x");
     assert_eq!(report["stats"]["calls"], 0, "{report}");
@@ -1003,7 +1003,7 @@ fn the_python_shadow_empty_write_warning_survives_a_closed_stderr() {
         "def whisper(s):\n    return s\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     // Writing the warning to a closed sys.stderr fails; the call still answers and compares.
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
@@ -1014,7 +1014,7 @@ fn the_python_shadow_empty_write_warning_survives_a_closed_stderr() {
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let report: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     assert_eq!(report["out"], "x");
     assert_eq!(report["stats"]["mismatches"], 0, "{report}");
@@ -1038,7 +1038,7 @@ fn the_python_shadow_reports_keyword_arguments_of_methods_and_constructors_too()
          raise ValueError('too big')\n\n    def push(self, item):\n        return 99\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import stack_shadow as s\n\
@@ -1051,7 +1051,7 @@ fn the_python_shadow_reports_keyword_arguments_of_methods_and_constructors_too()
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     let reports = reports.as_array().unwrap();
     assert_eq!(reports.len(), 2, "{reports:?}");
@@ -1068,7 +1068,7 @@ fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
         return;
     };
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-switch-kw-mutate-{}",
+        "rattle-anything-switch-kw-mutate-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -1094,7 +1094,7 @@ fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
         "def grow(items):\n    return 99\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import grow_shadow as s\n\
@@ -1106,7 +1106,7 @@ fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     assert_eq!(reports.as_array().unwrap().len(), 1, "{reports}");
     // `[]` as it was passed in, not `["x"]` as the original left it.
@@ -1120,7 +1120,7 @@ fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
         return;
     };
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-switch-kw-unencodable-{}",
+        "rattle-anything-switch-kw-unencodable-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -1145,7 +1145,7 @@ fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
         "def grow(items):\n    return 99\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     // The caller's value can be read by the function but not iterated by the shadow's encoder: the
     // shadow must still return the original's answer, and say what it could not show.
     let script = "import json, sys\n\
@@ -1162,7 +1162,7 @@ fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let out: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     assert_eq!(out[0], 1, "the original's answer: {out}");
     assert_eq!(out[1].as_array().unwrap().len(), 1, "{out}");
@@ -1185,7 +1185,7 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
     std::fs::create_dir_all(&ruby_dir).unwrap();
     std::fs::write(
         ruby_dir.join("nums_rs_native.rb"),
-        "module RustAnythingNativeNumsRs\n  def self.method_missing(_name, *_args)\n    4\n  end\n\n  \
+        "module RattleAnythingNativeNumsRs\n  def self.method_missing(_name, *_args)\n    4\n  end\n\n  \
          def self.respond_to_missing?(*)\n    true\n  end\nend\n",
     )
     .unwrap();
@@ -1198,7 +1198,7 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
         ])
         .arg(&original)
         .arg(shadow)
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
         run(&mut cmd)
     };
 
@@ -1212,7 +1212,7 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
     };
 
     // The default place, next to the extension: the name alone, as before.
-    let default = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let default = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     assert_eq!(
         native_line(&default.path),
         "require_relative \"nums_rs_native\""
@@ -1221,7 +1221,7 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
 
     // Anywhere else: where the extension is, from the shadow's own folder.
     let elsewhere = root.join("elsewhere/nums_shadow.rb");
-    let out = rust_anything::shadow::shadow(&crate_dir, Some(&elsewhere)).unwrap();
+    let out = rattle_anything::shadow::shadow(&crate_dir, Some(&elsewhere)).unwrap();
     assert_eq!(
         native_line(&out.path),
         "require_relative \"../rust/nums-rs/ruby/nums_rs_native\""
@@ -1249,7 +1249,7 @@ fn recorded_unit(name: &str) -> (PathBuf, PathBuf) {
     )
     .unwrap();
     let manifest = bridge::Manifest::load(&crate_dir).unwrap();
-    rust_anything::recording::save_fingerprint(&crate_dir, &manifest, None).unwrap();
+    rattle_anything::recording::save_fingerprint(&crate_dir, &manifest, None).unwrap();
     (root, crate_dir)
 }
 
@@ -1279,8 +1279,8 @@ fn enable_names_the_crate_in_the_diff_it_points_at() {
     );
     assert!(
         stderr.contains(&format!(
-            "(`rust-anything diff {}` shows them)",
-            rust_anything::app::cli_path(&crate_dir)
+            "(`rattle-anything diff {}` shows them)",
+            rattle_anything::app::cli_path(&crate_dir)
         )),
         "{stderr}"
     );
@@ -1334,8 +1334,8 @@ fn enable_checks_the_recording_before_it_edits_a_source_file() {
     // The hint names the crate to record, as `gate`'s fix line does (#2234).
     assert!(
         stderr.contains(&format!(
-            "(run `rust-anything record {}` first)",
-            rust_anything::app::cli_path(&crate_dir)
+            "(run `rattle-anything record {}` first)",
+            rattle_anything::app::cli_path(&crate_dir)
         )),
         "{stderr}"
     );
@@ -1445,7 +1445,7 @@ fn enable_refuses_a_stale_an_edited_and_a_cheating_port() {
     std::fs::write(root.join("fuzzy.py"), &source).unwrap();
     enable::guard(&crate_dir, &manifest, false, true).unwrap();
     // A port that starts the original instead of porting it.
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         crate_dir.join("src/port.rs"),
         "pub fn dedupe() { let _ = std::process::Command::new(\"python3\").arg(\"fuzzy.py\").output(); }\n",
     )
@@ -1465,11 +1465,17 @@ fn switching_a_unit_on_does_not_make_its_recording_look_stale() {
     let manifest = bridge::Manifest::load(&crate_dir).unwrap();
     enable::enable(&crate_dir).unwrap();
     assert!(enable::is_enabled(&crate_dir).unwrap());
-    assert_eq!(rust_anything::recording::stale(&crate_dir, &manifest), None);
+    assert_eq!(
+        rattle_anything::recording::stale(&crate_dir, &manifest),
+        None
+    );
     enable::guard(&crate_dir, &manifest, false, true)
         .expect("still the recording of this original");
     enable::disable(&crate_dir).unwrap();
-    assert_eq!(rust_anything::recording::stale(&crate_dir, &manifest), None);
+    assert_eq!(
+        rattle_anything::recording::stale(&crate_dir, &manifest),
+        None
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -1490,13 +1496,13 @@ fn switching_a_ts_unit_on_does_not_create_error_paths_from_the_enable_block() {
         .iter()
         .map(|f| (f.name.clone(), f.file.clone(), f.line))
         .collect();
-    let raised = rust_anything::error_paths::raises(manifest.language, &manifest.root, &exports);
+    let raised = rattle_anything::error_paths::raises(manifest.language, &manifest.root, &exports);
     assert!(
         raised.is_empty(),
         "enable block should not look like an export error path: {raised:?}"
     );
     let sites =
-        rust_anything::error_paths::raise_sites(manifest.language, &manifest.root, &exports);
+        rattle_anything::error_paths::raise_sites(manifest.language, &manifest.root, &exports);
     assert!(
         sites.is_empty(),
         "enable block should not produce raise sites: {sites:?}"
@@ -1546,7 +1552,7 @@ fn enable_says_the_module_does_not_load_instead_of_printing_on() {
         let before = std::fs::read(&file).unwrap();
         let err = enable::enable(&crate_dir).unwrap_err().to_string();
         assert!(err.contains("does not load"), "{err}");
-        assert!(err.contains("rust-anything build"), "{err}");
+        assert!(err.contains("rattle-anything build"), "{err}");
         assert_eq!(std::fs::read(&file).unwrap(), before, "no file was edited");
         // A module that lacks one of the functions would rebind it to `undefined`.
         stand_in_node(&crate_dir, &["count", "words"]);
@@ -1586,7 +1592,7 @@ fn the_python_shadow_compares_the_calls_where_the_original_raises() {
         "def dedupe(names, limit):\n    if names is None:\n        raise TypeError(\"object of type 'NoneType' has no len()\")\n    return []\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import dedupe_shadow as s\n\
@@ -1603,7 +1609,7 @@ fn the_python_shadow_compares_the_calls_where_the_original_raises() {
     cmd.args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let out: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     // Callers still get the original's exception both times.
     assert_eq!(out["caught"].as_array().unwrap().len(), 2, "{out}");
@@ -1623,7 +1629,7 @@ fn the_python_shadow_uses_the_driver_encoder_for_paths_and_decimals() {
         return;
     };
     let raw_root = std::env::temp_dir().join(format!(
-        "rust-anything-switch-shadow-driver-enc-{}",
+        "rattle-anything-switch-shadow-driver-enc-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&raw_root);
@@ -1648,7 +1654,7 @@ fn the_python_shadow_uses_the_driver_encoder_for_paths_and_decimals() {
          def amount(_text):\n    return decimal.Decimal(\"2\")\n",
     )
     .unwrap();
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import places_shadow as s\n\
@@ -1662,7 +1668,7 @@ fn the_python_shadow_uses_the_driver_encoder_for_paths_and_decimals() {
         .args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let wrong: serde_json::Value = serde_json::from_str(&run(&mut wrong_cmd)).unwrap();
     assert_eq!(wrong["path"], "/srv/a");
     assert_eq!(wrong["dec"], "1.10");
@@ -1707,7 +1713,7 @@ fn the_python_shadow_uses_the_driver_encoder_for_paths_and_decimals() {
         .args(["-c", script])
         .arg(shadow.path.parent().unwrap())
         .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env_remove("RUST_ANYTHING_MODE");
+        .env_remove("RATTLE_ANYTHING_MODE");
     let right: serde_json::Value = serde_json::from_str(&run(&mut right_cmd)).unwrap();
     assert_eq!(
         right["stats"],
@@ -1728,7 +1734,7 @@ fn the_typescript_shadow_compares_the_calls_where_the_original_throws() {
     let source = std::fs::read_to_string(root.join("packages/a/src/util.ts")).unwrap();
     // Any export of the fixture works: make `count` throw on a non-string in the original.
     assert!(source.contains("count"), "{source}");
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let text = std::fs::read_to_string(&shadow.path).unwrap();
     // The generated module runs the original inside a try, and compares what it threw.
     assert!(
@@ -1748,7 +1754,7 @@ fn the_typescript_shadow_compares_the_calls_where_the_original_throws() {
         .arg("import { pathToFileURL } from 'node:url'; const s = await import(pathToFileURL(process.argv[1]).href); let threw = false; try { s.count(undefined) } catch (e) { threw = true } console.log(threw, JSON.stringify(s.shadowStats))")
         .arg(&shadow.path)
         .current_dir(&root)
-        .env_remove("RUST_ANYTHING_MODE")
+        .env_remove("RATTLE_ANYTHING_MODE")
         .output()
         .unwrap();
     assert!(
@@ -1766,7 +1772,7 @@ fn the_typescript_shadow_compares_the_calls_where_the_original_throws() {
 #[test]
 fn enable_on_a_c_crate_says_how_c_switches_not_import_or_mode() {
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-switch-c-enable-{}",
+        "rattle-anything-switch-c-enable-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1784,7 +1790,7 @@ fn enable_on_a_c_crate_says_how_c_switches_not_import_or_mode() {
         name: None,
         force: true,
         keep: Vec::new(),
-        lang: Some(rust_anything::lang::Lang::C),
+        lang: Some(rattle_anything::lang::Lang::C),
         batch: Vec::new(),
         as_json: Vec::new(),
         allocator: Default::default(),
@@ -1813,7 +1819,7 @@ fn enable_on_a_c_crate_says_how_c_switches_not_import_or_mode() {
         stderr.contains("link the shadow with those compiled objects"),
         "{stderr}"
     );
-    assert!(!stderr.contains("RUST_ANYTHING_MODE"), "{stderr}");
+    assert!(!stderr.contains("RATTLE_ANYTHING_MODE"), "{stderr}");
     assert!(!stderr.contains("import"), "{stderr}");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1822,7 +1828,7 @@ fn enable_on_a_c_crate_says_how_c_switches_not_import_or_mode() {
 fn the_java_shadow_names_the_support_folder_that_bridge_wrote() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/java");
     let dir = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-switch-java-support-{}",
+        "rattle-anything-switch-java-support-{}",
         std::process::id()
     )));
     bridge::bridge(&bridge::Options {
@@ -1848,23 +1854,23 @@ fn the_java_shadow_names_the_support_folder_that_bridge_wrote() {
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{stdout}{:?}", out.stderr);
 
-    let support = crate_dir.join("java").join("rustanything");
+    let support = crate_dir.join("java").join("rattleanything");
     assert!(support.is_dir(), "missing {}", support.display());
     assert!(
         stdout.contains(&format!(
             "originals and {}.",
-            rust_anything::app::cli_path(&support)
+            rattle_anything::app::cli_path(&support)
         )),
         "{stdout}"
     );
-    assert!(!stdout.contains("java/rust-anything"), "{stdout}");
+    assert!(!stdout.contains("java/rattle-anything"), "{stdout}");
 }
 
-const PYTHON_BLOCK_OF_6_2: &str = r#"# >>> rust-anything: dedupe-rs is on. `rust-anything disable ./rust/dedupe-rs` removes this block.
-def _rust_anything_dedupe_rs():
+const PYTHON_BLOCK_OF_6_2: &str = r#"# >>> rattle-anything: dedupe-rs is on. `rattle-anything disable ./rust/dedupe-rs` removes this block.
+def _rattle_anything_dedupe_rs():
     import importlib, os, sys
-    mode = os.environ.get("RUST_ANYTHING_MODE")
-    if mode == "old" or os.environ.get("RUST_ANYTHING_UNIT_DEDUPE") == "original":
+    mode = os.environ.get("RATTLE_ANYTHING_MODE")
+    if mode == "old" or os.environ.get("RATTLE_ANYTHING_UNIT_DEDUPE") == "original":
         return
     at = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "./rust/dedupe-rs/python"))
     sys.path.insert(0, at)
@@ -1879,17 +1885,17 @@ def _rust_anything_dedupe_rs():
     globals().update({name: getattr(native, name) for name in ["dedupe"]})
 
 
-_rust_anything_dedupe_rs()
-del _rust_anything_dedupe_rs
-# <<< rust-anything: dedupe-rs
+_rattle_anything_dedupe_rs()
+del _rattle_anything_dedupe_rs
+# <<< rattle-anything: dedupe-rs
 "#;
 
-const TS_BLOCK_OF_6_2: &str = r#"// >>> rust-anything: util-rs is on. `rust-anything disable ../../../rust/util-rs` removes this block.
+const TS_BLOCK_OF_6_2: &str = r#"// >>> rattle-anything: util-rs is on. `rattle-anything disable ../../../rust/util-rs` removes this block.
 // @ts-ignore
-const __rustAnything_util_rs = ((p) => p && p.env.RUST_ANYTHING_MODE !== 'old' && p.env.RUST_ANYTHING_UNIT_UTIL !== 'original' && (() => { try { const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join(import.meta.dirname, "../../../rust/util-rs/index.cjs"); return m.createRequire(at)(at) } catch (e) { if (p.env.RUST_ANYTHING_MODE === 'new') throw e } })())(globalThis.process)
+const __rustAnything_util_rs = ((p) => p && p.env.RATTLE_ANYTHING_MODE !== 'old' && p.env.RATTLE_ANYTHING_UNIT_UTIL !== 'original' && (() => { try { const m = p.getBuiltinModule('node:module'); const at = p.getBuiltinModule('node:path').join(import.meta.dirname, "../../../rust/util-rs/index.cjs"); return m.createRequire(at)(at) } catch (e) { if (p.env.RATTLE_ANYTHING_MODE === 'new') throw e } })())(globalThis.process)
 // @ts-ignore
 if (__rustAnything_util_rs) { rangeOf = __rustAnything_util_rs.rangeOf; count = __rustAnything_util_rs.count }
-// <<< rust-anything: util-rs
+// <<< rattle-anything: util-rs
 "#;
 
 fn python_unit(name: &str) -> (PathBuf, PathBuf, PathBuf) {
@@ -1962,8 +1968,8 @@ fn disable_takes_out_a_block_a_formatter_rewrote() {
         .replace("    import importlib, os, sys\n", "    import importlib\n    import os\n    import sys\n\n")
         .replace("[\"dedupe\"]})", "[\n        'dedupe',\n    ]})")
         .replace(
-            "if mode == \"old\" or os.environ.get(\"RUST_ANYTHING_UNIT_DEDUPE\") == \"original\":",
-            "if (\n        mode == 'old'\n        or os.environ.get('RUST_ANYTHING_UNIT_DEDUPE') == 'original'\n    ):",
+            "if mode == \"old\" or os.environ.get(\"RATTLE_ANYTHING_UNIT_DEDUPE\") == \"original\":",
+            "if (\n        mode == 'old'\n        or os.environ.get('RATTLE_ANYTHING_UNIT_DEDUPE') == 'original'\n    ):",
         );
     assert_ne!(on, formatted);
     std::fs::write(&file, &formatted).unwrap();
@@ -1999,7 +2005,7 @@ fn disable_refuses_a_block_that_holds_a_line_of_the_user() {
     let (root, crate_dir, file) = python_unit("edited-python");
     enable::enable(&crate_dir).unwrap();
     let on = std::fs::read_to_string(&file).unwrap();
-    let end = "# <<< rust-anything: dedupe-rs\n";
+    let end = "# <<< rattle-anything: dedupe-rs\n";
     for typed in ["import collections\n", "# keep this note\n", "LIMIT = 3\n"] {
         let edited = on.replace(end, &format!("{typed}{end}"));
         std::fs::write(&file, &edited).unwrap();
@@ -2014,10 +2020,10 @@ fn disable_refuses_a_block_that_holds_a_line_of_the_user() {
         );
         assert!(stderr.contains("fuzzy.py"), "{stderr}");
         assert!(
-            stderr.contains("RUST_ANYTHING_UNIT_DEDUPE=original"),
+            stderr.contains("RATTLE_ANYTHING_UNIT_DEDUPE=original"),
             "{stderr}"
         );
-        assert!(stderr.contains("rust-anything disable "), "{stderr}");
+        assert!(stderr.contains("rattle-anything disable "), "{stderr}");
         let err = enable::enable(&crate_dir).unwrap_err();
         assert!(
             format!("{err:#}").contains("not as it was written"),
@@ -2034,7 +2040,7 @@ fn disable_refuses_a_block_that_holds_a_line_of_the_user() {
     let (root, crate_dir, file) = ts_unit("edited-ts");
     enable::enable(&crate_dir).unwrap();
     let on = std::fs::read_to_string(&file).unwrap();
-    let end = "// <<< rust-anything: util-rs\n";
+    let end = "// <<< rattle-anything: util-rs\n";
     std::fs::write(
         &file,
         on.replace(
@@ -2056,7 +2062,7 @@ fn disable_refuses_a_block_without_one_of_its_marker_lines() {
     let (root, crate_dir, file) = python_unit("markers-python");
     enable::enable(&crate_dir).unwrap();
     let on = std::fs::read_to_string(&file).unwrap();
-    let end = "# <<< rust-anything: dedupe-rs\n";
+    let end = "# <<< rattle-anything: dedupe-rs\n";
     std::fs::write(&file, on.replace(end, "AFTER = 1\n")).unwrap();
     let last = on[..on.find(end).unwrap()].lines().count();
     let stderr = refused_disable(&crate_dir, &file);
@@ -2069,7 +2075,7 @@ fn disable_refuses_a_block_without_one_of_its_marker_lines() {
 
     let first = on
         .lines()
-        .find(|l| l.contains(">>> rust-anything"))
+        .find(|l| l.contains(">>> rattle-anything"))
         .unwrap();
     std::fs::write(&file, on.replace(&format!("{first}\n"), "")).unwrap();
     let stderr = refused_disable(&crate_dir, &file);
@@ -2090,10 +2096,10 @@ fn disable_refuses_a_block_without_one_of_its_marker_lines() {
     let (root, crate_dir, file) = ts_unit("markers-ts");
     enable::enable(&crate_dir).unwrap();
     let on = std::fs::read_to_string(&file).unwrap();
-    std::fs::write(&file, on.replace("// <<< rust-anything: util-rs\n", "")).unwrap();
+    std::fs::write(&file, on.replace("// <<< rattle-anything: util-rs\n", "")).unwrap();
     let stderr = refused_disable(&crate_dir, &file);
     assert!(
-        stderr.contains("`// <<< rust-anything: util-rs`"),
+        stderr.contains("`// <<< rattle-anything: util-rs`"),
         "{stderr}"
     );
     std::fs::remove_dir_all(root).unwrap();
@@ -2117,7 +2123,7 @@ fn a_module_without_one_function_sends_the_whole_unit_back_to_the_original() {
             ])
             .current_dir(&root)
             .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env("RUST_ANYTHING_MODE", mode)
+            .env("RATTLE_ANYTHING_MODE", mode)
             .output()
             .unwrap()
     };
@@ -2151,7 +2157,7 @@ fn a_module_without_one_function_sends_the_whole_unit_back_to_the_original() {
                 "const u = await import('./packages/a/src/util.ts'); console.log(typeof u.words, u.count('a b c'))",
             ])
             .current_dir(&root)
-            .env("RUST_ANYTHING_MODE", mode)
+            .env("RATTLE_ANYTHING_MODE", mode)
             .output()
             .unwrap()
     };
@@ -2178,11 +2184,11 @@ fn the_block_says_that_edits_to_the_original_have_no_effect() {
         let text = std::fs::read_to_string(&file).unwrap();
         let mut lines = text
             .lines()
-            .skip_while(|l| !l.contains(">>> rust-anything"));
+            .skip_while(|l| !l.contains(">>> rattle-anything"));
         lines.next();
         let note = lines.next().unwrap();
         assert!(note.contains("no effect"), "{text}");
-        assert!(note.contains("rust-anything map --check"), "{text}");
+        assert!(note.contains("rattle-anything map --check"), "{text}");
         std::fs::remove_dir_all(root).unwrap();
     }
 }
@@ -2193,7 +2199,7 @@ fn a_python_shadow_of_a_switched_on_unit_does_not_count_rust_against_rust() {
         return;
     };
     let (root, crate_dir, _) = python_unit("shadow-on-python");
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     assert!(shadow.notes.is_empty(), "{:?}", shadow.notes);
     let call = || {
         let out = Command::new(python)
@@ -2203,7 +2209,7 @@ fn a_python_shadow_of_a_switched_on_unit_does_not_count_rust_against_rust() {
             ])
             .arg(shadow.path.parent().unwrap())
             .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env_remove("RUST_ANYTHING_MODE")
+            .env_remove("RATTLE_ANYTHING_MODE")
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -2224,7 +2230,7 @@ fn a_python_shadow_of_a_switched_on_unit_does_not_count_rust_against_rust() {
         1,
         "{stderr}"
     );
-    assert!(stderr.contains("rust-anything disable"), "{stderr}");
+    assert!(stderr.contains("rattle-anything disable"), "{stderr}");
 
     let out = common::cli()
         .arg("shadow")
@@ -2248,14 +2254,14 @@ fn a_typescript_shadow_of_a_switched_on_unit_does_not_count_rust_against_rust() 
         return;
     }
     let (root, crate_dir, _) = ts_unit("shadow-on-ts");
-    let shadow = rust_anything::shadow::shadow(&crate_dir, None).unwrap();
+    let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let call = || {
         let out = Command::new("node")
             .args(["--no-warnings", "--input-type=module", "-e"])
             .arg("import { pathToFileURL } from 'node:url'; const s = await import(pathToFileURL(process.argv[1]).href); s.count('a b'); s.count('a b'); console.log(JSON.stringify(s.shadowStats))")
             .arg(&shadow.path)
             .current_dir(&root)
-            .env_remove("RUST_ANYTHING_MODE")
+            .env_remove("RATTLE_ANYTHING_MODE")
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -2281,7 +2287,7 @@ fn a_typescript_shadow_of_a_switched_on_unit_does_not_count_rust_against_rust() 
     let end = text.lines().find(|l| l.starts_with("// <<<")).unwrap();
     std::fs::write(&original, text.replace(end, "")).unwrap();
     std::fs::remove_file(&shadow.path).unwrap();
-    let notes = rust_anything::shadow::shadow(&crate_dir, None)
+    let notes = rattle_anything::shadow::shadow(&crate_dir, None)
         .unwrap()
         .notes;
     assert!(notes[0].contains("edited or is incomplete"), "{notes:?}");
@@ -2296,7 +2302,7 @@ fn obligations_do_not_list_the_enable_block() {
     for (root, crate_dir, _) in [python_unit("oblige-python"), ts_unit("oblige-ts")] {
         let lang = bridge::Manifest::load(&crate_dir).unwrap().language;
         let list = || {
-            let ledger = rust_anything::obligations::ledger(&root, Some(lang)).unwrap();
+            let ledger = rattle_anything::obligations::ledger(&root, Some(lang)).unwrap();
             let mut ids: Vec<String> = ledger.obligations.iter().map(|o| o.id.clone()).collect();
             ids.extend(ledger.unresolved.iter().map(|u| u.reason.clone()));
             ids.sort();

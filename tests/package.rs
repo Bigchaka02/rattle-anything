@@ -6,13 +6,13 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::harness::{self, DiffOptions, RecordOptions};
-use rust_anything::package::{self, Options, STAMP};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::harness::{self, DiffOptions, RecordOptions};
+use rattle_anything::package::{self, Options, STAMP};
 
 fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-package-{name}-{}",
+        "rattle-anything-package-{name}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -52,7 +52,7 @@ fn pretend_ported(crate_dir: &Path) {
         .unwrap()
         .replace_all(&text, "std::process::abort()")
         .into_owned();
-    std::fs::write(path, ported).unwrap();
+    rattle_anything::rattle::write_port(path, ported).unwrap();
 }
 
 fn options(crate_dir: &Path) -> Options<'_> {
@@ -134,7 +134,7 @@ fn napi_package_installs_from_tarballs_and_falls_back_to_the_original() {
         &port[..open],
         &port[close..]
     );
-    std::fs::write(&port_path, ported).unwrap();
+    rattle_anything::rattle::write_port(&port_path, ported).unwrap();
     harness::build(&dir).unwrap();
 
     let dry = package::package(&Options {
@@ -254,7 +254,7 @@ fn napi_package_installs_from_tarballs_and_falls_back_to_the_original() {
     assert_eq!(run(&app, "node", &["-e", backend]), "original");
     let strict = Command::new("node")
         .args(["-e", backend])
-        .env("RUST_ANYTHING_MODE", "new")
+        .env("RATTLE_ANYTHING_MODE", "new")
         .current_dir(&app)
         .output()
         .unwrap();
@@ -265,7 +265,7 @@ fn napi_package_installs_from_tarballs_and_falls_back_to_the_original() {
         String::from_utf8_lossy(&strict.stderr)
     );
     let preload = root.join("mode-new.cjs");
-    std::fs::write(&preload, "process.env.RUST_ANYTHING_MODE = 'new'\n").unwrap();
+    std::fs::write(&preload, "process.env.RATTLE_ANYTHING_MODE = 'new'\n").unwrap();
     let node_args = vec!["-r".to_string(), preload.to_string_lossy().into_owned()];
     let through_fallback = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -429,7 +429,7 @@ fn python_package_is_a_maturin_project_named_like_the_original() {
     .unwrap();
     let install = format!(
         "pip install {} builds",
-        rust_anything::app::cli_path(&out_dir)
+        rattle_anything::app::cli_path(&out_dir)
     );
     assert!(outcome.notes.iter().any(|note| note.starts_with(&install)));
     assert_eq!(outcome.module.as_deref(), Some("shout.words"));
@@ -495,7 +495,7 @@ fn wasm_package_needs_a_build() {
     pretend_ported(&dir);
     let err = package::package(&options(&dir)).unwrap_err();
     assert!(
-        format!("{err:#}").contains("rust-anything build"),
+        format!("{err:#}").contains("rattle-anything build"),
         "{err:#}"
     );
     std::fs::remove_dir_all(root).unwrap();
@@ -515,8 +515,8 @@ fn cli_package_runs_the_front_door_and_falls_back_to_the_pinned_original() {
         "cli",
         &[
             (
-                "rust/app/rust-anything.json",
-                r#"{"schema":"rust-anything/front-door@1","name":"tool","commands":[],"units":[]}"#,
+                "rust/app/rattle-anything.json",
+                r#"{"schema":"rattle-anything/front-door@1","name":"tool","commands":[],"units":[]}"#,
             ),
             (
                 "rust/app/Cargo.toml",
@@ -537,14 +537,14 @@ fn cli_package_runs_the_front_door_and_falls_back_to_the_pinned_original() {
             ),
             (
                 "rust/app/target/release/tool",
-                "#!/bin/sh\necho \"rust $* base=$RUST_ANYTHING_ORIGINAL_BASE\"\n",
+                "#!/bin/sh\necho \"rust $* base=$RATTLE_ANYTHING_ORIGINAL_BASE\"\n",
             ),
         ],
     );
     let fake = root.join("rust/app/target/release/tool");
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let app = root.join("rust/app");
-    rust_anything::built_from::record_app(&app, &fake).unwrap();
+    rattle_anything::built_from::record_app(&app, &fake).unwrap();
     let out = root.join("node_modules/tool-rs");
     let outcome = package::package(&Options {
         out: Some(out.clone()),
@@ -575,7 +575,7 @@ fn cli_package_runs_the_front_door_and_falls_back_to_the_pinned_original() {
     );
     let old = Command::new("node")
         .args([launcher, "a"])
-        .env("RUST_ANYTHING_MODE", "old")
+        .env("RATTLE_ANYTHING_MODE", "old")
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&old.stdout).trim(), "original a");
@@ -606,8 +606,8 @@ fn cli_with_unit(tag: &str) -> PathBuf {
         tag,
         &[
             (
-                "rust/app/rust-anything.json",
-                r#"{"schema":"rust-anything/front-door@1","name":"tool","commands":[],"units":[{"name":"u","crate":"u-rs","path":"../u-rs","commands":[],"switch":"RUST_ANYTHING_UNIT_U"}]}"#,
+                "rust/app/rattle-anything.json",
+                r#"{"schema":"rattle-anything/front-door@1","name":"tool","commands":[],"units":[{"name":"u","crate":"u-rs","path":"../u-rs","commands":[],"switch":"RATTLE_ANYTHING_UNIT_U"}]}"#,
             ),
             (
                 "rust/app/Cargo.toml",
@@ -633,7 +633,7 @@ fn cli_with_unit(tag: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let binary = root.join("rust/app/target/release/tool");
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-    rust_anything::built_from::record_app(&root.join("rust/app"), &binary).unwrap();
+    rattle_anything::built_from::record_app(&root.join("rust/app"), &binary).unwrap();
     root
 }
 
@@ -700,8 +700,8 @@ fn cli_package_refuses_an_original_that_is_not_the_recorded_one() {
     );
     std::fs::create_dir_all(root.join("rust/app-cases")).unwrap();
     std::fs::write(
-        root.join("rust/app-cases/rust-anything.cases.json"),
-        r#"{"schema":"rust-anything-cases/1","original":{"package":"tool@1.2.2"},"cases":{}}"#,
+        root.join("rust/app-cases/rattle-anything.cases.json"),
+        r#"{"schema":"rattle-anything-cases/1","original":{"package":"tool@1.2.2"},"cases":{}}"#,
     )
     .unwrap();
     let err = package::package(&Options {
@@ -730,7 +730,7 @@ fn cli_package_replays_the_binary_it_ships() {
         &binary,
         std::time::SystemTime::now() + std::time::Duration::from_secs(3600),
     );
-    rust_anything::app::record(&rust_anything::app::RecordOptions {
+    rattle_anything::app::record(&rattle_anything::app::RecordOptions {
         repo: &root,
         run: &["sh".to_string(), "-c".to_string(), "echo hi".to_string()],
         inputs: None,
@@ -763,7 +763,7 @@ fn cli_package_replays_the_binary_it_ships() {
         "{text}"
     );
     std::fs::write(&binary, "#!/bin/sh\necho hi\n").unwrap();
-    rust_anything::built_from::record_app(&app, &binary).unwrap();
+    rattle_anything::built_from::record_app(&app, &binary).unwrap();
     set_modified(
         &binary,
         std::time::SystemTime::now() + std::time::Duration::from_secs(3600),

@@ -1,7 +1,7 @@
 //! A Go unit is a package: a struct in `types.go` is visible to `api.go`, and a file the host
 //! cannot build is not part of the package the go tool sees.
 
-use rust_anything::process;
+use rattle_anything::process;
 use std::path::PathBuf;
 
 fn scratch(name: &str) -> PathBuf {
@@ -18,10 +18,10 @@ fn a_two_file_package_bridges_a_function_that_uses_the_other_files_struct() {
     let types =
         "package demo\n\ntype Point struct {\n    X int `json:\"x\"`\n    Y int `json:\"y\"`\n}\n";
     // Alone, the file cannot see Point, so the export stays in Go.
-    let alone = rust_anything::lang::go::exports("api.go", api);
+    let alone = rattle_anything::lang::go::exports("api.go", api);
     assert!(alone[0].blocker.is_some(), "{:?}", alone[0].blocker);
     // With the package's other file, the port carries the struct.
-    let together = rust_anything::lang::go::exports_with_sources("api.go", api, &[types]);
+    let together = rattle_anything::lang::go::exports_with_sources("api.go", api, &[types]);
     let mv = together.iter().find(|f| f.name == "Move").expect("Move");
     assert_eq!(mv.blocker, None, "{:?}", mv.blocker);
     assert_eq!(mv.params[0].ts_type, "{ x: int; y: int }");
@@ -32,10 +32,10 @@ fn a_defined_type_in_another_file_crosses_as_its_underlying_type() {
     let api = "package demo\n\nfunc Lookup(id ID) ID {\n    return id\n}\n";
     let types = "package demo\n\ntype ID string\n";
     // Alone, the name has no declaration and the export stays in Go.
-    let alone = rust_anything::lang::go::exports("api.go", api);
+    let alone = rattle_anything::lang::go::exports("api.go", api);
     assert!(alone[0].blocker.is_some(), "{:?}", alone[0].blocker);
     // With `types.go`, the wire carries the underlying string, the wrapper keeps the name.
-    let together = rust_anything::lang::go::exports_with_sources("api.go", api, &[types]);
+    let together = rattle_anything::lang::go::exports_with_sources("api.go", api, &[types]);
     let lookup = together
         .iter()
         .find(|f| f.name == "Lookup")
@@ -82,7 +82,7 @@ fn discover_skips_a_file_the_host_cannot_build() {
     .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
     .or_else(|| std::env::var("GOOS").ok())
     .unwrap_or_else(|| std::env::consts::OS.to_owned());
-    let ws = rust_anything::lang::go::discover(&dir).unwrap();
+    let ws = rattle_anything::lang::go::discover(&dir).unwrap();
     let paths: Vec<&str> = ws.files.iter().map(|f| f.path.as_str()).collect();
     assert!(paths.contains(&"api.go"));
     assert!(
@@ -96,7 +96,7 @@ fn discover_skips_a_file_the_host_cannot_build() {
     );
     assert!(!paths.contains(&"gen.go"), "{paths:?}");
     assert_eq!(
-        rust_anything::lang::go::host_applies("x.go", "//go:build linux\npackage x\n"),
+        rattle_anything::lang::go::host_applies("x.go", "//go:build linux\npackage x\n"),
         matches!(os.as_str(), "linux" | "android")
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -104,7 +104,7 @@ fn discover_skips_a_file_the_host_cannot_build() {
 
 #[test]
 fn header_constraints_only_match_real_directives() {
-    use rust_anything::lang::go::host_applies;
+    use rattle_anything::lang::go::host_applies;
     assert!(host_applies("x.go", "/*\n//go:build ignore\n*/\npackage p"));
     assert!(!host_applies("x.go", "//go:build\tignore\npackage p"));
     assert!(host_applies("x.go", "// +build ignore\npackage p"));
@@ -134,7 +134,7 @@ func CycleSize(c Cycle) int { return len(c) }
 func Put(m M) { m["x"] = nil }
 func PutFlat(m map[string]string) { m["x"] = "ok" }
 "#;
-    let out = rust_anything::lang::go::exports("api.go", code);
+    let out = rattle_anything::lang::go::exports("api.go", code);
     assert_eq!(out[0].params[0].ts_type, "string[]");
     assert_eq!(out[0].mutates, ["a"]);
     assert_eq!(out[1].returns, "Record<string, string[]>");
@@ -167,14 +167,14 @@ type S struct { N int `json: "value"` }
 func Read(s S) int {return s.N}
 "#;
     assert_eq!(
-        rust_anything::lang::go::struct_fields(&[src.into()], "S").unwrap()[0].2,
+        rattle_anything::lang::go::struct_fields(&[src.into()], "S").unwrap()[0].2,
         "N"
     );
 }
 
 #[test]
 fn invalid_constraints_cannot_be_negated_or_short_circuited_into_matches() {
-    use rust_anything::lang::go::host_applies;
+    use rattle_anything::lang::go::host_applies;
     let applies = |expr| host_applies("x.go", &format!("//go:build {expr}\n\npackage p"));
     assert!(applies("(gc)"));
     for expr in [
@@ -192,7 +192,7 @@ fn invalid_constraints_cannot_be_negated_or_short_circuited_into_matches() {
 
 #[test]
 fn go_build_context_selects_architecture_and_cgo_files() {
-    use rust_anything::lang::go::host_applies;
+    use rattle_anything::lang::go::host_applies;
     let cgo = host_applies("x.go", "//go:build cgo\n\npackage p");
     assert_eq!(host_applies("x.go", "package p\nimport \"C\""), cgo);
     assert_eq!(host_applies("x.go", "package p\nimport (\n_ `C`\n)"), cgo);
@@ -260,7 +260,7 @@ fn custom_codecs_in_sibling_files_block_defined_types_and_their_containers() {
         "type Alias = ID\nfunc (x Alias) MarshalJSON() ([]byte,error) {return nil,nil}",
     ] {
         let other = format!("package p\n{method}");
-        let out = rust_anything::lang::go::exports_with_sources("api.go", api, &[&other]);
+        let out = rattle_anything::lang::go::exports_with_sources("api.go", api, &[&other]);
         assert!(
             out[0].blocker.as_deref().unwrap_or("").contains("codec"),
             "{method}: {out:?}"
@@ -276,9 +276,9 @@ fn escaped_json_tags_have_the_same_key_in_both_wire_encodings() {
 type S struct { N int `json:"\x6e,omitempty"`; M int "json:\"\\u006d\"" }
 func Echo(s S) S { return s }
 "#;
-    let out = rust_anything::lang::go::exports("s.go", src);
+    let out = rattle_anything::lang::go::exports("s.go", src);
     assert_eq!(out[0].returns, "{ n: int; m: int }");
-    let fields = rust_anything::lang::go::struct_fields(&[src.into()], "S").unwrap();
+    let fields = rattle_anything::lang::go::struct_fields(&[src.into()], "S").unwrap();
     assert_eq!(fields[0].2, "n");
     assert_eq!(fields[1].2, "m");
 }
@@ -305,7 +305,7 @@ func Read(a Rows) int { return a[0][0] }
 func Direct(a Rows) { a[0][0] = 7 }
 func ViaAlias(a Rows) { row := a[0]; row[0] = 7 }
 "#;
-    let out = rust_anything::lang::go::exports("api.go", src);
+    let out = rattle_anything::lang::go::exports("api.go", src);
     for (f, why) in out.iter().zip([
         "base64",
         "base64",
@@ -336,7 +336,7 @@ func Nested(xs Rows) { for _, row := range xs { for _, row := range xs { _ = row
 func Other(xs Rows, ys Rows) { row := xs[0]; for _, row := range ys { row[0] = 7 }; _ = row }
 func Read(xs Rows) int { row := []int{1}; for _, row := range xs { _ = row }; row[0]++; return row[0] }
 "#;
-    let out = rust_anything::lang::go::exports("api.go", src);
+    let out = rattle_anything::lang::go::exports("api.go", src);
     assert_eq!(out.len(), 4);
     for (f, param) in out.iter().zip(["xs", "xs", "ys"]) {
         assert!(
@@ -353,7 +353,7 @@ func Read(xs Rows) int { row := []int{1}; for _, row := range xs { _ = row }; ro
 
 #[test]
 fn method_names_alone_do_not_implement_codecs_and_aliases_cross_files() {
-    use rust_anything::lang::go::{exports_with_sources, used_exported_aliases};
+    use rattle_anything::lang::go::{exports_with_sources, used_exported_aliases};
     let types = r#"package p
 type ID = string
 type Point struct { X int }
@@ -374,7 +374,7 @@ func (*Point) UnmarshalJSON(s string) error {return nil}"#;
 
 #[test]
 fn profile_respects_the_packages_ignore_rules() {
-    use rust_anything::{lang::Lang, profile::exports_judged};
+    use rattle_anything::{lang::Lang, profile::exports_judged};
     let dir = scratch("ignored");
     let api = "package p\nfunc Echo(x ID) ID {return x}";
     std::fs::write(dir.join("api.go"), api).unwrap();

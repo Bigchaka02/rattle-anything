@@ -1359,11 +1359,11 @@ fn visit_type(
         }
         if scopes
             .iter()
-            .any(|scope| scope.owner.rsplit('.').next() == Some("rustanything"))
-            || params.iter().any(|p| p.name == "rustanything")
+            .any(|scope| scope.owner.rsplit('.').next() == Some("rattleanything"))
+            || params.iter().any(|p| p.name == "rattleanything")
         {
             blocker.get_or_insert_with(|| {
-                "shadows the generated Java runtime package `rustanything`".to_owned()
+                "shadows the generated Java runtime package `rattleanything`".to_owned()
             });
         }
         let code = text(method, source);
@@ -3328,7 +3328,7 @@ class Reader { static String home() { return getenv("HOME"); } }"#;
 
     #[test]
     fn a_nested_type_must_not_shadow_the_runtime_package() {
-        let source = "public class Outer { public static int ok(){return 1;} public static class rustanything { public static int inc(int i){return i+1;} } }";
+        let source = "public class Outer { public static int ok(){return 1;} public static class rattleanything { public static int inc(int i){return i+1;} } }";
         let methods = exports("Outer.java", source);
         assert_eq!(methods[0].blocker, None);
         assert!(

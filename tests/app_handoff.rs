@@ -43,7 +43,7 @@ elif command == "version":
 elif command == "send":
     import urllib.request
     body = str(quantity(store["stock"]["tea"])).encode()
-    urllib.request.urlopen(os.environ["RUST_ANYTHING_HTTP_SINK"] + "/stock", body).read()
+    urllib.request.urlopen(os.environ["RATTLE_ANYTHING_HTTP_SINK"] + "/stock", body).read()
     print("sent" if store["at"] > "2026-12-01T08:00:00.000000" else "no change")
 elif command == "fail":
     save({})
@@ -68,7 +68,7 @@ const INPUTS: &str = concat!(
 );
 
 fn cli(repo: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(args)
         .current_dir(repo)
         .output()

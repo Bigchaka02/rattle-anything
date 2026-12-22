@@ -1,4 +1,4 @@
-// Loads the wasm-bindgen (nodejs target) output built by `rust-anything build`.
+// Loads the wasm-bindgen (nodejs target) output built by `rattle-anything build`.
 const native = require('./pkg/contracts_rs.js')
 
 // Structured values cross as JSON text. JSON has no `undefined`, NaN or -0, and Rust strings no
@@ -59,7 +59,7 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
   module.exports[name] = Wrapped
 }
 
-// The binary wire (see rust-anything's `wire.rs`): arguments are written into `wIn` and copied into
+// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
 // wasm memory in one step; results are read where the Rust side left them.
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
 const mem = native.rustAnythingWireMemory()

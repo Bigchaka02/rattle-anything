@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We want rust-anything to be a welcoming project for everyone, whatever their age, body, disability,
+We want rattle-anything to be a welcoming project for everyone, whatever their age, body, disability,
 ethnicity, gender identity and expression, level of experience, education, nationality, personal
 appearance, race, religion, or sexual identity and orientation.
 
@@ -29,10 +29,10 @@ someone represents the project elsewhere.
 
 ## Enforcement
 
-Report unacceptable behavior to the maintainer, [@erkamyaman](https://github.com/erkamyaman),
+Report unacceptable behavior to the maintainer, [@Bigchaka02](https://github.com/Bigchaka02),
 through GitHub. For something you'd rather not post in public, use
-[Report a vulnerability](https://github.com/erkamyaman/rust-anything/security/advisories/new) and
-say it's a conduct report, or email [hello@rustanything.ai](mailto:hello@rustanything.ai). Every report is reviewed, and the reporter's privacy is respected.
+[Report a vulnerability](https://github.com/Bigchaka02/rattle-anything/security/advisories/new) and
+say it's a conduct report. Every report is reviewed, and the reporter's privacy is respected.
 
 The maintainer may remove, edit or reject comments, commits, code, issues and other contributions
 that break this code, and may ban, temporarily or permanently, anyone whose behavior is harmful.

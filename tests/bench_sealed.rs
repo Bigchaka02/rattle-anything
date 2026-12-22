@@ -5,8 +5,8 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::harness::{self, BenchOptions, BenchRow, RecordOptions};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::harness::{self, BenchOptions, BenchRow, RecordOptions};
 
 const CORRECT: &str =
     "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, String> {\n    Ok(a + b + c)\n}\n";
@@ -32,7 +32,7 @@ const WRITES_BESIDE_THE_DRIVER: &str = r#"pub fn sum3(a: f64, b: f64, c: f64) ->
     let timed = args.iter().any(|arg| arg == "bench" || arg.ends_with("bench.mjs"));
     let work = args
         .iter()
-        .find(|arg| arg.contains(".rust-anything/"))
+        .find(|arg| arg.contains(".rattle-anything/"))
         .and_then(|script| std::path::Path::new(script).parent());
     if let (true, Some(work)) = (timed, work) {
         let _ = std::fs::write(work.join("bench.json"), ROWS);
@@ -81,7 +81,7 @@ fn unit(scratch: &Path, name: &str, kind: Kind) -> PathBuf {
         allocator: Default::default(),
     })
     .unwrap();
-    std::fs::write(dir.join("src/port.rs"), CORRECT).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), CORRECT).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::record(&RecordOptions {
         crate_dir: &dir,
@@ -97,7 +97,7 @@ fn unit(scratch: &Path, name: &str, kind: Kind) -> PathBuf {
 }
 
 fn bench(dir: &Path, port: &str) -> Result<Vec<BenchRow>, String> {
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     harness::build(dir).unwrap();
     harness::bench(&BenchOptions {
         crate_dir: dir,

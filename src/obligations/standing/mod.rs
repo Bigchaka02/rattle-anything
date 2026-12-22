@@ -41,7 +41,7 @@ pub use fallbacks::{
 };
 
 /// Version of the standing format.
-pub const STANDING_SCHEMA: &str = "rust-anything/standing@1";
+pub const STANDING_SCHEMA: &str = "rattle-anything/standing@1";
 /// Number of items shown per group in the text; the JSON lists them all.
 const SHOWN: usize = 50;
 /// The ending `lift_blockers` puts on each of its lines (after `obligations <repo> `). A reader
@@ -589,7 +589,7 @@ pub fn lift_blockers(standing: &Standing, repo: &str) -> Vec<String> {
         0 => String::new(),
         n => format!(" and {n} more"),
     };
-    let look = format!("`rust-anything obligations {repo} {LISTS_THEM_ALL}");
+    let look = format!("`rattle-anything obligations {repo} {LISTS_THEM_ALL}");
     if !b.uncovered.is_empty() {
         let cited: Vec<&str> = b
             .uncovered
@@ -598,7 +598,7 @@ pub fn lift_blockers(standing: &Standing, repo: &str) -> Vec<String> {
             .map(|u| u.id.as_str())
             .collect();
         out.push(format!(
-            "{} no recorded case exercises: {} ({}{}): record a case for each, name the case that does in rust/obligations-bindings.toml, or `rust-anything obligations waive <id>... --reason \"<why>\" --repo {repo}` (an id or a pattern such as 'flag:*'); {look}",
+            "{} no recorded case exercises: {} ({}{}): record a case for each, name the case that does in rust/obligations-bindings.toml, or `rattle-anything obligations waive <id>... --reason \"<why>\" --repo {repo}` (an id or a pattern such as 'flag:*'); {look}",
             plural(b.uncovered.len(), "obligation"),
             by_family(b.uncovered.iter().map(|u| u.family)),
             cited.join(", "),
@@ -608,7 +608,7 @@ pub fn lift_blockers(standing: &Standing, repo: &str) -> Vec<String> {
     if !b.families.is_empty() {
         let names: Vec<&str> = b.families.iter().map(|f| f.family.label()).collect();
         out.push(format!(
-            "{} the ledger cannot prove complete{}: `rust-anything obligations attest {} --reason \"<why>\" --repo {repo}`; {look}",
+            "{} the ledger cannot prove complete{}: `rattle-anything obligations attest {} --reason \"<why>\" --repo {repo}`; {look}",
             plural(b.families.len(), "family"),
             why_unproven(&b.families),
             names.join(" ")
@@ -628,7 +628,7 @@ pub fn lift_blockers(standing: &Standing, repo: &str) -> Vec<String> {
             String::new()
         };
         out.push(format!(
-            "{} in the recorded expected output hold a `...` line that matches any number of lines, or could not be read: {}{}{tail}; `rust-anything obligations waive <id> --reason \"<why>\" --repo {repo}`; {look}",
+            "{} in the recorded expected output hold a `...` line that matches any number of lines, or could not be read: {}{}{tail}; `rattle-anything obligations waive <id> --reason \"<why>\" --repo {repo}`; {look}",
             plural(b.wildcards.len(), "file"),
             cited.join(", "),
             more(b.wildcards.len(), CITED)
@@ -647,7 +647,7 @@ pub fn lift_blockers(standing: &Standing, repo: &str) -> Vec<String> {
             ""
         };
         out.push(format!(
-            "{} the front door handed back to the original that no recorded case or registry entry explains: {}{}; `rust-anything obligations fallbacks <journal> --repo {repo} --inputs <file>` then `rust-anything app record --inputs <file>`, or `rust-anything obligations waive <id> --reason \"<why>\" --repo {repo}`; {look}{unreadable}",
+            "{} the front door handed back to the original that no recorded case or registry entry explains: {}{}; `rattle-anything obligations fallbacks <journal> --repo {repo} --inputs <file>` then `rattle-anything app record --inputs <file>`, or `rattle-anything obligations waive <id> --reason \"<why>\" --repo {repo}`; {look}{unreadable}",
             plural(b.fallbacks.len(), "fallback"),
             cited.join(", "),
             more(b.fallbacks.len(), CITED)
@@ -741,7 +741,7 @@ fn render(out: &mut String, s: &Standing, repo: &str) -> std::fmt::Result {
         more_line(out, b.uncovered.len())?;
         writeln!(
             out,
-            "  Record a case for each, name the case that exercises it in rust/obligations-bindings.toml\n  (`[[bind]]` with `obligation`, `cases` and `reason`), or decide it is not worth one\n  (an id or a pattern such as 'flag:*'):\n    rust-anything obligations waive <id>... --reason \"<why>\" --repo {repo}\n"
+            "  Record a case for each, name the case that exercises it in rust/obligations-bindings.toml\n  (`[[bind]]` with `obligation`, `cases` and `reason`), or decide it is not worth one\n  (an id or a pattern such as 'flag:*'):\n    rattle-anything obligations waive <id>... --reason \"<why>\" --repo {repo}\n"
         )?;
     }
     if !b.families.is_empty() {
@@ -777,7 +777,7 @@ fn render(out: &mut String, s: &Standing, repo: &str) -> std::fmt::Result {
         let names: Vec<&str> = b.families.iter().map(|f| f.family.label()).collect();
         writeln!(
             out,
-            "  A person signs what the ledger cannot see:\n    rust-anything obligations attest {} --reason \"<why>\" --repo {repo}\n",
+            "  A person signs what the ledger cannot see:\n    rattle-anything obligations attest {} --reason \"<why>\" --repo {repo}\n",
             names.join(" ")
         )?;
     }
@@ -796,7 +796,7 @@ fn render(out: &mut String, s: &Standing, repo: &str) -> std::fmt::Result {
         more_line(out, b.wildcards.len())?;
         writeln!(
             out,
-            "  A `...` line makes the file accept any output between its neighbours:\n    rust-anything obligations waive <id>... --reason \"<why>\" --repo {repo}\n  A file that could not be opened is fixed, not waived.\n"
+            "  A `...` line makes the file accept any output between its neighbours:\n    rattle-anything obligations waive <id>... --reason \"<why>\" --repo {repo}\n  A file that could not be opened is fixed, not waived.\n"
         )?;
     }
     if !b.fallbacks.is_empty() {
@@ -814,10 +814,10 @@ fn render(out: &mut String, s: &Standing, repo: &str) -> std::fmt::Result {
         writeln!(
             out,
             "  Record each as a case, then record it:
-    rust-anything obligations fallbacks <journal>... --repo {repo} --inputs <file>
-    rust-anything app record {repo} --inputs <file>
+    rattle-anything obligations fallbacks <journal>... --repo {repo} --inputs <file>
+    rattle-anything app record {repo} --inputs <file>
   or decide it is not worth one:
-    rust-anything obligations waive <id>... --reason \"<why>\" --repo {repo}
+    rattle-anything obligations waive <id>... --reason \"<why>\" --repo {repo}
 "
         )?;
         if b.fallbacks.iter().any(|f| is_unreadable_kind(&f.kind)) {
@@ -942,24 +942,24 @@ mod tests {
         assert!(text.contains("to record it: {\"fn\":\"f\"}"), "{text}");
         let repo = crate::app::cli_path("../my app");
         let waive =
-            format!(r#"rust-anything obligations waive <id>... --reason "<why>" --repo {repo}"#);
+            format!(r#"rattle-anything obligations waive <id>... --reason "<why>" --repo {repo}"#);
         let commands: Vec<_> = text
             .lines()
             .map(str::trim)
-            .filter(|line| line.starts_with("rust-anything "))
+            .filter(|line| line.starts_with("rattle-anything "))
             .collect();
         assert_eq!(
             commands,
             [
                 waive.clone(),
                 format!(
-                    r#"rust-anything obligations attest command --reason "<why>" --repo {repo}"#
+                    r#"rattle-anything obligations attest command --reason "<why>" --repo {repo}"#
                 ),
                 waive.clone(),
                 format!(
-                    "rust-anything obligations fallbacks <journal>... --repo {repo} --inputs <file>"
+                    "rattle-anything obligations fallbacks <journal>... --repo {repo} --inputs <file>"
                 ),
-                format!("rust-anything app record {repo} --inputs <file>"),
+                format!("rattle-anything app record {repo} --inputs <file>"),
                 waive,
             ]
         );
@@ -983,13 +983,15 @@ mod tests {
         assert_eq!(lines.len(), 4, "{lines:?}");
         assert!(lines[0].starts_with("2 obligations no recorded case exercises: export 1, flag 1 (export:a.ts#f, flag:a.ts#run/--x)"), "{}", lines[0]);
         assert!(
-            lines[0]
-                .contains("rust-anything obligations waive <id>... --reason \"<why>\" --repo app")
+            lines[0].contains(
+                "rattle-anything obligations waive <id>... --reason \"<why>\" --repo app"
+            )
         );
         assert!(lines[0].contains("rust/obligations-bindings.toml"));
         assert!(
-            lines[1]
-                .contains("rust-anything obligations attest command --reason \"<why>\" --repo app")
+            lines[1].contains(
+                "rattle-anything obligations attest command --reason \"<why>\" --repo app"
+            )
         );
         assert!(
             lines[1].starts_with(
@@ -1006,18 +1008,17 @@ mod tests {
             "{}",
             lines[3]
         );
+        assert!(lines[3].contains(
+            "rattle-anything obligations fallbacks <journal> --repo app --inputs <file>"
+        ));
+        assert!(lines[3].contains("rattle-anything app record --inputs <file>"));
         assert!(
-            lines[3].contains(
-                "rust-anything obligations fallbacks <journal> --repo app --inputs <file>"
-            )
-        );
-        assert!(lines[3].contains("rust-anything app record --inputs <file>"));
-        assert!(
-            lines[3].contains("rust-anything obligations waive <id> --reason \"<why>\" --repo app")
+            lines[3]
+                .contains("rattle-anything obligations waive <id> --reason \"<why>\" --repo app")
         );
         for line in &lines {
             assert!(
-                line.ends_with("`rust-anything obligations app --check` lists them all"),
+                line.ends_with("`rattle-anything obligations app --check` lists them all"),
                 "{line}"
             );
         }

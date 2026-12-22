@@ -45,11 +45,11 @@ pub struct FuzzOptions<'a> {
     /// Run the original in the sandbox `record --sandbox` uses, in every round.
     pub sandbox: bool,
     /// A command that prints each round's inputs in the `record --inputs` format, in place of the
-    /// built-in generator. It runs with `RUST_ANYTHING_SEED` (the round's seed) and
-    /// `RUST_ANYTHING_CASES` set.
+    /// built-in generator. It runs with `RATTLE_ANYTHING_SEED` (the round's seed) and
+    /// `RATTLE_ANYTHING_CASES` set.
     pub generator: Option<&'a str>,
     pub explore: crate::explore::Bounds,
-    /// A shadow module's mismatch journal (`RUST_ANYTHING_SHADOW_JOURNAL`): its calls in place of
+    /// A shadow module's mismatch journal (`RATTLE_ANYTHING_SHADOW_JOURNAL`): its calls in place of
     /// generated ones, each run twice through the original, and compared only when both runs agree.
     pub journal: Option<&'a Path>,
 }
@@ -112,7 +112,7 @@ fn is_zero(n: &usize) -> bool {
 
 const SHOWN: usize = 20;
 
-/// The copy of the round's files, under `.rust-anything/`, and the list of which were present.
+/// The copy of the round's files, under `.rattle-anything/`, and the list of which were present.
 const RESTORE_DIR: &str = "fuzz-restore";
 const RESTORE_LIST: &str = "present.txt";
 /// Beside the copy, not in it: what a round that ended writes before it deletes its copy. A copy
@@ -336,7 +336,7 @@ pub fn recover_interrupted(crate_dir: &Path) -> Result<Option<String>> {
 
 /// Removes the driver's scratch files (the inputs it was given, what it recorded so far, the
 /// diff it wrote) when dropped, also on an error, so inputs the recording does not hold are not
-/// left in `.rust-anything/`. Each run writes them again, and nothing reads them in between.
+/// left in `.rattle-anything/`. Each run writes them again, and nothing reads them in between.
 pub(crate) struct Leftovers(Vec<PathBuf>);
 
 impl Leftovers {
@@ -722,7 +722,7 @@ impl<'a> Sides<'a> {
         self.point.rewind()?;
         if !round.ran.is_empty() {
             // A port that loops on an input the recording never had must fail the check, not hang it.
-            // `RUST_ANYTHING_COMMAND_TIMEOUT` replaces the default, as for every outside program.
+            // `RATTLE_ANYTHING_COMMAND_TIMEOUT` replaces the default, as for every outside program.
             let limit = crate::process::limit(harness::case_timeout() * 12);
             round.diff = diff_recorded(
                 self.diff_opts,
@@ -992,7 +992,7 @@ impl OriginalNow {
         } else if self.asked < self.recorded {
             Some(format!(
                 "asked again {} of {} recorded inputs, because the original was too slow to ask \
-                 them all in {} seconds (`rust-anything drift` asks them all)",
+                 them all in {} seconds (`rattle-anything drift` asks them all)",
                 self.asked,
                 self.recorded,
                 ASK_AGAIN_TIME.as_secs()
@@ -1430,7 +1430,7 @@ fn nothing_recorded(crate_dir: &Path, generated: usize, seed: u64) -> anyhow::Er
         "{generated} input{} generated, and none could be recorded ({timed_out} timed out in the \
          original, {dropped} could not be recorded: its result could not be encoded, or it ended \
          the run): nothing was compared, so this is not a pass (seed {seed}, replay with \
-         --held-out-seed {seed}). Raise RUST_ANYTHING_CASE_TIMEOUT (seconds), or check that the \
+         --held-out-seed {seed}). Raise RATTLE_ANYTHING_CASE_TIMEOUT (seconds), or check that the \
          original runs",
         if generated == 1 { " was" } else { "s were" },
     )
@@ -1631,7 +1631,7 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
         bail!(
             "no fresh cases were compared: {n} generated input{} could not be recorded (the \
              original timed out, its result could not be encoded, or it ended the run). Check \
-             the original on those inputs, raise RUST_ANYTHING_CASE_TIMEOUT, or try another \
+             the original on those inputs, raise RATTLE_ANYTHING_CASE_TIMEOUT, or try another \
              --seed",
             if n == 1 { "" } else { "s" },
         );
@@ -1735,9 +1735,9 @@ pub fn problem_text(problems: &[Problem]) -> String {
 pub fn changed_fix(crate_dir: &Path) -> String {
     let dir = crate::app::quoted_cli_path(crate_dir);
     format!(
-        "run `rust-anything drift {dir}` to see each input with its old and new answer. Its own \
+        "run `rattle-anything drift {dir}` to see each input with its old and new answer. Its own \
          source, a package, the runtime version, the time zone, a file it reads or the \
-         rust-anything version that recorded it can be the cause. To follow the original, {} and then `rust-anything \
+         rattle-anything version that recorded it can be the cause. To follow the original, {} and then `rattle-anything \
          diff {dir}`; to keep the old answers, put back what changed",
         crate::recording::record_again_advice(crate_dir, None)
     )
@@ -1779,8 +1779,8 @@ pub(crate) fn from_generator(
     let _leftovers = Leftovers(vec![out_path.clone(), err_path.clone()]);
     let mut cmd = std::process::Command::new(program);
     cmd.args(args)
-        .env("RUST_ANYTHING_SEED", seed.to_string())
-        .env("RUST_ANYTHING_CASES", cases.to_string())
+        .env("RATTLE_ANYTHING_SEED", seed.to_string())
+        .env("RATTLE_ANYTHING_CASES", cases.to_string())
         .stdout(std::fs::File::create(&out_path)?)
         .stderr(std::fs::File::create(&err_path)?);
     let status = crate::process::status(&mut cmd, crate::process::QUICK)
@@ -2520,7 +2520,7 @@ fn append_kept(
             .collect();
         bail!(
             "the kept cases held the value of {}, and {} is meant to be committed: nothing was \
-             appended. Run `fuzz` without those variables (`env -u NAME rust-anything fuzz ...`), \
+             appended. Run `fuzz` without those variables (`env -u NAME rattle-anything fuzz ...`), \
              or change the functions or inputs that return them",
             listed.join("; "),
             CASES,
@@ -2744,7 +2744,7 @@ mod tests {
     #[test]
     fn restore_puts_files_back_or_removes_new_ones() {
         let dir =
-            std::env::temp_dir().join(format!("rust-anything-restore-{}", std::process::id()));
+            std::env::temp_dir().join(format!("rattle-anything-restore-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let kept = dir.join(CASES);
         let fresh = dir.join(WORK_DIR).join(harness::TIMED_OUT);
@@ -2761,7 +2761,8 @@ mod tests {
 
     #[test]
     fn rewinding_puts_files_back_and_keeps_the_guard() {
-        let dir = std::env::temp_dir().join(format!("rust-anything-rewind-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rattle-anything-rewind-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let kept = dir.join(CASES);
         let fresh = dir.join(WORK_DIR).join(harness::TIMED_OUT);
@@ -2841,7 +2842,7 @@ mod tests {
     #[test]
     fn incomplete_restore_list_does_not_change_recording() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-incomplete-restore-{}",
+            "rattle-anything-incomplete-restore-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2862,7 +2863,7 @@ mod tests {
     #[test]
     fn completed_empty_restore_list_removes_files_created_by_interrupted_round() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-empty-restore-{}",
+            "rattle-anything-empty-restore-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2926,8 +2927,10 @@ mod tests {
 
     #[test]
     fn append_kept_refuses_secrets_and_leaves_existing_recording_untouched() {
-        let dir =
-            std::env::temp_dir().join(format!("rust-anything-fuzz-secret-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "rattle-anything-fuzz-secret-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let recording = dir.join(CASES);
@@ -2988,7 +2991,7 @@ mod tests {
 
     #[test]
     fn two_runs_on_one_crate_do_not_overlap() {
-        let dir = std::env::temp_dir().join(format!("rust-anything-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rattle-anything-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(crate::bridge::MANIFEST), "{}").unwrap();
         let first = RecordingLock::take(&dir).unwrap();
@@ -3013,8 +3016,10 @@ mod tests {
 
     #[test]
     fn a_cancelled_call_stops_waiting_for_the_lock_and_puts_nothing_back() {
-        let dir =
-            std::env::temp_dir().join(format!("rust-anything-lock-cancel-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "rattle-anything-lock-cancel-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(crate::bridge::MANIFEST), "{}").unwrap();
@@ -3048,7 +3053,8 @@ mod tests {
 
     #[test]
     fn a_folder_that_is_no_crate_gets_no_lock_file() {
-        let dir = std::env::temp_dir().join(format!("rust-anything-nolock-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rattle-anything-nolock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _lock = RecordingLock::take_recovered(&dir).unwrap();
         assert!(!dir.exists(), "taking the lock made the folder");
@@ -3056,7 +3062,8 @@ mod tests {
 
     #[test]
     fn a_thread_that_holds_the_lock_takes_it_again_and_others_still_wait() {
-        let dir = std::env::temp_dir().join(format!("rust-anything-relock-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rattle-anything-relock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(crate::bridge::MANIFEST), "{}").unwrap();
         let outer = RecordingLock::take(&dir).unwrap();

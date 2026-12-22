@@ -30,7 +30,7 @@ function fixture(t, missing) {
 }
 
 function writeBinary(binDir, key) {
-  const exe = key.startsWith('win32-') ? 'rust-anything.exe' : 'rust-anything'
+  const exe = key.startsWith('win32-') ? 'rattle-anything.exe' : 'rattle-anything'
   const dir = path.join(binDir, `npm-${key}`)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, exe), `binary for ${key}\n`)
@@ -44,13 +44,13 @@ function run(binDir, outDir, bundle) {
 }
 
 function assertPackages(binDir, outDir, bundle) {
-  const mainDir = path.join(outDir, 'rust-anything')
+  const mainDir = path.join(outDir, 'rattle-anything')
   for (const key of platforms) {
-    const exe = key.startsWith('win32-') ? 'rust-anything.exe' : 'rust-anything'
-    const dir = bundle ? path.join(mainDir, 'binaries', key) : path.join(outDir, `rust-anything-${key}`)
+    const exe = key.startsWith('win32-') ? 'rattle-anything.exe' : 'rattle-anything'
+    const dir = bundle ? path.join(mainDir, 'binaries', key) : path.join(outDir, `rattle-anything-${key}`)
     assert.equal(fs.readFileSync(path.join(dir, exe), 'utf8'), `binary for ${key}\n`)
     if (!bundle) {
-      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name, `rust-anything-${key}`)
+      assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).name, `rattle-anything-${key}`)
       assert.ok(fs.existsSync(path.join(dir, 'LICENSE-MIT')))
       assert.ok(fs.existsSync(path.join(dir, 'README.md')))
     }
@@ -61,7 +61,7 @@ function assertPackages(binDir, outDir, bundle) {
     assert.equal(main.optionalDependencies, undefined)
     assert.ok(main.files.includes('binaries'))
   } else {
-    assert.deepEqual(Object.keys(main.optionalDependencies).sort(), platforms.map((key) => `rust-anything-${key}`).sort())
+    assert.deepEqual(Object.keys(main.optionalDependencies).sort(), platforms.map((key) => `rattle-anything-${key}`).sort())
   }
 }
 
@@ -79,8 +79,8 @@ for (const bundle of [false, true]) {
       writeBinary(binDir, missing)
       const retried = run(binDir, outDir, bundle)
       assert.equal(retried.status, 0, retried.stderr)
-      const expected = bundle ? [] : platforms.map((key) => path.join(outDir, `rust-anything-${key}`))
-      expected.push(path.join(outDir, 'rust-anything'))
+      const expected = bundle ? [] : platforms.map((key) => path.join(outDir, `rattle-anything-${key}`))
+      expected.push(path.join(outDir, 'rattle-anything'))
       assert.deepEqual(retried.stdout.trimEnd().split(/\r?\n/), expected)
       assert.equal(fs.existsSync(path.join(outDir, 'previous-package')), false)
       assertPackages(binDir, outDir, bundle)

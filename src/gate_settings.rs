@@ -21,7 +21,7 @@ use crate::state::Stamp;
 
 pub const FILE: &str = "gate-settings.json";
 /// The rows the last `bench` printed, stamped with the port version it timed.
-pub const LAST_BENCH: &str = ".rust-anything/last-bench.json";
+pub const LAST_BENCH: &str = ".rattle-anything/last-bench.json";
 /// The budget key that covers every function or class without its own budget.
 pub const EVERY: &str = "*";
 
@@ -160,7 +160,7 @@ pub fn budgets_check(crate_dir: &Path, manifest: &Manifest) -> Option<Check> {
                 budgeted,
                 "not timed",
                 format!(
-                    "not checked: no bench results yet; `rust-anything bench {bench}` times the port and the next gate checks the budgets"
+                    "not checked: no bench results yet; `rattle-anything bench {bench}` times the port and the next gate checks the budgets"
                 ),
             ));
         }
@@ -168,7 +168,7 @@ pub fn budgets_check(crate_dir: &Path, manifest: &Manifest) -> Option<Check> {
             return check(
                 false,
                 format!("{e:#}"),
-                Some(format!("run `rust-anything bench {bench}` again")),
+                Some(format!("run `rattle-anything bench {bench}` again")),
             );
         }
     };
@@ -178,7 +178,7 @@ pub fn budgets_check(crate_dir: &Path, manifest: &Manifest) -> Option<Check> {
             budgeted,
             "the last bench timed another version of the port",
             format!(
-                "not checked: the last bench ({}) timed another version of the port; run `rust-anything bench {bench}` again",
+                "not checked: the last bench ({}) timed another version of the port; run `rattle-anything bench {bench}` again",
                 saved.stamp.at
             ),
         ));
@@ -307,8 +307,8 @@ fn evaluate_budgets(
     let mut check = if !over.is_empty() {
         Check::new("budgets", false, detail)
             .with_fix(Some(format!(
-                "make those {kind}s faster (`rust-anything profile` shows where the time goes), \
-                 then `rust-anything bench {bench}` and gate again"
+                "make those {kind}s faster (`rattle-anything profile` shows where the time goes), \
+                 then `rattle-anything bench {bench}` and gate again"
             )))
             .with_owner_options(Some(format!("raise their budgets in {FILE}")))
     } else if untimed.is_empty() {
@@ -381,7 +381,7 @@ mod tests {
 
     fn crate_with(name: &str, settings: Option<&str>) -> (std::path::PathBuf, Manifest) {
         let root = std::env::temp_dir().join(format!(
-            "rust-anything-budgets-{name}-{}",
+            "rattle-anything-budgets-{name}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
@@ -436,7 +436,7 @@ mod tests {
         assert!(
             corrupt
                 .detail
-                .contains("reading .rust-anything/last-bench.json"),
+                .contains("reading .rattle-anything/last-bench.json"),
             "{}",
             corrupt.detail
         );
@@ -510,7 +510,7 @@ mod tests {
                 .is_some_and(|o| o.contains(FILE))
         );
 
-        std::fs::write(crate_dir.join("src/port.rs"), "// changed\n").unwrap();
+        crate::rattle::write_port(crate_dir.join("src/port.rs"), "// changed\n").unwrap();
         let stale = budgets_check(&crate_dir, &manifest).unwrap();
         assert!(stale.passed, "{}", stale.detail);
         assert!(
@@ -609,7 +609,7 @@ mod tests {
     #[test]
     fn load_accepts_a_bom_and_rejects_an_unreadable_file() {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-settings-load-{}",
+            "rattle-anything-settings-load-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);

@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
-use rust_anything::bridge::Manifest;
-use rust_anything::lang::Lang;
+use rattle_anything::bridge::Manifest;
+use rattle_anything::lang::Lang;
 
 const INPUTS: &str = include_str!("../docs/inputs.md");
 const STATUS: &str = include_str!("../docs/STATUS.md");
@@ -26,7 +26,7 @@ pub enum Cmd {
         #[arg(default_value = ".")]
         crate_dir: PathBuf,
     },
-    /// Answer from the docs in a few KB, instead of reading rust-anything's source: what each
+    /// Answer from the docs in a few KB, instead of reading rattle-anything's source: what each
     /// type draws as input, what `record --messages` costs, how values are encoded, a language's
     /// type table, what works for one language, a Rust migration check, the dev loop. With no topic, lists the topics.
     Explain {
@@ -52,7 +52,7 @@ pub enum Topic {
     Types,
     /// What works, verified or tested, for one language (all languages without one).
     Status,
-    /// The fast loop for changing rust-anything itself: debug build, test areas, environments.
+    /// The fast loop for changing rattle-anything itself: debug build, test areas, environments.
     Dev,
     /// Look up a Rust diagnostic or topic, a behavior check and optional Rust Skills guidance.
     Rust,
@@ -76,7 +76,7 @@ fn explain(topic: Option<Topic>, subject: Option<&str>, domain: Option<&str>) ->
         bail!("--domain applies only to `explain rust`");
     }
     let Some(topic) = topic else {
-        let mut out = String::from("Topics (rust-anything explain <topic>):\n");
+        let mut out = String::from("Topics (rattle-anything explain <topic>):\n");
         for value in Topic::value_variants() {
             if let Some(possible) = value.to_possible_value() {
                 let help = possible.get_help().map(ToString::to_string);
@@ -105,7 +105,7 @@ fn explain(topic: Option<Topic>, subject: Option<&str>, domain: Option<&str>) ->
             .map(|s| {
                 Lang::from_str(s, false).map_err(|_| {
                     anyhow::anyhow!(
-                        "unknown language `{s}`. Run `rust-anything explain` for the list"
+                        "unknown language `{s}`. Run `rattle-anything explain` for the list"
                     )
                 })
             })
@@ -118,13 +118,15 @@ fn explain(topic: Option<Topic>, subject: Option<&str>, domain: Option<&str>) ->
         Topic::Dev => section(CONTRIBUTING, "## A fast loop")?,
         Topic::Types => {
             let Some(lang) = language()? else {
-                bail!("name a language: rust-anything explain types <lang> (ts, python, go, ...)");
+                bail!(
+                    "name a language: rattle-anything explain types <lang> (ts, python, go, ...)"
+                );
             };
             types(lang)?
         }
         Topic::Status => status(language()?)?,
         Topic::Rust => {
-            rust_anything::rust_guide::explain(subject, domain).map_err(anyhow::Error::msg)?
+            rattle_anything::rust_guide::explain(subject, domain).map_err(anyhow::Error::msg)?
         }
     })
 }
@@ -306,7 +308,7 @@ fn brief(crate_dir: &Path) -> Result<String> {
     }
     out.push('\n');
 
-    match rust_anything::recording::snapshot(&m) {
+    match rattle_anything::recording::snapshot(&m) {
         Some(snapshot) => {
             let unit = m.unit.trim_end_matches('/');
             let (own, imported): (Vec<&String>, Vec<&String>) = snapshot
@@ -365,7 +367,8 @@ fn brief(crate_dir: &Path) -> Result<String> {
             let _ = write!(out, "   changes {}", f.mutates.join(", "));
         }
         out.push('\n');
-        if let Some(signature) = port_signature(&port, &rust_anything::bridge::snake_case(&f.name))
+        if let Some(signature) =
+            port_signature(&port, &rattle_anything::bridge::snake_case(&f.name))
         {
             let _ = writeln!(out, "    port: {signature}");
         }
@@ -436,7 +439,8 @@ fn brief(crate_dir: &Path) -> Result<String> {
     } else {
         let _ = writeln!(
             out,
-            "port: src/port.rs, {} lines, {} todo!() or unimplemented!() left",
+            "port: {}, {} lines, {} todo!() or unimplemented!() left",
+            rattle_anything::rattle::port_name(crate_dir),
             port.lines().count(),
             todo
         );
@@ -560,17 +564,17 @@ fn port_signature(port: &str, name: &str) -> Option<String> {
 /// The recording: cases and throws per function, whether it is stale, and the last diff.
 fn recording(crate_dir: &Path, m: &Manifest) -> String {
     let mut out = String::new();
-    let cases = crate_dir.join(rust_anything::harness::CASES);
+    let cases = crate_dir.join(rattle_anything::harness::CASES);
     if !cases.is_file() {
         return format!(
-            "recording: none (rust-anything record {}; explain inputs says what it draws)\n",
-            rust_anything::app::cli_path(crate_dir)
+            "recording: none (rattle-anything record {}; explain inputs says what it draws)\n",
+            rattle_anything::app::cli_path(crate_dir)
         );
     }
     // The lines `cases` prints, from its reader and its summary: a case that threw is one with
     // `error`, with `panic`, or with an error in a call of a class, and a line that is not a case
     // is refused with its number instead of leaving it out of the count.
-    let recorded = match rust_anything::cases::read(crate_dir) {
+    let recorded = match rattle_anything::cases::read(crate_dir) {
         Ok(recorded) => recorded,
         Err(e) => {
             let _ = writeln!(
@@ -588,13 +592,14 @@ fn recording(crate_dir: &Path, m: &Manifest) -> String {
         recorded.len(),
         if recorded.len() == 1 { "" } else { "s" }
     );
-    for line in rust_anything::cases::summary_lines(&rust_anything::cases::summaries(&recorded)) {
+    for line in rattle_anything::cases::summary_lines(&rattle_anything::cases::summaries(&recorded))
+    {
         let _ = writeln!(out, "{line}");
     }
-    let recorded_from = crate_dir.join(rust_anything::recording::RECORDED_FROM);
-    let state = if let Some(why) = rust_anything::recording::cases_tampered(crate_dir) {
+    let recorded_from = crate_dir.join(rattle_anything::recording::RECORDED_FROM);
+    let state = if let Some(why) = rattle_anything::recording::cases_tampered(crate_dir) {
         format!("altered: {why}")
-    } else if let Some(why) = rust_anything::recording::stale(crate_dir, m) {
+    } else if let Some(why) = rattle_anything::recording::stale(crate_dir, m) {
         format!("stale: {why}")
     } else if recorded_from.is_file() {
         "up to date with the original".to_string()
@@ -602,7 +607,7 @@ fn recording(crate_dir: &Path, m: &Manifest) -> String {
         "no recorded-from.json: record again".to_string()
     };
     let _ = writeln!(out, "recording state: {state}");
-    match rust_anything::recording::last_diff(crate_dir) {
+    match rattle_anything::recording::last_diff(crate_dir) {
         Some((passed, all)) => {
             let _ = writeln!(out, "last diff: {passed}/{all}");
         }
@@ -729,10 +734,10 @@ mod tests {
         )
         .unwrap();
         let crate_dir = dir.join("text-rs");
-        rust_anything::bridge::bridge(&rust_anything::bridge::Options {
+        rattle_anything::bridge::bridge(&rattle_anything::bridge::Options {
             root: &root,
             unit: "src/text.ts",
-            kind: Some(rust_anything::bridge::Kind::Napi),
+            kind: Some(rattle_anything::bridge::Kind::Napi),
             out: Some(crate_dir.clone()),
             name: None,
             force: false,
@@ -767,8 +772,8 @@ mod tests {
             "{before}"
         );
         let hint = format!(
-            "recording: none (rust-anything record {}; explain inputs says what it draws)",
-            rust_anything::app::cli_path(&crate_dir)
+            "recording: none (rattle-anything record {}; explain inputs says what it draws)",
+            rattle_anything::app::cli_path(&crate_dir)
         );
         assert!(before.lines().any(|line| line == hint), "{before}");
         std::fs::write(
@@ -803,10 +808,10 @@ mod tests {
         )
         .unwrap();
         let crate_dir = dir.join("counter-rs");
-        rust_anything::bridge::bridge(&rust_anything::bridge::Options {
+        rattle_anything::bridge::bridge(&rattle_anything::bridge::Options {
             root: &root,
             unit: "src/counter.ts",
-            kind: Some(rust_anything::bridge::Kind::Wasm),
+            kind: Some(rattle_anything::bridge::Kind::Wasm),
             out: Some(crate_dir.clone()),
             name: None,
             force: false,
@@ -847,7 +852,7 @@ mod tests {
     fn brief_counts_todos_in_code_not_in_comments_or_strings() {
         let (dir, crate_dir) = bridged("todo-text");
         let port_path = crate_dir.join("src/port.rs");
-        std::fs::write(
+        rattle_anything::rattle::write_port(
             &port_path,
             "pub fn shout_loud(s: String, times: Option<f64>) -> Result<String, String> {\n    Ok(s)\n}\n\n// todo!() in a comment is not work left\n/* unimplemented!() */\nconst NOTE: &str = \"todo!() unimplemented!()\";\n\npub fn first() { todo!() }\npub fn second() { unimplemented!() }\n",
         )
@@ -856,7 +861,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let line = text
             .lines()
-            .find(|line| line.starts_with("port: src/port.rs"))
+            .find(|line| line.starts_with("port: src/port.rt"))
             .unwrap();
         assert!(
             line.contains("2 todo!() or unimplemented!() left"),

@@ -9,11 +9,11 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::harness::{self, DiffOptions, DiffOutcome, RecordOptions};
-use rust_anything::lang::Lang;
-use rust_anything::shadow;
-use rust_anything::walk::Canonical;
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::harness::{self, DiffOptions, DiffOutcome, RecordOptions};
+use rattle_anything::lang::Lang;
+use rattle_anything::shadow;
+use rattle_anything::walk::Canonical;
 
 const TS_SOURCE: &str = "\
 export function sortInPlace(xs: number[]): void { xs.sort((a, b) => a - b) }
@@ -69,8 +69,10 @@ impl Drop for Project {
 }
 
 fn project(name: &str, file: &str, source: &str, kind: Option<Kind>, lang: Lang) -> Project {
-    let root =
-        std::env::temp_dir().join(format!("rust-anything-post-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!(
+        "rattle-anything-post-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join(file), source).unwrap();
@@ -134,7 +136,7 @@ fn assert_unexpected_stdout(p: &Project) {
     let err = format!("{error:#}");
     assert!(err.contains("unexpected stdout"), "{err}");
     assert!(!err.contains("private-text"), "{err}");
-    for entry in std::fs::read_dir(p.crate_dir.join(".rust-anything")).unwrap() {
+    for entry in std::fs::read_dir(p.crate_dir.join(".rattle-anything")).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -820,7 +822,7 @@ fn shadow_run(p: &Project, mode: &str) -> (String, serde_json::Value) {
     .unwrap();
     let run = std::process::Command::new("node")
         .arg(&script)
-        .env("RUST_ANYTHING_MODE", mode)
+        .env("RATTLE_ANYTHING_MODE", mode)
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&run.stderr);

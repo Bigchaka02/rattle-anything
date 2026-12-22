@@ -9,7 +9,7 @@ Build from the repository root. These commands require a source build and Python
 ```sh
 cargo build --locked
 cargo run --locked --example shadow_capture > demo.jsonl
-ra=./target/debug/rust-anything
+ra=./target/debug/rattle-anything
 adapter='python3 -I docs/examples/shadow-replay/adapter.py'
 "$ra" app shadow-replay --inputs demo.jsonl --expected 2 --build "$adapter"
 "$ra" app shadow-replay --inputs demo.jsonl --expected 2 --build "$adapter drift"
@@ -20,7 +20,7 @@ The [producer](../examples/shadow_capture.rs) sends the same input twice and rec
 ## Sample a service
 
 1. Choose a small, approved set of requests. Start with synthetic inputs. Only capture data you can safely replay, including responses and intermediate values. Filter before recording. Skip cases where removing sensitive data would change the behavior under test.
-2. Create one `rust_anything::shadow_replay::Capture` per selected request. Call `check` after meaningful steps. Wrap the original dependency in `call` or use `record_reply` after awaiting the original result. Include status and errors in your encoding. Record any clock, random or external values that affect the result.
+2. Create one `rattle_anything::shadow_replay::Capture` per selected request. Call `check` after meaningful steps. Wrap the original dependency in `call` or use `record_reply` after awaiting the original result. Include status and errors in your encoding. Record any clock, random or external values that affect the result.
 3. Return the original response to the customer regardless of the comparison. Use `submit` with a bounded `sync_channel`. Serialization costs time on the producer. Queue insertion never waits for space. Count dropped samples, validation errors and writer failures separately. The example treats drops as fatal for testing only.
 4. Have a separate worker drain the queue into a single writer. Pipe complete lines to replay on stdin or save them in a restricted, short-lived file. Pass the independently counted number of intended cases with `--expected` to catch a missing tail. Track request identities separately to detect duplicates. A passing run only covers its recorded steps.
 5. Replace dependency calls in the port with adapter messages. Stub all writes. Run a trusted adapter in a disposable environment without credentials or access to the capture files. The default sandbox restricts network access on supported systems. It does not hide every readable file. Use `--externally-isolated` only inside your own equivalent isolation, including on Windows. That flag skips the built-in sandbox.

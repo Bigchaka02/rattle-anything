@@ -495,7 +495,7 @@ pub fn audit(dir: &Path, intervals: &[Interval]) -> Result<Report> {
     let path = dir.join(CASES);
     let meta = path
         .metadata()
-        .with_context(|| format!("reading {CASES} (run rust-anything record first)"))?;
+        .with_context(|| format!("reading {CASES} (run rattle-anything record first)"))?;
     ensure!(meta.is_file(), "{CASES} must be a regular file");
     let file = std::fs::File::open(path).with_context(|| format!("reading {CASES}"))?;
     scan(&m, BufReader::new(file), intervals)

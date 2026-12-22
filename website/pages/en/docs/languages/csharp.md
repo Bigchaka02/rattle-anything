@@ -21,10 +21,10 @@ description: Bridge public static C# methods to Rust, or record and replay a CLI
 Record a built app:
 
 ```sh
-rust-anything app record . -- dotnet out/app.dll
-rust-anything app record . --http -- dotnet out/app.dll --urls http://127.0.0.1:{port}
-rust-anything app replay .
-rust-anything app front-door .
+rattle-anything app record . -- dotnet out/app.dll
+rattle-anything app record . --http -- dotnet out/app.dll --urls http://127.0.0.1:{port}
+rattle-anything app replay .
+rattle-anything app front-door .
 ```
 
 ## What crosses the bridge

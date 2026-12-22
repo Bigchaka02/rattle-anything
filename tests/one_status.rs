@@ -6,8 +6,8 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Kind, Manifest};
-use rust_anything::{recording, state};
+use rattle_anything::bridge::{self, Kind, Manifest};
+use rattle_anything::{recording, state};
 use serde_json::{Value, json};
 
 fn run_in(cwd: &Path, args: &[&str]) -> (i32, String, String) {
@@ -31,12 +31,12 @@ fn follow(cwd: &Path, argv: &Value) -> (i32, String, String) {
         .iter()
         .map(|a| a.as_str().unwrap())
         .collect();
-    assert_eq!(argv[0], "rust-anything");
+    assert_eq!(argv[0], "rattle-anything");
     run_in(cwd, &argv[1..])
 }
 
 fn repo(name: &str, files: &[(&str, &str)]) -> (common::Scratch, PathBuf) {
-    let scratch = common::Scratch::unique(&format!("rust-anything-one-{name}"));
+    let scratch = common::Scratch::unique(&format!("rattle-anything-one-{name}"));
     let root = scratch.canonicalize().unwrap();
     std::fs::write(
         root.join("package.json"),
@@ -121,7 +121,7 @@ fn a_fresh_clone_shows_the_logged_gate_and_never_as_checked_here() {
     for said in [
         "gate passed in the log",
         "passed on 2026-12-18 in the log, not checked on this machine",
-        "`rust-anything gate rust/a-rs`",
+        "`rattle-anything gate rust/a-rs`",
     ] {
         assert!(text.contains(said), "{said}\n{text}");
     }
@@ -186,7 +186,7 @@ fn a_fresh_clone_shows_the_logged_gate_and_never_as_checked_here() {
     log(&root, &[pass("2026-12-18T10:00:00Z", &now)]);
     let source = dir.join("src/port.rs");
     let text = std::fs::read_to_string(&source).unwrap();
-    std::fs::write(&source, format!("{text}\n// changed\n")).unwrap();
+    rattle_anything::rattle::write_port(&source, format!("{text}\n// changed\n")).unwrap();
     let text = map_text(&root);
     assert!(!text.contains("gate passed in the log"), "{text}");
     assert!(
@@ -252,7 +252,7 @@ fn map_confidence_and_next_agree_on_a_saved_gate() {
     let (_scratch, root) = repo("agree", &[("src/a.ts", ADD)]);
     let dir = bridged(&root, "src/a.ts", "a-rs");
     recorded_by_hand(&dir, ADD_CASE);
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn add(a: f64, b: f64) -> Result<f64, String> { Ok(a + b) }\n",
     )
@@ -277,7 +277,7 @@ fn map_confidence_and_next_agree_on_a_saved_gate() {
     let text = map_text(&root);
     assert!(text.contains("| Gate passed | 0 of 1 port |"), "{text}");
     assert!(text.contains("passed (not current)"), "{text}");
-    assert!(!text.contains("rust-anything enable"), "{text}");
+    assert!(!text.contains("rattle-anything enable"), "{text}");
     let next = json_of(&root, &["next", ".", "--json"]);
     assert_eq!(next["code"], "build", "{next}");
     assert_eq!(next["crate"], "rust/a-rs", "{next}");
@@ -345,12 +345,12 @@ fn next_at_a_repository_root_names_the_failed_static_checks_of_a_lifted_unit() {
     recorded_by_hand(&dir, ADD_CASE);
     std::fs::create_dir_all(root.join("rust/app")).unwrap();
     std::fs::write(
-        root.join("rust/app/rust-anything.json"),
+        root.join("rust/app/rattle-anything.json"),
         json!({
-            "schema": "rust-anything/app@1", "name": "tool", "commands": ["go"], "lifted": true,
+            "schema": "rattle-anything/app@1", "name": "tool", "commands": ["go"], "lifted": true,
             "units": [{
                 "name": "a", "crate": "a-rs", "path": "../a-rs", "commands": ["go"],
-                "switch": "RUST_ANYTHING_UNIT_A",
+                "switch": "RATTLE_ANYTHING_UNIT_A",
             }],
         })
         .to_string(),
@@ -421,7 +421,7 @@ fn every_suggested_command_that_settles_something_changes_the_suggestion() {
     };
     assert!(mine());
     assert_eq!(next()["code"], "implement");
-    std::fs::write(dir.join("src/port.rs"), SHARE_PORT).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), SHARE_PORT).unwrap();
 
     let mut seen = Vec::new();
     let last = loop {
@@ -515,7 +515,7 @@ fn every_unknown_of_the_gate_has_a_command_that_settles_it_or_says_why_a_person_
     );
     let dir = bridged(&root, "src/sum.ts", "one-unknowns-rs");
     let unit = "rust/one-unknowns-rs";
-    std::fs::write(dir.join("src/port.rs"), SUM_PORT).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), SUM_PORT).unwrap();
     std::fs::write(
         dir.join("gate-settings.json"),
         "{\"budgets\":{\"sum3\":{\"max_times_original\":1000}}}\n",
@@ -545,12 +545,12 @@ fn every_unknown_of_the_gate_has_a_command_that_settles_it_or_says_why_a_person_
     let turned_off = claim(&off, "held-out");
     assert_eq!(
         turned_off["next"]["argv"],
-        json!(["rust-anything", "gate", dir])
+        json!(["rattle-anything", "gate", dir])
     );
     let budgets = claim(&off, "budgets");
     assert_eq!(
         budgets["next"]["argv"],
-        json!(["rust-anything", "bench", dir])
+        json!(["rattle-anything", "bench", dir])
     );
     let (code, out, err) = follow(&root, &budgets["next"]["argv"]);
     assert_eq!(code, 0, "{out}\n{err}");
@@ -573,7 +573,7 @@ fn every_unknown_of_the_gate_has_a_command_that_settles_it_or_says_why_a_person_
     assert_eq!(next["argv"], noisy["next"]["argv"], "{next}");
     let (code, out, err) = follow(&root, &noisy["next"]["argv"]);
     assert_eq!(code, 0, "{out}\n{err}");
-    std::fs::write(dir.join("src/port.rs"), SUM_PINNED).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), SUM_PINNED).unwrap();
     let pinned = gate(&["--held-out-seed", "7"]);
     assert!(
         unknown(&pinned)
@@ -589,7 +589,7 @@ fn every_unknown_of_the_gate_has_a_command_that_settles_it_or_says_why_a_person_
     )
     .unwrap();
     std::fs::remove_file(dir.join("pinned.json")).unwrap();
-    std::fs::write(dir.join("src/port.rs"), SUM_PORT).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), SUM_PORT).unwrap();
     record("2");
     let clock = gate(&["--held-out-seed", "7"]);
     let person = claim(&clock, "held-out-not-compared");
@@ -617,7 +617,7 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
     );
     let dir = bridged(&root, "src/sum.ts", "one-report-rs");
     let unit = "rust/one-report-rs";
-    std::fs::write(dir.join("src/port.rs"), honest).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), honest).unwrap();
     let (code, out, err) = run_in(
         &root,
         &["record", unit, "--count", "5", "--inputs", "inputs.jsonl"],
@@ -652,7 +652,7 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
         "{before}"
     );
     assert!(
-        before.contains("`rust-anything gate rust/one-report-rs`"),
+        before.contains("`rattle-anything gate rust/one-report-rs`"),
         "{before}"
     );
 
@@ -685,7 +685,7 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("report/report.json")).unwrap())
             .unwrap();
-    assert_eq!(saved["schema"], rust_anything::card::SCHEMA);
+    assert_eq!(saved["schema"], rattle_anything::card::SCHEMA);
     assert_eq!(saved["checked"]["gate"], "current", "{saved:#}");
     assert_eq!(saved["data"]["supplied"], 2, "{saved:#}");
 
@@ -720,7 +720,7 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
     );
 
     let facts = dir.join(recording::RECORDED_FROM);
-    let baseline = dir.join(".rust-anything/tests.json");
+    let baseline = dir.join(".rattle-anything/tests.json");
     let kept = [&facts, &baseline].map(|file| std::fs::read(file).unwrap());
     let edit = |file: &Path, key: &str, value: Value| {
         let mut json: Value =
@@ -756,7 +756,7 @@ fn the_report_holds_the_claims_of_this_version_only_and_a_refusal_leaves_the_pag
     );
     state::save(&dir, state::LAST_GATE, &gate);
 
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         honest.replace("Ok(a + b + c)", "let sum = a + b + c;\n    Ok(sum)"),
     )

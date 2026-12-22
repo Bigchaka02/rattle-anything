@@ -3,8 +3,8 @@ use std::process::Command;
 
 mod common;
 
-use rust_anything::lang::Lang;
-use rust_anything::profile;
+use rattle_anything::lang::Lang;
+use rattle_anything::profile;
 use serde_json::Value;
 
 struct TempDir(PathBuf);
@@ -12,7 +12,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything nesting {name} {}",
+            "rattle-anything nesting {name} {}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);

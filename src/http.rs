@@ -63,7 +63,7 @@ pub(crate) fn presence_only(name: &str) -> bool {
 
 /// The path of the unknown-route trap, the request `app record` adds for a route the app does
 /// not have.
-const UNKNOWN_ROUTE: &str = "/rust-anything-missing";
+const UNKNOWN_ROUTE: &str = "/rattle-anything-missing";
 
 /// Whether a failing case's arguments (method and path) are the unknown-route trap's.
 pub(crate) fn is_unknown_route_trap(args: &[String]) -> bool {
@@ -132,7 +132,7 @@ fn unquote_http_value(s: &str) -> String {
     s.to_string()
 }
 
-/// `http` in `rust/app-cases/rust-anything.json`: the app is a server.
+/// `http` in `rust/app-cases/rattle-anything.json`: the app is a server.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HttpConfig {
     /// A port the original always listens on. When unset, every start gets a free port through
@@ -1942,14 +1942,14 @@ fn parse_form_part(
 }
 
 fn build_multipart(parts: &[FormPart]) -> (String, Vec<u8>) {
-    let mut boundary = String::from("----RustAnythingFormBoundary7MA4YWxkTrZu0gW");
+    let mut boundary = String::from("----RattleAnythingFormBoundary7MA4YWxkTrZu0gW");
     let mut suffix = 0u32;
     while parts
         .iter()
         .any(|p| find(&p.data, boundary.as_bytes()).is_some())
     {
         suffix += 1;
-        boundary = format!("----RustAnythingFormBoundary{suffix}");
+        boundary = format!("----RattleAnythingFormBoundary{suffix}");
     }
     let mut out = Vec::new();
     for part in parts {
@@ -3087,7 +3087,7 @@ pub(crate) fn response_is_binary(doc: &DocumentMut) -> bool {
 }
 
 fn record_hint(repo: &Path) -> String {
-    format!("rust-anything app record {} --http", app::cli_path(repo))
+    format!("rattle-anything app record {} --http", app::cli_path(repo))
 }
 
 /// The recorded requests, as `METHOD /path` without the query, in case order.
@@ -3752,8 +3752,10 @@ mod tests {
     /// being in the list passes here, and the sweep would not see it.
     #[test]
     fn replay_reads_exactly_the_text_fields_the_shared_list_names() {
-        let dir =
-            std::env::temp_dir().join(format!("rust-anything-http-fields-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "rattle-anything-http-fields-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let case = dir.join("a.toml");
@@ -4844,7 +4846,7 @@ binary = true
         );
         assert!(
             t.iter()
-                .all(|r| r.path.starts_with("/div/") || r.path == "/rust-anything-missing")
+                .all(|r| r.path.starts_with("/div/") || r.path == "/rattle-anything-missing")
         );
         for body in app::JSON_TRAPS {
             assert!(t.iter().any(|r| r.body.as_deref() == Some(body)));
@@ -4877,7 +4879,7 @@ binary = true
         // Unknown-route probe is always kept even when traps exceed MAX_TRAPS.
         assert!(
             t.iter()
-                .any(|r| r.method == "GET" && r.path == "/rust-anything-missing"),
+                .any(|r| r.method == "GET" && r.path == "/rattle-anything-missing"),
             "unknown-route trap was dropped"
         );
         // Every single endpoint gets traps round-robin (not just the first few).
@@ -4920,7 +4922,7 @@ binary = true
         let (ct, cdropped) = traps(&colliding);
         assert_eq!(cdropped, 0);
         assert!(ct.iter().any(|r| r.path.starts_with("/tail/")));
-        assert!(ct.iter().any(|r| r.path == "/rust-anything-missing"));
+        assert!(ct.iter().any(|r| r.path == "/rattle-anything-missing"));
         let ckeys: BTreeSet<String> = ct.iter().map(req_key).collect();
         assert_eq!(ckeys.len(), ct.len());
     }

@@ -18,7 +18,7 @@ description: Bridge PowerShell functions to Rust through a JSON dispatcher over 
 
 ## What crosses the bridge
 
-Functions with `[string]`, integer, `[double]`, `[bool]`/`[switch]`, array, `[hashtable]` or untyped parameters are bridged through P/Invoke from a generated `ps/<crate>.ps1`; filters, `begin`/`process` blocks, pipeline input, `[scriptblock]`, `[ref]` and other .NET types stay in PowerShell with the reason. Once `diff` passes, `rust-anything enable <crate>` dot-sources the wrapper at the end of the original file, and `disable` removes it.
+Functions with `[string]`, integer, `[double]`, `[bool]`/`[switch]`, array, `[hashtable]` or untyped parameters are bridged through P/Invoke from a generated `ps/<crate>.ps1`; filters, `begin`/`process` blocks, pipeline input, `[scriptblock]`, `[ref]` and other .NET types stay in PowerShell with the reason. Once `diff` passes, `rattle-anything enable <crate>` dot-sources the wrapper at the end of the original file, and `disable` removes it.
 
 ## What a call costs
 

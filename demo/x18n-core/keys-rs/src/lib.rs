@@ -1,5 +1,5 @@
-//! JS bindings for `packages/core/src/keys.ts`: generated from the signatures in `port.rs` by rust-anything.
-//! Regenerate with `rust-anything refresh` after changing them.
+//! JS bindings for `packages/core/src/keys.ts`: generated from the signatures in `port.rs` by rattle-anything.
+//! Regenerate with `rattle-anything refresh` after changing them.
 
 use wasm_bindgen::prelude::*;
 
@@ -64,13 +64,13 @@ thread_local! {
 
 /// This module's memory, where `index.cjs` reads and writes the wire buffers.
 #[wasm_bindgen(js_name = "rustAnythingWireMemory")]
-pub fn rust_anything_wire_memory() -> JsValue {
+pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
 /// The address of an argument buffer of `len` bytes.
 #[wasm_bindgen(js_name = "rustAnythingWireIn")]
-pub fn rust_anything_wire_in(len: u32) -> u32 {
+pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
         let mut b = b.borrow_mut();
         b.resize(len as usize, 0);
@@ -80,7 +80,7 @@ pub fn rust_anything_wire_in(len: u32) -> u32 {
 
 /// The address of the last result.
 #[wasm_bindgen(js_name = "rustAnythingWireOut")]
-pub fn rust_anything_wire_out() -> u32 {
+pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 

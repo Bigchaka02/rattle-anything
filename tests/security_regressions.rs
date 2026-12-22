@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
 
-use rust_anything::bridge::{Kind, Manifest};
-use rust_anything::lang::Lang;
-use rust_anything::ts::exports::{ExportedFn, Param};
+use rattle_anything::bridge::{Kind, Manifest};
+use rattle_anything::lang::Lang;
+use rattle_anything::ts::exports::{ExportedFn, Param};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-sec-reg-{name}-{}",
+        "rattle-anything-sec-reg-{name}-{}",
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
@@ -21,7 +21,7 @@ fn csharp_project_allowlists_nullable_and_implicit_usings() {
         <Nullable>enable</PropertyGroup><Target Name=\"X\" /><PropertyGroup></Nullable>\
         <ImplicitUsings>bad<Tag/></ImplicitUsings>\
         </PropertyGroup></Project>";
-    let xml = rust_anything::codegen_csharp::project("net8.0<bad>", &[], Some(raw));
+    let xml = rattle_anything::codegen_csharp::project("net8.0<bad>", &[], Some(raw));
     assert!(xml.contains("<Nullable>disable</Nullable>"), "{xml}");
     assert!(
         xml.contains("<ImplicitUsings>disable</ImplicitUsings>"),
@@ -37,7 +37,7 @@ fn csharp_project_allowlists_nullable_and_implicit_usings() {
 #[test]
 fn powershell_wrapper_avoids_args_variable_collision_and_sanitizes_unit() {
     let m = Manifest {
-        schema: "rust-anything/bridge@1".into(),
+        schema: "rattle-anything/bridge@1".into(),
         unit: "mod.psm1\nWrite-Host bad".into(),
         crate_name: "ps-rs".into(),
         kind: Kind::Ffi,
@@ -83,7 +83,7 @@ fn powershell_wrapper_avoids_args_variable_collision_and_sanitizes_unit() {
         end_state: None,
         domain: Default::default(),
     };
-    let ps = rust_anything::codegen_powershell::wrapper(&m);
+    let ps = rattle_anything::codegen_powershell::wrapper(&m);
     assert!(!ps.contains("\nWrite-Host bad"), "{ps}");
     assert!(
         ps.contains("$rustAnythingArgs_ = [object[]]::new(1)"),
@@ -107,14 +107,14 @@ pub fn parse(x: Option<i64>) -> Result<i64, String> {
     Ok(x.unwrap())
 }
 "#;
-    let found = rust_anything::error_paths::panics(port);
+    let found = rattle_anything::error_paths::panics(port);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].function, "parse");
 }
 
 #[test]
 fn wire_template_enforces_i64_float_bounds_and_255_field_index_cap() {
-    let wire_rs = rust_anything::wire::WIRE_RS;
+    let wire_rs = rattle_anything::wire::WIRE_RS;
     assert!(
         wire_rs.contains("f >= (i64::MIN as f64)")
             && wire_rs.contains("f < 9_223_372_036_854_775_808.0"),
@@ -135,7 +135,7 @@ function Get-Names {
     return @($Prefix)
 }
 "#;
-    let exports = rust_anything::lang::powershell::exports("mod.psm1", src);
+    let exports = rattle_anything::lang::powershell::exports("mod.psm1", src);
     assert_eq!(exports.len(), 1);
     assert_eq!(exports[0].returns, "string[]");
 }
@@ -143,12 +143,12 @@ function Get-Names {
 #[test]
 fn swift_scan_flags_additive_overflow_trap() {
     let src = "public func add(_ a: Int, _ b: Int) -> Int { return a + b }\n";
-    let facts = rust_anything::lang::swift::scan(src);
+    let facts = rattle_anything::lang::swift::scan(src);
     assert!(
         facts
             .risks
             .iter()
-            .any(|(risk, _)| *risk == rust_anything::risks::Risk::SwiftTraps),
+            .any(|(risk, _)| *risk == rattle_anything::risks::Risk::SwiftTraps),
         "{:?}",
         facts.risks
     );
@@ -157,7 +157,7 @@ fn swift_scan_flags_additive_overflow_trap() {
 #[test]
 fn kotlin_expression_body_without_return_type_is_blocked() {
     let src = "package demo\nfun add(a: Int, b: Int) = a + b\n";
-    let exports = rust_anything::lang::kotlin::exports("Demo.kt", src);
+    let exports = rattle_anything::lang::kotlin::exports("Demo.kt", src);
     assert_eq!(exports.len(), 1);
     assert!(
         exports[0].blocker.is_some(),
@@ -178,7 +178,7 @@ fn python_requirements_rejects_parent_traversal() {
     )
     .unwrap();
     fs::write(repo.join("app.py"), "import requests\n").unwrap();
-    let ws = rust_anything::lang::python::discover(&repo).unwrap();
+    let ws = rattle_anything::lang::python::discover(&repo).unwrap();
     let all_deps: Vec<&str> = ws
         .packages
         .iter()
@@ -211,7 +211,7 @@ fn tsconfig_cyclic_extends_and_wildcard_paths_are_safe() {
         "import { debounce } from 'lodash';\nexport function f(x: number): number { return x + 1; }\n",
     )
     .unwrap();
-    let report = rust_anything::analyze::analyze(&dir).unwrap();
+    let report = rattle_anything::analyze::analyze(&dir).unwrap();
     assert!(
         report.dependencies.iter().any(|d| d.name == "lodash"),
         "wildcard tsconfig paths must not hide npm deps: {:?}",
@@ -223,11 +223,11 @@ fn tsconfig_cyclic_extends_and_wildcard_paths_are_safe() {
 #[test]
 fn generated_go_java_python_templates_include_safety_guards() {
     assert!(
-        rust_anything::codegen_py::PYCONV_RS.contains("CycleGuard"),
+        rattle_anything::codegen_py::PYCONV_RS.contains("CycleGuard"),
         "PYCONV_RS must detect cyclic Python containers"
     );
     let m_c = Manifest {
-        schema: "rust-anything/bridge@1".into(),
+        schema: "rattle-anything/bridge@1".into(),
         unit: "m.c".into(),
         crate_name: "m-rs".into(),
         kind: Kind::CAbi,
@@ -285,7 +285,7 @@ fn generated_go_java_python_templates_include_safety_guards() {
         end_state: None,
         domain: Default::default(),
     };
-    let c_lib = rust_anything::codegen_c::lib_rs(&m_c, "");
+    let c_lib = rattle_anything::codegen_c::lib_rs(&m_c, "");
     assert!(
         c_lib.contains("len > isize::MAX as usize"),
         "C FFI lib_rs must reject len > isize::MAX before slice::from_raw_parts:\n{c_lib}"
@@ -293,7 +293,7 @@ fn generated_go_java_python_templates_include_safety_guards() {
     let mut m_buffer = m_c.clone();
     m_buffer.exports[0].params[0].ts_type = "buffer".into();
     m_buffer.exports[0].params[0].native_type = Some("uint8_t *".into());
-    let c_shadow = rust_anything::codegen_c::shadow_c(&m_buffer);
+    let c_shadow = rattle_anything::codegen_c::shadow_c(&m_buffer);
     let copies: Vec<&str> = c_shadow.lines().filter(|l| l.contains("memcpy(")).collect();
     assert!(
         c_shadow.contains("unsigned char *copy_buf = (buf && len_buf) ? malloc(len_buf) : NULL;")
@@ -304,8 +304,8 @@ fn generated_go_java_python_templates_include_safety_guards() {
         "C shadow must guard NULL pointers before memcpy:\n{c_shadow}"
     );
 
-    let fallible_api = rust_anything::codegen::PortApi {
-        functions: vec![rust_anything::codegen::PortFn {
+    let fallible_api = rattle_anything::codegen::PortApi {
+        functions: vec![rattle_anything::codegen::PortFn {
             js_name: "parse".into(),
             rust_name: "parse".into(),
             params: vec![("s".into(), "String".into())],
@@ -348,10 +348,10 @@ fn generated_go_java_python_templates_include_safety_guards() {
         }],
         ..m_c.clone()
     };
-    let py_lib = rust_anything::codegen_py::lib_rs(
+    let py_lib = rattle_anything::codegen_py::lib_rs(
         &m_py,
         &fallible_api,
-        &rust_anything::codegen::Modules {
+        &rattle_anything::codegen::Modules {
             utf16: false,
             js: false,
         },
@@ -382,7 +382,7 @@ fn generated_go_java_python_templates_include_safety_guards() {
         exports: m_py.exports.clone(),
         ..m_c
     };
-    let java_rs = rust_anything::codegen_java::typed_rs(&m_java, &fallible_api);
+    let java_rs = rattle_anything::codegen_java::typed_rs(&m_java, &fallible_api);
     assert!(
         java_rs.contains("exception_check"),
         "Java JNI codegen must check for pending exceptions before further JNI calls"
@@ -392,15 +392,15 @@ fn generated_go_java_python_templates_include_safety_guards() {
 #[test]
 fn rust_literal_accepts_uppercase_exponent_floats() {
     assert_eq!(
-        rust_anything::codegen_py::rust_literal("1E-5").as_deref(),
+        rattle_anything::codegen_py::rust_literal("1E-5").as_deref(),
         Some("1E-5_f64")
     );
     assert_eq!(
-        rust_anything::codegen_py::rust_literal("1E5").as_deref(),
+        rattle_anything::codegen_py::rust_literal("1E5").as_deref(),
         Some("1E5_f64")
     );
     assert_eq!(
-        rust_anything::codegen_py::rust_literal("-2.5E+3").as_deref(),
+        rattle_anything::codegen_py::rust_literal("-2.5E+3").as_deref(),
         Some("-2.5E+3")
     );
 }

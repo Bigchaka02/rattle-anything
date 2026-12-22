@@ -1,4 +1,4 @@
 target/
-.rust-anything/
+.rattle-anything/
 ruby/*.so
 ruby/*.bundle

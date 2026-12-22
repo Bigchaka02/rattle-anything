@@ -6,11 +6,11 @@ description: bridge scaffolds a Rust crate for one unit, with bindings and a wra
 # Bridge
 
 ```sh
-rust-anything bridge <repo> <unit-id>          # crate in <repo>/rust/<name>; never overwrites
-rust-anything refresh <crate>                  # after changing a signature in port.rs
+rattle-anything bridge <repo> <unit-id>          # crate in <repo>/rust/<name>; never overwrites
+rattle-anything refresh <crate>                  # after changing a signature in port.rt
 ```
 
-`bridge` creates a crate with the bindings (`lib.rs`, plus the wrapper the source language loads) and stubs to port (`port.rs`). You write the port in `src/port.rs` only; `src/lib.rs` and the wrappers are generated, and `refresh` regenerates them from the signatures in `port.rs`, adding any new batch classes. It never touches `port.rs`.
+`bridge` creates a crate with the bindings (`lib.rs`, plus the wrapper the source language loads) and stubs to port (`port.rt`). You write the port in `src/port.rt` only; `src/lib.rs` and the wrappers are generated, and `refresh` regenerates them from the signatures in `port.rt`, adding any new batch classes. It never touches `port.rt`.
 
 Options:
 
@@ -45,7 +45,7 @@ The common CommonJS forms are read too: `module.exports = name`, a function assi
 | [PowerShell](/docs/languages/powershell) | a JSON dispatcher over P/Invoke, in a `.ps1` that redeclares each function |
 | [Swift](/docs/languages/swift) | a JSON dispatcher over the C ABI, in a `.swift` wrapper with a generated C module map |
 
-See [the status table](https://github.com/erkamyaman/rust-anything/blob/main/docs/STATUS.md) for what is verified in each language.
+See [the status table](https://github.com/Bigchaka02/rattle-anything/blob/main/docs/STATUS.md) for what is verified in each language.
 
 ## What bridge decides
 

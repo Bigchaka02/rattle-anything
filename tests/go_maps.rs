@@ -2,7 +2,7 @@ mod common;
 
 use std::process::Command;
 
-use rust_anything::{
+use rattle_anything::{
     bridge,
     harness::{self, DiffOptions},
     process,
@@ -166,7 +166,7 @@ fn nil_and_empty_string_key_maps_cross_the_go_bridge_as_empty_maps() {
     if !common::have("go") {
         return;
     }
-    let root = common::Scratch::unique("rust-anything-go-maps");
+    let root = common::Scratch::unique("rattle-anything-go-maps");
     std::fs::write(root.join("go.mod"), "module example.com/maps\n\ngo 1.21\n").unwrap();
     std::fs::write(root.join("maps.go"), SOURCE).unwrap();
     let out = root.join("port");
@@ -184,7 +184,7 @@ fn nil_and_empty_string_key_maps_cross_the_go_bridge_as_empty_maps() {
         allocator: Default::default(),
     })
     .unwrap();
-    std::fs::write(out.join("src/port.rs"), PORT).unwrap();
+    rattle_anything::rattle::write_port(out.join("src/port.rs"), PORT).unwrap();
     bridge::refresh(&out).unwrap();
     let inputs = root.join("map-results.jsonl");
     std::fs::write(

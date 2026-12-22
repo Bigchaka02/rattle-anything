@@ -2,6 +2,22 @@
 
 Choices made so far, with reasons. Each one can be revisited.
 
+## Rattle
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| RT1 | Only the port is Rattle. The CLI, the bindings and front doors stay in Rust. | Rattle's `std` can't start a process, and it can't build napi-rs, PyO3, magnus or JNI crates: it has no package registry, proc macros or build scripts. |
+| RT2 | Ports are written in Rattle's Rust dialect, not in plain Rattle. | Plain Rattle turns every `a + b` and `a[i]` into a goal to prove. The dialect checks them at run time, as Rust does, and still allows contracts. |
+| RT3 | `src/port.rt` is the source and `src/port.rs` is generated from it, line for line. | rustc, Clippy, `cargo test` and about 250 places in this tool read Rust. One copy with the same line numbers keeps them all working, on machines with no Rattle compiler too. |
+| RT4 | Without `RATTLE_HOME`, rustc builds the copy, with a warning and a `gate` note. With it, any problem is an error. | The compiler takes hours to build and runs on x86-64 Linux only, so requiring it would leave most people with nothing. A silent fallback would let someone ship a rustc build as Rattle. |
+| RT5 | Rattle's objects are joined to the library that cargo linked, with `link --unproved --image`. | It is the one route Rattle has into a library that foreign code loads. Its proofs don't cover such a file, so no verdict here says "proved". |
+| RT6 | Values cross as bytes, in a format that one file defines for both compilers. | The two sides have different allocators and type layouts, so no Rust type can cross. |
+| RT7 | A small `serde_json` stand-in ships with the tool. | Ports use `serde_json::Value` for untyped data, and Rattle can't build the crate. |
+| RT8 | A crate with only `port.rs` still works, with rustc. | The demos and older crates are like that. |
+| RT9 | Generated crates stay in `rust/<unit>-rs`. | About 400 places name that folder, and most of what is in a crate is Rust. |
+
+Everything below is rust-anything's, in its own words.
+
 ## Product
 
 | # | Decision | Reason |

@@ -51,7 +51,7 @@ pub(crate) fn fingerprint_with(
     digests: &mut FileDigests,
 ) -> Result<String> {
     let mut h = Sha256::new();
-    h.update(b"rust-anything/contract@1\0");
+    h.update(b"rattle-anything/contract@1\0");
     for name in files {
         h.update(name.as_bytes());
         h.update([0]);

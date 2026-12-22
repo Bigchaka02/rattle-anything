@@ -4,9 +4,9 @@
 
 mod common;
 
-use rust_anything::bridge;
-use rust_anything::harness;
-use rust_anything::harness::RecordOptions;
+use rattle_anything::bridge;
+use rattle_anything::harness;
+use rattle_anything::harness::RecordOptions;
 
 #[test]
 fn a_recorded_unit_resolves_a_sibling_class_without_composers_autoloader() {
@@ -14,7 +14,7 @@ fn a_recorded_unit_resolves_a_sibling_class_without_composers_autoloader() {
         return;
     }
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-php-record-autoload-{}",
+        "rattle-anything-php-record-autoload-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
@@ -75,7 +75,7 @@ fn a_recorded_unit_resolves_a_sibling_class_without_composers_autoloader() {
 
 #[test]
 fn an_array_with_keys_is_a_map_and_func_get_args_stays_in_php() {
-    let root = std::env::temp_dir().join(format!("rust-anything-php-map-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rattle-anything-php-map-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let src = root.join("src");
     std::fs::create_dir_all(&src).unwrap();

@@ -46,7 +46,7 @@ else:
 fn run(dir: &Path, python: &str, mode: &str) -> Value {
     let out = common::cli()
         .current_dir(dir)
-        .env("RA_BIN", env!("CARGO_BIN_EXE_rust-anything"))
+        .env("RA_BIN", env!("CARGO_BIN_EXE_rattle-anything"))
         .args([
             "go",
             "--json",
@@ -135,7 +135,7 @@ fn repeated_failure_stops_but_a_changed_port_gets_a_new_check_and_can_pass_the_c
     assert!(original.status.success(), "{original:?}");
     let report: Value = serde_json::from_slice(&original.stdout).unwrap();
     let digest = report["sha256"].as_str().unwrap();
-    let manifest = dir.join("rust-anything.json");
+    let manifest = dir.join("rattle-anything.json");
     let text = std::fs::read_to_string(&manifest).unwrap();
     let mut edited: Value = serde_json::from_str(&text).unwrap();
     edited["ignore_key_order"] = true.into();
@@ -150,7 +150,7 @@ fn repeated_failure_stops_but_a_changed_port_gets_a_new_check_and_can_pass_the_c
         serde_json::from_slice::<Value>(&wrong.stdout).unwrap()["passed"],
         false
     );
-    std::fs::write(dir.join("src/port.rs"),"pub fn score(s: String) -> Result<i64, String> {\n    Ok(s.chars().map(|c| i64::from(u32::from(c) % 7)).sum())\n}\n").unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"),"pub fn score(s: String) -> Result<i64, String> {\n    Ok(s.chars().map(|c| i64::from(u32::from(c) % 7)).sum())\n}\n").unwrap();
     let built = common::cli().arg("build").arg(&dir).output().unwrap();
     assert!(built.status.success(), "{built:?}");
     std::fs::rename(root.join("calc.py"), root.join("saved.py")).unwrap();

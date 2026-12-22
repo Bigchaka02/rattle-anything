@@ -8,10 +8,10 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::app::{self, RecordOptions, ReplayOptions};
-use rust_anything::drift::{self, DriftOptions};
-use rust_anything::front_door::{self, FrontDoorOptions, WireOptions};
-use rust_anything::lift::{self, LiftOptions};
+use rattle_anything::app::{self, RecordOptions, ReplayOptions};
+use rattle_anything::drift::{self, DriftOptions};
+use rattle_anything::front_door::{self, FrontDoorOptions, WireOptions};
+use rattle_anything::lift::{self, LiftOptions};
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -27,7 +27,7 @@ fn copy_dir(from: &Path, to: &Path) {
 
 fn fixture(lang: &str, phase: &str) -> PathBuf {
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-{lang}-{phase}-{}",
+        "rattle-anything-http-{lang}-{phase}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
@@ -147,8 +147,10 @@ fn a_server_started_for_replay_is_gone_after_it() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo =
-        std::env::temp_dir().join(format!("rust-anything-http-replay-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!(
+        "rattle-anything-http-replay-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), PID_SERVER).unwrap();
@@ -220,7 +222,7 @@ fn the_second_recording_gets_a_fresh_server_process() {
         return;
     };
     let repo =
-        std::env::temp_dir().join(format!("rust-anything-http-fresh-{}", std::process::id()));
+        std::env::temp_dir().join(format!("rattle-anything-http-fresh-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), PID_SERVER).unwrap();
@@ -286,7 +288,8 @@ fn a_server_started_through_a_shell_is_gone_after_record() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-fork-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-fork-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), PID_SERVER).unwrap();
@@ -392,8 +395,10 @@ fn http_record_keeps_a_named_input_that_repeats_an_earlier_request() {
     if !common::have("node") {
         return;
     }
-    let repo =
-        std::env::temp_dir().join(format!("rust-anything-http-repeat-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!(
+        "rattle-anything-http-repeat-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.js"), COUNTER_SERVER).unwrap();
@@ -475,8 +480,10 @@ fn http_replay_compares_the_headers_the_original_sent_and_those_it_did_not() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo =
-        std::env::temp_dir().join(format!("rust-anything-http-headers-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!(
+        "rattle-anything-http-headers-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), HEADER_SERVER).unwrap();
@@ -543,7 +550,8 @@ fn curl_examples_the_recorder_cannot_read_are_listed() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-curl-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-curl-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), HEADER_SERVER).unwrap();
@@ -592,7 +600,7 @@ fn http_replay_sends_cases_in_the_order_they_were_recorded() {
         return;
     }
     let repo =
-        std::env::temp_dir().join(format!("rust-anything-http-order-{}", std::process::id()));
+        std::env::temp_dir().join(format!("rattle-anything-http-order-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.js"), COUNTER_SERVER).unwrap();
@@ -639,7 +647,8 @@ fn a_ready_request_waits_until_the_routes_answer() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-late-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-late-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), LATE_HEALTH).unwrap();
@@ -669,8 +678,8 @@ fn a_ready_request_waits_until_the_routes_answer() {
         sandbox: false,
     })
     .unwrap();
-    let saved =
-        std::fs::read_to_string(repo.join("rust/app-cases/rust-anything.json")).unwrap_or_default();
+    let saved = std::fs::read_to_string(repo.join("rust/app-cases/rattle-anything.json"))
+        .unwrap_or_default();
     let served = std::fs::read_to_string(repo.join("served.txt")).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&repo);
     assert_eq!(out.cases, 1, "{out:?}");
@@ -727,7 +736,7 @@ fn a_ready_request_that_never_answers_2xx_fails_and_stops_the_server() {
         return;
     };
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-never-ready-{}",
+        "rattle-anything-http-never-ready-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
@@ -794,7 +803,8 @@ fn a_port_that_is_taken_is_named_before_the_build_runs() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-busy-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-busy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), EXITS_OR_WAITS).unwrap();
@@ -838,7 +848,7 @@ fn a_ready_timeout_shortens_the_wait_for_a_server_that_never_listens() {
         return;
     };
     let repo =
-        std::env::temp_dir().join(format!("rust-anything-http-ready-{}", std::process::id()));
+        std::env::temp_dir().join(format!("rattle-anything-http-ready-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), "import time\ntime.sleep(600)\n").unwrap();
@@ -866,7 +876,7 @@ fn a_ready_timeout_shortens_the_wait_for_a_server_that_never_listens() {
     .unwrap_err();
     let waited = started.elapsed();
     let text = format!("{err:#}");
-    let saved = std::fs::read_to_string(repo.join("rust/app-cases/rust-anything.json")).ok();
+    let saved = std::fs::read_to_string(repo.join("rust/app-cases/rattle-anything.json")).ok();
     let _ = std::fs::remove_dir_all(&repo);
     assert!(text.contains("did not listen within 1s"), "{text}");
     assert!(
@@ -881,7 +891,8 @@ fn a_build_that_exits_before_listening_says_so() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-exit-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-exit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), EXITS_OR_WAITS).unwrap();
@@ -1322,8 +1333,8 @@ fn check_language(lang: &Lang) {
             "'GET /path/{param}'"
         };
         let wire_hint = format!(
-            "no unit is wired yet: run `rust-anything app wire {} <unit> --route {route}` first",
-            rust_anything::app::cli_path(&repo)
+            "no unit is wired yet: run `rattle-anything app wire {} <unit> --route {route}` first",
+            rattle_anything::app::cli_path(&repo)
         );
         assert!(
             unwired.blockers.iter().any(|b| b.contains(&wire_hint)),
@@ -1340,7 +1351,7 @@ fn check_language(lang: &Lang) {
     )
     .unwrap();
     std::fs::write(unit.join("src/lib.rs"), "pub mod port;\n").unwrap();
-    std::fs::write(unit.join("src/port.rs"), API_PORT).unwrap();
+    rattle_anything::rattle::write_port(unit.join("src/port.rs"), API_PORT).unwrap();
     let wire = |routes: &[&str], check: bool| {
         front_door::wire(&WireOptions {
             repo: &repo,
@@ -1386,7 +1397,7 @@ fn check_language(lang: &Lang) {
             && undecided
                 .blockers
                 .iter()
-                .all(|b| b.contains("rust-anything obligations")),
+                .all(|b| b.contains("rattle-anything obligations")),
         "{:?}",
         undecided.blockers
     );
@@ -1684,7 +1695,7 @@ fn a_server_listening_only_on_ipv6_loopback_is_recorded_and_replayed() {
         eprintln!("skipping: this machine has no IPv6 loopback");
         return;
     }
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-v6-{}", std::process::id()));
+    let repo = std::env::temp_dir().join(format!("rattle-anything-http-v6-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), IPV6_ONLY).unwrap();
@@ -1770,13 +1781,13 @@ fn a_body_another_program_answered_in_one_run_is_refused_not_recorded_as_noise()
         return;
     };
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-port-taken-{}",
+        "rattle-anything-http-port-taken-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), SLOW_TO_BIND).unwrap();
-    let port = rust_anything::http::free_port().unwrap();
+    let port = rattle_anything::http::free_port().unwrap();
     let dir = repo.clone();
     let other = std::thread::spawn(move || {
         let started = std::time::Instant::now();
@@ -1860,7 +1871,8 @@ fn a_server_started_through_a_wrapper_is_stopped_with_it() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-tree-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-tree-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), PLAIN_SERVER).unwrap();
@@ -1999,7 +2011,7 @@ fn an_interrupted_record_leaves_no_server_listening() {
         return;
     };
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-interrupt-{}",
+        "rattle-anything-http-interrupt-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
@@ -2093,7 +2105,7 @@ fn binary_and_multipart_uploads_record_and_replay() {
         return;
     };
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-binary-upload-{}",
+        "rattle-anything-http-binary-upload-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
@@ -2185,7 +2197,7 @@ fn server_recording_can_clear_args_fresh_and_return_to_cli() {
         return;
     };
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-back-to-cli-{}",
+        "rattle-anything-http-back-to-cli-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
@@ -2329,7 +2341,7 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     // 3b. A failed recording with `--no-fresh` must leave the previous snapshot replayable.
     let failed_clear = app::record(&RecordOptions {
         repo: &repo,
-        run: &["nonexistent-rust-anything-binary-for-test".to_string()],
+        run: &["nonexistent-rattle-anything-binary-for-test".to_string()],
         inputs: Some(&repo.join("cli_in.jsonl")),
         normalize: &[],
         name: None,
@@ -2500,7 +2512,7 @@ fn shadow_answers_with_the_original_and_logs_the_build_mismatch_as_a_shape() {
     let shadow = {
         let repo = repo.clone();
         std::thread::spawn(move || {
-            rust_anything::app_shadow::shadow(&rust_anything::app_shadow::ShadowOptions {
+            rattle_anything::app_shadow::shadow(&rattle_anything::app_shadow::ShadowOptions {
                 repo: &repo,
                 build: "node server_bug.js",
                 listen: Some(port),
@@ -2611,7 +2623,7 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
 fn data_server_repo(tag: &str) -> Option<(PathBuf, &'static str)> {
     let python = common::python()?;
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-http-data-{tag}-{}",
+        "rattle-anything-http-data-{tag}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&repo);
@@ -2627,7 +2639,7 @@ fn data_server_repo(tag: &str) -> Option<(PathBuf, &'static str)> {
 }
 
 fn ra(repo: &Path, token: Option<&str>, args: &[&str]) -> std::process::Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rust-anything"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rattle-anything"));
     cmd.args(["app", "record"])
         .arg(repo)
         .args(args)
@@ -2744,7 +2756,7 @@ fn shadow_names_a_request_the_original_did_not_answer() {
     let shadow = {
         let repo = repo.clone();
         std::thread::spawn(move || {
-            rust_anything::app_shadow::shadow(&rust_anything::app_shadow::ShadowOptions {
+            rattle_anything::app_shadow::shadow(&rattle_anything::app_shadow::ShadowOptions {
                 repo: &repo,
                 build: &build,
                 listen: Some(port),
@@ -2781,7 +2793,7 @@ const FLOW_INPUTS: &str = r#"{"name":"01-create","method":"POST","path":"/items"
 fn flow_repo(tag: &str) -> Option<(common::Scratch, &'static str)> {
     let python = common::python()?;
     let repo = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-http-flow-{tag}-{}",
+        "rattle-anything-http-flow-{tag}-{}",
         std::process::id()
     )));
     std::fs::write(
@@ -2957,7 +2969,8 @@ fn a_recorded_http_case_whose_files_are_gone_is_not_a_case_that_passed() {
     let Some(python) = common::python() else {
         return;
     };
-    let repo = std::env::temp_dir().join(format!("rust-anything-http-gone-{}", std::process::id()));
+    let repo =
+        std::env::temp_dir().join(format!("rattle-anything-http-gone-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("server.py"), TWO_ROUTES).unwrap();
@@ -3039,7 +3052,7 @@ fn http_replay_keeps_known_fallbacks_when_the_log_starts_late_or_shrinks() {
     let http = cases.join("http");
     std::fs::create_dir_all(&http).unwrap();
     std::fs::write(cases.join(app::CONFIG_FILE), serde_json::json!({
-        "schema":"rust-anything/app-cases@1", "name":"test", "run":[python, "server.py"], "http":{}
+        "schema":"rattle-anything/app-cases@1", "name":"test", "run":[python, "server.py"], "http":{}
     }).to_string()).unwrap();
     for name in ["a", "b", "c"] {
         std::fs::write(
@@ -3056,10 +3069,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/b":
-            with open(os.environ["RUST_ANYTHING_FALLBACK_LOG"], "a") as log:
+            with open(os.environ["RATTLE_ANYTHING_FALLBACK_LOG"], "a") as log:
                 log.write("fallback\n")
         if self.path == "/c":
-            open(os.environ["RUST_ANYTHING_FALLBACK_LOG"], "w").close()
+            open(os.environ["RATTLE_ANYTHING_FALLBACK_LOG"], "w").close()
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"ok")
@@ -3196,7 +3209,7 @@ fn shadow_and_replay_do_not_treat_live_values_as_patterns() {
     let shadow = {
         let repo = repo.clone();
         std::thread::spawn(move || {
-            rust_anything::app_shadow::shadow(&rust_anything::app_shadow::ShadowOptions {
+            rattle_anything::app_shadow::shadow(&rattle_anything::app_shadow::ShadowOptions {
                 repo: &repo,
                 upstream: None,
                 listen: Some(port),

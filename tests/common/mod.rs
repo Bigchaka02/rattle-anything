@@ -1,6 +1,6 @@
 //! Runtime checks shared by the integration tests.
 //!
-//! A test whose runtime is missing is skipped with a note, unless `RUST_ANYTHING_REQUIRE` names
+//! A test whose runtime is missing is skipped with a note, unless `RATTLE_ANYTHING_REQUIRE` names
 //! that runtime (comma-separated: `node,python3,go,ruby,java`): then the test fails, so CI notices
 //! when a language suite stops running. `java` covers `javac` too.
 
@@ -10,7 +10,7 @@ use std::process::Command;
 
 fn required(runtime: &str) -> bool {
     let runtime = if runtime == "javac" { "java" } else { runtime };
-    std::env::var("RUST_ANYTHING_REQUIRE").is_ok_and(|list| {
+    std::env::var("RATTLE_ANYTHING_REQUIRE").is_ok_and(|list| {
         list.split(',')
             .any(|r| r.trim().eq_ignore_ascii_case(runtime))
     })
@@ -34,7 +34,7 @@ fn version_args(program: &str) -> &'static [&'static str] {
 fn missing(runtime: &str, why: &str) -> bool {
     assert!(
         !required(runtime),
-        "{runtime} is required (RUST_ANYTHING_REQUIRE) but {why}"
+        "{runtime} is required (RATTLE_ANYTHING_REQUIRE) but {why}"
     );
     eprintln!("skipped: {runtime} {why}");
     false
@@ -88,7 +88,7 @@ pub fn python() -> Option<&'static str> {
 /// `diff`, `bench` and `fuzz` stop before starting node or python when the crate has no built
 /// library; the stand-in replaces it, so an empty file sits where that check looks.
 pub fn mark_built(crate_dir: &std::path::Path) {
-    use rust_anything::bridge::{Kind, Manifest};
+    use rattle_anything::bridge::{Kind, Manifest};
     let manifest = Manifest::load(crate_dir).unwrap();
     let lib = manifest.lib_name();
     match manifest.kind {
@@ -111,14 +111,14 @@ pub fn mark_built(crate_dir: &std::path::Path) {
         // and the spelling lives in one place: the same `native_file` `build` writes to. A test
         // that means "this crate is built" has to write that path, or the refusal in
         // `harness_ruby::need_built` fires before the driver it wanted to exercise (#2020).
-        Kind::Ffi if manifest.language == rust_anything::lang::Lang::Ruby => {
-            let file = rust_anything::harness_ruby::native_file(crate_dir, &manifest);
+        Kind::Ffi if manifest.language == rattle_anything::lang::Lang::Ruby => {
+            let file = rattle_anything::harness_ruby::native_file(crate_dir, &manifest);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, "").unwrap();
         }
         _ => return,
     }
-    let _ = rust_anything::built_from::record(crate_dir);
+    let _ = rattle_anything::built_from::record(crate_dir);
 }
 
 pub struct Scratch(pub std::path::PathBuf);
@@ -180,7 +180,7 @@ pub fn fixed_port() -> u16 {
     use std::time::Duration;
     static NEXT: AtomicU16 = AtomicU16::new(0);
     static HELD: Mutex<Vec<std::fs::File>> = Mutex::new(Vec::new());
-    let locks = std::env::temp_dir().join("rust-anything-test-ports");
+    let locks = std::env::temp_dir().join("rattle-anything-test-ports");
     std::fs::create_dir_all(&locks).unwrap();
     let base = 20_000 + (std::process::id() % 100) as u16 * 100;
     for _ in 0..10_000 {
@@ -194,7 +194,7 @@ pub fn fixed_port() -> u16 {
         if answers(&v4) || answers(&v6) {
             continue;
         }
-        use rust_anything::http::probe_bind;
+        use rattle_anything::http::probe_bind;
         let free = probe_bind(v4).is_ok()
             && !matches!(probe_bind(v6), Err(e) if e.kind() == std::io::ErrorKind::AddrInUse);
         if !free {
@@ -219,11 +219,11 @@ pub fn fixed_port() -> u16 {
 }
 
 pub fn cli() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rust-anything"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rattle-anything"));
     for (key, _) in std::env::vars_os() {
         if key
             .to_str()
-            .is_some_and(|k| k.starts_with("RUST_ANYTHING_") && k != "RUST_ANYTHING_REQUIRE")
+            .is_some_and(|k| k.starts_with("RATTLE_ANYTHING_") && k != "RATTLE_ANYTHING_REQUIRE")
         {
             cmd.env_remove(key);
         }
@@ -236,7 +236,7 @@ pub fn cli() -> Command {
 /// attested, through the public API (each one writes its ADR). The reasons are the fixture's own.
 /// Panics when something still blocks afterwards.
 pub fn decide_obligations(repo: &std::path::Path) {
-    use rust_anything::obligations::standing::{attest, standing, waive};
+    use rattle_anything::obligations::standing::{attest, standing, waive};
     let before = standing(repo).unwrap();
     let mut ids: Vec<String> = before
         .blocking

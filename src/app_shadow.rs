@@ -214,7 +214,7 @@ pub fn shadow_slice(
     let dir = app::cases_dir(&repo);
     let Some(config) = Config::load(&repo)? else {
         bail!(
-            "no {} in {}: record the server first (`rust-anything app record {} --http -- <command>`)",
+            "no {} in {}: record the server first (`rattle-anything app record {} --http -- <command>`)",
             app::CONFIG_FILE,
             dir.display(),
             app::cli_path(opts.repo),
@@ -434,7 +434,7 @@ mod tests {
 
     fn config(normalize: &[&str]) -> Config {
         serde_json::from_value(serde_json::json!({
-            "schema": "rust-anything/app-cases@1",
+            "schema": "rattle-anything/app-cases@1",
             "name": "server",
             "run": ["node", "server.js"],
             "normalize": normalize,
@@ -669,7 +669,7 @@ mod tests {
         std::fs::write(
             dir.join(crate::app::CONFIG_FILE),
             serde_json::json!({
-                "schema": "rust-anything/app-cases@1",
+                "schema": "rattle-anything/app-cases@1",
                 "name": "server",
                 "run": ["node", "server.js"],
                 "http": {},
@@ -678,7 +678,7 @@ mod tests {
         )
         .unwrap();
         let scratch = |pid: u32| {
-            let prefix = format!("rust-anything-app-shadow-{pid}-");
+            let prefix = format!("rattle-anything-app-shadow-{pid}-");
             std::fs::read_dir(std::env::temp_dir())
                 .unwrap()
                 .flatten()
@@ -744,7 +744,7 @@ mod tests {
         .unwrap();
         let _ = std::fs::remove_dir_all(&root);
         let expected_cmd = format!(
-            "`rust-anything app record {} --http -- <command>`",
+            "`rattle-anything app record {} --http -- <command>`",
             app::cli_path(&repo)
         );
         assert!(err.contains(&expected_cmd), "{err}");

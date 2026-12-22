@@ -235,7 +235,7 @@ fn js_dec(target: &str, t: &Ty, d: usize) -> String {
 
 /// The JS runtime: registered buffers, writers, readers, tagged values.
 const WIRE_NAPI_CJS: &str = r#"
-// The binary wire (see rust-anything's `wire.rs`): arguments are written into `wIn`, results read
+// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
 // from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 // Its own ArrayBuffer: Bun (JavaScriptCore) may relocate a small typed array whose `.buffer`
@@ -266,7 +266,7 @@ const wireCall = fn => {
 "#;
 
 const WIRE_WASM_CJS: &str = r#"
-// The binary wire (see rust-anything's `wire.rs`): arguments are written into `wIn` and copied into
+// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
 // wasm memory in one step; results are read where the Rust side left them.
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
 const mem = native.rustAnythingWireMemory()
@@ -406,7 +406,7 @@ thread_local! {
 
 /// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rustAnythingWireInit")]
-pub fn rust_anything_wire_init(
+pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
     output: napi::bindgen_prelude::Uint8Array,
     mut len: napi::bindgen_prelude::Uint32Array,
@@ -430,7 +430,7 @@ pub fn rust_anything_wire_init(
 
 /// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rustAnythingWireFlush")]
-pub fn rust_anything_wire_flush() -> f64 {
+pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
     WIRE.with(|w| {
         let mut w = w.borrow_mut();
@@ -451,7 +451,7 @@ fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), St
     WIRE.with(|cell| {
         let mut guard = cell.borrow_mut();
         let Some((input, output, len)) = guard.as_mut() else {
-            return Err(napi::Error::from_reason("rust-anything: the wire buffers are not registered"));
+            return Err(napi::Error::from_reason("rattle-anything: the wire buffers are not registered"));
         };
         let len = (len.first().copied().unwrap_or(0) as usize).min(input.len());
         let mut w = wire::Writer(SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut())));
@@ -503,13 +503,13 @@ thread_local! {
 
 /// This module's memory, where `index.cjs` reads and writes the wire buffers.
 #[wasm_bindgen(js_name = "rustAnythingWireMemory")]
-pub fn rust_anything_wire_memory() -> JsValue {
+pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
 /// The address of an argument buffer of `len` bytes.
 #[wasm_bindgen(js_name = "rustAnythingWireIn")]
-pub fn rust_anything_wire_in(len: u32) -> u32 {
+pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
         let mut b = b.borrow_mut();
         b.resize(len as usize, 0);
@@ -519,7 +519,7 @@ pub fn rust_anything_wire_in(len: u32) -> u32 {
 
 /// The address of the last result.
 #[wasm_bindgen(js_name = "rustAnythingWireOut")]
-pub fn rust_anything_wire_out() -> u32 {
+pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
@@ -900,7 +900,7 @@ mod tests {
     fn wire_manifest(kind: crate::bridge::Kind, name: &str) -> Manifest {
         Manifest {
             schema: "1".into(),
-            root: std::path::PathBuf::from("/nonexistent-rust-anything"),
+            root: std::path::PathBuf::from("/nonexistent-rattle-anything"),
             root_written: None,
             unit: "a.ts".into(),
             language: crate::lang::Lang::Ts,
@@ -1021,7 +1021,7 @@ mod tests {
         };
         let m = Manifest {
             schema: "1".into(),
-            root: std::path::PathBuf::from("/nonexistent-rust-anything"),
+            root: std::path::PathBuf::from("/nonexistent-rattle-anything"),
             root_written: None,
             unit: "a.ts".into(),
             language: crate::lang::Lang::Ts,
@@ -1089,7 +1089,7 @@ mod tests {
         };
         let m = Manifest {
             schema: "1".into(),
-            root: std::path::PathBuf::from("/nonexistent-rust-anything"),
+            root: std::path::PathBuf::from("/nonexistent-rattle-anything"),
             root_written: None,
             unit: "a.ts".into(),
             language: crate::lang::Lang::Ts,
@@ -1151,7 +1151,7 @@ mod tests {
     fn the_codec_the_wire_calls_is_in_index_cjs_when_no_export_needs_the_json_path() {
         let m = Manifest {
             schema: "1".into(),
-            root: std::path::PathBuf::from("/nonexistent-rust-anything"),
+            root: std::path::PathBuf::from("/nonexistent-rattle-anything"),
             root_written: None,
             unit: "a.ts".into(),
             language: crate::lang::Lang::Ts,

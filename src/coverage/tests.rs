@@ -286,7 +286,7 @@ fn scratch() -> crate::harness::Scratch {
         .unwrap()
         .as_nanos();
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-coverage-{}-{nonce}",
+        "rattle-anything-coverage-{}-{nonce}",
         std::process::id()
     ));
     std::fs::create_dir(&dir).unwrap();

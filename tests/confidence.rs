@@ -2,7 +2,7 @@
 //! loaded implementation independently of the recording and the Rust sources.
 mod common;
 
-use rust_anything::{bridge, state};
+use rattle_anything::{bridge, state};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -33,14 +33,17 @@ fn diagnosis_does_not_execute_suggestions_or_reinterpret_broken_bridges_as_repos
     );
     let dir = scratch.canonicalize().unwrap();
     let next = run(&dir, "next", &[], 0);
-    assert_eq!(next["schema"], "rust-anything/next@1");
+    assert_eq!(next["schema"], "rattle-anything/next@1");
     assert_eq!(
         next["argv"],
-        json!(["rust-anything", "analyze", "--json", dir])
+        json!(["rattle-anything", "analyze", "--json", dir])
     );
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     std::fs::write(dir.join(bridge::MANIFEST), "{").unwrap();
-    assert_eq!(run(&dir, "next", &[], 2)["schema"], "rust-anything/error@1");
+    assert_eq!(
+        run(&dir, "next", &[], 2)["schema"],
+        "rattle-anything/error@1"
+    );
 }
 
 #[test]
@@ -100,12 +103,12 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
     assert!(record.status.success(), "{record:?}");
     assert_eq!(next()["code"], "implement");
     let audit = run(&unit, "coverage", &["--interval", "add:0:0:5"], 0);
-    assert_eq!(audit["schema"], "rust-anything/coverage@1");
+    assert_eq!(audit["schema"], "rattle-anything/coverage@1");
     assert_eq!(audit["scope"], "recorded_inputs");
     let data = unit.join("data.txt");
     std::fs::write(&data, "0").unwrap();
     std::fs::write(unit.join("table.inc"), r#"include_str!("data.txt")"#).unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         unit.join("src/port.rs"),
         r#"pub fn add(a:f64,b:f64)->Result<f64,String>{ Ok(a+b+include!("../table.inc").parse::<f64>().unwrap()) }"#,
     )
@@ -139,7 +142,7 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
     run(&unit, "diff", &["--ignore-key-order"], 1);
     assert_eq!(inspect()["replay"], bad["replay"]);
     assert!(
-        !std::fs::read_to_string(unit.join(".rust-anything/last-default-diff.json"))
+        !std::fs::read_to_string(unit.join(".rattle-anything/last-default-diff.json"))
             .unwrap()
             .contains("secret payload")
     );
@@ -176,7 +179,7 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
         flagged["replay"]["reason"]
             .as_str()
             .unwrap()
-            .contains("another rust-anything")
+            .contains("another rattle-anything")
     );
     assert_eq!(inspect()["replay"], good["replay"]);
     let gate = unit.join(state::LAST_GATE);
@@ -199,7 +202,7 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
     assert_eq!(
         retry["argv"],
         json!([
-            "rust-anything",
+            "rattle-anything",
             "gate",
             "--held-out-seed",
             "187",
@@ -250,7 +253,7 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
     // scan must never silently fall back to the .rs files alone.
     let port = unit.join("src/port.rs");
     let saved_port = std::fs::read_to_string(&port).unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port,
         r#"macro_rules! text { () => { include_str!("../data.txt") }; }
            pub fn add(a:f64,b:f64)->Result<f64,String>{ Ok(a+b+text!().parse::<f64>().unwrap()) }"#,
@@ -270,7 +273,7 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
     );
     run(&unit, "diff", &["--module", loader.to_str().unwrap()], 0);
     assert_ne!(inspect()["replay"]["status"], "current");
-    std::fs::write(&port, saved_port).unwrap();
+    rattle_anything::rattle::write_port(&port, saved_port).unwrap();
     std::fs::write(&data, "0").unwrap();
     common::mark_built(&unit);
     let gap = run(&unit, "next", &["--interval", "add:0:0:100"], 0);

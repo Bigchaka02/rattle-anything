@@ -1,4 +1,4 @@
-skill: ../../skills/rust-anything
+skill: ../../skills/rattle-anything
 proof:
   run: "node --test ./targets.mjs"
   units: ./tmp/units

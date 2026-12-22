@@ -1,2 +1,2 @@
 [env]
-CARGO_TARGET_DIR = { value = "target/tmp/rust-anything-ports", relative = true, force = true }
+CARGO_TARGET_DIR = { value = "target/tmp/rattle-anything-ports", relative = true, force = true }

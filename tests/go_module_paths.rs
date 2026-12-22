@@ -2,8 +2,8 @@ mod common;
 
 use std::path::Path;
 
-use rust_anything::lang::Lang;
-use rust_anything::{bridge, harness};
+use rattle_anything::lang::Lang;
+use rattle_anything::{bridge, harness};
 
 #[test]
 fn record_resolves_versioned_go_modules_in_directories_with_spaces() {
@@ -12,7 +12,7 @@ fn record_resolves_versioned_go_modules_in_directories_with_spaces() {
     }
 
     let temp = std::env::temp_dir().join(format!(
-        "rust-anything go module paths {}",
+        "rattle-anything go module paths {}",
         std::process::id()
     ));
     let result = ["example.com/textkit/v2", "gopkg.in/textkit.v1"]
@@ -25,7 +25,8 @@ fn record_resolves_versioned_go_modules_in_directories_with_spaces() {
 
 #[test]
 fn a_go_package_is_one_unit_and_a_file_sees_its_siblings_types() {
-    let dir = std::env::temp_dir().join(format!("rust-anything go package {}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rattle-anything go package {}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("go.mod"), "module example.com/demo\n\ngo 1.22\n").unwrap();
@@ -40,7 +41,7 @@ fn a_go_package_is_one_unit_and_a_file_sees_its_siblings_types() {
     )
     .unwrap();
 
-    let report = rust_anything::analyze::analyze_lang(&dir, Lang::Go).unwrap();
+    let report = rattle_anything::analyze::analyze_lang(&dir, Lang::Go).unwrap();
     let ids: Vec<&str> = report.units.iter().map(|u| u.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -108,7 +109,7 @@ fn record(root: &Path, module: &str) -> anyhow::Result<()> {
 
 #[test]
 fn go_file_scope_uses_siblings_and_force_names_skipped_sources() {
-    use rust_anything::{
+    use rattle_anything::{
         analyze::{Scope, analyze_scoped},
         lang::Lang,
     };

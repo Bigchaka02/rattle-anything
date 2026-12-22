@@ -6,12 +6,12 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge::{self, Kind};
-use rust_anything::harness::{self, DiffOptions, RecordOptions};
+use rattle_anything::bridge::{self, Kind};
+use rattle_anything::harness::{self, DiffOptions, RecordOptions};
 
 fn project(name: &str, files: &[(&str, &str)]) -> common::Scratch {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-native-{name}-{}",
+        "rattle-anything-native-{name}-{}",
         std::process::id()
     )));
     for (path, text) in files {
@@ -59,7 +59,7 @@ fn round_trip(root: &Path, unit: &str, crate_name: &str, kind: Kind, name: &str,
     let open = start + port[start..].find('{').unwrap();
     let close = open + port[open..].find("\n}").unwrap();
     let ported = format!("{}{{\n    {body}{}", &port[..open], &port[close..]);
-    std::fs::write(&port_path, ported).unwrap();
+    rattle_anything::rattle::write_port(&port_path, ported).unwrap();
 
     harness::build(&dir).unwrap();
     let outcome = harness::diff(&DiffOptions {
@@ -87,7 +87,7 @@ fn round_trip(root: &Path, unit: &str, crate_name: &str, kind: Kind, name: &str,
     })
     .unwrap_err();
     assert!(
-        format!("{stale:#}").contains("rust-anything build"),
+        format!("{stale:#}").contains("rattle-anything build"),
         "{stale:#}"
     );
     std::fs::remove_dir_all(root).unwrap();
@@ -208,11 +208,11 @@ fn pyo3_bytes_bridge_accepts_bytes_bytearray_memoryview_and_returns_bytes() {
         &port[..open],
         &port[close..]
     );
-    std::fs::write(&port_path, ported).unwrap();
+    rattle_anything::rattle::write_port(&port_path, ported).unwrap();
 
     harness::build(&dir).unwrap();
     std::fs::write(
-        dir.join(rust_anything::recording::KNOWN_DIFFS),
+        dir.join(rattle_anything::recording::KNOWN_DIFFS),
         r#"{"fn":"xor_bytes","when":"int-beyond-i64","reason":"this fixture covers byte inputs with i64 masks"}"#,
     )
     .unwrap();
@@ -350,7 +350,7 @@ fn pyo3_path_bridge_takes_and_returns_pathlib_paths() {
         let close = open + port[open..].find("\n}").unwrap();
         port = format!("{}{{\n    {body}{}", &port[..open], &port[close..]);
     }
-    std::fs::write(&port_path, port).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port).unwrap();
 
     harness::build(&dir).unwrap();
     let outcome = harness::diff(&DiffOptions {
@@ -490,7 +490,7 @@ fn pyo3_lone_surrogates_round_trip_through_utf16_marker() {
         let close = open + port[open..].find("\n}").unwrap();
         port = format!("{}{{\n    {body}{}", &port[..open], &port[close..]);
     }
-    std::fs::write(&port_path, port).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port).unwrap();
 
     harness::build(&dir).unwrap();
     let outcome = harness::diff(&DiffOptions {
@@ -622,7 +622,7 @@ fn pyo3_a_surrogate_pair_of_code_points_stays_apart_from_the_astral_character() 
         .unwrap()
     };
 
-    std::fs::write(&port_path, with_body("Ok(s)")).unwrap();
+    rattle_anything::rattle::write_port(&port_path, with_body("Ok(s)")).unwrap();
     let outcome = diff();
     assert_eq!(
         (outcome.failed, outcome.passed),
@@ -666,7 +666,7 @@ fn pyo3_a_surrogate_pair_of_code_points_stays_apart_from_the_astral_character() 
                    }\n        \
                    None => s,\n    \
                    })";
-    std::fs::write(&port_path, with_body(folding)).unwrap();
+    rattle_anything::rattle::write_port(&port_path, with_body(folding)).unwrap();
     let outcome = diff();
     assert_eq!(
         (outcome.failed, outcome.passed),
@@ -758,7 +758,7 @@ fn pyo3_lone_surrogate_in_a_string_parameter_is_refused_by_name() {
         "counts: std::collections::HashMap<String, i64>",
         1,
     );
-    std::fs::write(&port_path, port).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port).unwrap();
     bridge::refresh(&dir).unwrap();
 
     harness::build(&dir).unwrap();
@@ -877,7 +877,7 @@ fn pyo3_required_optional_parameter_is_passed_none_not_left_out() {
         let close = open + port[open..].find("\n}").unwrap();
         port = format!("{}{{\n    {body}{}", &port[..open], &port[close..]);
     }
-    std::fs::write(&port_path, port).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port).unwrap();
     harness::build(&dir).unwrap();
     let outcome = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -992,7 +992,7 @@ fn pyo3_marker_shaped_dicts_stay_dicts() {
             "pub fn wrap(doc: std::collections::BTreeMap<String, serde_json::Value>) -> Result<std::collections::BTreeMap<String, serde_json::Value>, String>",
             1,
         );
-        std::fs::write(&port_path, port).unwrap();
+        rattle_anything::rattle::write_port(&port_path, port).unwrap();
         bridge::refresh(&dir).unwrap();
         harness::build(&dir).unwrap();
         harness::diff(&DiffOptions {
@@ -1224,7 +1224,7 @@ fn pyo3_dataclass_argument_crosses_as_its_fields() {
         &port[..open],
         &port[close..]
     );
-    std::fs::write(&port_path, ported).unwrap();
+    rattle_anything::rattle::write_port(&port_path, ported).unwrap();
     harness::build(&dir).unwrap();
 
     // What a caller of the shadow module passes is the instance itself.
@@ -1358,7 +1358,7 @@ fn pyo3_explicit_none_for_a_non_none_default_reaches_the_port_as_null() {
             }\n    \
         };\n    \
         Ok(lat.to_radians().sin() * dec + ha)";
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         &port_path,
         format!("{}{{\n    {body}{}", &port[..open], &port[close..]),
     )
@@ -1388,7 +1388,7 @@ fn stubs_fail(root: &Path, unit: &str, name: &str, kind: Option<Kind>, program: 
         return;
     }
     let dir = std::env::temp_dir().join(format!(
-        "rust-anything-stubs-{}-{}",
+        "rattle-anything-stubs-{}-{}",
         root.file_name().unwrap().to_string_lossy(),
         std::process::id()
     ));
@@ -1594,7 +1594,7 @@ fn napi_errors_keep_their_class_and_async_exports_reject() {
             "panic!(\"boom\")",
             1,
         );
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const m = require(process.argv[1])
@@ -1677,7 +1677,7 @@ fn napi_wire_survives_a_second_load_a_reentrant_getter_and_a_proto_key() {
         assert!(port.contains(&stub), "{port}");
         port = port.replacen(&stub, body, 1);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const idx = require.resolve(process.argv[1])
@@ -1757,7 +1757,7 @@ fn napi_carries_bytes_maps_sets_dates_and_bigints() {
         assert!(port.contains(&stub), "{port}");
         port = port.replacen(&stub, body, 1);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const m = require(process.argv[1])
@@ -1845,7 +1845,7 @@ fn napi_wire_revives_markers_and_keeps_marker_shaped_objects() {
         assert!(port.contains(&stub), "{port}");
         port = port.replacen(&stub, body, 1);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let index = std::fs::read_to_string(dir.join("index.cjs")).unwrap();
     assert!(
@@ -1946,7 +1946,7 @@ fn napi_compile_once_keeps_a_handle_per_options_object() {
         sandbox: false,
     })
     .unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "use std::sync::atomic::{AtomicUsize, Ordering};\n\n\
          static COMPILED: AtomicUsize = AtomicUsize::new(0);\n\n\
@@ -2054,7 +2054,7 @@ fn napi_adapter_guard_runs_before_rust() {
         "{:?}",
         outcome.notes
     );
-    let manifest = dir.join("rust-anything.json");
+    let manifest = dir.join("rattle-anything.json");
     let mut m: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
     m["messages"] = serde_json::Value::Bool(true);
@@ -2078,7 +2078,8 @@ fn napi_adapter_guard_runs_before_rust() {
     let body = "let width = n as usize;\n    \
                 let len = s.encode_utf16().count();\n    \
                 Ok(\"*\".repeat(width.saturating_sub(len)) + &s)";
-    std::fs::write(dir.join("src/port.rs"), port.replacen(stub, body, 1)).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port.replacen(stub, body, 1))
+        .unwrap();
     harness::build(&dir).unwrap();
     let index = std::fs::read_to_string(dir.join("index.cjs")).unwrap();
     assert!(index.contains("src/it's[1].guard.js"), "{index}");
@@ -2099,7 +2100,7 @@ fn napi_adapter_guard_runs_before_rust() {
 
     // The package carries the guard: it still runs once the original's source is gone, as it is
     // wherever the package is installed.
-    let packaged = rust_anything::package::package(&rust_anything::package::Options {
+    let packaged = rattle_anything::package::package(&rattle_anything::package::Options {
         crate_dir: &dir,
         name: None,
         version: None,
@@ -2129,7 +2130,7 @@ fn napi_adapter_guard_runs_before_rust() {
              catch (e) { console.log(e.message) }",
         ])
         .arg(packaged.out.join("index.cjs"))
-        .env("RUST_ANYTHING_MODE", "new")
+        .env("RATTLE_ANYTHING_MODE", "new")
         .output()
         .unwrap();
     std::fs::remove_dir_all(&root).unwrap();
@@ -2201,7 +2202,7 @@ fn napi_regexp_crosses_as_source_and_flags() {
         assert!(port.contains(&stub), "{port}");
         port = port.replacen(&stub, body, 1);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let outcome = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -2287,7 +2288,7 @@ fn napi_wire_keeps_a_typed_marker_shaped_result_plain() {
     })
     .unwrap();
     // A typed port: nothing in it names `serde_json::Value`, so the JSON path escapes markers.
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "//! Port of src/typed.ts.\n\nuse std::collections::BTreeMap;\n\n\
          /// Port of `wrap`\npub fn wrap(k: String) -> BTreeMap<String, String> {\n    \
@@ -2394,7 +2395,7 @@ fn napi_wire_carries_a_date_as_its_time_value() {
         assert!(port.contains(&stub), "{port}");
         port = port.replacen(&stub, body, 1);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let index = std::fs::read_to_string(dir.join("index.cjs")).unwrap();
     for name in ["seeWire", "echoWire", "markWire"] {
@@ -2625,7 +2626,7 @@ fn cli_entry_points_stay_in_python() {
         ],
     );
     let outcome = bridge_python(&root, "tool/").unwrap();
-    let manifest = rust_anything::bridge::Manifest::load(&outcome.crate_dir).unwrap();
+    let manifest = rattle_anything::bridge::Manifest::load(&outcome.crate_dir).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(outcome.exports, ["shout"]);
     let kept: Vec<&str> = manifest.js_only.iter().map(|j| j.name.as_str()).collect();
@@ -2755,7 +2756,7 @@ fn one_file_of_a_unit_can_be_bridged_alone() {
     );
     let outcome = bridge_python(&root, "pkg/core.py").unwrap();
     assert_eq!(outcome.exports, ["score"]);
-    let manifest = rust_anything::bridge::Manifest::load(&outcome.crate_dir).unwrap();
+    let manifest = rattle_anything::bridge::Manifest::load(&outcome.crate_dir).unwrap();
     assert_eq!(manifest.unit, "pkg/core.py");
     let recorded = harness::record(&RecordOptions {
         crate_dir: &outcome.crate_dir,
@@ -2809,7 +2810,7 @@ fn napi_batches_take_structured_parameters() {
         "let long = options\n        .as_ref()\n        .and_then(|o| o.get(\"long\"))\n        .and_then(serde_json::Value::as_bool)\n        .unwrap_or(false);\n    Ok(if long { format!(\"{n} units\") } else { format!(\"{n}u\") })",
         1,
     );
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const { LabelBatch } = require(process.argv[1])
@@ -2867,7 +2868,7 @@ fn napi_string_batches_cross_joined() {
         "Ok(format!(\"<{s}>\"))",
         1,
     );
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const { WrapBatch } = require(process.argv[1])
@@ -2926,7 +2927,7 @@ fn napi_batches_return_code_units_and_take_marked_parameters() {
         allocator: Default::default(),
     })
     .unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "//! Port of src/cut.ts.\n\n\
          /// Port of `cut` (src/cut.ts:1).\n\
@@ -2996,7 +2997,8 @@ fn batch_unit(
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     let stub = format!("unimplemented!(\"port `{function}` from {unit}\")");
     assert!(port.contains(&stub), "{port}");
-    std::fs::write(dir.join("src/port.rs"), port.replacen(&stub, body, 1)).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port.replacen(&stub, body, 1))
+        .unwrap();
     let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     assert!(cargo.contains("local_dynamic_tls"), "{cargo}");
     harness::build(&dir).unwrap();
@@ -3128,8 +3130,8 @@ fn batch_sweep_validates_the_function_name_before_setup() {
     let dir = project(
         "batch-sweep-name",
         &[(
-            "rust-anything.json",
-            r#"{"schema":"rust-anything/bridge@1","root":".","unit":"check.ts","kind":"napi","crate_name":"check-rs","exports":[]}"#,
+            "rattle-anything.json",
+            r#"{"schema":"rattle-anything/bridge@1","root":".","unit":"check.ts","kind":"napi","crate_name":"check-rs","exports":[]}"#,
         )],
     );
     let bench = |function: &str| {
@@ -3196,7 +3198,7 @@ fn batch_sweep_validates_the_function_name_before_setup() {
     assert!(!missing.status.success());
     let error = String::from_utf8_lossy(&missing.stderr);
     assert!(
-        error.contains("no generated batch for `hasAt`. Add one with `rust-anything refresh"),
+        error.contains("no generated batch for `hasAt`. Add one with `rattle-anything refresh"),
         "{error}"
     );
     assert!(
@@ -3208,7 +3210,7 @@ fn batch_sweep_validates_the_function_name_before_setup() {
     assert!(!padded.status.success());
     let error = String::from_utf8_lossy(&padded.stderr);
     assert!(
-        error.contains("no generated batch for `hasAt`. Add one with `rust-anything refresh"),
+        error.contains("no generated batch for `hasAt`. Add one with `rattle-anything refresh"),
         "{error}"
     );
     assert!(
@@ -3363,7 +3365,7 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
             .output()
             .unwrap()
     };
-    let scalar = dir.join(".rust-anything/last-bench.json");
+    let scalar = dir.join(".rattle-anything/last-bench.json");
     std::fs::write(&scalar, b"existing scalar result").unwrap();
     let output = bench();
     assert!(
@@ -3372,7 +3374,7 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
         String::from_utf8_lossy(&output.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["schema"], "rust-anything/batch-sweep@1");
+    assert_eq!(report["schema"], "rattle-anything/batch-sweep@1");
     assert_eq!(report["cases"], 5);
     assert_eq!(report["parameter"], "b");
     assert_eq!(report["original_file"], "src/add.ts");
@@ -3386,7 +3388,7 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
     let stand_in = "module.exports.AddBatch = class { constructor(xs) { this.xs = xs } run(a) { return this.xs.map(x => a+x) } }";
     #[cfg(unix)]
     {
-        let unit = rust_anything::bridge::Manifest::load(&dir).unwrap();
+        let unit = rattle_anything::bridge::Manifest::load(&dir).unwrap();
         let addon = dir.join(format!("{}.node", unit.lib_name()));
         let backup = dir.join("real.node");
         let stub = dir.join("stand-in.cjs");
@@ -3423,7 +3425,7 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
         output.stdout.is_empty()
             || !String::from_utf8_lossy(&output.stdout).contains("recommended_size")
     );
-    assert!(!dir.join(".rust-anything/batch-sweep.json").exists());
+    assert!(!dir.join(".rattle-anything/batch-sweep.json").exists());
 
     record(2);
     std::fs::write(
@@ -3673,7 +3675,7 @@ fn python_batches_build_and_run_on_rusty_alloc() {
         1,
     );
     assert!(port.contains("to_uppercase"), "{port}");
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 import sys
@@ -3753,7 +3755,7 @@ fn a_bridged_pyo3_crate_passes_clippy() {
         );
     assert!(port.contains("Ok(note.unwrap_or(name))"), "{port}");
     assert!(port.contains("Ok(message)"), "{port}");
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(lib.contains("pub fn optional_note("), "{lib}");
     // Let clippy check the generated helpers without disabling user lints.
@@ -3875,7 +3877,7 @@ fn python_errors_raise_the_originals_own_classes() {
             1,
         );
     assert!(port.contains("guard.errors.GuardError"), "{port}");
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let outcome = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -4030,10 +4032,10 @@ fn python_errors_of_a_module_the_original_imports_keep_their_class() {
         1,
     );
     assert!(port.contains("struct.error"), "{port}");
-    std::fs::write(&port_path, port).unwrap();
+    rattle_anything::rattle::write_port(&port_path, port).unwrap();
     harness::build(&dir).unwrap();
     std::fs::write(
-        dir.join(rust_anything::recording::KNOWN_DIFFS),
+        dir.join(rattle_anything::recording::KNOWN_DIFFS),
         r#"{"fn":"pack_u16","when":"int-beyond-i64","reason":"this fixture covers the imported exception for i64 input"}"#,
     )
     .unwrap();
@@ -4112,7 +4114,7 @@ fn napi_none_answers_null_where_the_source_declares_null() {
         assert!(port.contains(&stub), "{port}");
         port = port.replacen(&stub, body, 1);
     }
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const m = require(process.argv[1])
@@ -4172,7 +4174,8 @@ fn napi_async_call_without_an_optional_array_gets_none() {
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     let stub = "unimplemented!(\"port `refusalAsync` from src/refusal.ts\")";
     assert!(port.contains(stub), "{port}");
-    std::fs::write(dir.join("src/port.rs"), port.replacen(stub, body, 1)).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port.replacen(stub, body, 1))
+        .unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
 const m = require(process.argv[1])
@@ -4243,7 +4246,7 @@ fn napi_substring_keeps_half_a_surrogate_pair() {
          Ok(crate::js::utf16_string(crate::utf16::slice_units(&crate::utf16::units(&s), 0, 1)))",
         1,
     );
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     let script = r#"
@@ -4320,7 +4323,7 @@ fn napi_plain_marker_object_round_trips_through_record_and_diff() {
          Ok(std::collections::HashMap::from([(\"$map\".to_string(), vec![(\"ok\".to_string(), flag)])]))",
         1,
     );
-    std::fs::write(&port_path, ported).unwrap();
+    rattle_anything::rattle::write_port(&port_path, ported).unwrap();
     bridge::refresh(&dir).unwrap();
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(lib.contains("crate::js::to_plain_json(&out)"), "{lib}");
@@ -4424,7 +4427,7 @@ fn build_and_diff(
         .unwrap();
         assert!(recorded.cases > 0, "{recorded:?}");
     }
-    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     // The signatures of the stubs `bridge` wrote are the bindings' source: regenerate them.
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
@@ -4717,7 +4720,7 @@ fn go_port_rebuilt_after_its_name_owner_leaves_runs_the_new_library() {
     )
     .unwrap();
     assert!(
-        rust_anything::cache::target_in(&shared, &other)
+        rattle_anything::cache::target_in(&shared, &other)
             .unwrap()
             .shared
     );
@@ -4757,7 +4760,7 @@ fn go_port_rebuilt_after_its_name_owner_leaves_runs_the_new_library() {
         )
     };
     let build_and_diff = |port: &str| -> serde_json::Value {
-        std::fs::write(dir.join("src/port.rs"), port).unwrap();
+        rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
         bridge::refresh(&dir).unwrap();
         let cli = |args: &[&str]| {
             common::cli()
@@ -5033,7 +5036,7 @@ fn bench_times_the_port_alone_and_blames_a_slow_port_not_the_crossing() {
          {\"fn\":\"shout\",\"args\":[\"ab\"],\"ok\":\"AB\"}\n{\"fn\":\"shout\",\"args\":[\"x y\"],\"ok\":\"X Y\"}\n",
     )
     .unwrap();
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn double(n: f64) -> Result<f64, String> {\n    Ok(n * 2.0)\n}\n\n\
          pub fn shout(s: String) -> Result<String, String> {\n    let mut out = String::new();\n    \
@@ -5047,7 +5050,7 @@ fn bench_times_the_port_alone_and_blames_a_slow_port_not_the_crossing() {
     )
     .unwrap();
     common::mark_built(&dir);
-    let report = rust_anything::bench::run(&rust_anything::bench::Options {
+    let report = rattle_anything::bench::run(&rattle_anything::bench::Options {
         bench: harness::BenchOptions {
             crate_dir: &dir,
             min_ms: 20,
@@ -5072,7 +5075,7 @@ fn bench_times_the_port_alone_and_blames_a_slow_port_not_the_crossing() {
     // Diagnose `shout` alone: `double` can legitimately be crossing-limited.
     let verdict = harness::verdict(
         std::slice::from_ref(shout),
-        rust_anything::lang::Lang::Ts,
+        rattle_anything::lang::Lang::Ts,
         &dir,
     );
     assert!(
@@ -5092,7 +5095,7 @@ fn bench_times_the_port_alone_and_blames_a_slow_port_not_the_crossing() {
         explained.contains("shout: the port itself dominates"),
         "{explained}"
     );
-    assert!(!dir.join(rust_anything::bench::TEST_FILE).exists());
+    assert!(!dir.join(rattle_anything::bench::TEST_FILE).exists());
     assert!(!dir.join("tests").exists());
 }
 
@@ -5137,7 +5140,7 @@ fn napi_wire_reads_an_integral_number_as_the_json_bridge_does() {
         "let kind = if v.is_i64() { \"i64\" } else if v.is_u64() { \"u64\" } else { \"f64\" };\n    Ok(format!(\"{kind} {v}\"))",
         1,
     );
-    std::fs::write(dir.join("src/port.rs"), &port).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
     // `2^53`, `1e18`, a number whose nearest double is `…128`, the `i64` floor, `2^63` (a `u64`
     // to serde), `2^64` and `1e21` (floats to serde), and two plain ones.

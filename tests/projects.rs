@@ -108,9 +108,9 @@ fn skipped<'a>(list: &'a Value, path: &Path) -> &'a str {
 
 fn saved(folder: &Folder, project: &str, change: impl FnOnce(&mut Value)) -> PathBuf {
     let root = folder.0.join(project);
-    let source = rust_anything::worth_it::source(&root, rust_anything::lang::Lang::Python);
+    let source = rattle_anything::worth_it::source(&root, rattle_anything::lang::Lang::Python);
     let mut answer = json!({
-        "schema": "rust-anything/worth-it@1",
+        "schema": "rattle-anything/worth-it@1",
         "root": root,
         "language": "python",
         "command": ["python3", "bench.py"],
@@ -159,7 +159,7 @@ fn nested_projects_are_listed_once_and_depth_is_respected() {
         .write("loose/notes.txt", "nothing here\n");
     let top = dir.0.to_str().unwrap();
     let list = projects(&[top]);
-    assert_eq!(list["schema"], "rust-anything/projects@1");
+    assert_eq!(list["schema"], "rattle-anything/projects@1");
     assert_eq!(list["target"], 1.3);
     assert_eq!(names(&list), ["api", "deep", "git-only", "shop"], "{list}");
     let shop = &list["projects"][3];
@@ -358,7 +358,7 @@ fn results_that_cannot_be_used_are_named() {
         notes.to_str().unwrap(),
     ]);
     assert_eq!(names(&list), ["shop"]);
-    assert!(skipped(&list, &old).contains("older rust-anything"));
+    assert!(skipped(&list, &old).contains("older rattle-anything"));
     assert!(skipped(&list, &elsewhere).contains("not among the projects"));
     assert!(skipped(&list, &notes).contains("not an answer"));
 }
@@ -544,7 +544,7 @@ fn a_real_run_is_saved_read_back_and_dropped_when_the_source_changes() {
     assert_eq!(answer["commit"], Value::Null);
     assert_eq!(answer["best"]["name"], "lev", "{answer}");
     assert_eq!(answer["best"], answer["candidates"][0]);
-    assert_eq!(answer["profile"]["schema"], "rust-anything/profile@1");
+    assert_eq!(answer["profile"]["schema"], "rattle-anything/profile@1");
     assert_eq!(answer["profile"]["total_ms"], answer["total_ms"]);
     let file = dir.0.join("answer.json");
     std::fs::write(&file, &out.stdout).unwrap();

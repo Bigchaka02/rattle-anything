@@ -23,7 +23,7 @@ pub enum Status {
     Ok,
     Missing,
     Outdated,
-    /// Something named rust-anything is there, but it is not ours.
+    /// Something named rattle-anything is there, but it is not ours.
     Foreign,
     /// It runs, but its version could not be read, so nothing says it is new enough. Not a pass:
     /// a required check in this state fails `doctor` as `outdated` would.
@@ -154,7 +154,7 @@ impl From<Install> for Status {
     }
 }
 
-/// An agent's `rust-anything` MCP server entry, as read from its settings.
+/// An agent's `rattle-anything` MCP server entry, as read from its settings.
 #[derive(Debug, Default)]
 pub struct Entry {
     pub command: Option<String>,
@@ -276,6 +276,7 @@ pub fn run() -> Report {
                 .join()
                 .expect("the rustfmt and clippy probe panicked"),
         );
+        checks.push(rattle_check(crate::rattle::toolchain()));
         checks.push(wasm.join().expect("the wasm probe panicked"));
         checks.push(ndk.join().expect("the NDK probe panicked"));
         checks.push(
@@ -304,6 +305,40 @@ pub fn run() -> Report {
     });
     checks.extend(agents(&exe));
     Report { checks }
+}
+
+/// Optional: without a Rattle compiler, rustc builds the port's Rust copy. A `RATTLE_HOME` that
+/// can't build stops every build, so that one is required.
+fn rattle_check(found: anyhow::Result<Option<crate::rattle::Toolchain>>) -> Check {
+    let (status, required, detail, fix) = match found {
+        Ok(Some(tools)) => (
+            Status::Ok,
+            false,
+            tools.compiler.display().to_string(),
+            None,
+        ),
+        Ok(None) => (
+            Status::Missing,
+            false,
+            "rustc compiles ports until RATTLE_HOME is set (x86-64 Linux only)".to_string(),
+            Some(
+                "build https://github.com/anthropics/rattle, then export RATTLE_HOME=<checkout>/rattle",
+            ),
+        ),
+        Err(e) => (
+            Status::Missing,
+            true,
+            e.to_string(),
+            Some("unset RATTLE_HOME, or correct it"),
+        ),
+    };
+    Check {
+        name: "rattle".into(),
+        status,
+        required,
+        detail,
+        fix: fix.map(str::to_string),
+    }
 }
 
 /// The command `doctor` gives on this platform to install or update a runtime, by its name.
@@ -650,27 +685,18 @@ fn is_executable(_: &Path) -> bool {
     true
 }
 
-/// Whether `rust-anything`, which the plugin's MCP config launches from PATH, is on PATH and is
+/// Whether `rattle-anything`, which the plugin's MCP config launches from PATH, is on PATH and is
 /// this binary. Not required: the self-test above runs this very binary, which may sit outside
 /// PATH.
 fn path_check(exe: &Path, path: Option<std::ffi::OsString>, platform: Platform) -> Check {
     let program = format!("{NAME}{}", std::env::consts::EXE_SUFFIX);
-    let (install, dirs) = match platform {
-        Platform::Windows => (
-            "scoop bucket add erkamyaman https://github.com/erkamyaman/scoop-bucket, then \
-             scoop install erkamyaman/rust-anything  (or cargo install rust-anything; npm's \
-             `.cmd` shim does not start from the plugin's MCP config)",
-            "cargo's bin",
-        ),
-        _ => (
-            "npm install -g rust-anything  (or cargo install rust-anything; in a cloud \
-             environment, put it in the setup script)",
-            "cargo's bin, npm's global bin",
-        ),
+    let note = match platform {
+        Platform::Windows => "",
+        _ => "  (in a cloud environment, put it in the setup script)",
     };
     let install = format!(
-        "{install}. If it is installed, put its directory ({dirs}, or {}) on the PATH the plugin \
-         runs with",
+        "cargo install --git https://github.com/Bigchaka02/rattle-anything{note}. If it is \
+         installed, put its directory (cargo's bin, or {}) on the PATH the plugin runs with",
         exe.parent().map_or_else(|| quoted(exe), quoted)
     );
     let (status, detail, fix) = match path.and_then(|p| which_in(&p, &program)) {
@@ -805,7 +831,7 @@ fn environment_check(var: impl Fn(&str) -> Option<String>, root: bool) -> Check 
     let (status, detail) = if traits.is_empty() {
         (
             Status::Ok,
-            "nothing known to make rust-anything's own tests fail".to_string(),
+            "nothing known to make rattle-anything's own tests fail".to_string(),
         )
     } else {
         (Status::Warn, traits.join("; "))
@@ -817,7 +843,7 @@ fn environment_check(var: impl Fn(&str) -> Option<String>, root: bool) -> Check 
         detail,
         fix: (!fixes.is_empty()).then(|| {
             format!(
-                "only for rust-anything's own `cargo test`: {}",
+                "only for rattle-anything's own `cargo test`: {}",
                 fixes.join("; ")
             )
         }),
@@ -1121,10 +1147,10 @@ fn runtime_check(
     let mut detail = match (banner, r.minimum) {
         (None, _) => format!("`{}` not found or did not run", r.program),
         (Some(b), Some(min)) if status == Status::Outdated => {
-            format!("{b}; rust-anything needs {}.{}+", min.0, min.1)
+            format!("{b}; rattle-anything needs {}.{}+", min.0, min.1)
         }
         (Some(b), Some(min)) if status == Status::Unknown => format!(
-            "`{} {}` printed {}, which holds no version: rust-anything needs {}.{}+ and could not \
+            "`{} {}` printed {}, which holds no version: rattle-anything needs {}.{}+ and could not \
              check it",
             r.program,
             r.args.join(" "),
@@ -1585,7 +1611,7 @@ fn mcp_self_test(exe: &Path) -> Check {
         detail,
         fix: (status != Status::Ok).then(|| {
             format!(
-                "run `{} mcp` by hand and look at what it prints; reinstall with `cargo install rust-anything`",
+                "run `{} mcp` by hand and look at what it prints; reinstall with `cargo install --git https://github.com/Bigchaka02/rattle-anything`",
                 quoted(exe)
             )
         }),
@@ -1601,7 +1627,7 @@ fn talk_to_mcp(exe: &Path, limit: Duration) -> Result<usize, String> {
         .spawn()
         .map_err(|e| format!("could not start: {e}"))?;
     let requests = [
-        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "rust-anything-doctor", "version": env!("CARGO_PKG_VERSION")}}}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "rattle-anything-doctor", "version": env!("CARGO_PKG_VERSION")}}}),
         json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
     ];
@@ -1809,7 +1835,7 @@ fn skill_check(agent: Agent, home: &Path, setup_fix: &dyn Fn(Agent) -> String) -
             Install::Missing => format!("{} not installed", skill_md.display()),
             Install::Current => format!("{} matches this version", skill_md.display()),
             Install::Outdated => format!("{} is from another version", skill_md.display()),
-            Install::Foreign => format!("{} is not rust-anything's skill", skill_md.display()),
+            Install::Foreign => format!("{} is not rattle-anything's skill", skill_md.display()),
         },
         fix: match state {
             Install::Current => None,
@@ -1832,7 +1858,7 @@ enum Unreadable {
     ServersNotObject,
 }
 
-/// The agent's `rust-anything` entry; `Err` when the settings file cannot be read as settings.
+/// The agent's `rattle-anything` entry; `Err` when the settings file cannot be read as settings.
 fn read_entry(agent: Agent, path: &Path) -> Result<Option<Entry>, Unreadable> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -2575,7 +2601,7 @@ mod tests {
 
     #[test]
     fn mcp_entries_are_ours_only_when_they_run_this_binary() {
-        let exe = Path::new("/opt/bin/rust-anything");
+        let exe = Path::new("/opt/bin/rattle-anything");
         let entry = |command: &str, args: &[&str], url: bool| Entry {
             command: Some(command.into()),
             args: args.iter().map(|a| a.to_string()).collect(),
@@ -2586,7 +2612,7 @@ mod tests {
         assert_eq!(
             entry_state(
                 Some(&entry(
-                    "/opt/bin/rust-anything",
+                    "/opt/bin/rattle-anything",
                     &["mcp", "--allow-loosening"],
                     false
                 )),
@@ -2595,27 +2621,33 @@ mod tests {
             Install::Current
         );
         assert_eq!(
-            entry_state(Some(&entry("/opt/bin/rust-anything", &["mcp"], false)), exe),
+            entry_state(
+                Some(&entry("/opt/bin/rattle-anything", &["mcp"], false)),
+                exe
+            ),
             Install::Current
         );
         assert_eq!(
-            entry_state(Some(&entry("/old/rust-anything", &["mcp"], false)), exe),
+            entry_state(Some(&entry("/old/rattle-anything", &["mcp"], false)), exe),
             Install::Outdated
         );
         assert_eq!(
             entry_state(
-                Some(&entry("/opt/bin/rust-anything", &["serve"], false)),
+                Some(&entry("/opt/bin/rattle-anything", &["serve"], false)),
                 exe
             ),
             Install::Foreign
         );
         assert_eq!(
-            entry_state(Some(&entry("/opt/bin/rust-anything", &["mcp"], true)), exe),
+            entry_state(
+                Some(&entry("/opt/bin/rattle-anything", &["mcp"], true)),
+                exe
+            ),
             Install::Foreign
         );
         assert_eq!(entry_state(Some(&Entry::default()), exe), Install::Foreign);
         // A server OpenCode keeps disabled is not current.
-        let mut disabled = entry("/opt/bin/rust-anything", &["mcp"], false);
+        let mut disabled = entry("/opt/bin/rattle-anything", &["mcp"], false);
         disabled.disabled = true;
         assert_eq!(entry_state(Some(&disabled), exe), Install::Outdated);
     }
@@ -2624,7 +2656,7 @@ mod tests {
     #[test]
     fn an_npx_entry_is_current_for_a_copy_run_by_npx() {
         let exe = Path::new(
-            "/home/u/.npm/_npx/0a1b2c/node_modules/rust-anything/binaries/linux-x64/rust-anything",
+            "/home/u/.npm/_npx/0a1b2c/node_modules/rattle-anything/binaries/linux-x64/rattle-anything",
         );
         let entry = |args: &[&str]| Entry {
             command: Some("npx".into()),
@@ -2638,13 +2670,13 @@ mod tests {
             Install::Current
         );
         assert_eq!(
-            entry_state(Some(&entry(&["-y", "rust-anything@0.0.1", "mcp"])), exe),
+            entry_state(Some(&entry(&["-y", "rattle-anything@0.0.1", "mcp"])), exe),
             Install::Outdated
         );
         assert_eq!(
             entry_state(
                 Some(&entry(&["-y", &package, "mcp"])),
-                Path::new("/opt/bin/rust-anything")
+                Path::new("/opt/bin/rattle-anything")
             ),
             Install::Outdated
         );
@@ -2657,10 +2689,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_entry_that_runs_the_link_on_path_is_current() {
-        let dir =
-            std::env::temp_dir().join(format!("rust-anything-doctor-link-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "rattle-anything-doctor-link-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
-        let versioned = dir.join("Cellar/rust-anything/5.3.2/bin");
+        let versioned = dir.join("Cellar/rattle-anything/5.3.2/bin");
         std::fs::create_dir_all(&versioned).unwrap();
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let exe = versioned.join(NAME);
@@ -2675,7 +2709,7 @@ mod tests {
             disabled: false,
         };
         assert_eq!(entry_state(Some(&entry), &exe), Install::Current);
-        let moved = Path::new("/elsewhere/rust-anything");
+        let moved = Path::new("/elsewhere/rattle-anything");
         assert_eq!(entry_state(Some(&entry), moved), Install::Outdated);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2683,7 +2717,7 @@ mod tests {
     #[test]
     fn opencode_entries_come_from_mcp_servers() {
         let home = std::env::temp_dir().join(format!(
-            "rust-anything-doctor-opencode-{}",
+            "rattle-anything-doctor-opencode-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&home);
@@ -2691,19 +2725,19 @@ mod tests {
         let config = home.join(".config/opencode/opencode.json");
         std::fs::write(
             &config,
-            r#"{"mcp":{"servers":{"rust-anything":{"type":"local","command":["/opt/bin/rust-anything","mcp"]}}}}"#,
+            r#"{"mcp":{"servers":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"]}}}}"#,
         )
         .unwrap();
-        let exe = Path::new("/opt/bin/rust-anything");
+        let exe = Path::new("/opt/bin/rattle-anything");
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
         assert_eq!(entry_state(entry.as_ref(), exe), Install::Current);
         assert_eq!(
-            entry_state(entry.as_ref(), Path::new("/elsewhere/rust-anything")),
+            entry_state(entry.as_ref(), Path::new("/elsewhere/rattle-anything")),
             Install::Outdated
         );
         std::fs::write(
             &config,
-            r#"{"mcp":{"servers":{"rust-anything":{"type":"local","command":["/opt/bin/rust-anything","mcp"],"disabled":true}}}}"#,
+            r#"{"mcp":{"servers":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"],"disabled":true}}}}"#,
         )
         .unwrap();
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
@@ -2711,14 +2745,14 @@ mod tests {
         // Older files switch a server off with `"enabled": false` instead.
         std::fs::write(
             &config,
-            r#"{"mcp":{"servers":{"rust-anything":{"type":"local","command":["/opt/bin/rust-anything","mcp"],"enabled":false}}}}"#,
+            r#"{"mcp":{"servers":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"],"enabled":false}}}}"#,
         )
         .unwrap();
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
         assert_eq!(entry_state(entry.as_ref(), exe), Install::Outdated);
         std::fs::write(
             &config,
-            r#"{"mcp":{"servers":{"rust-anything":{"type":"local","command":["/opt/bin/rust-anything","mcp"],"enabled":true}}}}"#,
+            r#"{"mcp":{"servers":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"],"enabled":true}}}}"#,
         )
         .unwrap();
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
@@ -2726,7 +2760,7 @@ mod tests {
         // Older files list servers in `mcp` itself.
         std::fs::write(
             &config,
-            r#"{"mcp":{"rust-anything":{"type":"local","command":["/opt/bin/rust-anything","mcp"]}}}"#,
+            r#"{"mcp":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"]}}}"#,
         )
         .unwrap();
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
@@ -2737,13 +2771,13 @@ mod tests {
     #[test]
     fn mcp_servers_that_is_not_an_object_is_unreadable() {
         let home = std::env::temp_dir().join(format!(
-            "rust-anything-doctor-mcpservers-unit-{}",
+            "rattle-anything-doctor-mcpservers-unit-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let config = home.join("settings.json");
-        for servers in ["[]", "\"rust-anything\"", "null"] {
+        for servers in ["[]", "\"rattle-anything\"", "null"] {
             std::fs::write(&config, format!("{{\"mcpServers\": {servers}}}")).unwrap();
             for agent in [Agent::Claude, Agent::Cursor, Agent::Gemini] {
                 assert!(
@@ -2857,29 +2891,24 @@ mod tests {
 
     #[test]
     fn path_check_says_how_to_install_when_missing() {
-        let exe = Path::new("/opt/ra/rust-anything");
+        let exe = Path::new("/opt/ra/rattle-anything");
         let missing = path_check(exe, None, Platform::Other);
         assert_eq!(missing.status, Status::Missing);
         assert!(missing.detail.contains("not on PATH"));
         assert!(missing.detail.contains("plugin/.mcp.json"), "{missing:?}");
         let fix = missing.fix.unwrap();
-        assert!(fix.contains("npm install -g rust-anything"));
-        assert!(fix.contains("npm's global bin"), "{fix}");
+        assert!(fix.contains("cargo install --git https://github.com/Bigchaka02/rattle-anything"));
+        assert!(fix.contains("cargo's bin"), "{fix}");
         assert!(fix.contains("/opt/ra"), "{fix}");
     }
 
     #[test]
     fn path_check_does_not_suggest_npm_on_windows() {
-        let exe = Path::new("/opt/ra/rust-anything");
+        let exe = Path::new("/opt/ra/rattle-anything");
         let fix = path_check(exe, None, Platform::Windows).fix.unwrap();
         assert!(!fix.contains("npm install"), "{fix}");
-        assert!(
-            fix.contains("scoop install") && fix.contains("cargo install"),
-            "{fix}"
-        );
-        assert!(fix.contains("scoop bucket add erkamyaman"), "{fix}");
+        assert!(fix.contains("cargo install --git"), "{fix}");
         assert!(fix.contains("(cargo's bin"), "{fix}");
-        assert!(!fix.contains("npm's global bin"), "{fix}");
     }
 
     #[cfg(unix)]
@@ -3233,13 +3262,13 @@ mod tests {
         std::fs::write(
             &path,
             format!(
-                "\u{feff}[mcp_servers.{NAME}]\ncommand = \"rust-anything\"\nargs = [\"mcp\"]\n"
+                "\u{feff}[mcp_servers.{NAME}]\ncommand = \"rattle-anything\"\nargs = [\"mcp\"]\n"
             ),
         )
         .unwrap();
         let entry = read_entry(Agent::Codex, &path).unwrap().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(entry.command.as_deref(), Some("rust-anything"));
+        assert_eq!(entry.command.as_deref(), Some("rattle-anything"));
         assert_eq!(entry.args, vec!["mcp"]);
     }
 }

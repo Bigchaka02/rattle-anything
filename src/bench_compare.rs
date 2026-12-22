@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn saved_rows_keep_all_benchmark_measurements() {
-        let live = rust_anything::harness::BenchRow {
+        let live = rattle_anything::harness::BenchRow {
             name: "parse".into(),
             cases: 2,
             original_ns: 10.0,

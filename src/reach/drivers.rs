@@ -1,11 +1,11 @@
 //! What the `record` drivers need to run the instrumented copies: the functions the copies call,
 //! and the hook that loads a copy in place of its original.
 
-pub const ENV: &str = "RUST_ANYTHING_REACH";
+pub const ENV: &str = "RATTLE_ANYTHING_REACH";
 
 /// Added to the `record` driver of Node. Each call's outcomes and operands go on its line.
 pub const JS: &str = r#"
-const reachFiles = process.env.RUST_ANYTHING_REACH ? JSON.parse(process.getBuiltinModule('node:fs').readFileSync(process.env.RUST_ANYTHING_REACH, 'utf8')) : null
+const reachFiles = process.env.RATTLE_ANYTHING_REACH ? JSON.parse(process.getBuiltinModule('node:fs').readFileSync(process.env.RATTLE_ANYTHING_REACH, 'utf8')) : null
 let takeSeen
 const seen = () => takeSeen ? { reach: takeSeen() } : {}
 if (reachFiles) {
@@ -83,7 +83,7 @@ if (reachFiles) {
 /// Added to Node's resolve hook: the copy's text for a file that has one.
 pub const LOAD_JS: &str = r#"
 import { readFileSync } from 'node:fs'
-const reachFiles = JSON.parse(readFileSync(process.env.RUST_ANYTHING_REACH, 'utf8'))
+const reachFiles = JSON.parse(readFileSync(process.env.RATTLE_ANYTHING_REACH, 'utf8'))
 export async function load(url, context, next) {
   const loaded = await next(url, context)
   const copy = url.startsWith('file:') ? reachFiles[fileURLToPath(url)] : undefined
@@ -92,7 +92,7 @@ export async function load(url, context, next) {
 "#;
 
 /// The module the Python driver imports from its own folder when it runs copies.
-pub const PY_MODULE: &str = "rust_anything_reach.py";
+pub const PY_MODULE: &str = "rattle_anything_reach.py";
 pub const PY: &str = r#"import builtins
 import importlib.machinery
 import json

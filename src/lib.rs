@@ -1,4 +1,4 @@
-//! rust-anything: plan, bridge, verify and ship incremental migrations to Rust.
+//! rattle-anything: plan, bridge, verify and ship incremental migrations to Rust.
 //!
 //! The steps (`analyze`, `bridge`, `harness`, `shadow`, `gate`) are language-neutral in shape;
 //! each source language is a plugin module. TypeScript/JavaScript (`ts`) is the first.
@@ -112,6 +112,7 @@ pub mod process;
 pub mod profile;
 pub mod profile_hotpath;
 pub mod projects;
+pub mod rattle;
 pub mod reach;
 pub mod recording;
 pub mod report;

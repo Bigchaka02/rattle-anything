@@ -39,7 +39,7 @@ pub fn accepted_line(passed: usize, total: usize, accepted: usize) -> String {
 /// How `fingerprint` finds the files it covers, saved as `closure` in `recorded-from.json`. 2:
 /// each file once, by its real path, through relative imports, tsconfig `paths` and workspace
 /// packages (`gate::with_local_imports`). A recording without the field was fingerprinted by
-/// rust-anything 5.2 or earlier, which followed only relative TS/JS imports and hashed each file
+/// rattle-anything 5.2 or earlier, which followed only relative TS/JS imports and hashed each file
 /// under every path it was reached by (`legacy_fingerprint`).
 pub(crate) const CLOSURE: u64 = 2;
 
@@ -547,7 +547,7 @@ fn stale_reason(m: &Manifest, crate_dir: &Path, changes: Option<&FileChanges>) -
         .filter(|w| !w.is_empty())
         .map_or_else(String::new, |w| format!(" ({w})"));
     format!(
-        "{} changed since it was recorded{which}: re-run `rust-anything record {}` so the port is \
+        "{} changed since it was recorded{which}: re-run `rattle-anything record {}` so the port is \
          checked against what the original does now",
         m.unit,
         crate::app::cli_path(crate_dir)
@@ -569,14 +569,14 @@ fn stale_against(saved: &Value, now: &Snapshot, m: &Manifest, crate_dir: &Path) 
     Some(stale_reason(m, crate_dir, changes.as_ref()))
 }
 
-/// The fingerprint rust-anything 5.2 and earlier took of a TS/JS unit, to read a recording it
+/// The fingerprint rattle-anything 5.2 and earlier took of a TS/JS unit, to read a recording it
 /// made: relative imports only, each file under every path it was reached by (an import cycle
 /// between two folders repeats a file until the path is too long to open).
 fn legacy_fingerprint(m: &Manifest) -> Option<(String, usize)> {
     hash_files(&m.root, legacy_closure(&m.root, unit_files(m)?)).map(|s| (s.hash, s.files))
 }
 
-/// The import walk of rust-anything 5.2 and earlier, kept as it was so the fingerprints it gave
+/// The import walk of rattle-anything 5.2 and earlier, kept as it was so the fingerprints it gave
 /// can still be checked. Not for anything new: `gate::with_local_imports` is the walk.
 fn legacy_closure(root: &Path, files: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
     use std::path::PathBuf;
@@ -629,7 +629,7 @@ fn legacy_closure(root: &Path, files: Vec<std::path::PathBuf>) -> Vec<std::path:
     seen.into_iter().collect()
 }
 
-/// The verdict on a recording fingerprinted by an older rust-anything (no `closure`), checked the
+/// The verdict on a recording fingerprinted by an older rattle-anything (no `closure`), checked the
 /// way it was fingerprinted: when nothing it covered changed, it still stands, unless the unit
 /// imports files that fingerprint never covered. `None` when the recording is not such a one.
 fn legacy_verdict(saved: &Value, m: &Manifest, dir: &str) -> Option<Option<String>> {
@@ -673,7 +673,7 @@ fn legacy_verdict(saved: &Value, m: &Manifest, dir: &str) -> Option<Option<Strin
         }
         return Some(Some(format!(
             "{} imports {} through tsconfig `paths` or workspace packages that {UNCOVERED} \
-             ({names}): it was recorded by an older rust-anything. Re-run `rust-anything record \
+             ({names}): it was recorded by an older rattle-anything. Re-run `rattle-anything record \
              {dir}` so a change to them is noticed",
             m.unit,
             crate::report::count(uncovered.len(), "file"),
@@ -732,7 +732,7 @@ pub(crate) fn strip_enable_blocks(mut text: String) -> String {
 
 /// The crate whose `enable` block starts last in `text`.
 fn last_block_owner(text: &str) -> Option<String> {
-    const START: &str = ">>> rust-anything: ";
+    const START: &str = ">>> rattle-anything: ";
     text.lines().rev().find_map(|line| {
         let after = &line[line.find(START)? + START.len()..];
         Some(after.split_once(" is on.")?.0.to_string())
@@ -850,7 +850,7 @@ fn runtime_note(saved: &Value, now: Option<&Value>, crate_dir: &Path) -> Option<
     Some(format!(
         "the recording was made under `{was_program}` ({was_version}) and this run uses \
          `{program}` ({version}): a mismatch may come from the runtime rather than the port. Record \
-         again under the runtime the app runs on (`rust-anything record {}`) to compare like with \
+         again under the runtime the app runs on (`rattle-anything record {}`) to compare like with \
          like",
         crate::app::cli_path(crate_dir)
     ))
@@ -875,7 +875,7 @@ fn data_note(was: &Value, now: &Value, crate_dir: &Path) -> Option<String> {
     Some(format!(
         "the recording was made under `{}` {} with other data than this run's ({}): a mismatch in \
          text, case folding, `Intl` or dates may come from that rather than the port. Record again \
-         here (`rust-anything record {}`) to compare like with like",
+         here (`rattle-anything record {}`) to compare like with like",
         was["program"].as_str().unwrap_or_default(),
         was["version"].as_str().unwrap_or_default(),
         differ.join(", "),
@@ -1012,7 +1012,7 @@ fn zone_note(saved: &Value, now: &Value, crate_dir: &Path) -> Option<String> {
             return Some(format!(
                 "the recording does not say which time zone it was made in (it is older than \
                  `record` saving it), so a run in another zone cannot be told apart from it; this \
-                 run is in {}. Record again (`rust-anything record {dir}`) to have the zone compared",
+                 run is in {}. Record again (`rattle-anything record {dir}`) to have the zone compared",
                 describe_zone(now)
             ));
         }
@@ -1029,7 +1029,7 @@ fn zone_note(saved: &Value, now: &Value, crate_dir: &Path) -> Option<String> {
     if same || (reads_as_utc(was) && reads_as_utc(now)) {
         return None;
     }
-    let again = format!("record again here (`rust-anything record {dir}`)");
+    let again = format!("record again here (`rattle-anything record {dir}`)");
     let like = match zone_name(was) {
         None => again,
         Some(name) if name.is_empty() => {
@@ -1140,7 +1140,7 @@ pub(crate) fn save_recorded_from(
         "closure": CLOSURE,
     });
     // What the comparison allowed when the recording was made: a later change to either setting
-    // (a hand edit of rust-anything.json) fails `verify` instead of loosening every diff.
+    // (a hand edit of rattle-anything.json) fails `verify` instead of loosening every diff.
     saved["loosened"] = json!({
         "float_tolerance": m.float_tolerance,
         "ignore_key_order": m.ignore_key_order,
@@ -1250,7 +1250,7 @@ pub fn saved_invocation(crate_dir: &Path) -> Result<Invocation> {
     let Some(saved) = saved else {
         anyhow::bail!(
             "{} is missing or unreadable, so there is no `record` to run again: run \
-             `rust-anything record {dir}` with the flags you mean",
+             `rattle-anything record {dir}` with the flags you mean",
             path.display()
         );
     };
@@ -1260,8 +1260,8 @@ pub fn saved_invocation(crate_dir: &Path) -> Result<Invocation> {
         .and_then(|a| a.iter().map(|v| v.as_str().map(str::to_string)).collect());
     let (Some(args), Some(cwd)) = (args, invocation["cwd"].as_str()) else {
         anyhow::bail!(
-            "{} does not say how the recording was made (it was made by an older rust-anything, \
-             through MCP or `go`): run `rust-anything record {dir}` with the flags you mean, and \
+            "{} does not say how the recording was made (it was made by an older rattle-anything, \
+             through MCP or `go`): run `rattle-anything record {dir}` with the flags you mean, and \
              `--again` repeats them from then on",
             path.display()
         );
@@ -1329,7 +1329,7 @@ pub(crate) fn record_again(crate_dir: &Path, flag: Option<&str>) -> Option<Vec<S
         return None;
     }
     let dir = crate_dir.to_string_lossy().into_owned();
-    let start = ["rust-anything".to_string(), "record".to_string()].into_iter();
+    let start = ["rattle-anything".to_string(), "record".to_string()].into_iter();
     let Ok(saved) = saved_invocation(crate_dir) else {
         return (!holds_supplied(crate_dir))
             .then(|| start.chain(flag.map(Into::into)).chain([dir]).collect());
@@ -1871,7 +1871,7 @@ pub fn unknown_case_field(case: &Value) -> Option<String> {
 pub fn unknown_field_message(field: &str) -> String {
     format!(
         "unknown field {field}: no recorder writes it, so it is never compared (a typo, or a \
-         recording from a newer rust-anything: update it)"
+         recording from a newer rattle-anything: update it)"
     )
 }
 
@@ -2144,7 +2144,7 @@ fn inspect_cases(
             };
             v.problems.push(format!(
                 "no {kind} case for {}: a port nothing checks proves nothing; give inputs with \
-                 `rust-anything record {dir} --inputs <file>`, or keep the function in the original",
+                 `rattle-anything record {dir} --inputs <file>`, or keep the function in the original",
                 missing.join(", ")
             ));
         }
@@ -2152,7 +2152,7 @@ fn inspect_cases(
 }
 
 /// Marks a recording made before `recorded-from.json` kept fingerprints: `"legacy_recording":
-/// true` in `rust-anything.json`. The recording is then used as it is and every verdict says so.
+/// true` in `rattle-anything.json`. The recording is then used as it is and every verdict says so.
 fn legacy_marked(crate_dir: &Path) -> bool {
     std::fs::read_to_string(crate_dir.join(crate::bridge::MANIFEST))
         .ok()
@@ -2193,7 +2193,7 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
         Err(_) if crate_dir.join(RECORDED_FROM).exists() => {
             v.problems.push(format!(
                 "{} is missing although {RECORDED_FROM} says a recording was made: run \
-                 `rust-anything record {}` again",
+                 `rattle-anything record {}` again",
                 crate::harness::CASES,
                 crate::app::cli_path(crate_dir)
             ));
@@ -2215,8 +2215,8 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
     let unverifiable = |what: &str| {
         format!(
             "{what}, so the recording cannot be verified: the original may have changed or \
-             {} may have been edited. Run `rust-anything record {dir}` again; only a recording \
-             made by an older rust-anything may be marked `\"legacy_recording\": true` in {}",
+             {} may have been edited. Run `rattle-anything record {dir}` again; only a recording \
+             made by an older rattle-anything may be marked `\"legacy_recording\": true` in {}",
             crate::harness::CASES,
             crate::bridge::MANIFEST
         )
@@ -2326,7 +2326,7 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
     }
     if v.cases == 0 {
         v.problems.push(format!(
-            "{} holds no recorded case: run `rust-anything record {dir}` (a port checked against \
+            "{} holds no recorded case: run `rattle-anything record {dir}` (a port checked against \
              nothing proves nothing)",
             crate::harness::CASES
         ));
@@ -2335,7 +2335,7 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
         v.problems.push(format!(
             "`record` could not record {dropped} of the {} cases it generated (the driver could not \
              encode, decode or finish them), so the port is not checked on them: change the inputs \
-             or the original so they record, then `rust-anything record {dir}` again",
+             or the original so they record, then `rattle-anything record {dir}` again",
             v.generated
                 .map_or_else(|| "some".to_string(), |g| g.to_string())
         ));
@@ -2585,7 +2585,7 @@ fn recorded_errors(crate_dir: &Path) -> usize {
     .unwrap_or_default()
 }
 
-const HISTORY: &str = ".rust-anything/diff-history.jsonl";
+const HISTORY: &str = ".rattle-anything/diff-history.jsonl";
 /// Changes to `port.rs` in a row that gain no matching case before `diff` calls the port stalled.
 pub const STALL_AFTER: usize = 3;
 
@@ -3315,7 +3315,7 @@ mod tests {
             err.contains("unknown field `mesages`") && err.contains(crate::bridge::MANIFEST),
             "{err}"
         );
-        assert!(err.contains("newer rust-anything"), "{err}");
+        assert!(err.contains("newer rattle-anything"), "{err}");
     }
 
     #[test]
@@ -3668,7 +3668,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("src")).unwrap();
         let cases = dir.join(crate::harness::CASES);
         let run = |name: &str| {
-            std::fs::write(dir.join("src/port.rs"), name).unwrap();
+            crate::rattle::write_port(dir.join("src/port.rs"), name).unwrap();
             track(&dir, 0, 1).unwrap().passed.len()
         };
         std::fs::write(&cases, r#"{"fn":"f","args":[1],"ok":1}"#).unwrap();
@@ -3692,7 +3692,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("src")).unwrap();
         let mut last = None;
         for (port, passed) in [("a", 1), ("a", 2), ("b", 2), ("c", 2), ("d", 2), ("e", 2)] {
-            std::fs::write(dir.join("src/port.rs"), port).unwrap();
+            crate::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
             last = track(&dir, passed, 5);
         }
         std::fs::remove_dir_all(&dir).unwrap();
@@ -3940,7 +3940,7 @@ mod verify_tests {
         assert_eq!(files, 2, "a.py's fingerprint covers the b.py it imports");
         let block = |name: &str| {
             format!(
-                "# >>> rust-anything: {name} is on. `rust-anything disable {name}` removes this block.\nfrom {name} import *\n# <<< rust-anything: {name}\n"
+                "# >>> rattle-anything: {name} is on. `rattle-anything disable {name}` removes this block.\nfrom {name} import *\n# <<< rattle-anything: {name}\n"
             )
         };
         std::fs::write(
@@ -4031,14 +4031,14 @@ mod verify_tests {
     fn files_the_recorded_cases_ran_are_fingerprinted_with_what_the_walk_finds() {
         let (dir, m) = recorded("fingerprint-ran");
         let krate = dir.join("port");
-        let coverage = krate.join(".rust-anything/coverage");
+        let coverage = krate.join(".rattle-anything/coverage");
         std::fs::create_dir_all(&coverage).unwrap();
         std::fs::write(krate.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
         for (file, text) in [
             ("plugins/extra.ts", "export const e = 1\n"),
             ("plugins/never.ts", "export const n = 1\n"),
             ("node_modules/x/index.js", "module.exports = 1\n"),
-            ("port/.rust-anything/record.mjs", "export {}\n"),
+            ("port/.rattle-anything/record.mjs", "export {}\n"),
         ] {
             std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
             std::fs::write(dir.join(file), text).unwrap();
@@ -4050,7 +4050,7 @@ mod verify_tests {
             script(url("plugins/extra.ts"), 1),
             script(url("plugins/never.ts"), 0),
             script(url("node_modules/x/index.js"), 1),
-            script(url("port/.rust-anything/record.mjs"), 1),
+            script(url("port/.rattle-anything/record.mjs"), 1),
             script("node:internal/main".into(), 1),
         ]});
         std::fs::write(coverage.join("coverage-1.json"), report.to_string()).unwrap();
@@ -4185,7 +4185,7 @@ mod verify_tests {
         assert!(unchanged.ok(), "{:?}", unchanged.problems);
         assert!(
             changed.problems.iter().any(|p| p
-                .starts_with("src changed since it was recorded: re-run `rust-anything record")),
+                .starts_with("src changed since it was recorded: re-run `rattle-anything record")),
             "{:?}",
             changed.problems
         );
@@ -4225,7 +4225,7 @@ mod verify_tests {
         let note = runtime_note(&saved, Some(&newer), dir).unwrap();
         assert!(
             note.contains("made under `node` (v22.11.0) and this run uses `node` (v24.1.0)")
-                && note.contains("`rust-anything record /repo/rust/a-rs`"),
+                && note.contains("`rattle-anything record /repo/rust/a-rs`"),
             "{note}"
         );
         // Another program for the same language (`python` where it was `python3`) is a
@@ -4460,7 +4460,7 @@ mod verify_tests {
         assert!(
             note.contains("made in `TZ=UTC` and this run is in `TZ=Asia/Kolkata`")
                 && note.contains("run with `TZ` set to `UTC`")
-                && note.contains("`rust-anything record /repo/rust/a-rs`"),
+                && note.contains("`rattle-anything record /repo/rust/a-rs`"),
             "{note}"
         );
         // With `TZ` unset on both sides, the machine's zone decides.
@@ -4696,7 +4696,7 @@ mod verify_tests {
             v.problems
         );
         assert!(
-            v.problems[0].contains("rust-anything record"),
+            v.problems[0].contains("rattle-anything record"),
             "{:?}",
             v.problems
         );
@@ -4709,7 +4709,7 @@ mod verify_tests {
         let v = verify(&dir, &m, per_export());
         assert!(!v.ok(), "a deleted recording must not pass");
         assert!(
-            v.problems[0].contains("rust-anything record"),
+            v.problems[0].contains("rattle-anything record"),
             "{:?}",
             v.problems
         );
@@ -4802,7 +4802,7 @@ mod verify_tests {
         );
     }
 
-    /// Makes the recording in `dir` the one rust-anything 5.2 left: the fingerprint of its import
+    /// Makes the recording in `dir` the one rattle-anything 5.2 left: the fingerprint of its import
     /// walk, and no `closure`.
     fn as_recorded_by_5_2(dir: &Path, m: &Manifest) {
         let mut saved: Value =
@@ -4925,7 +4925,7 @@ mod verify_tests {
         // `enable` writes a block into the original; the fingerprint is of the file without it.
         let (dir, m) = recorded("verify-enabled");
         let text = std::fs::read_to_string(dir.join("lib.ts")).unwrap();
-        let block = "// >>> rust-anything: demo is on. `rust-anything disable x` removes this block.\nf = native.f\n// <<< rust-anything: demo\n";
+        let block = "// >>> rattle-anything: demo is on. `rattle-anything disable x` removes this block.\nf = native.f\n// <<< rattle-anything: demo\n";
         std::fs::write(dir.join("lib.ts"), format!("{block}{text}")).unwrap();
         assert_eq!(stale(&dir, &m), None);
         assert!(verify(&dir, &m, per_export()).ok());
@@ -4940,7 +4940,7 @@ mod verify_tests {
         m.exports[0].file = m.unit.clone();
         let path = dir.join(&m.unit);
         let source = "function f($x) { $x }\r\n# café 🦀";
-        let block = "\n# >>> rust-anything: demo is on. `rust-anything disable x` removes this block. (newline added)\n. ./demo.ps1\n# <<< rust-anything: demo\n";
+        let block = "\n# >>> rattle-anything: demo is on. `rattle-anything disable x` removes this block. (newline added)\n. ./demo.ps1\n# <<< rattle-anything: demo\n";
         for bytes in [u16::to_le_bytes, u16::to_be_bytes] {
             let encode = |text: &str| -> Vec<u8> {
                 std::iter::once(0xfeff)
@@ -5073,7 +5073,7 @@ mod verify_tests {
             assert_eq!(
                 saved(args).unwrap(),
                 [
-                    "rust-anything",
+                    "rattle-anything",
                     "record",
                     "--messages",
                     "--count",
@@ -5095,9 +5095,11 @@ mod verify_tests {
         }
         assert_eq!(
             record_again(&dir, None).unwrap(),
-            ["rust-anything", "record", "--again", &shown]
+            ["rattle-anything", "record", "--again", &shown]
         );
-        assert!(record_again_advice(&dir, None).starts_with("run `rust-anything record --again "));
+        assert!(
+            record_again_advice(&dir, None).starts_with("run `rattle-anything record --again ")
+        );
 
         let cases = dir.join(crate::harness::CASES);
         let mut text = std::fs::read_to_string(&cases).unwrap();

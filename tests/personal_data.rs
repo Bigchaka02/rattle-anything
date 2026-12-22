@@ -15,7 +15,7 @@ fn write(path: &Path, text: &str) {
 }
 
 fn tool(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(args)
         .output()
         .unwrap()
@@ -40,7 +40,7 @@ fn record_and_report_name_kinds_and_never_values() {
     if !common::have("node") {
         return;
     }
-    let dir = common::Scratch::unique("rust-anything-personal-unit");
+    let dir = common::Scratch::unique("rattle-anything-personal-unit");
     let root: &Path = &dir;
     write(
         &root.join("package.json"),
@@ -129,7 +129,7 @@ fn a_supplied_input_with_the_name_of_a_generated_case_is_read() {
     if !common::have("node") {
         return;
     }
-    let dir = common::Scratch::unique("rust-anything-personal-name");
+    let dir = common::Scratch::unique("rattle-anything-personal-name");
     let root: &Path = &dir;
     write(&root.join("app.mjs"), "console.log(process.argv.length);\n");
     let inputs = root.join("inputs.jsonl");
@@ -158,7 +158,7 @@ fn app_record_names_kinds_and_keeps_values_out_of_case_names() {
     if !common::have("node") {
         return;
     }
-    let dir = common::Scratch::unique("rust-anything-personal-app");
+    let dir = common::Scratch::unique("rattle-anything-personal-app");
     let root: &Path = &dir;
     write(
         &root.join("app.mjs"),
@@ -218,7 +218,7 @@ fn http_record_names_kinds_and_keeps_values_out_of_case_names() {
     if !common::have("node") {
         return;
     }
-    let dir = common::Scratch::unique("rust-anything-personal-http");
+    let dir = common::Scratch::unique("rattle-anything-personal-http");
     let root: &Path = &dir;
     write(
         &root.join("server.js"),

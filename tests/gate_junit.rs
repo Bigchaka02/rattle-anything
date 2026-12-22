@@ -1,6 +1,6 @@
 mod common;
 
-use rust_anything::gate::{Check, GateOutcome};
+use rattle_anything::gate::{Check, GateOutcome};
 use serde_json::{Value, json};
 use std::process::Output;
 
@@ -30,7 +30,7 @@ fn report(extra: &[&'static str], failed: &[&'static str]) -> Value {
         })
         .collect();
     serde_json::to_value(GateOutcome {
-        stamp: rust_anything::state::Stamp::of("0123456789abcdef".into(), "gate"),
+        stamp: rattle_anything::state::Stamp::of("0123456789abcdef".into(), "gate"),
         checks,
         failed: failed.to_vec(),
         passed: failed.is_empty(),
@@ -49,7 +49,7 @@ fn convert(input: &str) -> Output {
         .args(["gate", "--junit-from", "gate.json"])
         .output()
         .unwrap();
-    assert!(!dir.join(".rust-anything").exists());
+    assert!(!dir.join(".rattle-anything").exists());
     out
 }
 
@@ -132,7 +132,7 @@ fn rejects_partial_or_contradictory_results_before_writing_xml() {
         report(&[PORT, &["recording", "api", "behavior"]].concat(), &[]).to_string(),
     ];
     for (key, value) in [
-        ("schema", json!("rust-anything/diff@1")),
+        ("schema", json!("rattle-anything/diff@1")),
         ("failed", json!(["fmt"])),
         ("checks", json!([])),
         ("comparison", Value::Null),
@@ -239,7 +239,7 @@ fn conversion_cannot_be_combined_with_running_a_gate() {
             "{flag}"
         );
     }
-    assert!(!dir.join(".rust-anything").exists());
+    assert!(!dir.join(".rattle-anything").exists());
 }
 
 #[test]

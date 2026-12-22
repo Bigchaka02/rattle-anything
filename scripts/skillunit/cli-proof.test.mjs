@@ -6,7 +6,7 @@ import { checks } from './checks.mjs';
 
 for (const [id, { file, check }] of checks) {
   test(id, () => {
-    const source = readFileSync(new URL(`../../skills/rust-anything/${file}`, import.meta.url), 'utf8');
+    const source = readFileSync(new URL(`../../skills/rattle-anything/${file}`, import.meta.url), 'utf8');
     const start = `<!-- skillunit:start ${id} -->`;
     const end = `<!-- skillunit:end ${id} -->`;
     assert.equal(source.split(start).length, 2, `${file}: expected one ${start}`);
@@ -25,7 +25,7 @@ test('rejects valid flags assigned to the wrong command, even if the block lists
     ['cli-app-capture-inspect', '--upstream', '--method'],
   ]) {
     const { file, check } = checks.get(id);
-    const guide = readFileSync(new URL(`../../skills/rust-anything/${file}`, import.meta.url), 'utf8');
+    const guide = readFileSync(new URL(`../../skills/rattle-anything/${file}`, import.meta.url), 'utf8');
     const block = guide.split(`<!-- skillunit:start ${id} -->`)[1].split('<!-- skillunit:end')[0];
     const swapped = block.replace(left, 'PLACEHOLDER').replace(right, left).replace('PLACEHOLDER', right);
     assert.throws(() => check(swapped), /does not declare/);

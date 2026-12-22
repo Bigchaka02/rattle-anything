@@ -7,10 +7,10 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge::{self, Manifest};
-use rust_anything::front_door::{self, AppKind, FrontDoorOptions, State, WireOptions};
-use rust_anything::harness::{self, RecordOptions};
-use rust_anything::lift::{self, LiftOptions};
+use rattle_anything::bridge::{self, Manifest};
+use rattle_anything::front_door::{self, AppKind, FrontDoorOptions, State, WireOptions};
+use rattle_anything::harness::{self, RecordOptions};
+use rattle_anything::lift::{self, LiftOptions};
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -27,7 +27,7 @@ fn copy_dir(from: &Path, to: &Path) {
 fn fixture(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let repo = std::env::temp_dir().join(format!(
-        "rust-anything-library-{}-{}-{}",
+        "rattle-anything-library-{}-{}-{}",
         name.replace('/', "-"),
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
@@ -128,8 +128,8 @@ fn the_public_api_is_found_in_every_language() {
         assert!(!blocked.lifted);
         // Issue #1324: a library is wired with its unit crate and no flag, as front-door says.
         let wire_hint = format!(
-            "no unit is wired yet: run `rust-anything app wire {} <unit crate>` first",
-            rust_anything::app::cli_path(&repo)
+            "no unit is wired yet: run `rattle-anything app wire {} <unit crate>` first",
+            rattle_anything::app::cli_path(&repo)
         );
         assert!(
             blocked.blockers.iter().any(|b| b.contains(&wire_hint)),
@@ -153,7 +153,7 @@ fn shadows_honor_the_unit_kill_switch() {
         let repo = fixture(name);
         let dir = bridged(&repo, unit);
         let manifest = Manifest::load(&dir).unwrap();
-        let shadow = rust_anything::shadow::shadow(&dir, None).unwrap();
+        let shadow = rattle_anything::shadow::shadow(&dir, None).unwrap();
         let text = std::fs::read_to_string(&shadow.path).unwrap();
         let switch = front_door::kill_switch(&manifest.crate_name);
         assert!(text.contains(&switch), "{name}: no {switch} in\n{text}");
@@ -184,13 +184,13 @@ fn a_ts_library_moves_unit_by_unit() {
     std::fs::write(dir.join("text_rs.node"), "").unwrap();
     std::fs::create_dir_all(dir.join("pkg")).unwrap();
     std::fs::write(dir.join("pkg/text_rs.js"), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
 
     let wired = wire(&repo, "text-rs", true);
     let shadow = wired.shadow.clone().unwrap();
     let shadow_text = std::fs::read_to_string(&shadow).unwrap();
     assert!(
-        shadow_text.contains("RUST_ANYTHING_UNIT_TEXT"),
+        shadow_text.contains("RATTLE_ANYTHING_UNIT_TEXT"),
         "{shadow_text}"
     );
     let replay = wired.replay.unwrap();
@@ -198,7 +198,7 @@ fn a_ts_library_moves_unit_by_unit() {
     assert_eq!(replay.passed, replay.total, "{:?}", replay.failures);
     let fallback = replay.fallback.unwrap();
     assert_eq!(fallback.names, ["src/nums.ts: clamp"]);
-    let only = rust_anything::app::replay(&rust_anything::app::ReplayOptions {
+    let only = rattle_anything::app::replay(&rattle_anything::app::ReplayOptions {
         case: Some("text"),
         repo: &repo,
         build: None,
@@ -218,7 +218,7 @@ fn a_ts_library_moves_unit_by_unit() {
     );
     assert!(matches!(
         only.selection,
-        Some(rust_anything::app::ReplaySelection::Units {
+        Some(rattle_anything::app::ReplaySelection::Units {
             selected: 1,
             available: 1,
         })
@@ -231,7 +231,7 @@ fn a_ts_library_moves_unit_by_unit() {
     );
 
     std::fs::write(dir.join("index.cjs"), STAND_IN.replace("+ '!'", "+ '?'")).unwrap();
-    let broken = rust_anything::app::replay(&rust_anything::app::ReplayOptions {
+    let broken = rattle_anything::app::replay(&rattle_anything::app::ReplayOptions {
         case: None,
         repo: &repo,
         build: None,
@@ -297,7 +297,7 @@ fn a_python_library_keeps_what_cannot_move() {
         "_native.abi3.so"
     };
     std::fs::write(package.join(native), "").unwrap();
-    rust_anything::built_from::record(&dir).unwrap();
+    rattle_anything::built_from::record(&dir).unwrap();
 
     let wired = wire(&repo, "textkit-rs", true);
     let replay = wired.replay.unwrap();
@@ -357,7 +357,8 @@ fn a_c_library_lifts_to_one_pure_rust_crate() {
     let dir = bridged(&repo, "src/text.c");
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     let header = port.split("pub fn").next().unwrap();
-    std::fs::write(dir.join("src/port.rs"), format!("{header}{C_PORT}")).unwrap();
+    rattle_anything::rattle::write_port(dir.join("src/port.rs"), format!("{header}{C_PORT}"))
+        .unwrap();
     let fmt = Command::new("cargo")
         .args(["fmt", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
@@ -382,7 +383,7 @@ fn a_c_library_lifts_to_one_pure_rust_crate() {
             && undecided
                 .blockers
                 .iter()
-                .all(|b| b.contains("rust-anything obligations")),
+                .all(|b| b.contains("rattle-anything obligations")),
         "{:?}",
         undecided.blockers
     );
@@ -403,7 +404,10 @@ fn a_c_library_lifts_to_one_pure_rust_crate() {
     );
     assert!(lifted.binary.is_none());
     let lib = std::fs::read_to_string(repo.join("rust/app/src/lib.rs")).unwrap();
-    assert!(lib.contains("Written by `rust-anything app lift`"), "{lib}");
+    assert!(
+        lib.contains("Written by `rattle-anything app lift`"),
+        "{lib}"
+    );
     assert!(lib.contains("pub use text_rs::port as text;"), "{lib}");
     let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     assert!(!cargo.contains("cdylib"), "{cargo}");
@@ -424,13 +428,13 @@ fn a_c_library_lifts_to_one_pure_rust_crate() {
 #[test]
 fn a_library_replay_refuses_port_and_timeout() {
     let repo = common::Scratch::new(std::env::temp_dir().join(format!(
-        "rust-anything-library-replay-flags-{}",
+        "rattle-anything-library-replay-flags-{}",
         std::process::id()
     )));
     std::fs::create_dir_all(repo.join("rust/app")).unwrap();
     std::fs::write(
-        repo.join("rust/app/rust-anything.json"),
-        "{\"schema\":\"rust-anything/front-door@1\",\"name\":\"textkit\",\"commands\":[],\"kind\":\"library\"}\n",
+        repo.join("rust/app/rattle-anything.json"),
+        "{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"textkit\",\"commands\":[],\"kind\":\"library\"}\n",
     )
     .unwrap();
     let replay = |flags: &str| {

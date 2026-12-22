@@ -1,4 +1,4 @@
-// Loads the native module built by `rust-anything build`.
+// Loads the native module built by `rattle-anything build`.
 const native = require('./ts_ignore_rs.node')
 
 // Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
@@ -64,7 +64,7 @@ const fromUnits = (units) => {
 
 module.exports = native
 
-// The binary wire (see rust-anything's `wire.rs`): arguments are written into `wIn`, results read
+// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
 // from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 // Its own ArrayBuffer: Bun (JavaScriptCore) may relocate a small typed array whose `.buffer`

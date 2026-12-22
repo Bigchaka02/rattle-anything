@@ -3,7 +3,7 @@
 //! Mirrors the Java harness, but compiles the original Kotlin sources with `kotlinc` into a
 //! fat jar (`-include-runtime`, so the Kotlin stdlib is on the runtime classpath) and then
 //! compiles the generated Java reflection driver and wrappers against that jar. Kotlin
-//! static methods are callable from Java, so the same `rustanything.RustAnythingDriver`
+//! static methods are callable from Java, so the same `rattleanything.RattleAnythingDriver`
 //! is used for record, diff and bench.
 
 use crate::walk::Canonical;
@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::bridge::Manifest;
 use crate::harness::{BenchRow, CASES, DiffOutcome, Scratch};
 
-const WORK_DIR: &str = ".rust-anything";
+const WORK_DIR: &str = ".rattle-anything";
 
 fn run(cmd: &mut Command, what: &str) -> Result<()> {
     let _scratch = crate::harness::scratch_cwd(cmd)?;
@@ -106,7 +106,7 @@ fn needs_android_sdk(path: &Path) -> bool {
         })
 }
 
-// RUST_ANYTHING_KOTLINC_ARGS is a list of literal compiler arguments, not
+// RATTLE_ANYTHING_KOTLINC_ARGS is a list of literal compiler arguments, not
 // shell syntax. Spaces are preserved. A value cannot contain a semicolon.
 fn extra_kotlinc_args(value: Option<OsString>) -> Result<Vec<OsString>> {
     let Some(value) = value else {
@@ -114,10 +114,10 @@ fn extra_kotlinc_args(value: Option<OsString>) -> Result<Vec<OsString>> {
     };
     let value = value
         .to_str()
-        .context("RUST_ANYTHING_KOTLINC_ARGS requires UTF-8")?;
+        .context("RATTLE_ANYTHING_KOTLINC_ARGS requires UTF-8")?;
     anyhow::ensure!(
         !value.contains(['\n', '\r']),
-        "RUST_ANYTHING_KOTLINC_ARGS must be a single line"
+        "RATTLE_ANYTHING_KOTLINC_ARGS must be a single line"
     );
     Ok(value
         .split(';')
@@ -231,14 +231,14 @@ fn fresh_jar(jar: &Path, compile: impl FnOnce() -> Result<()>) -> Result<()> {
 fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
     let crate_dir = crate_dir.canonical()?;
     let work = crate_dir.join(WORK_DIR);
-    let support = work.join("kotlin-support/rust-anything");
+    let support = work.join("kotlin-support/rattle-anything");
     std::fs::create_dir_all(&support)?;
     std::fs::write(
-        support.join("RustAnythingJson.java"),
+        support.join("RattleAnythingJson.java"),
         crate::codegen_kotlin::JSON_JAVA,
     )?;
     std::fs::write(
-        support.join("RustAnythingDriver.java"),
+        support.join("RattleAnythingDriver.java"),
         crate::codegen_kotlin::DRIVER_JAVA,
     )?;
 
@@ -287,7 +287,7 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
             kotlinc_args.push(std::env::join_paths(&user).context("building Java classpath")?);
         }
         kotlinc_args.extend(sources.iter().map(|p| p.clone().into_os_string()));
-        let extra = extra_kotlinc_args(std::env::var_os("RUST_ANYTHING_KOTLINC_ARGS"))?;
+        let extra = extra_kotlinc_args(std::env::var_os("RATTLE_ANYTHING_KOTLINC_ARGS"))?;
         compiler_args(&mut cmd, &work, &kotlinc_args, &extra)?;
         fresh_jar(&jar, || run(&mut cmd, "kotlinc (original sources)")).map_err(|e| {
             let text = format!("{e:#}");
@@ -310,7 +310,7 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
         sources.extend(
             java_files(&crate_dir.join("java"))
                 .into_iter()
-                .filter(|p| !p.ends_with("rustanything/RustAnythingJson.java")),
+                .filter(|p| !p.ends_with("rattleanything/RattleAnythingJson.java")),
         );
     }
     cp.extend(user.iter().cloned());
@@ -370,21 +370,21 @@ fn driver_command(
     std::fs::write(&targets, crate::codegen_kotlin::targets(m).to_string())?;
     let mut args = Vec::from(["-XX:-UsePerfData", "-Dfile.encoding=UTF-8"].map(OsString::from));
     if m.messages {
-        args.push("-Drust-anything.messages=true".into());
+        args.push("-Drattle-anything.messages=true".into());
     }
     if m.ignore_key_order {
-        args.push("-Drust-anything.keyorder=sort".into());
+        args.push("-Drattle-anything.keyorder=sort".into());
     }
     if rust {
         let lib = crate::harness_c::built_library(crate_dir, m)?;
-        let mut property = OsString::from(format!("-Drust-anything.lib.{}=", m.lib_name()));
+        let mut property = OsString::from(format!("-Drattle-anything.lib.{}=", m.lib_name()));
         property.push(lib.canonical()?);
         args.push(property);
     }
     args.extend([
         "-cp".into(),
         cp.value()?,
-        "rustanything.RustAnythingDriver".into(),
+        "rattleanything.RattleAnythingDriver".into(),
         mode.into(),
         targets.into_os_string(),
         std::path::absolute(cases)?.into_os_string(),
@@ -447,7 +447,7 @@ pub(crate) fn diff_from(
 ) -> Result<DiffOutcome> {
     if !cases.exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             crate_dir.display()
         );
     }
@@ -461,7 +461,7 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
     let cases = crate_dir.join(CASES);
     if !cases.exists() {
         bail!(
-            "no {CASES} in {} (run `rust-anything record` first)",
+            "no {CASES} in {} (run `rattle-anything record` first)",
             crate_dir.display()
         );
     }

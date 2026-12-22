@@ -1,14 +1,8 @@
 name: upstream
 
+# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
-  schedule:
-    - cron: "23 5 * * 1"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/upstreams.json"
-      - ".github/workflows/upstream.yml"
-      - "scripts/upstream.sh"
 
 permissions:
   contents: read

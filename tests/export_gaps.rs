@@ -3,9 +3,9 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rust_anything::bridge::{self, Manifest};
-use rust_anything::harness::{self, DiffOptions, RecordOptions};
-use rust_anything::{contract, enable, export_gaps, shadow};
+use rattle_anything::bridge::{self, Manifest};
+use rattle_anything::harness::{self, DiffOptions, RecordOptions};
+use rattle_anything::{contract, enable, export_gaps, shadow};
 
 const MIXED: &str = "/** @param {number} n @returns {number} */\n\
      function twice(n) { return n * 2 }\n\
@@ -17,9 +17,10 @@ const MIXED: &str = "/** @param {number} n @returns {number} */\n\
      exports.RATE = 4\n";
 
 fn project(name: &str, file: &str, source: &str) -> common::Scratch {
-    let root = common::Scratch::new(
-        std::env::temp_dir().join(format!("rust-anything-gaps-{name}-{}", std::process::id())),
-    );
+    let root = common::Scratch::new(std::env::temp_dir().join(format!(
+        "rattle-anything-gaps-{name}-{}",
+        std::process::id()
+    )));
     std::fs::write(root.join(file), source).unwrap();
     root
 }
@@ -74,7 +75,7 @@ fn node(root: &Path, code: &str) -> String {
     let out = Command::new("node")
         .args(["--no-warnings", "--input-type=commonjs", "-e", code])
         .current_dir(root)
-        .env_remove("RUST_ANYTHING_MODE")
+        .env_remove("RATTLE_ANYTHING_MODE")
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -325,7 +326,7 @@ fn enable_refuses_an_export_without_a_name_and_leaves_the_file_alone() {
     std::fs::write(dir.join("index.cjs"), "exports.default = () => 'rust'\n").unwrap();
     let refused = format!("{:#}", enable::enable(&dir).unwrap_err());
     assert!(refused.contains("`module.exports = name`"), "{refused}");
-    assert!(refused.contains("rust-anything shadow"), "{refused}");
+    assert!(refused.contains("rattle-anything shadow"), "{refused}");
     assert_eq!(std::fs::read_to_string(root.join("a.js")).unwrap(), source);
 }
 
@@ -396,7 +397,7 @@ fn the_python_shadow_still_loads_with_the_names_bridge_keeps() {
     let out = Command::new(python)
         .args(["-W", "ignore", "-c", script])
         .arg(&path)
-        .env("RUST_ANYTHING_MODE", "old")
+        .env("RATTLE_ANYTHING_MODE", "old")
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -455,7 +456,7 @@ fn a_property_the_original_sets_on_its_function_stays_out_of_the_rust_module() {
     }
     let root = project("own-property", "a.js", SLUG);
     let dir = bridged(&root, "a.js");
-    let whole = rust_anything::codegen::whole_module_cjs(&Manifest::load(&dir).unwrap());
+    let whole = rattle_anything::codegen::whole_module_cjs(&Manifest::load(&dir).unwrap());
     std::fs::write(
         root.join("rust.cjs"),
         format!("module.exports = {{ default: function slug(s) {{ return s }}, shout: () => 'rust' }}\n{whole}"),

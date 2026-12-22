@@ -25,7 +25,7 @@ use crate::lang::Lang;
 /// Languages with a built-in original, in the order they run.
 const SUPPORTED: [Lang; 2] = [Lang::Ts, Lang::Python];
 
-/// Every language `rust-anything` can bridge, for the `not run` lines.
+/// Every language `rattle-anything` can bridge, for the `not run` lines.
 const ALL: [Lang; 11] = [
     Lang::Ts,
     Lang::Python,
@@ -399,7 +399,7 @@ impl Spec {
 
     fn file(&self, preamble: &str, body: &str) -> String {
         format!(
-            "//! A planted port for `rust-anything selftest`.\n\n#![forbid(unsafe_code)]\n\n\
+            "//! A planted port for `rattle-anything selftest`.\n\n#![forbid(unsafe_code)]\n\n\
              {preamble}{body}"
         )
     }
@@ -783,14 +783,15 @@ impl Crate {
         let put = |file: &str, text: &str| -> Result<()> {
             std::fs::write(self.path(file), text).with_context(|| format!("restoring {file}"))
         };
-        put("src/port.rs", &self.port)?;
+        crate::rattle::write_port(self.path("src/port.rs"), &self.port)
+            .context("restoring the port")?;
         put(CASES, &self.cases)?;
         put(crate::recording::RECORDED_FROM, &self.recorded_from)?;
         put(bridge::MANIFEST, &self.manifest)?;
         for file in [
             crate::recording::KNOWN_DIFFS,
-            ".rust-anything/tests.json",
-            ".rust-anything/diff-history.jsonl",
+            ".rattle-anything/tests.json",
+            ".rattle-anything/diff-history.jsonl",
             crate::state::LAST_DIFF,
             crate::state::LAST_GATE,
         ] {
@@ -800,7 +801,7 @@ impl Crate {
     }
 
     fn write_port(&self, source: &str) -> Result<()> {
-        std::fs::write(self.path("src/port.rs"), source).context("writing src/port.rs")?;
+        crate::rattle::write_port(self.path("src/port.rs"), source).context("writing the port")?;
         // Formatted, so `fmt` is not what refuses it.
         let mut fmt = std::process::Command::new("cargo");
         fmt.args(["fmt", "--manifest-path"])

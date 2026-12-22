@@ -72,7 +72,7 @@ fn the_plan_says_how_to_get_the_js_helpers_and_following_it_works() {
         .find(|l| l.contains("`src/js.rs`"))
         .unwrap_or_else(|| panic!("no word about src/js.rs in {plan}"));
     assert!(
-        advice.contains("create it empty") && advice.contains("rust-anything refresh"),
+        advice.contains("create it empty") && advice.contains("rattle-anything refresh"),
         "{advice}"
     );
 

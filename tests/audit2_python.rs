@@ -4,13 +4,13 @@
 //! signature, a public attribute set outside `__init__`, and a factory that
 //! returns one of the unit's own classes.
 
-use rust_anything::lang::python::exports;
+use rattle_anything::lang::python::exports;
 
-fn classes(source: &str) -> Vec<rust_anything::ts::exports::ExportedClass> {
+fn classes(source: &str) -> Vec<rattle_anything::ts::exports::ExportedClass> {
     exports("unit.py", source).1
 }
 
-fn functions(source: &str) -> Vec<rust_anything::ts::exports::ExportedFn> {
+fn functions(source: &str) -> Vec<rattle_anything::ts::exports::ExportedFn> {
     exports("unit.py", source).0
 }
 

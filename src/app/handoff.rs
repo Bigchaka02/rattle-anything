@@ -512,7 +512,7 @@ pub fn handoff(opts: &Options) -> Result<Outcome> {
     let dir = cases_dir(&repo);
     let config = Config::load(&repo)?.with_context(|| {
         format!(
-            "no recording in {}: run `rust-anything app record {} -- <command>` first",
+            "no recording in {}: run `rattle-anything app record {} -- <command>` first",
             dir.display(),
             super::cli_path(opts.repo)
         )

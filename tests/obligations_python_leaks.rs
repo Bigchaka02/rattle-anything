@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use rust_anything::obligations::{self, Completeness, Family, Ledger};
+use rattle_anything::obligations::{self, Completeness, Family, Ledger};
 
 /// A throwaway repository containing `files`, removed at the end of the test.
 struct Repo(PathBuf);
@@ -12,7 +12,7 @@ struct Repo(PathBuf);
 impl Repo {
     fn new(tag: &str, files: &[(&str, &str)]) -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-py-leaks-{}-{tag}",
+            "rattle-anything-py-leaks-{}-{tag}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);

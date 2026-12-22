@@ -23,7 +23,7 @@ pub(crate) fn scratch(original: &Path) -> Result<Scratch> {
         .duration_since(std::time::UNIX_EPOCH)?
         .as_nanos();
     let path = temp.join(format!(
-        "rust-anything-mutate-{}-{stamp}-{}",
+        "rattle-anything-mutate-{}-{stamp}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
@@ -48,6 +48,8 @@ pub(crate) fn prepare(original: &Path, root: &Path) -> Result<PathBuf> {
         bytes: 0,
     };
     copier.package(original, &source)?;
+    // rustc compiles the trials, and each one replaces the Rust copy.
+    crate::rattle::keep_the_copy(&source)?;
     Ok(source)
 }
 
@@ -189,7 +191,7 @@ impl Copier<'_> {
             let kind = entry.file_type()?;
             if matches!(
                 name.to_str(),
-                Some(".git" | ".rust-anything" | "node_modules")
+                Some(".git" | ".rattle-anything" | "node_modules")
             ) || (depth == 0
                 && (name == "target" || path.extension().is_some_and(|e| e == "node")))
             {

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA: &str = "rust-anything/claims@1";
+pub const SCHEMA: &str = "rattle-anything/claims@1";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -404,10 +404,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_backslash_in_a_unix_path_stays_in_the_command() {
-        let next = Next::run(vec!["rust-anything".into(), "/repo/rust/a\\b".into()], "x");
+        let next = Next::run(
+            vec!["rattle-anything".into(), "/repo/rust/a\\b".into()],
+            "x",
+        );
         assert_eq!(
             next.command(std::path::Path::new("/repo")).unwrap(),
-            "rust-anything 'rust/a\\b'"
+            "rattle-anything 'rust/a\\b'"
         );
     }
 

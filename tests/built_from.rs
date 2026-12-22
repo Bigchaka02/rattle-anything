@@ -20,7 +20,7 @@ fn copy(from: &Path, to: &Path) {
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name();
-        if ["target", ".rust-anything"]
+        if ["target", ".rattle-anything"]
             .iter()
             .any(|skip| name == *skip)
         {
@@ -54,7 +54,7 @@ fn fixture(name: &str) -> Option<Fixture> {
         &root.join("tests/fixtures/c"),
         &repo.join("tests/fixtures/c"),
     );
-    for file in ["Cargo.toml", "Cargo.lock", "rust-anything.json"] {
+    for file in ["Cargo.toml", "Cargo.lock", "rattle-anything.json"] {
         edit(&unit.join(file), "\"checksum-rs\"", &format!("\"{name}\""));
     }
     Some(Fixture {
@@ -116,7 +116,7 @@ fn a_wrong_port_with_an_old_date_is_built_and_fails() {
     put_with_an_old_date(&f.port, &wrong);
     let refused = expect("diff", &f.unit, &[], 2);
     assert!(
-        refused.contains("rust-anything build"),
+        refused.contains("rattle-anything build"),
         "names the fix: {refused}"
     );
     let seen: Value = serde_json::from_str(&expect("confidence", &f.unit, &["--json"], 0)).unwrap();
@@ -188,7 +188,7 @@ fn an_unchanged_crate_is_not_compiled_again() {
         return;
     };
     expect("build", &f.unit, &[], 0);
-    let seal = f.unit.join(".rust-anything/built-from.json");
+    let seal = f.unit.join(".rattle-anything/built-from.json");
     let first = std::fs::read(&seal).unwrap();
     let now = SystemTime::now();
     std::fs::File::options()
@@ -209,7 +209,7 @@ fn a_library_without_a_record_or_from_elsewhere_is_refused() {
         return;
     };
     expect("build", &f.unit, &[], 0);
-    let seal = f.unit.join(".rust-anything/built-from.json");
+    let seal = f.unit.join(".rattle-anything/built-from.json");
     let record = std::fs::read(&seal).unwrap();
     std::fs::remove_file(&seal).unwrap();
     let said = expect("diff", &f.unit, &[], 2);
@@ -252,7 +252,7 @@ fn inputs_that_cannot_be_listed_build_but_are_not_replayed() {
     )
     .unwrap();
     expect("build", &f.unit, &[], 0);
-    assert!(!f.unit.join(".rust-anything/built-from.json").exists());
+    assert!(!f.unit.join(".rattle-anything/built-from.json").exists());
     expect("diff", &f.unit, &[], 2);
     let said = expect("fuzz", &f.unit, &[], 2);
     assert!(said.contains("call site of a literal include"), "{said}");
@@ -291,7 +291,7 @@ fn files_only_cargo_knows_about_are_bound_by_content_too() {
     );
     expect("build", &f.unit, &[], 0);
     expect("diff", &f.unit, &[], 0);
-    let seal = f.unit.join(".rust-anything/built-from.json");
+    let seal = f.unit.join(".rattle-anything/built-from.json");
     let first = std::fs::read(&seal).unwrap();
     expect("build", &f.unit, &[], 0);
     assert_eq!(std::fs::read(&seal).unwrap(), first);
@@ -320,7 +320,7 @@ fn a_test_file_with_an_old_date_reaches_cargo_test_in_gate() {
     let test = |sum: i32| format!("#[test]\nfn sum() {{\n    assert_eq!(1 + 1, {sum});\n}}\n");
     std::fs::write(&file, test(2)).unwrap();
     assert!(!gate_failures(&f.unit).contains(&"cargo test".to_string()));
-    let seal = f.unit.join(".rust-anything/built-from.json");
+    let seal = f.unit.join(".rattle-anything/built-from.json");
     let first = std::fs::read(&seal).unwrap();
     gate_failures(&f.unit);
     assert_eq!(std::fs::read(&seal).unwrap(), first);
@@ -345,7 +345,7 @@ fn a_moved_build_folder_does_not_keep_a_stale_library() {
         assert_eq!(out.status.code(), Some(status), "{command}: {said}");
     };
     expect("build", 0);
-    std::fs::remove_file(f.unit.join(".rust-anything/built-from.json")).unwrap();
+    std::fs::remove_file(f.unit.join(".rattle-anything/built-from.json")).unwrap();
     expect("diff", 2);
     expect("build", 0);
     expect("diff", 0);
@@ -392,9 +392,9 @@ fn app(name: &str) -> Option<App> {
     let unit = format!("{name}-unit");
     for (file, text) in [
         (
-            "rust/app/rust-anything.json",
+            "rust/app/rattle-anything.json",
             format!(
-                r#"{{"schema":"rust-anything/front-door@1","name":"tool","commands":[],"units":[{{"name":"u","crate":"{unit}","path":"../unit","commands":[],"switch":"RUST_ANYTHING_UNIT_U"}}]}}"#
+                r#"{{"schema":"rattle-anything/front-door@1","name":"tool","commands":[],"units":[{{"name":"u","crate":"{unit}","path":"../unit","commands":[],"switch":"RATTLE_ANYTHING_UNIT_U"}}]}}"#
             ),
         ),
         (
@@ -506,7 +506,7 @@ fn package_ships_only_a_binary_of_the_current_sources() {
     let Some(app) = app(name) else {
         return;
     };
-    if rust_anything::package::host_key().is_none() {
+    if rattle_anything::package::host_key().is_none() {
         return;
     }
     let release = app.file(&format!("release/{name}"));

@@ -4,7 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
-args=(-p --output-format json --permission-mode acceptEdits --allowedTools "Bash(cargo:*)" "Bash(rust-anything:*)")
+args=(-p --output-format json --permission-mode acceptEdits --allowedTools "Bash(cargo:*)" "Bash(rattle-anything:*)")
 if [ -n "${ASSESS_SOURCE:-}" ]; then
   args+=(--add-dir "$ASSESS_SOURCE")
 fi

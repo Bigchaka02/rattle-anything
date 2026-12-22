@@ -5,13 +5,15 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::bridge::{self, Manifest};
-use rust_anything::go::{self, Pick};
-use rust_anything::rules;
+use rattle_anything::bridge::{self, Manifest};
+use rattle_anything::go::{self, Pick};
+use rattle_anything::rules;
 
 fn temp(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("rust-anything-rules-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "rattle-anything-rules-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -159,8 +161,8 @@ fn empty_rules_hint_includes_passed_folder_unless_dot() {
     assert!(shown.status.success());
     let stdout = String::from_utf8_lossy(&shown.stdout);
     let expected = format!(
-        "rust-anything rules {} --add",
-        rust_anything::app::cli_path(&repo)
+        "rattle-anything rules {} --add",
+        rattle_anything::app::cli_path(&repo)
     );
     assert!(stdout.contains(&expected), "{stdout}");
 
@@ -172,7 +174,7 @@ fn empty_rules_hint_includes_passed_folder_unless_dot() {
     assert!(dot.status.success());
     let dot_out = String::from_utf8_lossy(&dot.stdout);
     assert!(
-        dot_out.contains("Add one with `rust-anything rules --add \"...\"`."),
+        dot_out.contains("Add one with `rattle-anything rules --add \"...\"`."),
         "{dot_out}"
     );
     std::fs::remove_dir_all(&repo).unwrap();
@@ -184,7 +186,7 @@ fn a_native_shell_can_run_the_printed_rule_command() {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
-    let bin = Path::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let bin = Path::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .parent()
         .unwrap();
     let path = std::env::join_paths(

@@ -42,7 +42,7 @@ function unit(id, file, requirements, validate) {
     // Check both directions. Bare flags in the guide (e.g. --partial) also count.
     assert.deepEqual(new Set(text.match(/--[a-z][a-z0-9-]*/g) ?? []), allowed);
     // A valid flag on the wrong command can slip through a block-wide comparison.
-    for (const [, cmd, args] of text.matchAll(/`rust-anything ((?:app )?[\w-]+)\b([^`]*)`/g)) {
+    for (const [, cmd, args] of text.matchAll(/`rattle-anything ((?:app )?[\w-]+)\b([^`]*)`/g)) {
       assert.ok(Object.hasOwn(requirements, cmd), `${id}: unexpected command ${cmd}`);
       for (const flag of args.match(/--[a-z][a-z0-9-]*/g) ?? []) {
         assert.ok(requirements[cmd].includes(flag), `${cmd} does not declare ${flag}`);
@@ -54,10 +54,10 @@ function unit(id, file, requirements, validate) {
 }
 
 unit('cli-explain-topics', skill, { brief: [], explain: ['--domain'] }, (text) => {
-  assert.ok(text.includes('rust-anything brief') && text.includes('rust-anything explain'));
+  assert.ok(text.includes('rattle-anything brief') && text.includes('rattle-anything explain'));
   const topics = [...help.get('explain').matchAll(/^ +- ([a-z]+):/gm)].map((m) => m[1]);
   assert.deepEqual(topics, ['inputs', 'messages', 'values', 'types', 'status', 'dev', 'rust']);
-  assert.match(text, /`rust-anything explain rust E0382`/);
+  assert.match(text, /`rattle-anything explain rust E0382`/);
   for (const topic of topics) assert.ok(text.includes('`' + topic), `missing topic ${topic}`);
 });
 
@@ -76,7 +76,7 @@ unit('cli-verification', skill, {
   mutate: ['--limit', '--variant', '--hunt'], equiv: ['--reference', '--base'],
 }, (text) => {
   for (const name of ['next', 'coverage', 'confidence', 'mutate']) {
-    assert.ok(text.includes(`rust-anything ${name} <crate>`));
+    assert.ok(text.includes(`rattle-anything ${name} <crate>`));
     assert.ok(read('src/mcp.rs').includes(`"name": "${name}"`));
   }
   assert.match(text, /review_required/);
@@ -139,7 +139,7 @@ unit('cli-app-record', app, {
   assert.match(text, /On Linux, `--sandbox` cannot run with `--http` or `--effects`/);
   assert.ok(text.includes(`HTTP status ${errorStatus} and above`));
   assert.match(text, /exact.*status-only/);
-  assert.match(text, /rust-anything app replay <repo>.*original passes 100%/);
+  assert.match(text, /rattle-anything app replay <repo>.*original passes 100%/);
 });
 
 unit('cli-app-shadow-sampling', app, {

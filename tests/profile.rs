@@ -7,8 +7,8 @@ use std::sync::{Mutex, PoisonError};
 
 mod common;
 
-use rust_anything::lang::Lang;
-use rust_anything::profile;
+use rattle_anything::lang::Lang;
+use rattle_anything::profile;
 
 // `profile::profile` keys its temp work folder by PID, so serialize calls in this test binary.
 static PROFILE_LOCK: Mutex<()> = Mutex::new(());
@@ -17,7 +17,8 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("rust-anything {name} {}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rattle-anything {name} {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         TempDir(dir)
@@ -109,7 +110,7 @@ assert total == 9000
     );
     let md = profile::markdown(&report);
     assert!(
-        md.contains("rust-anything bridge"),
+        md.contains("rattle-anything bridge"),
         "expected bridge command in markdown:\n{md}"
     );
 }
@@ -281,7 +282,7 @@ if (total !== 240000) throw new Error(`unexpected ${total}`);
         "'$lib.js'"
     };
     assert!(
-        md.contains("rust-anything bridge") && md.contains(&format!(" {id}`")),
+        md.contains("rattle-anything bridge") && md.contains(&format!(" {id}`")),
         "{md}"
     );
 }
@@ -438,7 +439,7 @@ public class Main {
 
 #[test]
 fn profile_and_go_help_only_list_the_five_profiled_languages() {
-    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    let bin = env!("CARGO_BIN_EXE_rattle-anything");
     for sub in ["profile", "go"] {
         let out = std::process::Command::new(bin)
             .args([sub, "--help"])
@@ -471,7 +472,7 @@ fn go_names_itself_when_the_language_is_not_profiled() {
     .unwrap();
     std::fs::write(tmp.path().join("main.swift"), "print(1)\n").unwrap();
 
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(["go", "--root"])
         .arg(tmp.path())
         .args(["--", "swift", "main.swift"])
@@ -501,7 +502,7 @@ fn the_workload_hint_names_the_subcommand_and_the_repository() {
     std::fs::write(go.join("main.go"), "package main\n\nfunc main() {}\n").unwrap();
 
     let run = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+        let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
             .current_dir(tmp.path())
             .args(args)
             .output()
@@ -509,10 +510,10 @@ fn the_workload_hint_names_the_subcommand_and_the_repository() {
         assert!(!out.status.success(), "{args:?} succeeded");
         String::from_utf8_lossy(&out.stderr).into_owned()
     };
-    let py_app = rust_anything::app::cli_path("py app");
-    let python = |sub: &str| format!("`rust-anything {sub} {py_app} -- python3 bench.py`");
+    let py_app = rattle_anything::app::cli_path("py app");
+    let python = |sub: &str| format!("`rattle-anything {sub} {py_app} -- python3 bench.py`");
     let go_test =
-        |sub: &str| format!("`rust-anything {sub} goapp -- go test -run XXX -bench . ./pkg`");
+        |sub: &str| format!("`rattle-anything {sub} goapp -- go test -run XXX -bench . ./pkg`");
     let cases: [(&[&str], String); 5] = [
         (&["go", "py app", "--", "./run.sh"], python("go")),
         (&["go", "--root", "py app", "--", "./run.sh"], python("go")),
@@ -524,7 +525,7 @@ fn the_workload_hint_names_the_subcommand_and_the_repository() {
         let stderr = run(args);
         assert!(stderr.contains(&hint), "{args:?}: {stderr}");
         if args[0] == "go" {
-            assert!(!stderr.contains("rust-anything profile"), "{stderr}");
+            assert!(!stderr.contains("rattle-anything profile"), "{stderr}");
         }
     }
 }
@@ -532,7 +533,7 @@ fn the_workload_hint_names_the_subcommand_and_the_repository() {
 #[test]
 fn profile_lang_php_still_names_the_profiler_to_use() {
     let tmp = TempDir::new("profile-lang-php");
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .arg("profile")
         .arg(tmp.path())
         .args(["--lang", "php", "--", "php", "x.php"])
@@ -549,7 +550,7 @@ fn profile_lang_php_still_names_the_profiler_to_use() {
 #[test]
 fn profile_lang_c_names_macos_and_linux_profilers() {
     let tmp = TempDir::new("profile-lang-c");
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .arg("profile")
         .arg(tmp.path())
         .args(["--lang", "c", "--", "./main"])
@@ -609,7 +610,7 @@ fn a_python_workload_beside_a_package_json_is_profiled_as_python() {
 #[test]
 fn a_workload_that_is_not_node_names_the_lang_flag() {
     let tmp = TempDir::new("profile-not-node");
-    let out = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+    let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .arg("profile")
         .arg(tmp.path())
         .args(["--lang", "ts", "--", "sh", "-c", "true"])
@@ -672,7 +673,7 @@ assert dispatch() == 12
 #[test]
 fn pprof_import_refuses_a_workload_and_never_executes_its_arguments() {
     let temp = TempDir::new("pprof-options");
-    let bin = env!("CARGO_BIN_EXE_rust-anything");
+    let bin = env!("CARGO_BIN_EXE_rattle-anything");
     for args in [
         &["--pprof", "-", "--", "not-a-workload"][..],
         &["--pprof", "-", "--hotpath"],
@@ -719,7 +720,7 @@ fn pprof_import_matches_gzip_file_and_raw_stdin() {
     gz.finish().unwrap();
 
     let import = |input: &Path| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_rust-anything"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
             .arg("profile")
             .arg(temp.path())
             .args([

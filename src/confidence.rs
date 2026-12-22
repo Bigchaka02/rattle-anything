@@ -60,7 +60,7 @@ fn action(
     review: bool,
 ) -> Next {
     let argv = (!cmd.is_empty()).then(|| {
-        let mut args = vec!["rust-anything".to_owned(), cmd[0].to_owned()];
+        let mut args = vec!["rattle-anything".to_owned(), cmd[0].to_owned()];
         args.extend(cmd[1..].iter().map(|s| s.to_string()));
         args.push(dir.to_string_lossy().into_owned());
         args
@@ -110,7 +110,7 @@ fn in_repository(root: &Path) -> Result<Option<Next>> {
     let broken = found.broken.iter().fold(String::new(), |mut text, krate| {
         let _ = write!(
             text,
-            " {krate}/{} could not be read: `rust-anything map` says why.",
+            " {krate}/{} could not be read: `rattle-anything map` says why.",
             bridge::MANIFEST
         );
         text
@@ -148,7 +148,7 @@ fn in_repository(root: &Path) -> Result<Option<Next>> {
         match found.ports.len() - 1 {
             0 => String::new(),
             more => format!(
-                " {} unfinished too: `rust-anything map` lists them.",
+                " {} unfinished too: `rattle-anything map` lists them.",
                 if more == 1 {
                     "1 more port is".to_string()
                 } else {
@@ -179,7 +179,7 @@ pub struct Saved<T> {
     pub data: Option<T>,
 }
 
-const OTHER_VERIFIER: &str = "made by another rust-anything, toolchain, runtime or Cargo setting";
+const OTHER_VERIFIER: &str = "made by another rattle-anything, toolchain, runtime or Cargo setting";
 
 impl<T> Saved<T> {
     fn empty(status: Status) -> Self {
@@ -1294,7 +1294,7 @@ mod tests {
         fs::write(
             dir.join(bridge::MANIFEST),
             serde_json::json!({
-                "schema": "rust-anything/bridge@1", "root":".", "unit":"unit.ts",
+                "schema": "rattle-anything/bridge@1", "root":".", "unit":"unit.ts",
                 "language":"ts", "kind":"napi", "crate_name":"demo", "exports":[], "js_only":[]
             })
             .to_string(),
@@ -1402,7 +1402,7 @@ mod tests {
         };
         let first = make();
         let old = make();
-        fs::write(dir.join("src/port.rs"), "pub fn updated() {}").unwrap();
+        crate::rattle::write_port(dir.join("src/port.rs"), "pub fn updated() {}").unwrap();
         let stale = publish_mutation(dir, Some(&previous), first).unwrap();
         assert!(stale.passed && !stale.saved);
         assert!(!dir.join(state::LAST_MUTATION).exists());

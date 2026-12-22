@@ -1008,7 +1008,7 @@ mod tests {
 
     fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "rust-anything-detect-{}-{name}",
+            "rattle-anything-detect-{}-{name}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);

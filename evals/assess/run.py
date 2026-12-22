@@ -1,4 +1,4 @@
-"""Port each manifest unit with `rust-anything go` and record what it cost.
+"""Port each manifest unit with `rattle-anything go` and record what it cost.
 
 Every agent turn goes through agent.sh, which appends its tokens and dollars to a ledger.
 One row per port goes to --out: the case, the function, the ported file and its non-blank
@@ -63,7 +63,7 @@ def port(args, case, fn, model, repeat, ledger):
     for name, src in case.get("extra_files", {}).items():
         shutil.copy(HERE / src, ws / name)
     env = dict(os.environ, ASSESS_LEDGER=str(ledger), ASSESS_RUN=run, ASSESS_MODEL=model, ASSESS_SOURCE=str(ws))
-    cmd = [args.rust_anything, "go", "--json", "--lang", case["lang"], "--function", fn,
+    cmd = [args.rattle_anything, "go", "--json", "--lang", case["lang"], "--function", fn,
            "--rounds", str(args.rounds), "--agent", str(HERE / "agent.sh"), "--", *case["workload"]]
     started = time.monotonic()
     p = subprocess.run(cmd, cwd=ws, env=env, capture_output=True, text=True, timeout=args.timeout)
@@ -95,9 +95,9 @@ def main():
     ap.add_argument("--repeats", type=int, default=1)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--max-tokens", type=int, required=True, help="stop before the next port past this total")
-    ap.add_argument("--work", default=str(Path.home() / "rust-anything-assess-work"))
+    ap.add_argument("--work", default=str(Path.home() / "rattle-anything-assess-work"))
     ap.add_argument("--out", default=str(HERE / "results" / f"{time.strftime('%Y-%m-%d')}.jsonl"))
-    ap.add_argument("--rust-anything", default="rust-anything")
+    ap.add_argument("--rattle-anything", default="rattle-anything")
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--only", help="run only ports whose case:function starts with this")
     ap.add_argument("--dry-run", action="store_true", help="list the ports and exit")

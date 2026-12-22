@@ -1,10 +1,10 @@
 //! What the CLI last found for a crate, kept where any tool can read it.
 //!
-//! `gate`, `diff` and `report` each save their last result under `<crate>/.rust-anything/`
+//! `gate`, `diff` and `report` each save their last result under `<crate>/.rattle-anything/`
 //! (`last-gate.json`, `last-diff.json`) or next to the card (`report.json`), stamped with the
 //! time and the port version they ran on. The port version is a hash of what decides the port's
 //! behavior: `src/`, additional Rust sources counted by the gate, `Cargo.toml`, `cases.jsonl`, `known-diffs.jsonl`, `known-failures.txt` and
-//! `rust-anything.json`. A saved result whose `port` differs from [`port_version`] now was made
+//! `rattle-anything.json`. A saved result whose `port` differs from [`port_version`] now was made
 //! on another version of the port.
 
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-/// The version of the JSON each command prints, `rust-anything/<command>@1` as `report` already
+/// The version of the JSON each command prints, `rattle-anything/<command>@1` as `report` already
 /// says. It goes up only when a field is removed or changes meaning; new fields keep it.
 pub fn schema(command: &str) -> String {
     match command {
@@ -24,7 +24,7 @@ pub fn schema(command: &str) -> String {
         "evidence" => crate::obligations::evidence::EVIDENCE_SCHEMA,
         "standing" => crate::obligations::standing::STANDING_SCHEMA,
         "fallbacks" => crate::obligations::standing::FALLBACKS_SCHEMA,
-        _ => return format!("rust-anything/{command}@1"),
+        _ => return format!("rattle-anything/{command}@1"),
     }
     .to_string()
 }
@@ -62,10 +62,10 @@ pub const SCHEMAS: [&str; 29] = [
     "drift",
 ];
 
-pub const LAST_MUTATION: &str = ".rust-anything/last-mutation.json";
-pub const LAST_GATE: &str = ".rust-anything/last-gate.json";
-pub const LAST_DIFF: &str = ".rust-anything/last-diff.json";
-pub(crate) const DEFAULT_DIFF: &str = ".rust-anything/last-default-diff.json";
+pub const LAST_MUTATION: &str = ".rattle-anything/last-mutation.json";
+pub const LAST_GATE: &str = ".rattle-anything/last-gate.json";
+pub const LAST_DIFF: &str = ".rattle-anything/last-diff.json";
+pub(crate) const DEFAULT_DIFF: &str = ".rattle-anything/last-default-diff.json";
 
 const INPUTS: [&str; 5] = [
     "Cargo.toml",
@@ -259,7 +259,7 @@ fn source_id(dir: &Path, mut sources: Vec<PathBuf>) -> anyhow::Result<String> {
         .collect::<anyhow::Result<Vec<_>>>()?;
     let mut digests = crate::contract::FileDigests::new();
     let mut hash = Sha256::new();
-    hash.update(b"rust-anything/evidence@1\0");
+    hash.update(b"rattle-anything/evidence@1\0");
     hash.update(port_version_with(dir, Some(&mut digests)));
     hash.update(crate::contract::agent_inputs_with(dir, &mut digests)?);
     hash.update(crate::contract::fingerprint_with(
@@ -309,7 +309,7 @@ pub(crate) fn replay_id(dir: &Path) -> Option<String> {
     }
     let mut hash = Sha256::new();
     // Earlier receipts did not distinguish a replay under custom Node options.
-    hash.update(b"rust-anything/default-replay@1\0");
+    hash.update(b"rattle-anything/default-replay@1\0");
     hash.update(inputs_id(&dir, &manifest).ok()?);
     hash.update(crate::contract::fingerprint(&dir, &[artifact.to_str()?]).ok()?);
     Some(
@@ -346,7 +346,7 @@ pub struct Stamp {
     pub at: String,
     /// [`port_version`] of the crate it ran on.
     pub port: String,
-    /// The rust-anything, toolchain and settings that made a receipt, as one hash.
+    /// The rattle-anything, toolchain and settings that made a receipt, as one hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verifier_id: Option<String>,
 }
@@ -418,7 +418,7 @@ fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
         })
 }
 
-/// Whether the rust-anything, toolchain and settings in effect now made this saved result.
+/// Whether the rattle-anything, toolchain and settings in effect now made this saved result.
 pub(crate) fn same_verifier(crate_dir: &Path, saved: &serde_json::Value) -> bool {
     saved["verifier_id"]
         .as_str()
@@ -607,7 +607,7 @@ mod tests {
             ("go", "go/go.mod"),
             ("go", "go/unit.go"),
             ("java", "java/org/example/Unit.java"),
-            ("kotlin", "java/rustanything/Unit.java"),
+            ("kotlin", "java/rattleanything/Unit.java"),
             ("ruby", "ruby/unit.rb"),
             ("php", "php/unit.php"),
             ("powershell", "ps/unit.ps1"),
@@ -695,11 +695,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let c = dir.as_path();
         std::fs::create_dir_all(c.join("src")).unwrap();
-        std::fs::write(c.join("src/port.rs"), "pub fn f() {}\n").unwrap();
+        crate::rattle::write_port(c.join("src/port.rs"), "pub fn f() {}\n").unwrap();
         std::fs::write(c.join("cases.jsonl"), "{\"fn\":\"f\"}\n").unwrap();
         let first = port_version(c);
         assert_eq!(first.len(), 16);
-        std::fs::create_dir_all(c.join(".rust-anything")).unwrap();
+        std::fs::create_dir_all(c.join(".rattle-anything")).unwrap();
         std::fs::write(c.join(LAST_GATE), "{}").unwrap();
         std::fs::create_dir_all(c.join("target")).unwrap();
         assert_eq!(
@@ -707,7 +707,7 @@ mod tests {
             first,
             "results and build output are not the port"
         );
-        std::fs::write(c.join("src/port.rs"), "pub fn f() { }\n").unwrap();
+        crate::rattle::write_port(c.join("src/port.rs"), "pub fn f() { }\n").unwrap();
         let second = port_version(c);
         assert_ne!(second, first);
         std::fs::write(c.join("cases.jsonl"), "{\"fn\":\"g\"}\n").unwrap();
@@ -796,7 +796,7 @@ mod tests {
     #[cfg(unix)]
     fn gate_record() -> serde_json::Value {
         serde_json::json!({
-            "schema": "rust-anything/gate@1",
+            "schema": "rattle-anything/gate@1",
             "at": "2026-12-06T00:00:00Z",
             "port": "0123456789abcdef",
             "passed": false,

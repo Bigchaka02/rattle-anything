@@ -1,4 +1,4 @@
-use rust_anything::lang::{holds_state, java, kotlin};
+use rattle_anything::lang::{holds_state, java, kotlin};
 
 fn kotlin_blocker(path: &str, source: &str, name: &str) -> Option<String> {
     kotlin::exports(path, source)
@@ -80,7 +80,7 @@ fn kotlin_property_clock_with_parameters_is_still_clock_state() {
         "offset.kt",
         "val started: Long get() = System.currentTimeMillis()\n\nfun age(offset: Long): Long = started + offset\nfun wrap(offset: Long): Long = age(offset)\n",
     );
-    let states = rust_anything::bridge::state_through_calls(&fns);
+    let states = rattle_anything::bridge::state_through_calls(&fns);
     let wrap = fns.iter().position(|f| f.name == "wrap").unwrap();
     assert!(
         states[wrap]
@@ -131,7 +131,7 @@ fn java_static_shadow_expires_at_the_end_of_its_block() {
 fn getter_calls_participate_in_state_propagation_only_when_reached() {
     let src = "fun stamp(): Long = System.currentTimeMillis()\nval started: Long get() = stamp()\nfun age(): Long = started\nfun identity(measureTimeMillisResult: Long): Long = measureTimeMillisResult\nfun local(): Long { val started = 1L; return started }\n";
     let fns = kotlin::exports("clock.kt", src);
-    let states = rust_anything::bridge::state_through_calls(&fns);
+    let states = rattle_anything::bridge::state_through_calls(&fns);
     let index = |name: &str| fns.iter().position(|f| f.name == name).unwrap();
     assert!(fns[index("age")].calls.iter().any(|call| call == "stamp"));
     assert!(

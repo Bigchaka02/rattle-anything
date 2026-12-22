@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 
-REPO = "erkamyaman/rust-anything"
+REPO = "Bigchaka02/rattle-anything"
 GUIDE = Path(__file__).resolve().parents[1] / "docs/install.md"
 START = "## Release evidence\n"
 END = "## Package managers\n"
@@ -25,9 +25,9 @@ def inventory(tag):
         "Linux (glibc, x64)": "x86_64-unknown-linux-gnu.tar.gz",
         "Windows (x64)": "x86_64-pc-windows-msvc.zip",
     }
-    names = {f"rust-anything-{tag}-{target}": label for label, target in archives.items()}
+    names = {f"rattle-anything-{tag}-{target}": label for label, target in archives.items()}
     for arch in ("amd64", "arm64"):
-        names[f"rust-anything_{tag[1:]}-1_{arch}.deb"] = f"Debian / Ubuntu ({arch})"
+        names[f"rattle-anything_{tag[1:]}-1_{arch}.deb"] = f"Debian / Ubuntu ({arch})"
     return names
 
 

@@ -16,31 +16,31 @@ const values = {
 };
 
 const blocks = {
-  'cli-explain-topics': `Before reading the whole source, run \`rust-anything brief <crate>\` for a bridged unit's exports,
-signatures, files, recording and last diff. Use \`rust-anything explain <topic>\` for the docs
+  'cli-explain-topics': `Before reading the whole source, run \`rattle-anything brief <crate>\` for a bridged unit's exports,
+signatures, files, recording and last diff. Use \`rattle-anything explain <topic>\` for the docs
 on \`inputs\` (what each type draws), \`messages\`, \`values\` (recording markers), \`types <lang>\`,
 \`status <lang>\` (what works for one language), \`dev\` or \`rust <issue>\` (a migration check).
-For a move error, try \`rust-anything explain rust E0382\`. Add \`--domain web\` for HTTP behavior.`,
+For a move error, try \`rattle-anything explain rust E0382\`. Add \`--domain web\` for HTTP behavior.`,
 
   'cli-go-flags': `You are the agent. Port only that function. Do not pass \`--agent\`, which hands the port to
 another agent process. In that mode \`--rounds\` sets the turn limit and \`--stop-on-repeat\`
 halts after two identical full replay failures.`,
 
-  'cli-profile-hotpath': `To time functions inside an existing Rust port, run \`rust-anything profile --hotpath <crate>\`
+  'cli-profile-hotpath': `To time functions inside an existing Rust port, run \`rattle-anything profile --hotpath <crate>\`
 without \`--lang\` or a workload command.`,
 
-  'cli-verification': `- Run \`rust-anything next <crate> --json\` to get one suggested step. Inspect \`argv\` first and
+  'cli-verification': `- Run \`rattle-anything next <crate> --json\` to get one suggested step. Inspect \`argv\` first and
   stop for human review if \`review_required\` is true. At a repository root, \`next\` names the most urgent unfinished port. With \`settles: true\`, run \`argv\` and ask again. With \`argv: null\`, stop and ask the user.
-- Use \`rust-anything coverage <crate> --interval ${interval}\` to inspect a numeric
+- Use \`rattle-anything coverage <crate> --interval ${interval}\` to inspect a numeric
   domain. Replace \`sampleCurve\`, the zero-based argument index and the bounds with your own.
-  Run \`rust-anything confidence <crate> --json\` to separate current evidence from stale results.
-- Only for trusted JS/TS N-API ports, \`rust-anything mutate <crate> --limit ${mutationLimit}\` builds and runs
+  Run \`rattle-anything confidence <crate> --json\` to separate current evidence from stale results.
+- Only for trusted JS/TS N-API ports, \`rattle-anything mutate <crate> --limit ${mutationLimit}\` builds and runs
   deliberate changes in private copies. The CLI also accepts \`--variant <FILE>\` for a replacement
   \`src/port.rs\`. Review survivors and inconclusive trials with a person before deciding what
   to test next. \`--hunt\` looks for an input that tells each survivor apart and prints the command
   that records it. A local assessment never approves rollout.
 - When you change a port that already passes, for example to make it faster, keep the old file and
-  run \`rust-anything equiv <crate> --reference <FILE>\` (or \`--base <ref>\`; TS/JS N-API and PyO3
+  run \`rattle-anything equiv <crate> --reference <FILE>\` (or \`--base <ref>\`; TS/JS N-API and PyO3
   ports). It shows an input where the two differ. A match is with the old port only, so run \`diff\`
   and \`gate\` again.`,
 
@@ -60,7 +60,7 @@ without \`--lang\` or a workload command.`,
   A mismatch only in the text is labelled \`error wording only\`.`,
 
   'cli-batch-sweep': `For a trusted JS/TS N-API port with a generated batch, use a recording where only the batch
-parameter varies. Run \`rust-anything bench <crate> --batch-sweep <function> --json\` to find
+parameter varies. Run \`rattle-anything bench <crate> --batch-sweep <function> --json\` to find
 the smallest tested batch size with a sustained win. Choose sizes with \`--batch-sizes <sizes>\`
 or use the defaults. MCP \`bench\` accepts \`batch_sweep\` and \`batch_sizes\`. A mismatch stops the
 sweep. This experiment does not replace the scalar benchmark or approve activation.`,
@@ -69,14 +69,14 @@ sweep. This experiment does not replace the scalar benchmark or approve activati
   Ruby also accepts JSON values, and N-API can return \`Vec<u16>\`. C, PHP, C#, PowerShell
   and Swift refuse \`bridge --batch\`.`,
 
-  'cli-enable-flags': `For TS/JS, Python and PowerShell, \`rust-anything enable <crate>\` switches a unit on
+  'cli-enable-flags': `For TS/JS, Python and PowerShell, \`rattle-anything enable <crate>\` switches a unit on
 in place. One marked block rebinds the original functions to Rust for every caller.
 For TS/JS and Python, \`--only <fn>\` selects exports and \`--partial\` selects functions whose
 recorded cases all match. \`--partial\` conflicts with \`--only\` and \`--force\`. PowerShell
 refuses a subset because dot-sourcing rebinds every function in the file.`,
 
-  'cli-contract': `Run \`rust-anything contract <crate>\` to validate the recording and print its SHA-${bits} digest.
-Check the built port independently with \`rust-anything contract <crate> --check <SHA${bits}>\`.
+  'cli-contract': `Run \`rattle-anything contract <crate>\` to validate the recording and print its SHA-${bits} digest.
+Check the built port independently with \`rattle-anything contract <crate> --check <SHA${bits}>\`.
 This check allows no accepted differences.`,
 
   'lang-php-static-classes': `The bridge uses a JSON dispatcher over PHP's FFI extension. It supports top-level functions
@@ -99,7 +99,7 @@ ${bound} calls per exported function. Pass keyword arguments in \`--inputs\` via
   type and any enum case it can parse from the recorded description. A custom description
   such as \`First failure\` leaves only the type check.`,
 
-  'cli-app-record': `Run \`rust-anything app record <repo> -- <command that runs the original>\`. It runs the
+  'cli-app-record': `Run \`rattle-anything app record <repo> -- <command that runs the original>\`. It runs the
 app's documented examples, \`--inputs\` and traps twice. Use \`--no-traps\` to skip the traps
 and \`--normalize\` for named noise. \`--fresh <path>\` copies a snapshot into a clean working
 directory before every CLI case or each HTTP server start. \`--no-fresh\` clears this setting.
@@ -124,19 +124,19 @@ Use \`--sandbox\` to isolate the original. On Linux, \`--sandbox\` cannot run wi
   size can do that). \`--dumped data/app.db\` compares the file by the dump instead. It drops a
   comparison, so ask the user first; over MCP only they can set it.
 
-Run \`rust-anything app replay <repo>\` and confirm the original passes ${passRate}% of cases.`,
+Run \`rattle-anything app replay <repo>\` and confirm the original passes ${passRate}% of cases.`,
 
   'cli-app-shadow-sampling': `Use \`--path-prefix /v1\` or \`--sample-every <N>\` to restrict \`app shadow\` comparisons to
 eligible \`GET\`, \`HEAD\` and \`OPTIONS\` requests. \`--requests <N>\` stops the proxy after N
 parsed requests, including those excluded from comparison.`,
 
   'cli-app-capture-inspect': `To capture traffic with only the original server running, start
-\`rust-anything app capture --upstream <IP:PORT> --out <dir>\`. Choose \`--listen <port>\`
+\`rattle-anything app capture --upstream <IP:PORT> --out <dir>\`. Choose \`--listen <port>\`
 or let the tool pick a free loopback port. Send clients to the listener address printed
 on stderr. It forwards requests to the upstream and saves only metadata in \`trace.jsonl\`
 by default. For synthetic traffic, \`--save-cases\` saves plaintext replay fixtures.
 
-Review the capture offline with \`rust-anything app inspect <dir>\`. Filter with \`--method\`,
+Review the capture offline with \`rattle-anything app inspect <dir>\`. Filter with \`--method\`,
 \`--status\`, \`--min-ms\` and \`--limit\`. Use \`--show-case <N>\` without those filters only
 for an exchange saved with \`--save-cases\`. Skipped exchanges have no fixture to show.`,
 };

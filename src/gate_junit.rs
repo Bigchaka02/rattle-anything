@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use rust_anything::{audit::Count, evidence::Outcome, gate::HeldOutCounts};
+use rattle_anything::{audit::Count, evidence::Outcome, gate::HeldOutCounts};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -72,7 +72,7 @@ fn object<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T> {
 fn checks(input: &str) -> Result<Vec<Check>> {
     let report: Report<'_> = object(input)?;
     ensure!(
-        report.schema == rust_anything::state::schema("gate"),
+        report.schema == rattle_anything::state::schema("gate"),
         "expected gate JSON from `gate --json`"
     );
     ensure!(
@@ -222,7 +222,7 @@ pub(crate) fn write(path: &Path) -> Result<()> {
     ensure!(input.len() as u64 <= LIMIT, "gate JSON exceeds 8 MiB");
 
     // Validate the entire report before emitting even a partial test suite.
-    let checks = checks(rust_anything::lang::without_bom(&input))?;
+    let checks = checks(rattle_anything::lang::without_bom(&input))?;
     let failures = checks.iter().filter(|c| !c.passed).count();
     let skipped = |c: &Check| c.outcome.is_some_and(Outcome::skipped);
     let skips = checks.iter().filter(|c| skipped(c)).count();
@@ -230,7 +230,7 @@ pub(crate) fn write(path: &Path) -> Result<()> {
     writeln!(out, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
     writeln!(
         out,
-        r#"<testsuite name="rust-anything gate" tests="{}" failures="{failures}" errors="0" skipped="{skips}">"#,
+        r#"<testsuite name="rattle-anything gate" tests="{}" failures="{failures}" errors="0" skipped="{skips}">"#,
         checks.len()
     )?;
     for check in checks {
@@ -243,7 +243,7 @@ pub(crate) fn write(path: &Path) -> Result<()> {
             .replace('\'', "&apos;");
         write!(
             out,
-            r#"  <testcase classname="rust-anything.gate" name="{name}""#
+            r#"  <testcase classname="rattle-anything.gate" name="{name}""#
         )?;
         if skipped(&check) {
             let why = if check.outcome == Some(Outcome::Unsupported) {
@@ -292,7 +292,7 @@ mod tests {
         .map(|name| json!({ "name": name, "passed": true, "detail": "x", "fix": null }))
         .collect();
         json!({
-            "schema": rust_anything::state::schema("gate"),
+            "schema": rattle_anything::state::schema("gate"),
             "at": "2026-12-15T00:00:00Z",
             "port": "1",
             "passed": true,

@@ -79,13 +79,13 @@ fn error_paths(
     let mut detail = check.detail.clone();
     let owner = missed.first().map(|(first, candidate)| {
         detail.push_str(&format!(
-            "\nno recorded call reached {}, so nothing compared the port there:\n{}\nadd an input that gets there to a file, such as {candidate}, and run `rust-anything record {} --inputs <file>`",
+            "\nno recorded call reached {}, so nothing compared the port there:\n{}\nadd an input that gets there to a file, such as {candidate}, and run `rattle-anything record {} --inputs <file>`",
             count(missed.len(), "error path"),
             listed(missed.iter().map(|(o, _)| written(o)), "\n"),
             crate::app::cli_path(crate_dir),
         ));
         format!(
-            "if it is not worth a case, run `rust-anything obligations waive {} --reason \"<why>\" --repo {}`",
+            "if it is not worth a case, run `rattle-anything obligations waive {} --reason \"<why>\" --repo {}`",
             crate::app::cli_arg(&first.id),
             crate::app::cli_path(&manifest.root)
         )
@@ -422,7 +422,7 @@ mod tests {
         cases: &[Value],
     ) -> (std::path::PathBuf, Manifest) {
         let root = std::env::temp_dir().join(format!(
-            "rust-anything-not-compared-{tag}-{}",
+            "rattle-anything-not-compared-{tag}-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
@@ -444,7 +444,7 @@ mod tests {
             crate::lang::exports(language, file, source)
         };
         let manifest: Manifest = serde_json::from_value(json!({
-            "schema": "rust-anything/bridge@1", "root": root, "unit": file,
+            "schema": "rattle-anything/bridge@1", "root": root, "unit": file,
             "language": language, "kind": "napi", "crate_name": "unit-rs",
             "exports": exports, "classes": classes,
         }))

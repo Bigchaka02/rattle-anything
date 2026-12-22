@@ -1,0 +1,72 @@
+
+// JSON values, for a port that names `serde_json`.
+
+use serde_json::{Map, Number, Value};
+
+impl Wire for Map<String, Value> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (self.len() as u64).put(out);
+        for (key, value) in self.iter() {
+            key.put(out);
+            value.put(out);
+        }
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        let mut map = Map::new();
+        for _ in 0..from.length() {
+            let key = String::get(from);
+            map.insert(key, Value::get(from));
+        }
+        map
+    }
+}
+
+impl Wire for Value {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            Value::Null => out.push(0),
+            Value::Bool(it) => {
+                out.push(1);
+                it.put(out);
+            }
+            Value::Number(it) => {
+                if let Some(it) = it.as_i64() {
+                    out.push(2);
+                    it.put(out);
+                } else if let Some(it) = it.as_u64() {
+                    out.push(3);
+                    it.put(out);
+                } else {
+                    out.push(4);
+                    it.as_f64().unwrap_or(0.0).put(out);
+                }
+            }
+            Value::String(it) => {
+                out.push(5);
+                it.put(out);
+            }
+            Value::Array(it) => {
+                out.push(6);
+                it.put(out);
+            }
+            Value::Object(it) => {
+                out.push(7);
+                it.put(out);
+            }
+        }
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        match u8::get(from) {
+            1 => Value::Bool(bool::get(from)),
+            2 => Value::from(i64::get(from)),
+            3 => Value::from(u64::get(from)),
+            4 => Number::from_f64(f64::get(from)).map_or(Value::Null, Value::Number),
+            5 => Value::String(String::get(from)),
+            6 => Value::Array(Vec::get(from)),
+            7 => Value::Object(Map::get(from)),
+            _ => Value::Null,
+        }
+    }
+}

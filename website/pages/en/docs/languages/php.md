@@ -21,10 +21,10 @@ description: Bridge PHP functions and supported static methods to Rust, or recor
 A PHP CLI or server can be recorded, replayed and put behind a Rust front door:
 
 ```sh
-rust-anything app record . -- php cli.php
-rust-anything app record . --http -- php -S 127.0.0.1:{port} router.php
-rust-anything app replay .
-rust-anything app front-door .
+rattle-anything app record . -- php cli.php
+rattle-anything app record . --http -- php -S 127.0.0.1:{port} router.php
+rattle-anything app replay .
+rattle-anything app front-door .
 ```
 
 ## What crosses the bridge

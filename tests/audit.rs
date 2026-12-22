@@ -9,8 +9,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use rust_anything::walk::Canonical;
-use rust_anything::{audit, bridge, port_map};
+use rattle_anything::walk::Canonical;
+use rattle_anything::{audit, bridge, port_map};
 use serde_json::Value;
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -26,8 +26,10 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("rust-anything-audit-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "rattle-anything-audit-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir.canonical().unwrap()
@@ -191,7 +193,7 @@ fn audit_keeps_the_reason_for_a_forced_switch_with_a_repo_relative_hint() {
     let entries = lines(&repo);
     let note = entries[0]["notes"][0].as_str().unwrap();
     assert!(
-        note.contains("rust-anything record ./rust/util-rs"),
+        note.contains("rattle-anything record ./rust/util-rs"),
         "{note}"
     );
     assert!(!note.contains(absolute.as_ref()), "{note}");
@@ -344,7 +346,7 @@ fn an_entry_says_when_its_commit_does_not_hold_the_code() {
     assert_ne!(entries[1]["port"], entries[2]["port"]);
     assert_eq!(
         entries[2]["port"],
-        rust_anything::state::port_version(&dir).as_str()
+        rattle_anything::state::port_version(&dir).as_str()
     );
     let log = cli(&["log"], &repo);
     assert!(log.contains("with changes it does not hold"), "{log}");

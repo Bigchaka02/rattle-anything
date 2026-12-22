@@ -3,9 +3,9 @@
 //! `enable` puts one marked block in each original source file of the unit (TS/JS, Python or PowerShell).
 //! The block loads the built Rust module and rebinds the ported functions, so every caller gets
 //! Rust without an import changing. `disable` removes exactly the lines `enable` added. At run
-//! time `RUST_ANYTHING_MODE=old` or the unit's `RUST_ANYTHING_UNIT_<NAME>=original` keeps the
+//! time `RATTLE_ANYTHING_MODE=old` or the unit's `RATTLE_ANYTHING_UNIT_<NAME>=original` keeps the
 //! original, and a module that fails to load, or lacks one of the unit's functions, leaves all of
-//! them in the original (`RUST_ANYTHING_MODE=new` makes that an error instead). A block that was
+//! them in the original (`RATTLE_ANYTHING_MODE=new` makes that an error instead). A block that was
 //! edited or lost a marker line is never removed or replaced: both commands stop and say where.
 
 use std::collections::BTreeMap;
@@ -24,8 +24,8 @@ mod block;
 use block::State;
 pub(crate) use block::blank as without_blocks;
 
-const START: &str = ">>> rust-anything:";
-const END: &str = "<<< rust-anything:";
+const START: &str = ">>> rattle-anything:";
+const END: &str = "<<< rattle-anything:";
 const EOF_NOTE: &str = " (newline added)";
 
 #[derive(Debug, Serialize)]
@@ -81,7 +81,7 @@ pub fn guard_as(
         if !force {
             bail!(
                 "not switching {} on: `gate` fails these checks, and a unit that does not pass \
-                 them says nothing about the original:\n{}\nFix them and run `rust-anything gate {}`; \
+                 them says nothing about the original:\n{}\nFix them and run `rattle-anything gate {}`; \
                  `{force_name}` switches it on anyway and records that it did, \
                  which only the user decides",
                 manifest.crate_name,
@@ -476,14 +476,14 @@ fn probe(manifest: &Manifest, crate_dir: &Path, names: &[String]) -> Result<()> 
         }
         _ => return Ok(()),
     };
-    cmd.env_remove("RUST_ANYTHING_MODE");
+    cmd.env_remove("RATTLE_ANYTHING_MODE");
     let out = crate::process::output(&mut cmd, crate::process::QUICK).with_context(|| {
         format!("loading the Rust module {what} to check it before switching on")
     })?;
     if !out.success() {
         bail!(
             "the Rust module does not load, so every caller would keep running the original while \
-             this said it was on: {}. Build it first: `rust-anything build {}`",
+             this said it was on: {}. Build it first: `rattle-anything build {}`",
             out.stderr_text().trim(),
             crate::app::cli_path(crate_dir)
         );
@@ -745,7 +745,7 @@ fn refuse_damaged(
         .collect();
     bail!(
         "nothing was changed, because the `enable` block of {} is not as it was written:\n{}\n\
-         Then run `rust-anything {command} {}` again. Until then `{}=original` runs the original.",
+         Then run `rattle-anything {command} {}` again. Until then `{}=original` runs the original.",
         manifest.crate_name,
         places.join("\n"),
         crate::app::cli_path(crate_dir),
@@ -798,21 +798,21 @@ pub fn supported(manifest: &Manifest) -> Result<()> {
         return Ok(());
     }
     let lang = manifest.language;
-    // The Java and Kotlin shadow reads the JVM property, never `RUST_ANYTHING_MODE`, and a Ruby
+    // The Java and Kotlin shadow reads the JVM property, never `RATTLE_ANYTHING_MODE`, and a Ruby
     // shadow is required after the original files rather than imported in their place. Everything
     // else keeps Go's sentence; C, PHP, C# and Swift are answered earlier, by `supported_in`.
     let how = match lang {
         Lang::Java | Lang::Kotlin => {
-            "run `rust-anything shadow` and call the generated `<Class>Shadow` classes in place \
-             of the originals, and switch with `-Drust-anything.mode=old|shadow|new`"
+            "run `rattle-anything shadow` and call the generated `<Class>Shadow` classes in place \
+             of the originals, and switch with `-Drattle-anything.mode=old|shadow|new`"
         }
         Lang::Ruby => {
-            "run `rust-anything shadow` and require the shadow file after the original files, and \
-             switch with `RUST_ANYTHING_MODE=old|shadow|new`"
+            "run `rattle-anything shadow` and require the shadow file after the original files, and \
+             switch with `RATTLE_ANYTHING_MODE=old|shadow|new`"
         }
         _ => {
-            "use the shadow module (`rust-anything shadow`), imported where the app imported the \
-             original, and RUST_ANYTHING_MODE=old|shadow|new"
+            "use the shadow module (`rattle-anything shadow`), imported where the app imported the \
+             original, and RATTLE_ANYTHING_MODE=old|shadow|new"
         }
     };
     bail!(
@@ -884,7 +884,7 @@ fn marker(comment: &str, crate_name: &str, crate_dir: &Path, dir: &Path) -> (Str
     let at = crate::shadow::relative(dir, crate_dir);
     (
         format!(
-            "{comment} {START} {crate_name} is on. `rust-anything disable {at}` removes this block."
+            "{comment} {START} {crate_name} is on. `rattle-anything disable {at}` removes this block."
         ),
         format!("{comment} {END} {crate_name}"),
     )
@@ -1064,12 +1064,12 @@ pub(crate) fn remove(text: &str, crate_name: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const BLOCK: &str = "# >>> rust-anything: fuzzy-rs is on. `rust-anything disable x` removes this block.\nx = 1\n# <<< rust-anything: fuzzy-rs\n";
+    const BLOCK: &str = "# >>> rattle-anything: fuzzy-rs is on. `rattle-anything disable x` removes this block.\nx = 1\n# <<< rattle-anything: fuzzy-rs\n";
 
     fn real_block() -> String {
         format!(
-            "# {START} fuzzy-rs is on. `rust-anything disable x` removes this block.\n{}# {END} fuzzy-rs\n",
-            block::powershell("RUST_ANYTHING_UNIT_FUZZY", "../ps/fuzzy_rs.ps1")
+            "# {START} fuzzy-rs is on. `rattle-anything disable x` removes this block.\n{}# {END} fuzzy-rs\n",
+            block::powershell("RATTLE_ANYTHING_UNIT_FUZZY", "../ps/fuzzy_rs.ps1")
         )
     }
 
@@ -1273,7 +1273,7 @@ mod tests {
         let root = file.parent().unwrap();
         let bound = bindings(&manifest, "a.cjs", source, &swap);
         let block = js_block(&manifest, dir.path(), root, &names, "S", false, &bound);
-        let block = block.replace(".S !==", ".RUST_ANYTHING_UNIT_A !==");
+        let block = block.replace(".S !==", ".RATTLE_ANYTHING_UNIT_A !==");
         let text = insert(source, &block, Lang::Ts);
         assert!(text.contains("a = __rustAnything_a_rs.a"), "{text}");
         assert!(matches!(
@@ -1298,12 +1298,12 @@ mod tests {
     #[test]
     fn the_accepted_cases_note_says_one_known_difference_for_one_case() {
         let dir = std::env::temp_dir().join(format!("ra-enable-accepted-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join(".rust-anything")).unwrap();
+        std::fs::create_dir_all(dir.join(".rattle-anything")).unwrap();
         let entry = r#"{"fn":"add","args":[1000,2000],"actual":{"ok":1},"reason":"demo"}"#;
         std::fs::write(dir.join("known-diffs.jsonl"), format!("{entry}\n{entry}\n")).unwrap();
         // A count without identities cannot establish which entries the gate accepted.
         std::fs::write(
-            dir.join(".rust-anything/tests.json"),
+            dir.join(".rattle-anything/tests.json"),
             r#"{"known_diffs":2,"known_diffs_accepted":2}"#,
         )
         .unwrap();
@@ -1561,7 +1561,7 @@ mod tests {
         let note = if eof { EOF_NOTE } else { "" };
         (
             format!(
-                "# {START} {crate_name} is on. `rust-anything disable x` removes this block.{note}"
+                "# {START} {crate_name} is on. `rattle-anything disable x` removes this block.{note}"
             ),
             format!("# {END} {crate_name}"),
         )

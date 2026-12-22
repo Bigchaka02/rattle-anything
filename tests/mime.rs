@@ -2,7 +2,7 @@
 //! windows-1252 (printable punctuation in 0x80..=0x9F), Latin-1 (byte for byte) and the
 //! common charsets, with an unknown label kept as its bytes.
 
-use rust_anything::mime::format_email;
+use rattle_anything::mime::format_email;
 
 #[test]
 fn multipart_body_without_an_opening_boundary_is_preserved_as_text() {

@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use rust_anything::lang::Lang;
-use rust_anything::obligations::{self, Completeness, Family, Ledger, Obligation};
+use rattle_anything::lang::Lang;
+use rattle_anything::obligations::{self, Completeness, Family, Ledger, Obligation};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -293,7 +293,7 @@ fn the_hand_written_python_server_reports_its_raw_handler_and_reads_port() {
 
 fn written(tag: &str, files: &[(&str, &str)]) -> Ledger {
     let root = std::env::temp_dir().join(format!(
-        "rust-anything-obligations-py-{}-{tag}",
+        "rattle-anything-obligations-py-{}-{tag}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);

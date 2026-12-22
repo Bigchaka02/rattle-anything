@@ -1221,7 +1221,7 @@ pub(crate) fn commonjs_binding(
         _ => Err(format!(
             "{path} gives the function straight to `{form}`, so the file has no name for it that \
              the switch could change. Declare it (`function name(..) {{..}}`), then write \
-             `{form} = name`, or import the module `rust-anything shadow` writes"
+             `{form} = name`, or import the module `rattle-anything shadow` writes"
         )),
     })
 }

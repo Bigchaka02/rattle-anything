@@ -129,7 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--update", action="store_true", help="write the reviewed result to the site")
     args = parser.parse_args()
-    cli = build(ROOT, "rust-anything", ROOT / "target")
+    cli = build(ROOT, "rattle-anything", ROOT / "target")
     server = build(DEMO / "app", "json-server", ROOT / "target/replay-proof")
     with tempfile.TemporaryDirectory() as work:
         evidence = run(Path(work), cli, server)

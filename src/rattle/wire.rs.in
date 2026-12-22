@@ -1,0 +1,265 @@
+//! How values cross between the bindings and the port. Written by rattle-anything.
+//!
+//! rustc compiles this file on one side and Rattle on the other, as its Rust dialect. Numbers are
+//! little-endian, and a string or a collection starts with its length.
+
+#![allow(dead_code)]
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::Hash;
+
+/// A reply starts with its length and its capacity, which [`free`] needs.
+pub const REPLY_HEADER: usize = 16;
+
+pub struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Reader { bytes, at: 0 }
+    }
+
+    fn take(&mut self, count: usize) -> &'a [u8] {
+        let start = self.at;
+        self.at = start + count;
+        &self.bytes[start..start + count]
+    }
+
+    fn length(&mut self) -> usize {
+        u64::get(self) as usize
+    }
+}
+
+pub trait Wire: Sized {
+    fn put(&self, out: &mut Vec<u8>);
+    fn get(from: &mut Reader<'_>) -> Self;
+}
+
+pub fn put_text(text: &str, out: &mut Vec<u8>) {
+    (text.len() as u64).put(out);
+    out.extend_from_slice(text.as_bytes());
+}
+
+pub fn put_all<T: Wire>(items: &[T], out: &mut Vec<u8>) {
+    (items.len() as u64).put(out);
+    for item in items {
+        item.put(out);
+    }
+}
+
+/// An empty reply, for [`finish`].
+pub fn reply() -> Vec<u8> {
+    let mut out = Vec::with_capacity(64);
+    out.extend_from_slice(&[0; REPLY_HEADER]);
+    out
+}
+
+/// Gives a reply to the other side, which passes it to [`free`].
+pub fn finish(mut out: Vec<u8>) -> *mut u8 {
+    let length = (out.len() as u64).to_le_bytes();
+    let capacity = (out.capacity() as u64).to_le_bytes();
+    out[0..8].copy_from_slice(&length);
+    out[8..16].copy_from_slice(&capacity);
+    let start = out.as_mut_ptr();
+    std::mem::forget(out);
+    start
+}
+
+pub fn free(reply: *mut u8) {
+    unsafe {
+        let length = u64::from_le_bytes(*reply.cast::<[u8; 8]>());
+        let capacity = u64::from_le_bytes(*reply.add(8).cast::<[u8; 8]>());
+        drop(Vec::from_raw_parts(reply, length as usize, capacity as usize));
+    }
+}
+
+macro_rules! numbers {
+    ($($number:ident $size:literal),*) => {$(
+        impl Wire for $number {
+            fn put(&self, out: &mut Vec<u8>) {
+                out.extend_from_slice(&self.to_le_bytes());
+            }
+
+            fn get(from: &mut Reader<'_>) -> Self {
+                let mut bytes = [0u8; $size];
+                bytes.copy_from_slice(from.take($size));
+                $number::from_le_bytes(bytes)
+            }
+        }
+    )*};
+}
+
+numbers!(u8 1, i8 1, u16 2, i16 2, u32 4, i32 4, u64 8, i64 8);
+
+macro_rules! through {
+    ($($name:ident as $sent:ident: $to:expr, $back:expr;)*) => {$(
+        impl Wire for $name {
+            fn put(&self, out: &mut Vec<u8>) {
+                let to: fn($name) -> $sent = $to;
+                to(*self).put(out);
+            }
+
+            fn get(from: &mut Reader<'_>) -> Self {
+                let back: fn($sent) -> $name = $back;
+                back($sent::get(from))
+            }
+        }
+    )*};
+}
+
+through! {
+    usize as u64: |it| it as u64, |it| it as usize;
+    isize as i64: |it| it as i64, |it| it as isize;
+    bool as u8: |it| it as u8, |it| it != 0;
+    char as u32: |it| it as u32, |it| char::from_u32(it).unwrap_or('\u{FFFD}');
+    f32 as u32: |it| it.to_bits(), |it| f32::from_bits(it);
+    f64 as u64: |it| it.to_bits(), |it| f64::from_bits(it);
+}
+
+impl Wire for () {
+    fn put(&self, _: &mut Vec<u8>) {}
+
+    fn get(_: &mut Reader<'_>) -> Self {}
+}
+
+impl Wire for String {
+    fn put(&self, out: &mut Vec<u8>) {
+        put_text(self, out);
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        let length = from.length();
+        String::from_utf8_lossy(from.take(length)).into_owned()
+    }
+}
+
+impl<T: Wire> Wire for Vec<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        put_all(self, out);
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        let length = from.length();
+        let mut items = Vec::with_capacity(length);
+        for _ in 0..length {
+            items.push(T::get(from));
+        }
+        items
+    }
+}
+
+impl<T: Wire> Wire for Option<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.is_some().put(out);
+        if let Some(it) = self {
+            it.put(out);
+        }
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        if bool::get(from) { Some(T::get(from)) } else { None }
+    }
+}
+
+impl<T: Wire, E: Wire> Wire for Result<T, E> {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.is_ok().put(out);
+        match self {
+            Ok(it) => it.put(out),
+            Err(it) => it.put(out),
+        }
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        if bool::get(from) { Ok(T::get(from)) } else { Err(E::get(from)) }
+    }
+}
+
+impl<T: Wire> Wire for Box<T> {
+    fn put(&self, out: &mut Vec<u8>) {
+        (**self).put(out);
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        Box::new(T::get(from))
+    }
+}
+
+macro_rules! tuples {
+    ($(($($name:ident $index:tt),+))*) => {$(
+        impl<$($name: Wire),+> Wire for ($($name,)+) {
+            fn put(&self, out: &mut Vec<u8>) {
+                $(self.$index.put(out);)+
+            }
+
+            fn get(from: &mut Reader<'_>) -> Self {
+                ($($name::get(from),)+)
+            }
+        }
+    )*};
+}
+
+tuples! {
+    (A 0)
+    (A 0, B 1)
+    (A 0, B 1, C 2)
+    (A 0, B 1, C 2, D 3)
+    (A 0, B 1, C 2, D 3, E 4)
+    (A 0, B 1, C 2, D 3, E 4, F 5)
+}
+
+macro_rules! maps {
+    ($($map:ident: $($bound:ident)+;)*) => {$(
+        impl<K: Wire $(+ $bound)+, V: Wire> Wire for $map<K, V> {
+            fn put(&self, out: &mut Vec<u8>) {
+                (self.len() as u64).put(out);
+                for (key, value) in self {
+                    key.put(out);
+                    value.put(out);
+                }
+            }
+
+            fn get(from: &mut Reader<'_>) -> Self {
+                let mut map = $map::new();
+                for _ in 0..from.length() {
+                    let key = K::get(from);
+                    map.insert(key, V::get(from));
+                }
+                map
+            }
+        }
+    )*};
+}
+
+maps! {
+    HashMap: Eq Hash;
+    BTreeMap: Ord;
+}
+
+macro_rules! sets {
+    ($($set:ident: $($bound:ident)+;)*) => {$(
+        impl<T: Wire $(+ $bound)+> Wire for $set<T> {
+            fn put(&self, out: &mut Vec<u8>) {
+                (self.len() as u64).put(out);
+                for item in self {
+                    item.put(out);
+                }
+            }
+
+            fn get(from: &mut Reader<'_>) -> Self {
+                let mut set = $set::new();
+                for _ in 0..from.length() {
+                    set.insert(T::get(from));
+                }
+                set
+            }
+        }
+    )*};
+}
+
+sets! {
+    HashSet: Eq Hash;
+    BTreeSet: Ord;
+}

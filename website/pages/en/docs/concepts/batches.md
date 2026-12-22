@@ -6,19 +6,19 @@ description: A port called once per item loses to a JIT. Batches move the whole 
 # Batches and hot paths
 
 ```sh
-rust-anything bridge <repo> <unit> --batch fn:param    # or: rust-anything refresh <crate> --batch fn:param
+rattle-anything bridge <repo> <unit> --batch fn:param    # or: rattle-anything refresh <crate> --batch fn:param
 ```
 
 `--batch` generates a class that takes the `param` values once and keeps them in Rust: `new FnBatch(items)` (TS, Java), `FnBatch(items)` (Python, Kotlin), `Mod::FnBatch.new(items)` (Ruby), `NewFnBatch(items)` (Go). Per query, `run(<other args>)` returns every result as one array, and `rank(<other args>, min)` returns the item indexes, best first. It runs on all cores, and errors are the original's. Every language except C, PHP, C#, PowerShell and Swift gets batches.
 
-When a port's signature changes so that a batch can no longer serve it (a result type a batch cannot hold, say), `refresh` refuses and names the function. `rust-anything refresh <crate> --no-batch <function>` drops that function's batches (`function:param` for one) from `rust-anything.json` and regenerates without them; repeat it for more. The global allocator stays, since every crate of a batch language has one with or without batches. Add a batch back with `--batch`.
+When a port's signature changes so that a batch can no longer serve it (a result type a batch cannot hold, say), `refresh` refuses and names the function. `rattle-anything refresh <crate> --no-batch <function>` drops that function's batches (`function:param` for one) from `rattle-anything.json` and regenerates without them; repeat it for more. The global allocator stays, since every crate of a batch language has one with or without batches. Add a batch back with `--batch`.
 
 <!-- include: docs/how-it-works.md#hot-paths-keep-the-data-in-rust -->
 
 ## Writing a fast index
 
 - Make the caller build the batch once, not per query. Map returned indexes back to items with a plain loop.
-- To prepare items once (lowercase, masks, position tables), define `pub struct FnIndex` in `port.rs` with `new(items)` and `run(<other args>)`. It must give the same result as the function, item by item.
+- To prepare items once (lowercase, masks, position tables), define `pub struct FnIndex` in `port.rt` with `new(items)` and `run(<other args>)`. It must give the same result as the function, item by item.
 - When ranking can skip work, give the index its own `rank(<other args>, min)`. It must match ranking the function's results: score high to low, ties in item order.
 - Gate's `batch` check runs the index's `run` and `rank` against the recorded cases, so a gate with every case matching still fails when the index gives a different result.
 - A batch multiplies the port's per-item speed by the cores. Against compiled originals (Go, Java) the port itself must be fast: handle ASCII without Unicode tables, build each result in one pre-sized `String`, avoid intermediate copies.

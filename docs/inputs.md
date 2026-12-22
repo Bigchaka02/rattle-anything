@@ -2,7 +2,7 @@
 
 How `record`, `fuzz` and `gate`'s held-out step choose the inputs they run, what
 `record --messages` costs, and how values are written in a recording. The same sections print with
-`rust-anything explain inputs`, `explain messages` and `explain values`, so an agent does not have
+`rattle-anything explain inputs`, `explain messages` and `explain values`, so an agent does not have
 to read `src/harness.rs` or `src/fuzz.rs` to learn them.
 
 ## How inputs are generated
@@ -49,10 +49,10 @@ When a function takes two or more strings, half its calls replace one with a sli
 files it imports; an `interface` is drawn without what it `extends`; nesting stops at depth 6.
 
 **`fuzz`** draws from the same generator with a new seed each round (no traps, no `--inputs`),
-plus the inputs around constants, also those of `src/port.rs`, or
+plus the inputs around constants, also those of `src/port.rt`, or
 from your own program with `fuzz --generator <command>`, which prints `--inputs` lines.
 **`gate`'s held-out step** draws fresh calls from the built-in generator (calls that do not fit the
-declared types are left out), inputs around the constants of the original and of `src/port.rs`
+declared types are left out), inputs around the constants of the original and of `src/port.rt`
 (or every call of a small declared domain), plus recorded calls with one argument changed: a character of a
 string replaced, a number's sign flipped, a boolean negated, list items swapped, removed or added.
 A parameter whose type holds a string literal is never changed. It has no `--generator`: the
@@ -111,7 +111,7 @@ the same way, or somewhere the original has no condition.
 
 - The same source and the same options give the same inputs on every run, unless the search runs out
   of time, and then the output says so. It stops after 12 rounds, 6,000 inputs, or
-  `RUST_ANYTHING_SEARCH_TIME` seconds (20 by default, 0 turns it off).
+  `RATTLE_ANYTHING_SEARCH_TIME` seconds (20 by default, 0 turns it off).
 - A text from the source becomes an input, alone or inside a list or an object, only in a unit that
   just computes. In a unit that imports
   a package, or reaches files, the network or processes, a text could be a path or a command.

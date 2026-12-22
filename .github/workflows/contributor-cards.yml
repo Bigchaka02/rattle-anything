@@ -1,12 +1,7 @@
 name: contributor cards
 
+# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - .github/contributor-cards/**
-      - .github/workflows/contributor-cards.yml
   workflow_dispatch:
     inputs:
       pr:
