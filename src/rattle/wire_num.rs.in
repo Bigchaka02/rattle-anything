@@ -1,0 +1,25 @@
+
+use crate::pynum::Num;
+
+impl Wire for Num {
+    fn put(&self, out: &mut Vec<u8>) {
+        match self {
+            Num::Int(it) => {
+                out.push(0);
+                it.put(out);
+            }
+            Num::Float(it) => {
+                out.push(1);
+                it.put(out);
+            }
+        }
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        if u8::get(from) == 0 {
+            Num::Int(i64::get(from))
+        } else {
+            Num::Float(f64::get(from))
+        }
+    }
+}

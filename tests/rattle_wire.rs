@@ -13,6 +13,51 @@ mod wire_json {
     include!("../src/rattle/wire_json.rs.in");
 }
 
+/// As in `pynum.rs`, the helper of Python ports.
+mod pynum {
+    #[derive(Debug, PartialEq)]
+    pub enum Num {
+        Int(i64),
+        Float(f64),
+    }
+}
+
+#[allow(dead_code)]
+#[path = "../src/rattle/json.rs.in"]
+mod json;
+
+#[test]
+fn the_json_stand_in_prints_numbers_as_the_crate_does() {
+    let check = |x: f64| {
+        if x.is_finite() {
+            assert_eq!(
+                json::to_string(&x).unwrap(),
+                serde_json::to_string(&x).unwrap()
+            );
+        }
+    };
+    let mut bits = 0x9e37_79b9_7f4a_7c15u64;
+    for _ in 0..60_000 {
+        bits ^= bits << 13;
+        bits ^= bits >> 7;
+        bits ^= bits << 17;
+        check(f64::from_bits(bits));
+        check((bits >> 20) as f64 / 1000.0);
+        // Full of digits and with a few binary places, where ties are.
+        for places in 1..14 {
+            check((bits >> 11 >> (places % 3)) as f64 / f64::from(1u32 << places));
+        }
+    }
+    for x in [0.0, -0.0, 1e15, 1e16, 1e21, 1e-5, 1e-7, 5e-324, f64::MAX] {
+        check(x);
+    }
+}
+
+mod wire_num {
+    use super::wire::{Reader, Wire};
+    include!("../src/rattle/wire_num.rs.in");
+}
+
 #[test]
 fn a_reply_says_its_length_and_can_be_freed() {
     let mut out = wire::reply();
@@ -48,6 +93,7 @@ fn values_come_back_from_the_wire_as_they_went_in() {
     check(Err::<Box<i8>, String>("no".into()));
     check(BTreeMap::from([(1u16, vec![1usize]), (2, vec![])]));
     check(HashSet::from([3i32, -3]));
+    check(vec![pynum::Num::Int(2), pynum::Num::Float(2.0)]);
     check(serde_json::json!({
         "z": [null, true, -1, u64::MAX, 1.5, "x"],
         "a": { "nested": {} },

@@ -38,6 +38,7 @@ pub const GENERATED: &str = "// Generated from the `.rt` file beside it: edit th
 const WIRE_RS: &str = include_str!("rattle/wire.rs.in");
 /// The end of `wire.rs` in a crate that depends on `serde_json`. C crates don't.
 const WIRE_JSON_RS: &str = include_str!("rattle/wire_json.rs.in");
+const WIRE_NUM_RS: &str = include_str!("rattle/wire_num.rs.in");
 const JSON_RS: &str = include_str!("rattle/json.rs.in");
 
 /// The standard library's crates, each after those it uses.
@@ -434,18 +435,20 @@ impl Build {
         std::fs::create_dir_all(dir.join("src"))?;
 
         let port = exports::Port::read(&crate_dir.join(RUST_COPY))?;
-        let wire = if port.names_json() {
-            [WIRE_RS, WIRE_JSON_RS].concat()
-        } else {
-            WIRE_RS.to_string()
-        };
-        std::fs::write(dir.join("calls.rs"), port.calls(lib, &wire))?;
         let mut helpers = Vec::new();
-        for helper in ["utf16", "js"] {
+        for helper in ["utf16", "js", "pynum"] {
             if port.names(helper) && crate_dir.join(format!("src/{helper}.rs")).is_file() {
                 helpers.push(helper);
             }
         }
+        let mut wire = WIRE_RS.to_string();
+        if port.names_json() {
+            wire.push_str(WIRE_JSON_RS);
+        }
+        if helpers.contains(&"pynum") {
+            wire.push_str(WIRE_NUM_RS);
+        }
+        std::fs::write(dir.join("calls.rs"), port.calls(lib, &wire))?;
         stage(crate_dir, &dir, &helpers)?;
         std::fs::write(dir.join("src/lib.rt"), port.exports(lib, &helpers))?;
         std::fs::write(dir.join("src/wire.rs"), wire)?;
@@ -554,7 +557,15 @@ fn stage(crate_dir: &Path, dir: &Path, helpers: &[&str]) -> Result<()> {
                 .filter(|path| !path.with_extension("rt").exists()),
         );
     }
-    files.extend(helpers.iter().map(|it| src.join(format!("{it}.rs"))));
+    for helper in helpers {
+        let file = src.join(format!("{helper}.rs"));
+        let text = std::fs::read_to_string(&file)
+            .with_context(|| format!("reading {}", file.display()))?;
+        std::fs::write(
+            dir.join("src").join(format!("{helper}.rs")),
+            source::without_serde(&text)?,
+        )?;
+    }
     for file in files {
         let to = dir.join("src").join(file.strip_prefix(&src)?);
         std::fs::create_dir_all(to.parent().context("no parent")?)?;
@@ -585,6 +596,71 @@ mod tests {
         std::fs::write(dir.join(RUST_COPY), "pub fn mine() {}\n").unwrap();
         let err = sync(&dir).unwrap_err().to_string();
         assert!(err.contains("written by hand"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Rattle can't build `serde` and `serde_json`, so `js.rs` loses its transport and uses the
+    /// stand-in. Its own tests and these run that pair with rustc.
+    #[test]
+    fn the_js_helper_works_with_the_json_stand_in() {
+        let dir = crate::app::temp_dir("rattle-json").unwrap();
+        let js = source::without_serde(crate::codegen::JS_RS).unwrap();
+        assert!(!js.contains("fn from_json") && js.contains("fn number_to_string"));
+        assert_eq!(js.lines().count(), crate::codegen::JS_RS.lines().count());
+        let more = r##"
+#[test]
+fn json_is_written_as_the_crate_writes_it() {
+    let name = String::from("a\"\n\u{1}é");
+    let units: &[u16] = &[0xd83d];
+    let value = serde_json::json!({
+        "name": name, "list": [1, -2.5, null, true], "nested": { "units": units, "again": name },
+        "some": Some(3u8), "none": None::<i64>, "big": u64::MAX, "vec": vec!["x", "y"], "copy": &1.0f64,
+    });
+    assert_eq!(name.len(), 6);
+    assert_eq!(
+        serde_json::to_string(&value).unwrap(),
+        r#"{"name":"a\"\n\u0001é","list":[1,-2.5,null,true],"nested":{"units":[55357],"again":"a\"\n\u0001é"},"some":3,"none":null,"big":18446744073709551615,"vec":["x","y"],"copy":1.0}"#
+    );
+    let mut map = serde_json::Map::new();
+    for key in ["a", "b", "c", "d"] {
+        map.insert(key.into(), serde_json::json!(key));
+    }
+    map.remove("a");
+    assert_eq!(map.keys().cloned().collect::<String>(), "dbc");
+    map.shift_remove("d");
+    for (key, value) in &map {
+        assert_eq!(Some(key.as_str()), value.as_str());
+    }
+    let mut value2 = serde_json::Value::Object(map);
+    value2["e"] = serde_json::json!([]);
+    assert_eq!(value2.to_string(), r#"{"b":"b","c":"c","e":[]}"#);
+    assert_eq!(value["nested"]["units"][0].as_u64(), Some(55357));
+    assert_eq!(string_units(&utf16_string(units)).unwrap(), units);
+    assert!(is_undefined(&undefined()) && as_number(&number(f64::NAN)).unwrap().is_nan());
+    let regexp = RegExp { source: "a+".into(), flags: "g".into() };
+    assert_eq!(RegExp::from_value(&regexp.to_value()), Some(regexp));
+}
+"##;
+        std::fs::write(dir.join("json.rs"), JSON_RS).unwrap();
+        std::fs::write(dir.join("js.rs"), js + more).unwrap();
+        let run = |cmd: &mut Command| {
+            let out = cmd.current_dir(&dir).output().unwrap();
+            let text = [out.stdout, out.stderr].concat();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&text));
+        };
+        let edition = "--edition=2024";
+        run(Command::new("rustc")
+            .args([edition, "--crate-type=rlib", "--crate-name=serde_json"])
+            .arg("json.rs"));
+        run(Command::new("rustc").args([
+            edition,
+            "--test",
+            "--extern=serde_json=libserde_json.rlib",
+            "js.rs",
+            "-o",
+            "js",
+        ]));
+        run(&mut Command::new(dir.join("js")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

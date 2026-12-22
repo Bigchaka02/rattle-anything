@@ -8,6 +8,7 @@ What to keep in mind while you write a port: Rattle's rules, exact output, behav
 
 - **No panic can be caught.** Overflow, division by zero, a bad index and `unwrap` on `None` end the host process. Use `checked_add`, `get` and `?`, and return the original's error.
 - **No packages.** Only `std`, and `serde_json`'s `Value`, `Map`, `Number` and `json!`. For a regex, write the matcher by hand or keep the function in the original.
+- **The generated helpers work.** `crate::utf16`, `crate::js` (all but its JSON transport, such as `from_json`) and Python's `crate::pynum::Num` compile in both builds. After you change a parameter's type, run `rattle-anything refresh`.
 - **Reserved words.** `requires`, `ensures`, `ghost` and `gen` can't be names in a `.rt` file.
 - **Only `cfg(test)`.** A `.rt` file has no other `cfg`.
 - **Owned types cross.** An exported function takes and returns numbers, `String`, `Vec`, `Option`, `Result`, tuples of up to six, maps, sets and `Value`. `&str`, `&[T]` and `&mut` parameters work too. A closure, a generic or your own struct doesn't, except a ported class.

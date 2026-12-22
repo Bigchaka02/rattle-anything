@@ -21,7 +21,11 @@ pub struct Number(Repr);
 impl Number {
     /// `None` for a NaN or an infinity, which JSON lacks.
     pub fn from_f64(value: f64) -> Option<Number> {
-        if value.is_finite() { Some(Number(Repr::Float(value))) } else { None }
+        if value.is_finite() {
+            Some(Number(Repr::Float(value)))
+        } else {
+            None
+        }
     }
 
     pub fn as_i64(&self) -> Option<i64> {
@@ -57,9 +61,50 @@ impl fmt::Display for Number {
         match self.0 {
             Repr::Signed(it) => write!(f, "{it}"),
             Repr::Unsigned(it) => write!(f, "{it}"),
-            Repr::Float(it) => write!(f, "{it:?}"),
+            Repr::Float(it) => f.write_str(&shortest(it).replace('e', "e+").replace("e+-", "e-")),
         }
     }
+}
+
+/// The shortest digits that read back as `x`. Where two are as close, the crate and V8 take the
+/// even one, and `{:?}` may not.
+fn shortest(x: f64) -> String {
+    // The crate writes an exponent below 1e-5, and `{:?}` already below 1e-4.
+    let fixed = 1e-5 <= x.abs() && x.abs() < 1e-4;
+    let text = if fixed {
+        format!("{x}")
+    } else {
+        format!("{x:?}")
+    };
+    let end = text.find('e').unwrap_or(text.len());
+    let last = text.as_bytes()[end - 1];
+    if last % 2 == 0 {
+        return text;
+    }
+    // Two are as close only if `x`, an odd number over a power of two, has one digit more: a 5.
+    let bits = x.to_bits();
+    let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
+    let zeros = mantissa.trailing_zeros();
+    let halvings = 1075 - ((bits >> 52) & 0x7ff) as i64 - zeros as i64;
+    if halvings < 1 || halvings > 25 {
+        return text;
+    }
+    let exact = ((mantissa >> zeros) as u128 * 5u128.pow(halvings as u32)).to_string();
+    let digits: String = text[..end]
+        .chars()
+        .filter(|it| it.is_ascii_digit())
+        .collect();
+    let short = digits.trim_start_matches('0');
+    if exact.len() != short.len() + 1 {
+        return text;
+    }
+    let even = if exact.starts_with(short) {
+        last + 1
+    } else {
+        last - 1
+    };
+    let other = format!("{}{}{}", &text[..end - 1], even as char, &text[end..]);
+    if other.parse() == Ok(x) { other } else { text }
 }
 
 /// An object. Only `Map<String, Value>` has methods, as in the crate.
@@ -71,7 +116,10 @@ pub struct Map<K, V> {
 
 impl Map<String, Value> {
     pub fn new() -> Self {
-        Map { entries: Vec::new(), places: HashMap::new() }
+        Map {
+            entries: Vec::new(),
+            places: HashMap::new(),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -109,8 +157,8 @@ impl Map<String, Value> {
         None
     }
 
-    /// Like the crate's `shift_remove`: the other entries keep their order.
-    pub fn remove(&mut self, key: &str) -> Option<Value> {
+    /// The other entries keep their order.
+    pub fn shift_remove(&mut self, key: &str) -> Option<Value> {
         let place = self.places.remove(key)?;
         let (_, value) = self.entries.remove(place);
         for (at, entry) in self.entries.iter().enumerate().skip(place) {
@@ -119,12 +167,22 @@ impl Map<String, Value> {
         Some(value)
     }
 
+    /// The crate's `remove` moves the last entry into the gap, and so does this.
+    pub fn remove(&mut self, key: &str) -> Option<Value> {
+        let place = self.places.remove(key)?;
+        let (_, value) = self.entries.swap_remove(place);
+        if let Some(moved) = self.entries.get(place) {
+            self.places.insert(moved.0.clone(), place);
+        }
+        Some(value)
+    }
+
     pub fn entry(&mut self, key: String) -> Entry<'_> {
         Entry { map: self, key }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
-        self.entries.iter().map(|entry| (&entry.0, &entry.1))
+    pub fn iter(&self) -> Iter<'_> {
+        Iter(self.entries.iter())
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &String> {
@@ -133,6 +191,35 @@ impl Map<String, Value> {
 
     pub fn values(&self) -> impl Iterator<Item = &Value> {
         self.entries.iter().map(|entry| &entry.1)
+    }
+}
+
+pub struct Iter<'a>(std::slice::Iter<'a, (String, Value)>);
+
+impl<'a> Iterator for Iter<'a> {
+    type Item = (&'a String, &'a Value);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let entry = self.0.next()?;
+        Some((&entry.0, &entry.1))
+    }
+}
+
+impl<'a> IntoIterator for &'a Map<String, Value> {
+    type Item = (&'a String, &'a Value);
+    type IntoIter = Iter<'a>;
+
+    fn into_iter(self) -> Iter<'a> {
+        self.iter()
+    }
+}
+
+impl IntoIterator for Map<String, Value> {
+    type Item = (String, Value);
+    type IntoIter = std::vec::IntoIter<(String, Value)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.into_iter()
     }
 }
 
@@ -146,7 +233,9 @@ impl Default for Map<String, Value> {
 impl PartialEq for Map<String, Value> {
     fn eq(&self, other: &Self) -> bool {
         self.len() == other.len()
-            && self.iter().all(|(key, value)| other.get(key) == Some(value))
+            && self
+                .iter()
+                .all(|(key, value)| other.get(key) == Some(value))
     }
 }
 
@@ -236,6 +325,40 @@ impl Value {
         }
     }
 
+    pub fn as_array_mut(&mut self) -> Option<&mut Vec<Value>> {
+        match self {
+            Value::Array(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn as_object_mut(&mut self) -> Option<&mut Map<String, Value>> {
+        match self {
+            Value::Object(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn is_boolean(&self) -> bool {
+        matches!(self, Value::Bool(_))
+    }
+
+    pub fn is_number(&self) -> bool {
+        matches!(self, Value::Number(_))
+    }
+
+    pub fn is_string(&self) -> bool {
+        matches!(self, Value::String(_))
+    }
+
+    pub fn is_array(&self) -> bool {
+        matches!(self, Value::Array(_))
+    }
+
+    pub fn is_object(&self) -> bool {
+        matches!(self, Value::Object(_))
+    }
+
     pub fn as_object(&self) -> Option<&Map<String, Value>> {
         match self {
             Value::Object(it) => Some(it),
@@ -258,6 +381,19 @@ impl Index<&str> for Value {
     }
 }
 
+/// Writing to a key that isn't there adds it. As in the crate, `null` becomes an object first.
+impl IndexMut<&str> for Value {
+    fn index_mut(&mut self, key: &str) -> &mut Value {
+        if self.is_null() {
+            *self = Value::Object(Map::new());
+        }
+        match self {
+            Value::Object(map) => map.entry(key.to_string()).or_insert(Value::Null),
+            _ => panic!("cannot access key {key:?} in a value that is no object"),
+        }
+    }
+}
+
 impl Index<usize> for Value {
     type Output = Value;
 
@@ -270,31 +406,70 @@ impl Index<usize> for Value {
 }
 
 macro_rules! from {
-    ($($from:ty: $make:expr;)*) => {$(
+    ($($from:ty: $value:ident => $made:expr;)*) => {$(
         impl From<$from> for Value {
-            fn from(value: $from) -> Value {
-                let make: fn($from) -> Value = $make;
-                make(value)
+            fn from($value: $from) -> Value {
+                $made
+            }
+        }
+
+        impl From<&$from> for Value {
+            fn from(value: &$from) -> Value {
+                Value::from(value.clone())
             }
         }
     )*};
 }
 
 from! {
-    bool: |it| Value::Bool(it);
-    i8: |it| Value::Number(Number(Repr::Signed(it as i64)));
-    i16: |it| Value::Number(Number(Repr::Signed(it as i64)));
-    i32: |it| Value::Number(Number(Repr::Signed(it as i64)));
-    i64: |it| Value::Number(Number(Repr::Signed(it)));
-    u8: |it| Value::Number(Number(Repr::Signed(it as i64)));
-    u16: |it| Value::Number(Number(Repr::Signed(it as i64)));
-    u32: |it| Value::Number(Number(Repr::Signed(it as i64)));
-    u64: |it| from_unsigned(it);
-    usize: |it| from_unsigned(it as u64);
-    f64: |it| Number::from_f64(it).map_or(Value::Null, Value::Number);
-    String: |it| Value::String(it);
-    Map<String, Value>: |it| Value::Object(it);
-    Value: |it| it;
+    bool: it => Value::Bool(it);
+    i8: it => Value::Number(Number(Repr::Signed(it as i64)));
+    i16: it => Value::Number(Number(Repr::Signed(it as i64)));
+    i32: it => Value::Number(Number(Repr::Signed(it as i64)));
+    i64: it => Value::Number(Number(Repr::Signed(it)));
+    u8: it => Value::Number(Number(Repr::Signed(it as i64)));
+    u16: it => Value::Number(Number(Repr::Signed(it as i64)));
+    u32: it => Value::Number(Number(Repr::Signed(it as i64)));
+    u64: it => from_unsigned(it);
+    usize: it => from_unsigned(it as u64);
+    f64: it => Number::from_f64(it).map_or(Value::Null, Value::Number);
+    String: it => Value::String(it);
+    Map<String, Value>: it => Value::Object(it);
+}
+
+impl From<&Value> for Value {
+    fn from(value: &Value) -> Value {
+        value.clone()
+    }
+}
+
+/// What `json!`, [`to_value`] and [`to_string`] take. By reference, as in the crate, so
+/// `json!({ "name": self.name })` moves nothing.
+pub trait ToValue {
+    fn to_value(&self) -> Value;
+}
+
+impl<T: Clone + Into<Value>> ToValue for T {
+    fn to_value(&self) -> Value {
+        self.clone().into()
+    }
+}
+
+#[derive(Debug)]
+pub struct Error;
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("not a JSON value")
+    }
+}
+
+pub fn to_value<T: ToValue>(value: T) -> Result<Value, Error> {
+    Ok(value.to_value())
+}
+
+pub fn to_string<T: ToValue>(value: &T) -> Result<String, Error> {
+    Ok(value.to_value().to_string())
 }
 
 fn from_unsigned(value: u64) -> Value {
@@ -307,6 +482,24 @@ fn from_unsigned(value: u64) -> Value {
 impl From<&str> for Value {
     fn from(value: &str) -> Value {
         Value::String(value.to_string())
+    }
+}
+
+impl<T: Clone + Into<Value>> From<&[T]> for Value {
+    fn from(items: &[T]) -> Value {
+        Value::Array(items.iter().map(|it| it.clone().into()).collect())
+    }
+}
+
+impl<T: Into<Value>, const N: usize> From<[T; N]> for Value {
+    fn from(items: [T; N]) -> Value {
+        Value::Array(items.into_iter().map(|it| it.into()).collect())
+    }
+}
+
+impl<T: Clone + Into<Value>> From<&Vec<T>> for Value {
+    fn from(items: &Vec<T>) -> Value {
+        Value::from(items.as_slice())
     }
 }
 
@@ -376,24 +569,47 @@ fn write_text(text: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("\"")
 }
 
-/// `null`, an array, an object or any expression with a `From`. A nested object needs its own
-/// `json!`, except as an array's item or an object's value in brackets or braces.
+/// JSON with expressions in it, as the crate's macro takes them. It reads one item at a time.
 #[macro_export]
 macro_rules! json {
+    (@array [$($done:expr,)*]) => { vec![$($done),*] };
+    (@array [$($done:expr,)*] null $(, $($rest:tt)*)?) => {
+        $crate::json!(@array [$($done,)* $crate::Value::Null,] $($($rest)*)?)
+    };
+    (@array [$($done:expr,)*] [$($inner:tt)*] $(, $($rest:tt)*)?) => {
+        $crate::json!(@array [$($done,)* $crate::json!([$($inner)*]),] $($($rest)*)?)
+    };
+    (@array [$($done:expr,)*] {$($inner:tt)*} $(, $($rest:tt)*)?) => {
+        $crate::json!(@array [$($done,)* $crate::json!({$($inner)*}),] $($($rest)*)?)
+    };
+    (@array [$($done:expr,)*] $next:expr $(, $($rest:tt)*)?) => {
+        $crate::json!(@array [$($done,)* $crate::json!($next),] $($($rest)*)?)
+    };
+    (@object $map:ident) => {};
+    (@object $map:ident $key:tt: null $(, $($rest:tt)*)?) => {
+        $map.insert(($key).into(), $crate::Value::Null);
+        $crate::json!(@object $map $($($rest)*)?)
+    };
+    (@object $map:ident $key:tt: [$($inner:tt)*] $(, $($rest:tt)*)?) => {
+        $map.insert(($key).into(), $crate::json!([$($inner)*]));
+        $crate::json!(@object $map $($($rest)*)?)
+    };
+    (@object $map:ident $key:tt: {$($inner:tt)*} $(, $($rest:tt)*)?) => {
+        $map.insert(($key).into(), $crate::json!({$($inner)*}));
+        $crate::json!(@object $map $($($rest)*)?)
+    };
+    (@object $map:ident $key:tt: $value:expr $(, $($rest:tt)*)?) => {
+        $map.insert(($key).into(), $crate::json!($value));
+        $crate::json!(@object $map $($($rest)*)?)
+    };
     (null) => { $crate::Value::Null };
     ([]) => { $crate::Value::Array(Vec::new()) };
-    ([$($item:tt),+ $(,)?]) => { $crate::Value::Array(vec![$($crate::json!($item)),+]) };
-    ([$($item:expr),+ $(,)?]) => { $crate::Value::Array(vec![$($crate::Value::from($item)),+]) };
+    ([$($items:tt)+]) => { $crate::Value::Array($crate::json!(@array [] $($items)+)) };
     ({}) => { $crate::Value::Object($crate::Map::new()) };
-    ({$($key:literal: $value:tt),+ $(,)?}) => {{
+    ({$($entries:tt)+}) => {{
         let mut map = $crate::Map::new();
-        $(map.insert(String::from($key), $crate::json!($value));)+
+        $crate::json!(@object map $($entries)+);
         $crate::Value::Object(map)
     }};
-    ({$($key:literal: $value:expr),+ $(,)?}) => {{
-        let mut map = $crate::Map::new();
-        $(map.insert(String::from($key), $crate::Value::from($value));)+
-        $crate::Value::Object(map)
-    }};
-    ($value:expr) => { $crate::Value::from($value) };
+    ($value:expr) => { $crate::ToValue::to_value(&$value) };
 }

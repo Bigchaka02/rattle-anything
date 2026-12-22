@@ -89,12 +89,12 @@ Here are the relevant lines from a passing run, with the random seed omitted.
 comparison: exact
 2/2 cases match
 pass  behavior    2/2 recorded cases match
-pass  held-out    50 fresh and 50 perturbed inputs match the original
+pass  held-out    50 fresh, 4 boundary and 50 perturbed inputs match the original
 Gate passed.
 ```
 
 The two recorded calls are repeatable. The held-out check runs both versions on
-additional inputs and prints its seed. This run compared 100 more inputs.
+additional inputs and prints its seed. This run compared 104 more inputs.
 It still leaves untested strings. The example also has no handwritten tests,
 so its first gate establishes a baseline of zero.
 

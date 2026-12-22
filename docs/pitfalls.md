@@ -13,6 +13,10 @@ same change whenever a mistake is worth not repeating.
 
 **`Map::get` in the wire format was the wrong `get`.** The inherent method won over the trait's, so no port with JSON values compiled for a Rattle build, and nothing noticed: the file was only ever text. `tests/rattle_wire.rs` compiles it with rustc and sends every type through it.
 
+**The `serde_json` stand-in had never been compiled.** It was only text that a real compiler would read some day, and it held two impls that clash, moved values that the crate's `json!` borrows, and wrote `1e-5` and exact ties differently. A unit test now builds it with rustc and runs `js.rs`'s own tests on it, and `tests/rattle_wire.rs` compares 900,000 printed numbers with the crate. Whatever ships as text for another compiler is compiled and run here by some test.
+
+**A port that used `crate::js` could not have built with Rattle.** The helper names the `serde` crate, for the JSON transport of the bindings. `source::without_serde` leaves that part out of the copy that Rattle gets. A new helper goes into the list in `Build::new`, with a port in `tests/rattle_build.rs` that uses it.
+
 **`gate` refused every bridged crate.** Its guard read the generated `include!(env!(...))` of a Rattle build as a hidden table. It now lets through exactly that block, in `src/lib.rs` only. After changing what `bridge` generates, run the first-port example through `gate`.
 
 **Joining in place would have changed cargo's own copy.** Cargo hard-links the library from `deps/`, so writing into it corrupts the next build's input. `Build::join` writes beside the library and renames.

@@ -12,9 +12,11 @@ Choices made so far, with reasons. Each one can be revisited.
 | RT4 | Without `RATTLE_HOME`, rustc builds the copy, with a warning and a `gate` note. With it, any problem is an error. | The compiler takes hours to build and runs on x86-64 Linux only, so requiring it would leave most people with nothing. A silent fallback would let someone ship a rustc build as Rattle. |
 | RT5 | Rattle's objects are joined to the library that cargo linked, with `link --unproved --image`. | It is the one route Rattle has into a library that foreign code loads. Its proofs don't cover such a file, so no verdict here says "proved". |
 | RT6 | Values cross as bytes, in a format that one file defines for both compilers. | The two sides have different allocators and type layouts, so no Rust type can cross. |
-| RT7 | A small `serde_json` stand-in ships with the tool. | Ports use `serde_json::Value` for untyped data, and Rattle can't build the crate. |
+| RT7 | A small `serde_json` stand-in ships with the tool. | Ports use `serde_json::Value` for untyped data, and Rattle can't build the crate. Its `json!` takes what the crate's takes, and it prints numbers digit for digit as the crate does. |
 | RT8 | A crate with only `port.rs` still works, with rustc. | The demos and older crates are like that. |
 | RT9 | Generated crates stay in `rust/<unit>-rs`. | About 400 places name that folder, and most of what is in a crate is Rust. |
+| RT10 | Tests build with a script that answers the Rattle compiler's commands with rustc (`tests/fixtures/rattle-by-rustc.sh`). | The real compiler takes hours to build. The script runs everything around it: staging, the calls, the C boundary and the bindings. |
+| RT11 | `Cargo.toml` denies `unsafe_code`, and `src/lib.rs` and `src/main.rs` forbid it. | `tests/rattle_wire.rs` compiles the wire format, which needs `unsafe`. |
 
 Everything below is rust-anything's, in its own words.
 

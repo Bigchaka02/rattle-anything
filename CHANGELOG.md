@@ -7,6 +7,7 @@ A derivative of rust-anything, from its commit 9a991c3 (after 6.3.0). What chang
 - The tool, its crate, schemas, variables and skill are named `rattle-anything`.
 - `bridge` writes `src/port.rt`, in Rattle's Rust dialect. `src/port.rs` is generated from it.
 - `build` compiles the port with Rattle when `RATTLE_HOME` is set, and joins it to the bindings' library. `RATTLE_OPT` picks `O3`, `dev` or `baseline`.
+- Ports can use `serde_json`'s `Value`, `Map` and `json!`, and the helpers `utf16`, `js` and `pynum`, in a Rattle build too.
 - `gate` notes which compiler built the port, and `doctor` checks the Rattle compiler.
 - The GitHub Action builds the tool from its own checkout, since there is no npm package.
 

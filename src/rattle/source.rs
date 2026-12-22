@@ -61,6 +61,43 @@ pub fn as_rust(source: &str) -> String {
     lines.join("\n")
 }
 
+/// A generated helper without what needs the `serde` crate, which Rattle can't build: the JSON
+/// transport of the bindings, which stays on rustc's side. The other lines keep their numbers.
+pub fn without_serde(source: &str) -> anyhow::Result<String> {
+    use syn::spanned::Spanned;
+    let file = syn::parse_file(source)?;
+    let mut lines: Vec<&str> = source.lines().collect();
+    let mut left: Vec<_> = file
+        .items
+        .iter()
+        .map(|item| {
+            let span = item.span();
+            let at = span.start().line - 1..span.end().line;
+            let name = match item {
+                syn::Item::Fn(it) => Some(it.sig.ident.to_string()),
+                // A type without its methods is of no use. A lost trait impl leaves the type.
+                syn::Item::Impl(it) if it.trait_.is_none() => match &*it.self_ty {
+                    syn::Type::Path(it) => it.path.segments.last().map(|it| it.ident.to_string()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            (at.clone(), name, lines[at].join("\n"))
+        })
+        .collect();
+    let mut gone = vec!["serde::".to_string(), "serde_json::from_".to_string()];
+    // Each round leaves out the users of what the round before left out.
+    while let Some(at) = left
+        .iter()
+        .position(|(_, _, text)| gone.iter().any(|it| text.contains(it)))
+    {
+        let (at, name, _) = left.remove(at);
+        lines[at].fill("");
+        gone.extend(name);
+    }
+    Ok(lines.join("\n") + "\n")
+}
+
 fn is_name(c: char) -> bool {
     c == '_' || c.is_alphanumeric()
 }

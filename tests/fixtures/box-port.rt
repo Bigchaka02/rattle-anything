@@ -1,0 +1,55 @@
+#![dialect(Rust)]
+
+#![forbid(unsafe_code)]
+
+use crate::js;
+use crate::utf16;
+use serde_json::{Map, Value};
+
+pub fn tail(text: String, from: f64) -> Result<String, String> {
+    let units = utf16::units(&text);
+    let start = (from as usize).min(units.len());
+    Ok(utf16::slice(&units, start, units.len()))
+}
+
+pub fn fill(items: &mut Vec<f64>, value: f64) -> Result<Vec<f64>, String> {
+    for item in items.iter_mut() {
+        *item = value;
+    }
+    Ok(items.clone())
+}
+
+pub fn count(words: Vec<String>) -> Result<Value, String> {
+    let mut seen = Map::new();
+    for word in &words {
+        let before = seen.get(word).and_then(js::as_number).unwrap_or(0.0);
+        seen.insert(word.clone(), js::number(before + 1.0));
+    }
+    Ok(Value::Object(seen))
+}
+
+pub struct Counter {
+    n: f64,
+    name: String,
+}
+
+impl Counter {
+    /// Port of `Counter` constructor (`src/box.ts:1`).
+    pub fn new(start: f64, name: String) -> Result<Self, String> {
+        if start < 0.0 {
+            return Err("negative".into());
+        }
+        Ok(Self { n: start, name })
+    }
+
+    /// Port of `Counter.add` (`src/box.ts:4`).
+    pub fn add(&mut self, by: f64) -> Result<f64, String> {
+        self.n += by;
+        Ok(self.n)
+    }
+
+    /// Port of `Counter.label` (`src/box.ts:5`).
+    pub fn label(&mut self) -> Result<String, String> {
+        Ok(format!("{}{}", self.name, js::number_to_string(self.n)))
+    }
+}

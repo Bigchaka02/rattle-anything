@@ -2359,7 +2359,7 @@ fn python_gate_uses_the_selected_pyo3_interpreter() {
         String::from_utf8_lossy(&shadow.stderr)
     );
 
-    std::fs::write(
+    rattle_anything::rattle::write_port(
         root_path.join("port").join("src").join("port.rs"),
         "#![forbid(unsafe_code)]\n\npub fn value() -> Result<i64, String> {\n    Ok(431)\n}\n",
     )
