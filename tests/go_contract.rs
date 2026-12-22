@@ -23,7 +23,7 @@ fn project(tag: &str) -> common::Scratch {
         "from calc import score\nfor i in range(20000):\n    score('hello world %d' % i)\n",
     )
     .unwrap();
-    std::fs::write(dir.join("agent.py"), r#"import sys, pathlib, subprocess, os
+    std::fs::write(dir.join("agent.py"), r##"import sys, pathlib, subprocess, os
 sys.stdin.read()
 path = pathlib.Path
 attempts = path("attempts")
@@ -38,8 +38,8 @@ elif mode == "record":
 else:
     # Two different binaries give the same answers on all recorded calls.
     body = "Ok(0)" if mode == "same" or n == 1 else "Ok(std::hint::black_box(0))"
-    path("src/port.rs").write_text("pub fn score(_s: String) -> Result<i64, String> { " + body + " }\n")
-"#).unwrap();
+    path("src/port.rt").write_text("#![dialect(Rust)]\n\npub fn score(_s: String) -> Result<i64, String> { " + body + " }\n")
+"##).unwrap();
     dir
 }
 

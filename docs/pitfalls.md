@@ -9,6 +9,12 @@ same change whenever a mistake is worth not repeating.
 
 **Glue written into `src/` made every build look stale.** The build record fingerprints `src/`, so files that a Rattle build wrote there changed it mid-build. Generated glue goes to the target folder, and `lib.rs` includes it by `RATTLE_ANYTHING_CALLS`.
 
+**`go` looked for stubs in the copy from before the agent's turn.** Every command refreshes `port.rs` in `Manifest::load`, but `go` loads once and then hands `port.rt` to an agent, so a finished port still "had stubs". A command that lets anything else write to the crate calls `rattle::sync` before it reads the port again.
+
+**`Map::get` in the wire format was the wrong `get`.** The inherent method won over the trait's, so no port with JSON values compiled for a Rattle build, and nothing noticed: the file was only ever text. `tests/rattle_wire.rs` compiles it with rustc and sends every type through it.
+
+**`gate` refused every bridged crate.** Its guard read the generated `include!(env!(...))` of a Rattle build as a hidden table. It now lets through exactly that block, in `src/lib.rs` only. After changing what `bridge` generates, run the first-port example through `gate`.
+
 **Joining in place would have changed cargo's own copy.** Cargo hard-links the library from `deps/`, so writing into it corrupts the next build's input. `Build::join` writes beside the library and renames.
 
 **The wire format needed a crate that C ports lack.** `wire.rs.in` used `serde_json` for every port, and a C crate doesn't depend on it. The JSON half is its own file, added only when the port names `serde_json`.

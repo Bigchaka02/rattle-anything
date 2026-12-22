@@ -27,7 +27,7 @@ impl<'a> Reader<'a> {
         &self.bytes[start..start + count]
     }
 
-    fn length(&mut self) -> usize {
+    pub fn length(&mut self) -> usize {
         u64::get(self) as usize
     }
 }
@@ -71,7 +71,11 @@ pub fn free(reply: *mut u8) {
     unsafe {
         let length = u64::from_le_bytes(*reply.cast::<[u8; 8]>());
         let capacity = u64::from_le_bytes(*reply.add(8).cast::<[u8; 8]>());
-        drop(Vec::from_raw_parts(reply, length as usize, capacity as usize));
+        drop(Vec::from_raw_parts(
+            reply,
+            length as usize,
+            capacity as usize,
+        ));
     }
 }
 
@@ -159,7 +163,11 @@ impl<T: Wire> Wire for Option<T> {
     }
 
     fn get(from: &mut Reader<'_>) -> Self {
-        if bool::get(from) { Some(T::get(from)) } else { None }
+        if bool::get(from) {
+            Some(T::get(from))
+        } else {
+            None
+        }
     }
 }
 
@@ -173,7 +181,11 @@ impl<T: Wire, E: Wire> Wire for Result<T, E> {
     }
 
     fn get(from: &mut Reader<'_>) -> Self {
-        if bool::get(from) { Ok(T::get(from)) } else { Err(E::get(from)) }
+        if bool::get(from) {
+            Ok(T::get(from))
+        } else {
+            Err(E::get(from))
+        }
     }
 }
 

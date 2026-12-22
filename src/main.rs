@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod bench_compare;
 mod explain;
 mod gate_junit;

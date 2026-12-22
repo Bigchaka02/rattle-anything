@@ -73,7 +73,7 @@ rustix = { version = "1.1.6", default-features = false, features = ["std", "even
 opt-level = 3
 
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }

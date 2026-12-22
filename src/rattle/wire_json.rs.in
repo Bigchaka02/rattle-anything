@@ -16,7 +16,7 @@ impl Wire for Map<String, Value> {
         let mut map = Map::new();
         for _ in 0..from.length() {
             let key = String::get(from);
-            map.insert(key, Value::get(from));
+            map.insert(key, <Value as Wire>::get(from));
         }
         map
     }
@@ -65,7 +65,7 @@ impl Wire for Value {
             4 => Number::from_f64(f64::get(from)).map_or(Value::Null, Value::Number),
             5 => Value::String(String::get(from)),
             6 => Value::Array(Vec::get(from)),
-            7 => Value::Object(Map::get(from)),
+            7 => Value::Object(<Map<String, Value> as Wire>::get(from)),
             _ => Value::Null,
         }
     }

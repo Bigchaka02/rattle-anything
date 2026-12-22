@@ -7291,7 +7291,7 @@ fn go_keeps_the_tests_baseline_its_agent_deletes_or_rewrites() {
         std::fs::write(
             &agent,
             format!(
-                "cat > /dev/null\ncat '{}' > src/port.rs\n{after}\n",
+                "cat > /dev/null\n(echo '#![dialect(Rust)]'; cat '{}') > src/port.rt\n{after}\n",
                 file.display()
             ),
         )
@@ -7438,7 +7438,8 @@ fn go_lets_its_agent_run_diff_while_it_holds_the_recording() {
         &agent,
         "cat > /dev/null\n\
          printf '%s' \"$PYO3_PYTHON\" > pyo3_python\n\
-         cat > src/port.rs <<'RS'\n\
+         cat > src/port.rt <<'RS'\n\
+         #![dialect(Rust)]\n\
          pub fn score(s: String) -> Result<i64, String> {\n    \
          Ok(s.chars().map(|c| i64::from(u32::from(c) % 7)).sum())\n\
          }\n\

@@ -847,6 +847,13 @@ pub fn go_with_repeat_stop(opts: &Options, stop_on_repeat: bool) -> Result<Outco
             if changed()? {
                 return Ok(refuse(steps));
             }
+            // The checks below read the Rust copy of what the agent wrote.
+            if let Err(err) = crate::rattle::sync(&crate_dir) {
+                previous = None;
+                say(&mut steps, format!("the port can't be read: {err:#}"));
+                prompt = format!("{task}\n\n{err:#}. Fix that first.\n");
+                continue;
+            }
             if !crate::gate::ported_check(&crate_dir).passed {
                 previous = None;
                 say(&mut steps, "the agent left stubs in src/port.rt".into());

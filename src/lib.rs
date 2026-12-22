@@ -3,6 +3,7 @@
 //! The steps (`analyze`, `bridge`, `harness`, `shadow`, `gate`) are language-neutral in shape;
 //! each source language is a plugin module. TypeScript/JavaScript (`ts`) is the first.
 
+#![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
 pub(crate) const MIN_RUST: &str = env!("CARGO_PKG_RUST_VERSION");
