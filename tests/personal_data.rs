@@ -94,10 +94,11 @@ fn record_and_report_name_kinds_and_never_values() {
     );
     holds_no_value(&shown);
 
-    write(
-        &root.join("rust/size/src/port.rs"),
+    rattle_anything::rattle::write_port(
+        root.join("rust/size/src/port.rs"),
         "pub fn size(s: String) -> Result<f64, String> {\n    Ok(s.encode_utf16().count() as f64 + 1.0)\n}\n",
-    );
+    )
+    .unwrap();
     write(
         &root.join("rust/size/known-diffs.jsonl"),
         &format!(

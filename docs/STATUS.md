@@ -8,10 +8,15 @@ What works, and how each part was last checked.
 | --- | --- |
 | `port.rt` to its Rust copy (`src/rattle/source.rs`) | Unit tests |
 | Generated exports for both sides (`src/rattle/exports.rs`) | Unit tests: both parse and name the same symbols |
+| How values cross (`src/rattle/wire*.rs.in`), and the `serde_json` stand-in (`src/rattle/json.rs.in`) | `tests/rattle_wire.rs`: every type there and back, and 900,000 printed numbers against the crate |
+| Building and joining a port, with rustc answering the Rattle compiler's commands | `tests/rattle_build.rs`: strings, a changed list, JSON, a class and errors, called from Node |
+| One example port with its generated calls, wire format and stand-in, compiled by Rattle's reference implementation | Ran once by hand, as a program of its own. It printed what the rustc build printed. See below |
 | Crates that rustc builds from the copy | The suites below that bridge and build a crate |
-| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Never run with the real compiler yet.** Treat it as untested |
+| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Never run with the real compiler.** Treat it as untested |
 | Speed of a port that Rattle compiled | Not measured |
 | CI | rustc only. No runner has a Rattle compiler |
+
+**What the reference run leaves out.** Rattle's reference implementation stands in for a compiler that takes hours to build, and accepts less than it. For that run, `extern "C"`, the `Sized` bound and `#[cfg(test)]` came out of the text, and the example used integers where it had used floats, because no cast between the two compiled. The reference checks no borrows or contracts, and it skipped `pynum`'s arithmetic, `js::sort`, `js::is_marker_object` and the stand-in's `keys` and `values`. So the C boundary and those functions have only been built by rustc.
 
 **Text that still describes rust-anything:** the website outside its English docs, every translation, the contributor cards, and `docs/{audit,research,design,proposals,batch-2026-12}`, `docs/real-world*.md`, `docs/case-studies.md` and `docs/hdfs-hbase.md`. The demos are its Rust ports, with no `port.rt`.
 

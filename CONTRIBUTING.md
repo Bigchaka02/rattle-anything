@@ -80,7 +80,7 @@ container. While you work, and when a port you are making needs a fix in rattle-
 | --- | --- |
 | `source.rs` | `port.rt` to the Rust copy `port.rs`: blanks contracts and keeps every line in place |
 | `exports.rs` | The C functions between the bindings and the port, for both sides |
-| `wire.rs.in`, `wire_json.rs.in` | How values cross. rustc and Rattle compile the same text |
+| `wire.rs.in`, `wire_json.rs.in`, `wire_num.rs.in` | How values cross. rustc and Rattle compile the same text |
 | `json.rs.in` | The `serde_json` that a port gets under Rattle |
 
 `cargo test --lib rattle::` tests them without a compiler. To try a real build, [set `RATTLE_HOME`](docs/install.md#rattle). After you change a `.rs.in` file, build a port with both compilers: only Rattle tells whether its dialect has what you used.
@@ -200,6 +200,10 @@ container. While you work, and when a port you are making needs a fix in rattle-
   - `tests/audit2_python.rs` covers class attributes, keyword arguments and factory returns.
   - `tests/go_structs.rs` and `tests/audit2_go_c.rs` check Go package selection, defined
     types, JSON tags and field collisions.
+  - `tests/rattle_wire.rs`: every type through the wire format, and the numbers that the `serde_json`
+    stand-in prints against the crate's.
+  - `tests/rattle_build.rs` (Linux x86-64): a port built, joined and called from Node, with rustc
+    answering the Rattle compiler's commands.
   - `tests/c_pointers.rs` and `tests/c_structs.rs`: C buffers and out-pointers, and structs passed
     or returned by value.
   - `tests/c_self.rs`: a C function named after a Rust keyword (`self`) is exported under its C
