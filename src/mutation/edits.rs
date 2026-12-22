@@ -36,14 +36,14 @@ pub(super) fn plan(source: &str, limit: usize, variants: &[PathBuf]) -> Result<V
         let mut bytes = 0u64;
         for (index, path) in variants.iter().enumerate() {
             let label = format!("variant {}", index + 1);
-            ensure!(path.is_file(), "{label} must be a complete port.rs file");
+            ensure!(path.is_file(), "{label} must be a complete port file");
             bytes = bytes.saturating_add(path.metadata()?.len());
             ensure!(
                 bytes <= 64 * 1024 * 1024,
                 "variant source files exceed 64 MiB in total"
             );
-            let replacement = std::fs::read_to_string(path)
-                .with_context(|| format!("reading {label} as a complete UTF-8 port.rs"))?;
+            let replacement = crate::rattle::read_port(path)
+                .with_context(|| format!("reading {label} as a complete UTF-8 port"))?;
             ensure!(
                 replacement != source,
                 "{label} is identical to the original port"

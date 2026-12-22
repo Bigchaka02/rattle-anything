@@ -791,7 +791,10 @@ fn diagnose(
         return Ok(suggest(
             "incomplete",
             "implement",
-            "Finish the unimplemented exports in src/port.rs and review their signatures.",
+            &format!(
+                "Finish the unimplemented exports in {} and review their signatures.",
+                crate::rattle::source_name(dir)
+            ),
             &["brief"],
             true,
         ));

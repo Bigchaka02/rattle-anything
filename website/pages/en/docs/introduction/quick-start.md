@@ -25,7 +25,7 @@ In a synthetic TypeScript checkout, **orders of $50 or more qualify for free shi
 
 After the fix, all three orders and 21 additional comparisons matched. Reintroducing the original mistake made the test fail. [A passing check](/verify) covers the inputs we tried.
 
-[Reproduce the example with the free CLI](#reproduce-the-checkout-example). [Rattle Anything Pro](/pro#case-study) can also check for missing inputs around a cutoff you specify and summarize the evidence in a printable migration report.
+[Reproduce the example with the free CLI](#reproduce-the-checkout-example).
 
 ## Let your agent install it
 

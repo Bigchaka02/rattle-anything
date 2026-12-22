@@ -5,7 +5,7 @@ set -eu
 
 version=$1
 sums=$2
-base="https://github.com/erkamyaman/rust-anything/releases/download/v$version"
+base="https://github.com/Bigchaka02/rattle-anything/releases/download/v$version"
 
 sha() {
   file="rattle-anything-v$version-$1.tar.gz"

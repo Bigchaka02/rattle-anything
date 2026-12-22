@@ -1,6 +1,6 @@
 # Translations
 
-The README in other languages. The [English README](../README.md) and the [documentation](https://rustanything.ai/) are the most up to date.
+A short README in other languages. They are machine translations that no native speaker has checked. The [English README](../README.md) is the one that counts.
 
 - [Türkçe](README_TR.md)
 - [Українська](README_UK.md)
@@ -30,4 +30,4 @@ The README in other languages. The [English README](../README.md) and the [docum
 - [தமிழ்](README_TA.md)
 - [Filipino](README_FIL.md)
 
-Missing your language? [Add yours](https://github.com/erkamyaman/rust-anything/issues/425).
+Corrections are welcome: [open an issue](https://github.com/Bigchaka02/rattle-anything/issues).

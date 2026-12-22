@@ -168,7 +168,8 @@ fn batch_fix(batches: &[crate::batch_check::BatchDiff], crate_dir: &Path) -> Opt
             "resolve the batch check error above and run `rattle-anything diff {q}` to see each batch index mismatch"
         ),
         (false, _) => format!(
-            "rattle-anything diff {q} to see each batch index mismatch; fix the `Index` in src/port.rs"
+            "rattle-anything diff {q} to see each batch index mismatch; fix the `Index` in {}",
+            crate::rattle::source_name(crate_dir)
         ),
     })
 }
@@ -189,7 +190,8 @@ fn fix_for(check: &Check, crate_dir: &Path) -> Option<String> {
         "cargo test" => format!("cargo test {manifest}"),
         "unsafe" => "add a `// SAFETY:` comment above each listed `unsafe`, or remove it".into(),
         "ported" => format!(
-            "port the functions still stubbed in {c}/src/port.rs, then `rattle-anything gate {q}` again"
+            "port the functions still stubbed in {c}/{}, then `rattle-anything gate {q}` again",
+            crate::rattle::source_name(crate_dir)
         ),
         "size" => "use the crates `rattle-anything analyze` lists and fold repeated code".into(),
         "literals" => "compute these values the way the original does".into(),
@@ -227,7 +229,8 @@ fn fix_for(check: &Check, crate_dir: &Path) -> Option<String> {
             format!("resolve the batch check error above, then `rattle-anything gate {q}` again")
         }
         "batch" => format!(
-            "rattle-anything diff {q} to see each batch index mismatch; fix the `Index` in src/port.rs"
+            "rattle-anything diff {q} to see each batch index mismatch; fix the `Index` in {}",
+            crate::rattle::source_name(crate_dir)
         ),
         "known diffs" => format!(
             "remove the entries that no longer happen from {c}/{}",
@@ -235,7 +238,8 @@ fn fix_for(check: &Check, crate_dir: &Path) -> Option<String> {
         ),
         "api" => {
             format!(
-                "export the missing functions from src/port.rs, then `rattle-anything build {q}`"
+                "export the missing functions from {}, then `rattle-anything build {q}`",
+                crate::rattle::source_name(crate_dir)
             )
         }
         "coverage" => {
@@ -5486,7 +5490,31 @@ fn cargo_findings(crate_dir: &Path) -> (Vec<String>, Vec<String>) {
             }
         }
     }
-    if let Ok(build) = std::fs::read_to_string(crate_dir.join("build.rs")) {
+    for folder in crate_dir.ancestors() {
+        for name in [".cargo/config.toml", ".cargo/config"] {
+            let file = folder.join(name);
+            if sets_rattle(&file, 0) {
+                found.push(format!(
+                    "{} makes cargo take the port from somewhere else than src/port.rt",
+                    file.display()
+                ));
+            }
+        }
+    }
+    let script = match doc.get("package").and_then(|p| p.get("build")) {
+        Some(value) if value.as_bool() == Some(false) => None,
+        Some(value) => match value.as_str() {
+            Some(name) => Some(name.to_string()),
+            None => {
+                found.push("Cargo.toml: `package.build` names more than one build script".into());
+                None
+            }
+        },
+        None => Some("build.rs".to_string()),
+    };
+    if let Some(name) = script
+        && let Ok(build) = std::fs::read_to_string(crate_dir.join(&name))
+    {
         let norm = |t: &str| t.split_whitespace().collect::<String>();
         let generated = [
             crate::bridge::DYNAMIC_LOOKUP_BUILD_RS,
@@ -5494,13 +5522,66 @@ fn cargo_findings(crate_dir: &Path) -> (Vec<String>, Vec<String>) {
             "fn main() {\n    napi_build::setup();\n}\n",
         ];
         if !generated.iter().any(|g| norm(g) == norm(&build)) {
-            found.push(
-                "build.rs is not the one `bridge` writes: a build script runs code at build time"
-                    .into(),
-            );
+            found.push(format!(
+                "{name} is not the one `bridge` writes: a build script runs code at build time"
+            ));
         }
     }
     (found, notes)
+}
+
+/// Whether a cargo configuration does what only `build` may: turn `cfg(rattle)` on, or name the
+/// file that `src/lib.rs` includes then. The files that it includes count too.
+fn sets_rattle(config: &Path, depth: usize) -> bool {
+    fn within(item: &toml_edit::Item) -> bool {
+        if let Some(table) = item.as_table_like() {
+            return table
+                .iter()
+                .any(|(key, item)| key == crate::rattle::CALLS || within(item));
+        }
+        if let Some(tables) = item.as_array_of_tables() {
+            return tables
+                .iter()
+                .flat_map(|table| table.iter())
+                .any(|(_, item)| within(item));
+        }
+        item.as_value().is_some_and(within_value)
+    }
+    fn within_value(value: &toml_edit::Value) -> bool {
+        match value {
+            toml_edit::Value::String(text) => text
+                .value()
+                .split(|c: char| c.is_whitespace() || c == '=')
+                .any(|word| word == "rattle" || word == crate::rattle::CALLS),
+            toml_edit::Value::Array(items) => items.iter().any(within_value),
+            toml_edit::Value::InlineTable(table) => table
+                .iter()
+                .any(|(key, value)| key == crate::rattle::CALLS || within_value(value)),
+            _ => false,
+        }
+    }
+    fn paths(value: &toml_edit::Value) -> Vec<&str> {
+        match value {
+            toml_edit::Value::String(text) => vec![text.value()],
+            toml_edit::Value::Array(items) => items.iter().flat_map(paths).collect(),
+            toml_edit::Value::InlineTable(table) => table.get("path").map_or(vec![], paths),
+            _ => Vec::new(),
+        }
+    }
+    let Some(doc) = std::fs::read_to_string(config)
+        .ok()
+        .and_then(|text| text.parse::<toml_edit::DocumentMut>().ok())
+    else {
+        return false;
+    };
+    let included = doc.get("include").and_then(|it| it.as_value());
+    within(doc.as_item())
+        || depth < 8
+            && included.is_some_and(|it| {
+                paths(it)
+                    .iter()
+                    .any(|path| sets_rattle(&config.with_file_name(path), depth + 1))
+            })
 }
 
 /// The port runs no program, loads no library and includes nothing from outside its crate or from
@@ -6278,10 +6359,10 @@ pub fn ported_check(crate_dir: &Path) -> Check {
         "ported",
         todo == 0,
         if todo == 0 {
-            "nothing in port.rs is `unimplemented!`, `todo!` or only a `panic!`".into()
+            "nothing in the port is `unimplemented!`, `todo!` or only a `panic!`".into()
         } else {
             format!(
-                "{} in port.rs still `unimplemented!`, `todo!` or a function that only panics",
+                "{} in the port still `unimplemented!`, `todo!` or a function that only panics",
                 crate::report::count(todo, "place")
             )
         },
@@ -7240,9 +7321,9 @@ mod tests {
             check.detail
         };
         let one = detail("pub fn a() -> i32 { todo!() }\n");
-        assert!(one.starts_with("1 place in port.rs "), "{one}");
+        assert!(one.starts_with("1 place in the port "), "{one}");
         let two = detail("pub fn a() -> i32 { todo!() }\npub fn b() -> i32 { unimplemented!() }\n");
-        assert!(two.starts_with("2 places in port.rs "), "{two}");
+        assert!(two.starts_with("2 places in the port "), "{two}");
     }
 
     #[test]
@@ -10939,6 +11020,46 @@ mod known_failures_tests {
             assert_eq!(walked(&dir, "lib.mjs"), ["lib.mjs", "mid.mjs"]);
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_build_may_choose_the_code_behind_the_bindings() {
+        let scratch = crate::harness::Scratch(crate::app::temp_dir("gate-switch").unwrap());
+        let write = |name: &str, text: &str| {
+            let file = scratch.path().join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        let refused = |word: &str| {
+            let (found, _) = cargo_findings(scratch.path());
+            found.iter().any(|it| it.contains(word))
+        };
+        write("Cargo.toml", "[package]\nname = \"g\"\n");
+        write(
+            ".cargo/config.toml",
+            "[build]\nrustflags = [\"-Dwarnings\"]\n",
+        );
+        write(".cargo/more.toml", "build.rustflags = \"--cfg=rattle\"\n");
+        assert!(!refused("config.toml"));
+        for config in [
+            "[build]\nrustflags = [\"--cfg\", \"rattle\"]\n",
+            "[target.'cfg(unix)']\nrustflags = \"--cfg=rattle\"\n",
+            "[env]\nRATTLE_ANYTHING_CALLS = { value = \"t.txt\" }\n",
+            "include = [\"more.toml\"]\n",
+        ] {
+            write(".cargo/config.toml", config);
+            assert!(refused("config.toml"), "{config}");
+        }
+        write(
+            "setup.rs",
+            "fn main() { println!(\"cargo:rustc-cfg=rattle\"); }\n",
+        );
+        assert!(!refused("setup.rs"));
+        write(
+            "Cargo.toml",
+            "[package]\nname = \"g\"\nbuild = \"setup.rs\"\n",
+        );
+        assert!(refused("setup.rs"));
     }
 
     #[test]

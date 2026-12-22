@@ -38,19 +38,21 @@ export RATTLE_HOME=$PWD
 
 | Variable | Meaning |
 | --- | --- |
-| `RATTLE_HOME` | The `rattle/` folder of the checkout, with `library/`. When it is set, every build of a `.rt` port uses Rattle, and a wrong path is an error, never a silent rustc build. |
+| `RATTLE_HOME` | The `rattle/` folder of the checkout, with `library/`. When it is set, `build` compiles a `.rt` port with Rattle, `bridge` picks napi over WebAssembly for TypeScript, and a wrong path is an error, never a silent rustc build. rustc still compiles WebAssembly and Android builds, with a warning, and [everything else that reads the copy](how-it-works.md#what-builds-the-port). |
 | `RATTLE` | The compiler, if it isn't `$RATTLE_HOME/build/rattle` |
 | `RATTLE_OPT` | `O3` (default), `dev`, or `baseline` for no optimizer |
+
+**A Rattle build isn't known to be memory safe.** It is linked without proofs, and Rattle's README says that even safe code can corrupt memory then. In the process that loads it, Rattle also reserves 256 MiB of address space. Don't strip the library, and don't call a port from a signal handler, or in a child after `fork` if another thread may have been inside one.
 
 The first build also compiles Rattle's standard library into your cache folder, once per compiler and level. `doctor` shows which compiler is in use. The crate's `.rattle-anything/engine.json` says what compiled the last build.
 
 ### Windows
 
-Native Windows CI uses the `x86_64-pc-windows-msvc` Rust target. Install the stable MSVC
-toolchain and Visual Studio Build Tools with the **Desktop development with C++** workload; the
+Ports build with rustc here, for the `x86_64-pc-windows-msvc` target. This fork has no Windows CI:
+upstream had one. Install the stable MSVC toolchain and Visual Studio Build Tools with the **Desktop development with C++** workload; the
 C compiler and linker are required for C bridges and native Rust extensions. Install the runtime
 for the source language you are migrating. Python may be available as either `python3` or
-`python`; rattle-anything detects both. The GNU Windows target is not exercised by CI. C units
+`python`; rattle-anything detects both. C units
 record and diff only on Linux or macOS (WSL on Windows): the C driver runs each case in a forked
 process, and Windows has no fork.
 

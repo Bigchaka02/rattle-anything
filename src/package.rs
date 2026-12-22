@@ -1108,9 +1108,14 @@ fn smoke_run(crate_dir: &Path, manifest: &Manifest, out: &Path) -> Result<String
         );
     }
     Ok(format!(
-        "Verified: all {} recorded cases ran through {} with no fallback to the original (RATTLE_ANYTHING_MODE=new).",
+        "Verified: all {} recorded cases ran through {} with no fallback to the original (RATTLE_ANYTHING_MODE=new).{}",
         outcome.total,
-        module.display()
+        module.display(),
+        if crate::rattle::is_joined(crate_dir) {
+            " Rattle compiled the binary that ran. The workflow in the package compiles every platform's with rustc."
+        } else {
+            ""
+        }
     ))
 }
 
@@ -1325,6 +1330,7 @@ jobs:
         with:
           node-version: 22
       - run: rustup target add ${{{{ matrix.target }}}}
+      # rustc compiles src/port.rs here, not Rattle.
       - run: cargo build --release --target ${{{{ matrix.target }}}} --manifest-path {crate_rel}/Cargo.toml --target-dir target
       - run: cp target/${{{{ matrix.target }}}}/release/${{{{ matrix.lib }}}} npm/${{{{ matrix.key }}}}/{lib}.${{{{ matrix.key }}}}.node
       - name: Load check

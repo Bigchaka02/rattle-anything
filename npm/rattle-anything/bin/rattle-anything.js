@@ -30,14 +30,14 @@ if (!bin) {
   if (!known) {
     console.error(
       `rattle-anything: no prebuilt binary for ${key}${musl ? ' (the Linux binaries need glibc)' : ''}.\n` +
-        'Install it with Cargo instead: cargo install rattle-anything',
+        'Install it with Cargo instead: cargo install --git https://github.com/Bigchaka02/rattle-anything',
     )
   } else if (bundled) {
     console.error(`rattle-anything: missing bundled binary for ${key}. Reinstall rattle-anything.`)
   } else {
     console.error(
       `rattle-anything: the binary package rattle-anything-${key} is not installed. ` +
-        'Install rattle-anything again without --omit=optional or --no-optional, or run: cargo install rattle-anything',
+        'Install rattle-anything again without --omit=optional or --no-optional, or run: cargo install --git https://github.com/Bigchaka02/rattle-anything',
     )
   }
   process.exit(1)

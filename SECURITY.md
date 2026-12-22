@@ -14,6 +14,10 @@ rattle-anything runs your code on purpose. `record`, `diff`, `app record` and `a
 the original app and the port to compare them, so running them on an untrusted repository is
 like running that repository yourself. That alone is not a vulnerability.
 
+Rattle links a library that other languages load without its proofs, and its README says that even
+safe code can corrupt memory in such a build. So a port that Rattle compiled may be less safe than
+one that rustc compiled. Don't give one untrusted input.
+
 A passing gate means no difference was found on the inputs that were tried. The port runs in the
 same process as the check, so the rules against cheating ports catch shortcuts and are not a
 sandbox. `gate --base` is as strong as the branch protection around the workflow file and the

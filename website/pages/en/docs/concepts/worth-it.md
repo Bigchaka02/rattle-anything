@@ -1,6 +1,6 @@
 ---
 title: Is Rust worth it?
-description: Measure one real run and find out whether a Rust port can pay off, before anyone writes Rust. Free with the CLI, with ranges and costs in Pro.
+description: Measure one real run and find out whether a Rust port can pay off, before anyone writes Rust.
 ---
 
 # Is Rust worth it?
@@ -73,21 +73,5 @@ A project that cannot be read is listed as skipped, with the reason. Saved answe
 ## Rough cost
 
 When a port could pay off, `worth-it` adds a rough agent cost per function: 0.3M to 3.9M tokens, with a middle of 1.1M, and 21 of 32 recorded ports passed: they matched the original and ran faster. Five more matched and passed the gate but ran slower, so they do not count. That range pools every language from agent ports recorded on 2026-12-18, each porting one function from a file of 53 to 122 lines, not counting blank ones. Nothing larger was recorded, so expect a bigger file to cost something else.
-
-## What Pro adds
-
-If the free verdict says to keep the original, stop there. If it says “worth a closer look”, [compare a free result with a Pro assessment](/pro#sample-answer) before choosing a function to benchmark.
-
-[Rattle Anything Pro](/pro#worth-it) tells you what you would get and what it would cost:
-
-- **A realistic speedup range** for each plan, from the speedups recorded ports in your language actually reached, never above the ceiling.
-- **Token cost and pass rate** for each plan, by language and file size.
-- **Plans of one to three units**, and the first unit to port with its stop rule.
-- **Whole CLI apps and HTTP servers**: runtime startup, the project's own code and memory, with the runtime's own floor.
-- **Package replacements**: the Rust crate for each public package the code uses.
-
-Pro only receives refs (u1, d1...), sizes, shares and public package names. Function and file names stay on your machine, and the `worth-it` skill shows you the exact request before it is sent. When a language has fewer than five recorded ports, Pro answers "not enough evidence" rather than guess.
-
-In [Rustify](/docs/guides/rustify#assess-a-project), the **Assess** page runs the same measurement and scores it with your Pro key.
 
 Planning a port? See [Rust migration cost and speedup](/docs/migrate/cost-and-speedup).

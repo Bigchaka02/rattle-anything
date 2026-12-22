@@ -7,7 +7,7 @@
 //! calls did, so the crossing is paid once instead of per item.
 //!
 //! The default index calls the port per item. A port can do better by defining
-//! `pub struct FuzzyScoreIndex` in `port.rs` with `pub fn new(items: Vec<T>) -> Self` and
+//! `pub struct FuzzyScoreIndex` in `port.rt` with `pub fn new(items: Vec<T>) -> Self` and
 //! `pub fn run(&self, <other params>) -> Result<Vec<R>, String>`: it can prepare the items once
 //! (lowercase them, build masks) and the class uses it instead.
 
@@ -157,7 +157,7 @@ fn spec_of<'a>(b: &Batch, api: &'a PortApi, dynamic: bool) -> Result<Spec<'a>, S
         .find(|f| f.js_name == b.function)
         .ok_or_else(|| {
             format!(
-                "`{}` is not a function of src/port.rs (functions: {})",
+                "`{}` is not a function of the port (functions: {})",
                 b.function,
                 listed(api.functions.iter().map(|f| f.js_name.as_str()))
             )
@@ -272,7 +272,7 @@ pub(crate) fn default_index(s: &Spec, parallel: bool) -> String {
     let iter = if parallel { "par_iter" } else { "iter" };
     format!(
         "\n/// The items of `{class}` as the port takes them; the port runs per item. Define\n\
-         /// `pub struct {base}Index` in `port.rs` (with `new` and `run`) to prepare items once.\n\
+         /// `pub struct {base}Index` in `port.rt` (with `new` and `run`) to prepare items once.\n\
          pub struct {index} {{\n    items: Vec<{item}>,\n}}\n\n\
          impl {index} {{\n    pub fn new(items: Vec<{item}>) -> Self {{\n        Self {{ items }}\n    }}\n\n    \
          pub fn run(&self, {params}) -> Result<Vec<{ret}>, String> {{\n        \

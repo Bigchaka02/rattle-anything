@@ -26,7 +26,7 @@ The shortcut now failed **63 times**. The unchanged Rust implementation matched 
 
 </details>
 
-[Read the case study](examples/three-rs/README.md) · [Inspect three replay reports](examples/three-rs/README.md#what-rust-anything-checked) · [See the upstream benchmarks](https://github.com/oneilltomhq/three-rs/pull/383)
+[Read the case study](examples/three-rs/README.md) · [Inspect three replay reports](examples/three-rs/README.md#what-rattle-anything-checked) · [See the upstream benchmarks](https://github.com/oneilltomhq/three-rs/pull/383)
 
 ## How Anthropic did it
 

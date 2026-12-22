@@ -1,5 +1,5 @@
 {
-  description = "Migrate your app to Rust, one piece at a time, checked against the original's recorded behavior";
+  description = "Migrate your app to Rattle, one piece at a time, checked against the original's recorded behavior";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 

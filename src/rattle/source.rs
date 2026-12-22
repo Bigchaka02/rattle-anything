@@ -21,6 +21,37 @@ const MARKS: [&str; 6] = [
     "targets",
 ];
 
+/// The end of a macro call or of `macro_rules!` whose name starts here. Its input is the macro's to
+/// read, so nothing in it is a contract.
+fn macro_end(chars: &[char], at: usize) -> Option<usize> {
+    let name = name_end(chars, at);
+    if chars.get(name) != Some(&'!') || chars[at..name] == ['p', 'r', 'o', 'v', 'e'] {
+        return None;
+    }
+    let mut end = space_end(chars, name + 1);
+    end = space_end(chars, name_end(chars, end));
+    if !matches!(chars.get(end), Some('(' | '[' | '{')) {
+        return None;
+    }
+    let mut depth = 0;
+    while end < chars.len() {
+        if let Some(after) = skipped(chars, end) {
+            end = after;
+            continue;
+        }
+        match chars[end] {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        end += 1;
+        if depth == 0 {
+            return Some(end);
+        }
+    }
+    None
+}
+
 /// The Rust copy of a `.rt` file, whose first line is [`super::DIALECT`].
 pub fn as_rust(source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
@@ -38,7 +69,9 @@ pub fn as_rust(source: &str) -> String {
                     }
                     end
                 }
-                None if is_name(chars[at]) => name_end(&chars, at),
+                None if is_name(chars[at]) => {
+                    macro_end(&chars, at).unwrap_or_else(|| name_end(&chars, at))
+                }
                 None => at + 1,
             },
         };
@@ -139,34 +172,39 @@ fn skipped(chars: &[char], at: usize) -> Option<usize> {
             Some(end)
         }
         '"' => Some(quoted(chars, at + 1, '"')),
-        'r' if !previous_is_name || chars[at - 1] == 'b' => {
-            let hashes = chars[at + 1..].iter().take_while(|c| **c == '#').count();
-            let start = at + 1 + hashes;
-            if chars.get(start) != Some(&'"') {
-                return None;
-            }
-            let mut end = start + 1;
-            while end < chars.len() {
-                let closes = chars[end] == '"'
-                    && chars[end + 1..]
-                        .iter()
-                        .take(hashes)
-                        .filter(|c| **c == '#')
-                        .count()
-                        == hashes;
-                end += 1;
-                if closes {
-                    return Some(end + hashes);
-                }
-            }
-            Some(end)
-        }
+        // The `r` of `br".."` and `cr".."` is read here too.
+        'b' | 'c' if !previous_is_name && next == Some('r') => raw(chars, at + 1),
+        'r' if !previous_is_name => raw(chars, at),
         // A lifetime has no closing quote after its first character.
         '\'' if next == Some('\\') || chars.get(at + 2) == Some(&'\'') => {
             Some(quoted(chars, at + 1, '\''))
         }
         _ => None,
     }
+}
+
+/// The end of a raw string whose `r` is here.
+fn raw(chars: &[char], at: usize) -> Option<usize> {
+    let hashes = chars[at + 1..].iter().take_while(|c| **c == '#').count();
+    let start = at + 1 + hashes;
+    if chars.get(start) != Some(&'"') {
+        return None;
+    }
+    let mut end = start + 1;
+    while end < chars.len() {
+        let closes = chars[end] == '"'
+            && chars[end + 1..]
+                .iter()
+                .take(hashes)
+                .filter(|c| **c == '#')
+                .count()
+                == hashes;
+        end += 1;
+        if closes {
+            return Some(end + hashes);
+        }
+    }
+    Some(end)
 }
 
 fn quoted(chars: &[char], mut at: usize, quote: char) -> usize {
@@ -180,16 +218,22 @@ fn quoted(chars: &[char], mut at: usize, quote: char) -> usize {
     chars.len()
 }
 
-/// The end of the brace that opens at `at`. AnTT has names like `x'`, so only braces count.
+/// The end of the brace that opens at `at`. AnTT has names like `x'`, so of the quotes only
+/// `"` counts.
 fn braced(chars: &[char], at: usize) -> Option<usize> {
-    let mut depth = 0;
-    for (i, c) in chars.iter().enumerate().skip(at) {
-        match c {
+    let (mut depth, mut at) = (0, at);
+    while at < chars.len() {
+        match chars[at] {
+            '"' => {
+                at = quoted(chars, at + 1, '"');
+                continue;
+            }
             '{' => depth += 1,
-            '}' if depth == 1 => return Some(i + 1),
+            '}' if depth == 1 => return Some(at + 1),
             '}' => depth -= 1,
             _ => {}
         }
+        at += 1;
     }
     None
 }
@@ -314,6 +358,28 @@ mod tests {
             words.join(" ").contains("fn score(&self) -> u8 ; }"),
             "{rust}"
         );
+    }
+
+    /// Rattle runs this code, so the checks that read the copy have to see it.
+    #[test]
+    fn what_a_macro_is_given_stays() {
+        let port = "#![dialect(Rust)]\n\
+             macro_rules! pick { ({ spec { $x:expr } }) => { $x }; }\n\
+             pub fn f() -> u8 {\n    pick!({\n        spec { 7 }\n    })\n}\n";
+        assert!(copy(port).contains("        spec { 7 }\n"));
+        assert!(!copy("#![dialect(Rust)]\nfn f() {\n    prove! { x };\n}\n").contains("prove"));
+    }
+
+    #[test]
+    fn strings_end_where_rust_ends_them() {
+        let rust = copy(
+            "#![dialect(Rust)]\n\
+             pub fn f(x: u8) -> &'static [u8]\n    requires { x ≡ \"}\" }\n{\n    \
+                 let _ = br\"C:\\\";\n    br#\"ghost { \"keep\" }\"#\n}\n\
+             pub fn g()\n    requires { x }\n{}\n",
+        );
+        assert!(!rust.contains("requires"), "{rust}");
+        assert!(rust.contains("br#\"ghost { \"keep\" }\"#"), "{rust}");
     }
 
     #[test]

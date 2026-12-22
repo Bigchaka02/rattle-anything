@@ -241,11 +241,15 @@ After changing a signature in `port.rt`, run `rattle-anything refresh <crate>`.
   and running out of stack can't be caught by the binding. Use `checked_*` and `get`, and return
   `Err`.
 - Exported functions take and return owned numbers, `String`, `Vec`, `Option`, `Result`, tuples,
-  maps, sets and `Value`. A closure or a generic can't cross.
+  maps, sets and `Value`. A closure, a generic or an `async fn` can't cross.
+- Language files name crates such as `indexmap`, `fancy-regex` or ICU4X. Those are for rustc only.
+- A Rattle build is linked without proofs, so it isn't known to be memory safe. Say so before the
+  user puts one in front of untrusted input.
 - `requires`, `ensures`, `ghost` and `gen` are reserved words. Contracts are optional: they are
   blanked out of `port.rs`, and `gate` never checks a proof. Don't tell the user that a port is
   proved unless Rattle's own prover said so.
-- `build` uses Rattle when `RATTLE_HOME` is set, and rustc otherwise. The `gate` note names which.
+- `build` uses Rattle when `RATTLE_HOME` is set, and rustc otherwise. WebAssembly and Android are
+  always rustc, so bridge TypeScript with `--kind napi`. The `gate` note names which.
   Report it: a port that only rustc compiled isn't tested as Rattle.
 
 Before writing code, run `rattle-anything rules <repo>` and follow every rule it lists: behavior the

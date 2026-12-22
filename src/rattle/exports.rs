@@ -8,12 +8,12 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use syn::spanned::Spanned;
 use syn::{FnArg, GenericArgument, Item, Pat, PathArguments, ReturnType, Type, Visibility};
 
 /// Types that cross as they are, and ones that cross if their arguments do.
-const PLAIN: [&str; 29] = [
+const PLAIN: [&str; 30] = [
     "bool",
     "char",
     "u8",
@@ -43,22 +43,30 @@ const PLAIN: [&str; 29] = [
     "c_ulonglong",
     "c_double",
     "Num",
+    "RegExp",
 ];
 const GENERIC: [&str; 8] = [
     "Vec", "Option", "Result", "Box", "HashMap", "BTreeMap", "HashSet", "BTreeSet",
 ];
 
-/// How a parameter crosses.
+/// The generated helpers that a port can import.
+pub const HELPERS: [&str; 3] = ["utf16", "js", "pynum"];
+
+/// What a parameter is made of.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Pass {
+enum By {
     Value(String),
     Text,
     Slice(String),
-    OptionalText,
-    OptionalSlice(String),
-    Shared(String),
-    Changed(String),
-    ChangedSlice(String),
+    Reference(String),
+}
+
+/// How a parameter crosses. What the port may change through it comes back in the reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pass {
+    by: By,
+    is_optional: bool,
+    is_changed: bool,
 }
 
 #[derive(Debug)]
@@ -72,6 +80,15 @@ struct Function {
     result: Returned,
 }
 
+/// A function that can't cross.
+#[derive(Debug)]
+struct Refused {
+    name: String,
+    reason: String,
+    /// How `lib.rs` calls it.
+    pattern: String,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Returned {
     Value(String),
@@ -83,8 +100,10 @@ enum Returned {
 #[derive(Debug)]
 pub struct Port {
     text: String,
+    /// One path each, such as `std::fmt::Write as _`.
     imports: Vec<String>,
     functions: Vec<Function>,
+    refused: Vec<Refused>,
     classes: Vec<String>,
 }
 
@@ -109,6 +128,7 @@ impl Port {
             text: source.to_string(),
             imports: Vec::new(),
             functions: Vec::new(),
+            refused: Vec::new(),
             classes: Vec::new(),
         };
         let structs: Vec<String> = file
@@ -123,17 +143,22 @@ impl Port {
             .collect();
         for item in &file.items {
             match item {
-                Item::Use(it) => {
-                    let text = text_of(it);
-                    if ["use std::", "use serde_json::", "use crate::pynum::"]
-                        .iter()
-                        .any(|start| text.trim_start_matches("pub ").starts_with(start))
-                    {
-                        port.imports.push(text);
-                    }
+                Item::Use(it) if it.attrs.is_empty() => {
+                    let mut paths = Vec::new();
+                    leaves(&it.tree, "", &mut paths);
+                    port.imports.extend(paths.into_iter().filter(|path| {
+                        let mut parts = path.split("::");
+                        match parts.next() {
+                            Some("std" | "core" | "alloc" | "serde_json") => true,
+                            Some("crate") => parts.next().is_some_and(|it| {
+                                HELPERS.contains(&it.split(' ').next().unwrap_or_default())
+                            }),
+                            _ => false,
+                        }
+                    }));
                 }
                 Item::Fn(it) if is_public(&it.vis) => {
-                    port.add(&it.attrs, &it.sig, None)?;
+                    port.add(&it.attrs, &it.sig, None);
                 }
                 Item::Impl(it) if it.trait_.is_none() => {
                     let class = text_of(&*it.self_ty);
@@ -144,7 +169,7 @@ impl Port {
                         if let syn::ImplItem::Fn(it) = member
                             && is_public(&it.vis)
                         {
-                            port.add(&it.attrs, &it.sig, Some(&class))?;
+                            port.add(&it.attrs, &it.sig, Some(&class));
                         }
                     }
                 }
@@ -166,41 +191,56 @@ impl Port {
         Ok(port)
     }
 
-    /// Adds a function that can cross. A helper that can't is left out, but one that the bindings
-    /// call, which says `Port of`, is an error.
     fn add(
         &mut self,
         attributes: &[syn::Attribute],
         signature: &syn::Signature,
         class: Option<&str>,
-    ) -> Result<()> {
-        match function(signature, class) {
-            Ok(found) => self.functions.push(found),
-            Err(reason) => {
-                let is_ported = attributes.iter().any(|it| text_of(it).contains("Port of"));
-                if is_ported {
-                    bail!(
-                        "`{}` in src/port.rt can't be called through Rattle: {reason}. Use owned \
-                         numbers, strings, collections or `serde_json::Value`, or keep it in the \
-                         original",
-                        signature.ident
-                    );
-                }
-            }
-        }
-        Ok(())
+    ) {
+        let reason = match function(signature, class) {
+            Ok(found) => return self.functions.push(found),
+            Err(reason) => reason,
+        };
+        let name = signature.ident.to_string();
+        // `lib.rs` calls a method through a variable. `bridge` marks the ones that it calls.
+        let (name, pattern) = match class {
+            Some(_) if !attributes.iter().any(|it| text_of(it).contains("Port of")) => return,
+            Some(class) => (format!("{class}::{name}"), String::new()),
+            None => (
+                name.clone(),
+                format!(r"\bport\s*::\s*{}\b", regex::escape(&name)),
+            ),
+        };
+        self.refused.push(Refused {
+            name,
+            reason,
+            pattern,
+        });
     }
 
-    /// Whether the port uses the crate's helper module `name`.
+    /// The functions that `lib.rs` calls and that can't cross, each with the reason. A helper of
+    /// the port's own doesn't have to.
+    pub fn refused(&self, lib_rs: &str) -> Vec<String> {
+        self.refused
+            .iter()
+            .filter(|it| regex::Regex::new(&it.pattern).is_ok_and(|re| re.is_match(lib_rs)))
+            .map(|it| format!("`{}`: {}", it.name, it.reason))
+            .collect()
+    }
+
+    /// Whether the port uses a name, such as that of a helper module. Comments don't count.
     pub fn names(&self, name: &str) -> bool {
-        ["crate", "super"].iter().any(|it| {
-            self.text.contains(&format!("{it}::{name}"))
-                || self.text.contains(&format!("{it}::{{{name}"))
-        })
-    }
-
-    pub fn names_json(&self) -> bool {
-        self.text.contains("serde_json")
+        fn within(tokens: proc_macro2::TokenStream, name: &str) -> bool {
+            tokens.into_iter().any(|token| match token {
+                proc_macro2::TokenTree::Ident(it) => it == name,
+                proc_macro2::TokenTree::Group(it) => within(it.stream(), name),
+                _ => false,
+            })
+        }
+        // What isn't Rust fails to compile later, with a better message.
+        self.text
+            .parse()
+            .map_or(self.text.contains(name), |it| within(it, name))
     }
 
     /// The port's functions, as calls to the joined code. `lib.rs` includes this as its `port`.
@@ -208,45 +248,52 @@ impl Port {
         let mut out = format!(
             "// Generated by rattle-anything for a Rattle build: the functions of `port.rt`, as calls\n\
              // to the code that Rattle compiled and `build` joined into this library.\n\n\
-             mod wire {{\n{wire}}}\n\n\
-             #[allow(unused_imports)]\nuse std::ffi::c_void;\n\
-             #[allow(unused_imports)]\nuse wire::{{Reader, Wire}};\n",
+             mod wire {{\n{wire}}}\n\n",
         );
         for import in &self.imports {
-            let _ = writeln!(out, "#[allow(unused_imports)]\n{import}");
+            let _ = writeln!(out, "#[allow(unused_imports)]\nuse {import};");
         }
         out.push_str("\nunsafe extern \"C\" {\n");
         let _ = writeln!(out, "    fn {lib}_rattle_free(reply: *mut u8);");
         for f in &self.functions {
-            let this = match (&f.receiver, &f.result) {
-                (Some(_), _) => "this: *mut c_void, ",
-                (None, Returned::Instance(_)) => "made: *mut *mut c_void, ",
-                _ => "",
+            let (this, made) = f.pointers();
+            let this = if this {
+                "this: *mut std::ffi::c_void, "
+            } else {
+                ""
+            };
+            let made = if made {
+                "made: *mut *mut std::ffi::c_void, "
+            } else {
+                ""
             };
             let _ = writeln!(
                 out,
-                "    fn {}({this}args: *const u8, length: usize) -> *mut u8;",
+                "    fn {}({this}{made}args: *const u8, length: usize) -> *mut u8;",
                 f.symbol(lib)
             );
         }
         for class in &self.classes {
-            let _ = writeln!(out, "    fn {lib}_rattle_{class}_drop(this: *mut c_void);");
+            let _ = writeln!(
+                out,
+                "    fn {lib}_rattle_{class}_drop(this: *mut std::ffi::c_void);"
+            );
         }
         let _ = write!(
             out,
             "}}\n\n\
              /// Bytes that Rattle allocated, so Rattle frees them: each side has its own heap.\n\
-             struct Reply(*mut u8);\n\n\
-             impl Reply {{\n    \
-                 fn reader(&self) -> Reader<'_> {{\n        \
+             struct RattleReply(*mut u8);\n\n\
+             impl RattleReply {{\n    \
+                 fn reader(&self) -> wire::Reader<'_> {{\n        \
                      // SAFETY: `wire::reply` starts each reply with its length, and it lives until the drop.\n        \
                      let bytes = unsafe {{\n            \
                          let length = u64::from_le_bytes(*self.0.cast::<[u8; 8]>());\n            \
                          std::slice::from_raw_parts(self.0, length as usize)\n        \
                      }};\n        \
-                     Reader::new(&bytes[wire::REPLY_HEADER..])\n    \
+                     wire::Reader::new(&bytes[wire::REPLY_HEADER..])\n    \
                  }}\n}}\n\n\
-             impl Drop for Reply {{\n    fn drop(&mut self) {{\n        \
+             impl Drop for RattleReply {{\n    fn drop(&mut self) {{\n        \
                  // SAFETY: Rattle made this reply, and nothing else frees it.\n        \
                  unsafe {{ {lib}_rattle_free(self.0) }}\n    }}\n}}\n"
         );
@@ -256,7 +303,7 @@ impl Port {
         for class in &self.classes {
             let _ = write!(
                 out,
-                "\npub struct {class}(*mut c_void);\n\n\
+                "\npub struct {class}(*mut std::ffi::c_void);\n\n\
                  // SAFETY: the port's own `{class}` is behind the pointer, and the Rust copy of the\n\
                  // bindings compiles only if that one is `Send` and `Sync` where they need it.\n\
                  unsafe impl Send for {class} {{}}\nunsafe impl Sync for {class} {{}}\n\n\
@@ -285,13 +332,19 @@ impl Port {
         for helper in helpers {
             let _ = writeln!(out, "pub mod {helper};");
         }
-        out.push_str("\nuse std::alloc::Heap;\nuse wire::{Reader, Wire};\n");
+        out.push('\n');
         for import in &self.imports {
-            let _ = writeln!(out, "{}", import.trim_start_matches("pub "));
+            // The helper modules themselves are declared here already.
+            let declared = import
+                .strip_prefix("crate::")
+                .is_some_and(|it| HELPERS.contains(&it));
+            if !declared {
+                let _ = writeln!(out, "use {import};");
+            }
         }
         let _ = write!(
             out,
-            "\n#[global_allocator]\nstatic HEAP: Heap = Heap;\n\n\
+            "\n#[global_allocator]\nstatic HEAP: std::alloc::Heap = std::alloc::Heap;\n\n\
              #[unsafe(no_mangle)]\n\
              pub extern \"C\" fn {lib}_rattle_free(reply: *mut u8) {{\n    \
                  wire::free(reply);\n}}\n"
@@ -313,13 +366,23 @@ impl Port {
 
 impl Function {
     fn symbol(&self, lib: &str) -> String {
+        let name = self.name.trim_start_matches("r#");
         match &self.class {
-            Some(class) => format!("{lib}_rattle_{class}_{}", self.name),
-            None => format!("{lib}_rattle_{}", self.name),
+            Some(class) => format!("{lib}_rattle_{class}_{name}"),
+            None => format!("{lib}_rattle_{name}"),
         }
     }
 
-    /// The Rust side: the port's signature over a call.
+    /// Whether the export takes an instance, and a place for one that it makes.
+    fn pointers(&self) -> (bool, bool) {
+        (
+            self.receiver.is_some(),
+            matches!(self.result, Returned::Instance(_)),
+        )
+    }
+
+    /// The Rust side: the port's signature over a call. Its own names start with `rattle_`, since a
+    /// parameter may have any other.
     fn call(&self, lib: &str, indent: &str) -> String {
         let mut params: Vec<String> = Vec::new();
         params.extend(self.receiver.map(ToString::to_string));
@@ -334,60 +397,62 @@ impl Function {
             Returned::Instance(Some(error)) => format!("Result<Self, {error}>"),
         };
         let mutable = if self.params.is_empty() { "" } else { "mut " };
-        let mut body = vec![format!("let {mutable}args: Vec<u8> = Vec::new();")];
+        let mut body = vec![format!("let {mutable}rattle_args: Vec<u8> = Vec::new();")];
         for (name, _, pass) in &self.params {
-            body.push(match pass {
-                Pass::Value(_) => format!("{name}.put(&mut args);"),
-                Pass::Shared(_) | Pass::Changed(_) => format!("(*{name}).put(&mut args);"),
-                Pass::Text => format!("wire::put_text({name}, &mut args);"),
-                Pass::Slice(_) | Pass::ChangedSlice(_) => {
-                    format!("wire::put_all({name}, &mut args);")
+            let put = |value: &str| match pass.by {
+                By::Value(_) | By::Reference(_) => {
+                    format!("wire::Wire::put({value}, &mut rattle_args);")
                 }
-                Pass::OptionalText | Pass::OptionalSlice(_) => {
-                    let put = if *pass == Pass::OptionalText {
-                        "put_text"
-                    } else {
-                        "put_all"
-                    };
-                    format!(
-                        "{name}.is_some().put(&mut args);\n\
-                         if let Some(it) = {name} {{\n    wire::{put}(it, &mut args);\n}}"
-                    )
-                }
+                By::Text => format!("wire::put_text({value}, &mut rattle_args);"),
+                By::Slice(_) => format!("wire::put_all({value}, &mut rattle_args);"),
+            };
+            body.push(if pass.is_optional {
+                format!(
+                    "wire::Wire::put(&{name}.is_some(), &mut rattle_args);\n\
+                     if let Some(it) = &{name} {{\n    {}\n}}",
+                    put("&**it")
+                )
+            } else if matches!(pass.by, By::Value(_)) {
+                put(&format!("&{name}"))
+            } else {
+                put(&format!("&*{name}"))
             });
         }
-        let this = match (self.receiver, &self.result) {
-            (Some(_), _) => "self.0, ",
-            (None, Returned::Instance(_)) => {
-                body.push("let mut made = std::ptr::null_mut();".into());
-                "&mut made, "
-            }
-            _ => "",
-        };
+        let (this, made) = self.pointers();
+        if made {
+            body.push("let mut rattle_made = std::ptr::null_mut();".into());
+        }
+        let this = if this { "self.0, " } else { "" };
+        let made = if made { "&mut rattle_made, " } else { "" };
         body.push(format!(
             "// SAFETY: the export takes these bytes only for the call, and returns a reply.\n\
-             let reply = Reply(unsafe {{ {}({this}args.as_ptr(), args.len()) }});",
+             let rattle_reply =\n    \
+                 RattleReply(unsafe {{ {}({this}{made}rattle_args.as_ptr(), rattle_args.len()) }});",
             self.symbol(lib)
         ));
-        let changed: Vec<&(String, String, Pass)> = self.changed().collect();
-        let reads_reply = !changed.is_empty() || self.result != Returned::Instance(None);
-        if reads_reply {
-            body.push("let mut reply = reply.reader();".into());
+        if self.changed().next().is_some() || self.result != Returned::Instance(None) {
+            body.push("let mut rattle_reply = rattle_reply.reader();".into());
         }
-        for (name, _, pass) in changed {
-            body.push(match pass {
-                Pass::ChangedSlice(item) => {
-                    format!("{name}.clone_from_slice(&Vec::<{item}>::get(&mut reply));")
-                }
-                _ => format!("*{name} = Wire::get(&mut reply);"),
+        for (name, _, pass) in self.changed() {
+            let set = |place: &str| match &pass.by {
+                By::Slice(item) => format!(
+                    "{place}.clone_from_slice(&<Vec<{item}> as wire::Wire>::get(&mut rattle_reply));"
+                ),
+                _ => format!("*{place} = wire::Wire::get(&mut rattle_reply);"),
+            };
+            body.push(if pass.is_optional {
+                format!("if let Some(it) = {name} {{\n    {}\n}}", set("it"))
+            } else {
+                set(name)
             });
         }
         body.push(match &self.result {
-            Returned::Value(_) => "Wire::get(&mut reply)".into(),
-            Returned::Instance(None) => "Self(made)".into(),
-            Returned::Instance(Some(error)) => {
-                format!("Result::<(), {error}>::get(&mut reply).map(|()| Self(made))")
-            }
+            Returned::Value(_) => "wire::Wire::get(&mut rattle_reply)".into(),
+            Returned::Instance(None) => "Self(rattle_made)".into(),
+            Returned::Instance(Some(error)) => format!(
+                "<std::result::Result<(), {error}> as wire::Wire>::get(&mut rattle_reply)\n    \
+                     .map(|()| Self(rattle_made))"
+            ),
         });
         let body: Vec<String> = body
             .iter()
@@ -405,75 +470,114 @@ impl Function {
     /// The Rattle side.
     fn export(&self, lib: &str) -> String {
         let class = self.class.as_deref();
-        let this = match (self.receiver, &self.result, class) {
-            (Some(_), _, Some(class)) => format!("this: *mut port::{class}, "),
-            (None, Returned::Instance(_), Some(class)) => {
-                format!("made: *mut *mut port::{class}, ")
-            }
-            _ => String::new(),
+        let instance = class.map_or(String::new(), |class| format!("port::{class}"));
+        let (this, made) = self.pointers();
+        let this = if this {
+            format!("rattle_this: *mut {instance}, ")
+        } else {
+            String::new()
+        };
+        let made = if made {
+            format!("rattle_made: *mut *mut {instance}, ")
+        } else {
+            String::new()
         };
         let mut body = String::new();
         if !self.params.is_empty() {
-            body.push_str("    let mut args = Reader::new(args);\n");
+            body.push_str("    let mut rattle_args = wire::Reader::new(rattle_args);\n");
         }
         let mut given = Vec::new();
         for (name, _, pass) in &self.params {
-            let (ty, by) = match pass {
-                Pass::Value(ty) => (ty.clone(), name.clone()),
-                Pass::Shared(ty) => (ty.clone(), format!("&{name}")),
-                Pass::Changed(ty) => (ty.clone(), format!("&mut {name}")),
-                Pass::Text => ("String".into(), format!("&{name}")),
-                Pass::Slice(item) => (format!("Vec<{item}>"), format!("&{name}")),
-                Pass::ChangedSlice(item) => (format!("Vec<{item}>"), format!("&mut {name}")),
-                Pass::OptionalText => ("Option<String>".into(), format!("{name}.as_deref()")),
-                Pass::OptionalSlice(item) => {
-                    (format!("Option<Vec<{item}>>"), format!("{name}.as_deref()"))
-                }
+            let ty = match &pass.by {
+                By::Value(ty) | By::Reference(ty) => ty.clone(),
+                By::Text => "String".into(),
+                By::Slice(item) => format!("Vec<{item}>"),
             };
-            let mutable = if matches!(pass, Pass::Changed(_) | Pass::ChangedSlice(_)) {
-                "mut "
+            let ty = if pass.is_optional {
+                format!("Option<{ty}>")
             } else {
-                ""
+                ty
             };
+            let mutable = if pass.is_changed { "mut " } else { "" };
             let _ = writeln!(
                 body,
-                "    let {mutable}{name}: {ty} = Wire::get(&mut args);"
+                "    let {mutable}{name}: {ty} = wire::Wire::get(&mut rattle_args);"
             );
-            given.push(by);
+            given.push(match (&pass.by, pass.is_optional, pass.is_changed) {
+                (By::Value(_), ..) => name.clone(),
+                (_, false, _) => format!("&{mutable}{name}"),
+                (By::Reference(_), true, false) => format!("{name}.as_ref()"),
+                (By::Reference(_), true, true) => format!("{name}.as_mut()"),
+                (_, true, false) => format!("{name}.as_deref()"),
+                (_, true, true) => format!("{name}.as_deref_mut()"),
+            });
         }
         let given = given.join(", ");
-        let callee = match (self.receiver, class) {
-            (Some("&mut self"), _) => format!("unsafe {{ &mut *this }}.{}", self.name),
-            (Some(_), _) => format!("unsafe {{ &*this }}.{}", self.name),
-            (None, Some(class)) => format!("port::{class}::{}", self.name),
-            (None, None) => format!("port::{}", self.name),
+        let callee = match self.receiver {
+            Some("&mut self") => format!("unsafe {{ &mut *rattle_this }}.{}", self.name),
+            Some(_) => format!("unsafe {{ &*rattle_this }}.{}", self.name),
+            None if class.is_some() => format!("{instance}::{}", self.name),
+            None => format!("port::{}", self.name),
         };
-        let _ = writeln!(body, "    let result = {callee}({given});");
-        body.push_str("    let mut reply = wire::reply();\n");
-        for (name, _, _) in self.changed() {
-            let _ = writeln!(body, "    {name}.put(&mut reply);");
+        let _ = writeln!(body, "    let rattle_result = {callee}({given});");
+        body.push_str("    let mut rattle_reply = wire::reply();\n");
+        for (name, _, pass) in self.changed() {
+            let _ = if pass.is_optional {
+                writeln!(
+                    body,
+                    "    if let Some(it) = &{name} {{\n        \
+                         wire::Wire::put(it, &mut rattle_reply);\n    }}"
+                )
+            } else {
+                writeln!(body, "    wire::Wire::put(&{name}, &mut rattle_reply);")
+            };
         }
-        let keep = "unsafe { *made = Box::into_raw(Box::new(it)) }";
-        match &self.result {
-            Returned::Value(_) => body.push_str("    result.put(&mut reply);\n"),
-            Returned::Instance(None) => {
-                let _ = writeln!(body, "    {}", keep.replace("(it)", "(result)") + ";");
+        let keep = |it: &str| format!("unsafe {{ *rattle_made = Box::into_raw(Box::new({it})) }}");
+        body.push_str(&match &self.result {
+            Returned::Value(_) => {
+                "    wire::Wire::put(&rattle_result, &mut rattle_reply);\n".to_string()
             }
-            Returned::Instance(Some(_)) => {
-                let _ = writeln!(body, "    result.map(|it| {keep}).put(&mut reply);");
-            }
-        }
+            Returned::Instance(None) => format!("    {};\n", keep("rattle_result")),
+            Returned::Instance(Some(_)) => format!(
+                "    let rattle_result = rattle_result.map(|it| {});\n    \
+                     wire::Wire::put(&rattle_result, &mut rattle_reply);\n",
+                keep("it")
+            ),
+        });
         format!(
-            "#[unsafe(no_mangle)]\npub extern \"C\" fn {}({this}args: &[u8]) -> *mut u8 {{\n\
-             {body}    wire::finish(reply)\n}}\n",
+            "#[unsafe(no_mangle)]\npub extern \"C\" fn {}({this}{made}rattle_args: &[u8]) -> *mut u8 {{\n\
+             {body}    wire::finish(rattle_reply)\n}}\n",
             self.symbol(lib)
         )
     }
 
     fn changed(&self) -> impl Iterator<Item = &(String, String, Pass)> {
-        self.params
-            .iter()
-            .filter(|(_, _, pass)| matches!(pass, Pass::Changed(_) | Pass::ChangedSlice(_)))
+        self.params.iter().filter(|(_, _, pass)| pass.is_changed)
+    }
+}
+
+/// The paths that a `use` imports. Those of the port's parent start with `crate`, as the glue is
+/// in another module.
+fn leaves(tree: &syn::UseTree, before: &str, out: &mut Vec<String>) {
+    let module = before.trim_end_matches("::");
+    match tree {
+        syn::UseTree::Path(it) => {
+            let name = it.ident.to_string();
+            let name = if before.is_empty() && name == "super" {
+                "crate".into()
+            } else {
+                name
+            };
+            leaves(&it.tree, &format!("{before}{name}::"), out);
+        }
+        syn::UseTree::Name(it) if it.ident == "self" => out.push(module.to_string()),
+        syn::UseTree::Name(it) => out.push(format!("{before}{}", it.ident)),
+        syn::UseTree::Rename(it) if it.ident == "self" => {
+            out.push(format!("{module} as {}", it.rename));
+        }
+        syn::UseTree::Rename(it) => out.push(format!("{before}{} as {}", it.ident, it.rename)),
+        syn::UseTree::Glob(_) => out.push(format!("{before}*")),
+        syn::UseTree::Group(it) => it.items.iter().for_each(|it| leaves(it, before, out)),
     }
 }
 
@@ -589,26 +693,31 @@ fn crosses(ty: &Type) -> bool {
 }
 
 fn pass(ty: &Type) -> Option<Pass> {
+    let plain = |by, is_changed| {
+        Some(Pass {
+            by,
+            is_optional: false,
+            is_changed,
+        })
+    };
     match ty {
         Type::Reference(it) => match (&*it.elem, it.mutability.is_some()) {
-            (Type::Slice(slice), is_mutable) if crosses(&slice.elem) => {
-                let item = text_of(&*slice.elem);
-                Some(if is_mutable {
-                    Pass::ChangedSlice(item)
-                } else {
-                    Pass::Slice(item)
-                })
+            (Type::Slice(slice), is_changed) if crosses(&slice.elem) => {
+                plain(By::Slice(text_of(&*slice.elem)), is_changed)
             }
-            (inner, false) if named(inner) == "str" => Some(Pass::Text),
-            (inner, true) if crosses(inner) => Some(Pass::Changed(text_of(inner))),
-            (inner, false) if crosses(inner) => Some(Pass::Shared(text_of(inner))),
+            (inner, false) if named(inner) == "str" => plain(By::Text, false),
+            (inner, is_changed) if crosses(inner) => {
+                plain(By::Reference(text_of(inner)), is_changed)
+            }
             _ => None,
         },
-        _ if crosses(ty) => Some(Pass::Value(text_of(ty))),
+        _ if crosses(ty) => plain(By::Value(text_of(ty)), false),
         _ if named(ty) == "Option" => match pass(arguments(ty).first()?)? {
-            Pass::Text => Some(Pass::OptionalText),
-            Pass::Slice(item) => Some(Pass::OptionalSlice(item)),
-            _ => None,
+            it if it.is_optional || matches!(it.by, By::Value(_)) => None,
+            it => Some(Pass {
+                is_optional: true,
+                ..it
+            }),
         },
         _ => None,
     }
@@ -619,12 +728,18 @@ mod tests {
     use super::*;
 
     const PORT: &str = "\
-use serde_json::Value;
+use crate::{
+    js,
+    pynum::Num,
+};
+use {serde_json::Value, std::fmt::Write as _};
 
 /// Port of `slugify` (`a.py:1`).
 pub fn slugify(text: String, sep: Option<&str>, out: &mut Vec<u32>) -> Result<Value, String> {
     todo!()
 }
+
+pub fn r#move(args: String, result: Option<&mut u32>, r#type: Num) {}
 
 pub fn helper(f: impl Fn()) {}
 
@@ -638,6 +753,9 @@ impl Stack {
     pub fn push(&mut self, item: &[u8]) -> i64 {
         todo!()
     }
+    pub fn doubled(&self) -> Self {
+        todo!()
+    }
 }
 ";
 
@@ -648,7 +766,15 @@ impl Stack {
         syn::parse_file(&calls).unwrap_or_else(|e| panic!("{e}:\n{calls}"));
         let exports_as_rust = crate::rattle::as_rust(&exports);
         syn::parse_file(&exports_as_rust).unwrap_or_else(|e| panic!("{e}:\n{exports}"));
-        for symbol in ["free", "slugify", "Stack_new", "Stack_push", "Stack_drop"] {
+        for symbol in [
+            "free",
+            "slugify",
+            "move",
+            "Stack_new",
+            "Stack_push",
+            "Stack_doubled",
+            "Stack_drop",
+        ] {
             let symbol = format!("fn kit_rs_rattle_{symbol}(");
             assert!(
                 calls.contains(&symbol) && exports.contains(&symbol),
@@ -660,13 +786,30 @@ impl Stack {
             exports.contains("port::slugify(text, sep.as_deref(), &mut out)"),
             "{exports}"
         );
-        assert!(calls.contains("*out = Wire::get(&mut reply);"), "{calls}");
+        assert!(
+            calls.contains("*out = wire::Wire::get(&mut rattle_reply);"),
+            "{calls}"
+        );
+        assert!(port.names("js") && port.names("pynum") && !port.names("utf16"));
+        assert!(calls.contains("use crate::js;") && !exports.contains("use crate::js;"));
+        for import in [
+            "use crate::pynum::Num;",
+            "use serde_json::Value;",
+            "use std::fmt::Write as _;",
+        ] {
+            assert!(
+                calls.contains(import) && exports.contains(import),
+                "{import}"
+            );
+        }
     }
 
     #[test]
-    fn a_ported_function_that_cannot_cross_says_why() {
-        let port = "/// Port of `each` (`a.ts:1`).\npub fn each(f: &dyn Fn()) {}\n";
-        let err = Port::parse(port).unwrap_err().to_string();
-        assert!(err.contains("`f` is a `&dyn Fn()`"), "{err}");
+    fn a_function_that_the_bindings_call_and_that_cannot_cross_says_why() {
+        let port = Port::parse("pub fn each(f: &dyn Fn()) {}\npub fn own(f: &dyn Fn()) {}\n");
+        assert_eq!(
+            port.unwrap().refused("let out = port::each(f);"),
+            ["`each`: `f` is a `&dyn Fn()`"]
+        );
     }
 }

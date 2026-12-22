@@ -4,6 +4,7 @@
 //! in both builds: rustc gets the crate, and Rattle gets this. Objects keep the order of insertion.
 
 use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::ops::{Index, IndexMut};
 
@@ -53,6 +54,14 @@ impl Number {
 
     pub fn is_f64(&self) -> bool {
         matches!(self.0, Repr::Float(_))
+    }
+
+    pub fn is_i64(&self) -> bool {
+        self.as_i64().is_some()
+    }
+
+    pub fn is_u64(&self) -> bool {
+        self.as_u64().is_some()
     }
 }
 
@@ -111,14 +120,19 @@ fn shortest(x: f64) -> String {
 #[derive(Clone, Debug)]
 pub struct Map<K, V> {
     entries: Vec<(K, V)>,
-    places: HashMap<String, usize>,
+    /// Where each key is, in an object of more than [`FEW`]. Its hasher has random keys, since the
+    /// object's own may come from anyone.
+    places: Option<HashMap<String, usize, RandomState>>,
 }
+
+/// So many keys are compared one by one.
+const FEW: usize = 16;
 
 impl Map<String, Value> {
     pub fn new() -> Self {
         Map {
             entries: Vec::new(),
-            places: HashMap::new(),
+            places: None,
         }
     }
 
@@ -130,55 +144,115 @@ impl Map<String, Value> {
         self.entries.is_empty()
     }
 
+    fn place(&self, key: &str) -> Option<usize> {
+        match &self.places {
+            Some(places) => places.get(key).copied(),
+            None => self
+                .entries
+                .iter()
+                .position(|entry| entry.0.as_str() == key),
+        }
+    }
+
+    /// Adds an entry whose key is new.
+    fn push(&mut self, key: String, value: Value) -> usize {
+        let place = self.entries.len();
+        if let Some(places) = &mut self.places {
+            places.insert(key.clone(), place);
+        }
+        self.entries.push((key, value));
+        if self.places.is_none() && place >= FEW {
+            self.index();
+        }
+        place
+    }
+
+    fn index(&mut self) {
+        let mut places = HashMap::with_hasher(RandomState::new());
+        for (place, entry) in self.entries.iter().enumerate() {
+            places.insert(entry.0.clone(), place);
+        }
+        self.places = Some(places);
+    }
+
     pub fn get(&self, key: &str) -> Option<&Value> {
-        match self.places.get(key) {
-            Some(&place) => Some(&self.entries[place].1),
+        match self.place(key) {
+            Some(place) => Some(&self.entries[place].1),
             None => None,
         }
     }
 
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        match self.places.get(key) {
-            Some(&place) => Some(&mut self.entries[place].1),
+        match self.place(key) {
+            Some(place) => Some(&mut self.entries[place].1),
             None => None,
         }
     }
 
     pub fn contains_key(&self, key: &str) -> bool {
-        self.places.contains_key(key)
+        self.place(key).is_some()
     }
 
     pub fn insert(&mut self, key: String, value: Value) -> Option<Value> {
-        if let Some(&place) = self.places.get(&key) {
+        if let Some(place) = self.place(&key) {
             return Some(std::mem::replace(&mut self.entries[place].1, value));
         }
-        self.places.insert(key.clone(), self.entries.len());
-        self.entries.push((key, value));
+        self.push(key, value);
         None
     }
 
     /// The other entries keep their order.
     pub fn shift_remove(&mut self, key: &str) -> Option<Value> {
-        let place = self.places.remove(key)?;
+        let place = self.place(key)?;
         let (_, value) = self.entries.remove(place);
-        for (at, entry) in self.entries.iter().enumerate().skip(place) {
-            self.places.insert(entry.0.clone(), at);
+        if self.places.is_some() {
+            self.index();
         }
         Some(value)
     }
 
     /// The crate's `remove` moves the last entry into the gap, and so does this.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
-        let place = self.places.remove(key)?;
+        let place = self.place(key)?;
         let (_, value) = self.entries.swap_remove(place);
-        if let Some(moved) = self.entries.get(place) {
-            self.places.insert(moved.0.clone(), place);
+        if let Some(places) = &mut self.places {
+            places.remove(key);
+            if let Some(moved) = self.entries.get(place) {
+                places.insert(moved.0.clone(), place);
+            }
         }
         Some(value)
     }
 
-    pub fn entry(&mut self, key: String) -> Entry<'_> {
-        Entry { map: self, key }
+    pub fn entry<S: Into<String>>(&mut self, key: S) -> Entry<'_> {
+        Entry {
+            map: self,
+            key: key.into(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Map::new();
+    }
+
+    pub fn retain<F: FnMut(&String, &mut Value) -> bool>(&mut self, mut keep: F) {
+        let mut kept = Map::new();
+        for (key, mut value) in std::mem::take(self) {
+            if keep(&key, &mut value) {
+                kept.push(key, value);
+            }
+        }
+        *self = kept;
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&String, &mut Value)> {
+        self.entries
+            .iter_mut()
+            .map(|entry| (&entry.0, &mut entry.1))
+    }
+
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> {
+        self.entries.iter_mut().map(|entry| &mut entry.1)
     }
 
     pub fn iter(&self) -> Iter<'_> {
@@ -249,6 +323,23 @@ impl FromIterator<(String, Value)> for Map<String, Value> {
     }
 }
 
+impl Extend<(String, Value)> for Map<String, Value> {
+    fn extend<I: IntoIterator<Item = (String, Value)>>(&mut self, items: I) {
+        for (key, value) in items {
+            self.insert(key, value);
+        }
+    }
+}
+
+/// Panics without the key, as the crate does. A [`Value`] gives `null`.
+impl Index<&str> for Map<String, Value> {
+    type Output = Value;
+
+    fn index(&self, key: &str) -> &Value {
+        self.get(key).expect("no entry found for key")
+    }
+}
+
 pub struct Entry<'a> {
     map: &'a mut Map<String, Value>,
     key: String,
@@ -256,13 +347,17 @@ pub struct Entry<'a> {
 
 impl<'a> Entry<'a> {
     pub fn or_insert(self, value: Value) -> &'a mut Value {
-        let place = match self.map.places.get(&self.key) {
-            Some(&place) => place,
-            None => {
-                let place = self.map.entries.len();
-                self.map.insert(self.key, value);
-                place
-            }
+        let place = match self.map.place(&self.key) {
+            Some(place) => place,
+            None => self.map.push(self.key, value),
+        };
+        &mut self.map.entries[place].1
+    }
+
+    pub fn or_insert_with<F: FnOnce() -> Value>(self, make: F) -> &'a mut Value {
+        let place = match self.map.place(&self.key) {
+            Some(place) => place,
+            None => self.map.push(self.key, make()),
         };
         &mut self.map.entries[place].1
     }
@@ -366,9 +461,109 @@ impl Value {
         }
     }
 
-    pub fn get(&self, key: &str) -> Option<&Value> {
-        self.as_object()?.get(key)
+    pub fn get<P: Place>(&self, place: P) -> Option<&Value> {
+        place.within(self)
     }
+
+    pub fn get_mut<P: Place>(&mut self, place: P) -> Option<&mut Value> {
+        place.within_mut(self)
+    }
+
+    pub fn as_number(&self) -> Option<&Number> {
+        match self {
+            Value::Number(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn is_i64(&self) -> bool {
+        self.as_i64().is_some()
+    }
+
+    pub fn is_u64(&self) -> bool {
+        self.as_u64().is_some()
+    }
+
+    pub fn is_f64(&self) -> bool {
+        self.as_number().is_some_and(|it| it.is_f64())
+    }
+
+    /// Leaves `null` behind.
+    pub fn take(&mut self) -> Value {
+        std::mem::replace(self, Value::Null)
+    }
+}
+
+impl Default for Value {
+    fn default() -> Self {
+        Value::Null
+    }
+}
+
+/// A key of an object, or an index into an array.
+pub trait Place {
+    fn within(self, value: &Value) -> Option<&Value>;
+    fn within_mut(self, value: &mut Value) -> Option<&mut Value>;
+}
+
+impl Place for &str {
+    fn within(self, value: &Value) -> Option<&Value> {
+        value.as_object()?.get(self)
+    }
+
+    fn within_mut(self, value: &mut Value) -> Option<&mut Value> {
+        value.as_object_mut()?.get_mut(self)
+    }
+}
+
+impl Place for &String {
+    fn within(self, value: &Value) -> Option<&Value> {
+        self.as_str().within(value)
+    }
+
+    fn within_mut(self, value: &mut Value) -> Option<&mut Value> {
+        self.as_str().within_mut(value)
+    }
+}
+
+impl Place for usize {
+    fn within(self, value: &Value) -> Option<&Value> {
+        value.as_array()?.get(self)
+    }
+
+    fn within_mut(self, value: &mut Value) -> Option<&mut Value> {
+        value.as_array_mut()?.get_mut(self)
+    }
+}
+
+macro_rules! equal {
+    ($($to:ty: $value:ident, $other:ident => $equal:expr;)*) => {$(
+        impl PartialEq<$to> for Value {
+            fn eq(&self, $other: &$to) -> bool {
+                let $value = self;
+                $equal
+            }
+        }
+
+        impl PartialEq<Value> for $to {
+            fn eq(&self, other: &Value) -> bool {
+                other == self
+            }
+        }
+    )*};
+}
+
+equal! {
+    str: it, to => it.as_str() == Some(to);
+    &str: it, to => it.as_str() == Some(*to);
+    String: it, to => it.as_str() == Some(to.as_str());
+    bool: it, to => it.as_bool() == Some(*to);
+    i32: it, to => it.as_i64() == Some(*to as i64);
+    i64: it, to => it.as_i64() == Some(*to);
+    u32: it, to => it.as_u64() == Some(*to as u64);
+    u64: it, to => it.as_u64() == Some(*to);
+    usize: it, to => it.as_u64() == Some(*to as u64);
+    f64: it, to => it.as_f64() == Some(*to);
 }
 
 static NULL: Value = Value::Null;
@@ -378,6 +573,15 @@ impl Index<&str> for Value {
 
     fn index(&self, key: &str) -> &Value {
         self.get(key).unwrap_or(&NULL)
+    }
+}
+
+impl IndexMut<usize> for Value {
+    fn index_mut(&mut self, at: usize) -> &mut Value {
+        match self {
+            Value::Array(items) => &mut items[at],
+            _ => panic!("cannot access index {at} of a value that is no array"),
+        }
     }
 }
 
@@ -432,7 +636,10 @@ from! {
     u32: it => Value::Number(Number(Repr::Signed(it as i64)));
     u64: it => from_unsigned(it);
     usize: it => from_unsigned(it as u64);
+    isize: it => Value::Number(Number(Repr::Signed(it as i64)));
+    f32: it => Value::from(it as f64);
     f64: it => Number::from_f64(it).map_or(Value::Null, Value::Number);
+    Number: it => Value::Number(it);
     String: it => Value::String(it);
     Map<String, Value>: it => Value::Object(it);
 }
@@ -506,6 +713,12 @@ impl<T: Clone + Into<Value>> From<&Vec<T>> for Value {
 impl<T: Into<Value>> From<Vec<T>> for Value {
     fn from(items: Vec<T>) -> Value {
         Value::Array(items.into_iter().map(|it| it.into()).collect())
+    }
+}
+
+impl<T: Into<Value>> FromIterator<T> for Value {
+    fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
+        Value::Array(items.into_iter().map(Into::into).collect())
     }
 }
 

@@ -7,6 +7,10 @@ platform ([below](#a-whole-cli-front-door)). It writes files only. It builds not
 platforms (the generated GitHub Actions workflow does that) and never publishes. Back to the
 [README](../README.md).
 
+**A package holds rustc's build of the port, not Rattle's**, on every platform that the generated
+workflow builds. A runner has no Rattle compiler. When Rattle made the binary that `package` found
+and checked here, it says so.
+
 ```sh
 rattle-anything package rust/fuzzy-rs                     # writes rust/fuzzy-rs/package/
 rattle-anything package rust/fuzzy-rs --dry-run           # lists the files instead

@@ -164,6 +164,7 @@ pub fn build(crate_dir: &Path, manifest: &Manifest, opts: &Options) -> Result<Re
     let target_dir = crate::cache::target_for(crate_dir)?.dir;
     let mut libraries = Vec::new();
     let place = crate::built_from::Place::android(crate_dir, &target_dir);
+    crate::rattle::warn_of_rustc(crate_dir, "it only targets x86-64 Linux, not Android");
     for abi in abis {
         let (linker, target_arg) = ndk_linker(&bin, abi, opts.api, cfg!(windows))?;
         let entry_points = std::cell::Cell::new(0);

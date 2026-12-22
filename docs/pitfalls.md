@@ -23,6 +23,10 @@ same change whenever a mistake is worth not repeating.
 
 **Joining in place would have changed cargo's own copy.** Cargo hard-links the library from `deps/`, so writing into it corrupts the next build's input. `Build::join` writes beside the library and renames.
 
+**A guard's exemption named a file, and Cargo let the crate name another.** `gate` allows the `include!` that only `build` may point at Rattle's code. It checked `build.rs`, and `build = "setup.rs"` or a `.cargo/config.toml` could set the same variable, so a port that ran the original passed. When a guard allows something because only we can set it, list every way Cargo offers to set it, and plant a port for each.
+
+**The generated calls shared names with the port.** Locals called `args` and `result` met parameters of the same names. What is generated around a user's names has a prefix of its own (`rattle_`), and the test port in `tests/fixtures/box-port.rt` uses the plain ones.
+
 **The wire format needed a crate that C ports lack.** `wire.rs.in` used `serde_json` for every port, and a C crate doesn't depend on it. The JSON half is its own file, added only when the port names `serde_json`.
 
 ## Generated code and bridges

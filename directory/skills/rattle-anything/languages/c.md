@@ -1,7 +1,8 @@
 # C ports
 
 The bridge is `extern "C"` functions with the original names and a header, called directly with
-no crossing cost, so `bench` compares the code itself. Scalars keep their C
+no crossing cost when rustc compiles the port. A Rattle build copies the arguments to bytes and has
+no `lib<name>.a`: link the shared library. Scalars keep their C
 width and sign (`c_int`, `c_long`, which is 32 bits on Windows, `u8`, `usize`); a port function
 returns `T` as the C one does. `profile` does not cover C (use `perf`), and `--batch` and `enable`
 are not for C.
@@ -24,7 +25,8 @@ are not for C.
   (`crate::AVRational`), and an object of its fields in cases.
 - **Strings**: `const char *` is `Option<&[u8]>`, which costs a `strlen` per argument. Where that
   dominates (short-string helpers), type the parameter `Option<crate::CChars<'_>>` in `port.rt`
-  and run `refresh`: the port reads the bytes as it goes (`next`, `peek`, `to_bytes`).
+  and run `refresh`: the port reads the bytes as it goes (`next`, `peek`, `to_bytes`). Rattle can't
+  take that type, nor a struct by value.
 - **Blocked shapes**: contexts, other structs, other `**`, other returned pointers, function
   pointers and variadic functions stay in C: bridge a small wrapper with plain arguments, and say
   so.

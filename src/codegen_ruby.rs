@@ -1087,8 +1087,10 @@ pub fn cargo_toml(m: &Manifest) -> String {
          [lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n[dependencies]\nmagnus = \"0.8\"\n\
          serde = {{ version = \"1\", features = [\"derive\"] }}\n\
          serde_json = {{ version = \"1\", features = [\"preserve_order\", \"float_roundtrip\"] }}\n\n\
-         [profile.release]\nlto = true\n\n[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(rattle)\"] }}\nunused_lifetimes = \"warn\"\ntrivial_numeric_casts = \"warn\"\n",
-        m.crate_name, m.unit
+         [profile.release]\nlto = true\n{}\n[lints.clippy]\nall = {{ level = \"warn\", priority = -1 }}\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(rattle)\"] }}\nunused_lifetimes = \"warn\"\ntrivial_numeric_casts = \"warn\"\n",
+        m.crate_name,
+        m.unit,
+        crate::codegen::OVERFLOW
     )
 }
 

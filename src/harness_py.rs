@@ -330,6 +330,8 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     if let Some(build) = &rattle {
         build.rustc_args(&mut cmd);
     }
+    // A cargo configuration of the project could have another file compiled than the port.
+    let _scratch = crate::harness::scratch_cwd(&mut cmd)?;
     let output = cmd
         .output()
         .map_err(|e| crate::process::spawn_error(&cmd, "cargo build", e))?;

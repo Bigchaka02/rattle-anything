@@ -660,7 +660,12 @@ fn wire_fns<'m>(m: &'m Manifest, api: &'m PortApi) -> Vec<WireFn<'m>> {
             .zip(f.params.iter().map(|(_, t)| t.clone()))
             .collect();
         let mut statics = String::new();
-        let prefix = format!("S_{}", crate::bridge::snake_case(&f.js_name).to_uppercase());
+        let prefix = format!(
+            "S_{}",
+            crate::bridge::snake_case(&f.js_name)
+                .trim_start_matches("r#")
+                .to_uppercase()
+        );
         let Some(reads) = rust_read_args(&named, &bound, &prefix, &mut statics) else {
             continue;
         };

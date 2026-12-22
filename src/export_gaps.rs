@@ -269,7 +269,7 @@ pub fn gate_note(manifest: &Manifest) -> Option<String> {
         note.push_str(&format!(
             ": {missing}. The port does not have {}, and nothing else here says so. To list what \
              stays, or to port it, run `rattle-anything bridge <root> {} --out <new folder>` and \
-             copy src/port.rs into it",
+             copy src/port.rt into it",
             if account.functions().count() == 1 {
                 "it"
             } else {

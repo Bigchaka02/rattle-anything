@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::bridge::Manifest;
 
-const VARS: [&str; 7] = [
+const VARS: [&str; 10] = [
     "RUSTFLAGS",
     "CARGO_ENCODED_RUSTFLAGS",
     "RUSTC",
@@ -24,6 +24,9 @@ const VARS: [&str; 7] = [
     "RUSTC_WORKSPACE_WRAPPER",
     "RUSTC_BOOTSTRAP",
     "CARGO_INCREMENTAL",
+    "RATTLE",
+    "RATTLE_HOME",
+    "RATTLE_OPT",
 ];
 const PREFIXES: [&str; 3] = ["CARGO_PROFILE_", "CARGO_BUILD_", "CARGO_TARGET_"];
 const PLACES: [&str; 4] = [

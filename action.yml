@@ -1,6 +1,6 @@
 name: Rattle Anything gate
 description: Check on every push that your port still behaves like the original it replaces, and write the answer to the job summary.
-author: Erkam Yaman
+author: Bigchaka02
 branding:
   icon: check-circle
   color: gray-dark

@@ -602,7 +602,7 @@ pub fn run(options: &Options) -> Result<Report> {
     let mut rests_on = Vec::new();
     let label = match options.reference {
         Reference::File(file) => {
-            let text = fs::read_to_string(file)
+            let text = crate::rattle::read_port(file)
                 .with_context(|| format!("reading the reference port {}", file.display()))?;
             let into = old.path().join("src/port.rs");
             fs::remove_file(&into)?;

@@ -35,6 +35,20 @@ impl<'a> Reader<'a> {
 pub trait Wire: Sized {
     fn put(&self, out: &mut Vec<u8>);
     fn get(from: &mut Reader<'_>) -> Self;
+
+    fn put_each(items: &[Self], out: &mut Vec<u8>) {
+        for item in items {
+            item.put(out);
+        }
+    }
+
+    fn get_each(count: usize, from: &mut Reader<'_>) -> Vec<Self> {
+        let mut items = Vec::with_capacity(count);
+        for _ in 0..count {
+            items.push(Self::get(from));
+        }
+        items
+    }
 }
 
 pub fn put_text(text: &str, out: &mut Vec<u8>) {
@@ -44,9 +58,7 @@ pub fn put_text(text: &str, out: &mut Vec<u8>) {
 
 pub fn put_all<T: Wire>(items: &[T], out: &mut Vec<u8>) {
     (items.len() as u64).put(out);
-    for item in items {
-        item.put(out);
-    }
+    T::put_each(items, out);
 }
 
 /// An empty reply, for [`finish`].
@@ -95,7 +107,25 @@ macro_rules! numbers {
     )*};
 }
 
-numbers!(u8 1, i8 1, u16 2, i16 2, u32 4, i32 4, u64 8, i64 8);
+impl Wire for u8 {
+    fn put(&self, out: &mut Vec<u8>) {
+        out.push(*self);
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        from.take(1)[0]
+    }
+
+    fn put_each(items: &[Self], out: &mut Vec<u8>) {
+        out.extend_from_slice(items);
+    }
+
+    fn get_each(count: usize, from: &mut Reader<'_>) -> Vec<Self> {
+        from.take(count).to_vec()
+    }
+}
+
+numbers!(i8 1, u16 2, i16 2, u32 4, i32 4, u64 8, i64 8);
 
 macro_rules! through {
     ($($name:ident as $sent:ident: $it:ident => $to:expr, $from:ident => $back:expr;)*) => {$(
@@ -147,11 +177,7 @@ impl<T: Wire> Wire for Vec<T> {
 
     fn get(from: &mut Reader<'_>) -> Self {
         let length = from.length();
-        let mut items = Vec::with_capacity(length);
-        for _ in 0..length {
-            items.push(T::get(from));
-        }
-        items
+        T::get_each(length, from)
     }
 }
 

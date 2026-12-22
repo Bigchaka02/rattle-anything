@@ -43,7 +43,11 @@ lacks the information needed to compare runs.
 - **rustc** reads `src/port.rs`, a copy with contracts blanked and every line in place. Clippy, `cargo test` and the checks of `gate` always use it.
 - **Rattle** compiles `port.rt` itself when `RATTLE_HOME` is set. Cargo then builds the bindings against a stand-in for the port, whose functions write their arguments to bytes and call a C symbol. Rattle compiles the port behind those symbols, and `rattle link --unproved --image` joins its code to the library cargo made.
 
-Callers load the same file either way. `.rattle-anything/engine.json` says which one built it, and so does a note in `gate`. `cargo test`, `mutate`, `equiv`, `profile --hotpath`, the workflow that `package` writes and `app lift` compile the copy with rustc, whatever `RATTLE_HOME` says. `bench` then leaves out the time of the port alone. [Set up Rattle](install.md#rattle)
+Both stop at an integer overflow: rustc panics, which the binding turns into an error, and Rattle ends the process. When a port ends the process that `diff` runs it in, `diff` names the case.
+
+Each call copies its arguments and its result to bytes and back. A batch crosses once per item, unless the port has [its own index](porting-guide.md#write-rattle).
+
+Callers load the same file either way. `.rattle-anything/engine.json` says which one built it, and so does a note in `gate`. `cargo test`, `mutate`, `equiv`, `profile --hotpath`, the workflow that `package` writes and every `app` command compile the copy with rustc, whatever `RATTLE_HOME` says. So do WebAssembly and Android builds, which say so. A C crate's static library, `lib<name>.a`, exists only in a rustc build: link the shared one. `bench` then leaves out the time of the port alone. [Set up Rattle](install.md#rattle)
 
 A whole app goes through the same loop unit by unit, inside a frame that checks the whole
 program ([Port a whole app](whole-apps.md#port-a-whole-app)):

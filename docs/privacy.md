@@ -52,4 +52,4 @@ code. Delete the folder at any
 time; `RATTLE_ANYTHING_RESULT_BUDGET_BYTES=0` gives every answer whole and keeps nothing unless a
 summary is asked for.
 
-Questions: [open an issue](https://github.com/erkamyaman/rust-anything/issues).
+Questions: [open an issue](https://github.com/Bigchaka02/rattle-anything/issues).

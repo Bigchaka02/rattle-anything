@@ -20,7 +20,7 @@ dir=$(dirname "$output")
 
 # What rustc lacks: the dialect's line, the file name and the heap.
 as_rust() {
-  sed '1{/dialect/d}; s/use std::alloc::Heap;/use std::alloc::System as Heap;/' "$1" > "${1%.rt}.rs"
+  sed '1{/dialect/d}; s/std::alloc::Heap/std::alloc::System/g' "$1" > "${1%.rt}.rs"
 }
 
 case $step in

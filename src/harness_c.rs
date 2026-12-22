@@ -209,6 +209,12 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     }
     crate::harness::run(&mut cmd, "cargo build")?;
     let release = target.dir.join("release");
+    if rattle.is_some() {
+        // Rattle joins its code to a shared library. The static one would lack it.
+        for folder in [&release, &crate_dir.join("target/release")] {
+            let _ = std::fs::remove_file(folder.join(format!("lib{lib}.a")));
+        }
+    }
     crate::rattle::finish(
         crate_dir,
         rattle.as_ref(),

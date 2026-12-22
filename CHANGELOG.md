@@ -10,6 +10,7 @@ A derivative of rust-anything, from its commit 9a991c3 (after 6.3.0). What chang
 - Ports can use `serde_json`'s `Value`, `Map` and `json!`, and the helpers `utf16`, `js` and `pynum`, in a Rattle build too.
 - `gate` notes which compiler built the port, and `doctor` checks the Rattle compiler.
 - The GitHub Action builds the tool from its own checkout, since there is no npm package.
+- After [two reviews](docs/review-findings.md): `build` refuses bindings that bypass Rattle and names what can't cross, `gate` refuses two ways around the port, `diff` names the case that ended the process, and WebAssembly and Android builds say that rustc made them.
 
 The rest of this file is rust-anything's changelog.
 

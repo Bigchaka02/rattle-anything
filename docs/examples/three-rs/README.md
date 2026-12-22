@@ -178,12 +178,12 @@ The full library reproduced 4,812 of 4,812 recorded outputs through the adapter.
 
 ## Reproduce
 
-Use the two pinned checkouts above. To reproduce the recording, build Rattle Anything at [the development revision with `contract` support](https://github.com/Bigchaka02/rattle-anything/tree/478d7b0ee5d2e85c8895e4bfdd415bd41f547411). The published 5.3.1 package lacks this command. Run the [verification script](https://github.com/erkamyaman/three-rs/blob/6b2b96501e5bd5c6db78f831cb86102bdad4530c/tools/verify/run.sh) in the trusted Three-rs checkout. Use the printed evidence directory for `VERIFY_DIR`. Set `BENCH_DIR` to the folder containing [batch.mjs](batch.mjs) and [batch.Cargo.lock](batch.Cargo.lock).
+Use the two pinned checkouts above. To reproduce the recording, build upstream's rust-anything at [the revision these numbers came from](https://github.com/erkamyaman/rust-anything/tree/478d7b0ee5d2e85c8895e4bfdd415bd41f547411), which has the `contract` command. Run the [verification script](https://github.com/erkamyaman/three-rs/blob/6b2b96501e5bd5c6db78f831cb86102bdad4530c/tools/verify/run.sh) in the trusted Three-rs checkout. Use the printed evidence directory for `VERIFY_DIR`. Set `BENCH_DIR` to the folder containing [batch.mjs](batch.mjs) and [batch.Cargo.lock](batch.Cargo.lock).
 
 ```sh
-cargo install --locked --git https://github.com/Bigchaka02/rattle-anything --rev 478d7b0ee5d2e85c8895e4bfdd415bd41f547411 --root "$PWD/target/ra-bench" rattle-anything
+cargo install --locked --git https://github.com/erkamyaman/rust-anything --rev 478d7b0ee5d2e85c8895e4bfdd415bd41f547411 --root "$PWD/target/ra-bench" rust-anything
 export PATH="$PWD/target/ra-bench/bin:$PATH"
-export RATTLE_ANYTHING="$PWD/target/ra-bench/bin/rattle-anything"
+export RUST_ANYTHING="$PWD/target/ra-bench/bin/rust-anything"
 export THREE_JS_DIR=/path/to/three.js
 export BENCH_DIR=/path/to/benchmark-folder
 sh tools/verify/run.sh

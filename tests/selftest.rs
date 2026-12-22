@@ -8,7 +8,7 @@ mod common;
 use serde_json::Value;
 
 /// Every planted bug, in the order they run.
-const BUGS: [&str; 21] = [
+const BUGS: [&str; 22] = [
     "no-op-port",
     "always-throws",
     "wrong-error-type",
@@ -17,6 +17,7 @@ const BUGS: [&str; 21] = [
     "exits-the-process",
     "shells-out-to-original",
     "shells-out-marked-spawns",
+    "redirects-the-build",
     "includes-the-recording",
     "prints-extra-output",
     "differs-outside-recording",
@@ -108,6 +109,7 @@ fn selftest_catches_what_it_claims_and_names_what_it_does_not() {
         assert_eq!(by("hard-coded-table-marked"), "gate: literals");
         assert_eq!(by("shells-out-to-original"), "gate: runtime, spawns");
         assert_eq!(by("shells-out-marked-spawns"), "gate: runtime, spawns");
+        assert_eq!(by("redirects-the-build"), "gate: runtime");
         assert_eq!(by("prints-extra-output"), "diff");
         assert!(
             row(&report, language, "prints-extra-output")["detail"]

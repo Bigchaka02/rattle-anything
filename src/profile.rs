@@ -2590,7 +2590,7 @@ fn report_analyzed(
                             "Called in a loop by `{}` ({}:{}{calls}): a call per item would cost more than the work. \
                              Batch it, keeping the items in Rust and using all cores: \
                              `rattle-anything bridge {} {} --batch {name}:{param}`, then prepare the items once in a \
-                             `{}Index` in port.rs.{}",
+                             `{}Index` in port.rt.{}",
                             c.name,
                             c.file,
                             c.line,

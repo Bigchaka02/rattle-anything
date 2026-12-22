@@ -17,6 +17,8 @@ Choices made so far, with reasons. Each one can be revisited.
 | RT9 | Generated crates stay in `rust/<unit>-rs`. | About 400 places name that folder, and most of what is in a crate is Rust. |
 | RT10 | Tests build with a script that answers the Rattle compiler's commands with rustc (`tests/fixtures/rattle-by-rustc.sh`). | The real compiler takes hours to build. The script runs everything around it: staging, the calls, the C boundary and the bindings. |
 | RT11 | `Cargo.toml` denies `unsafe_code`, and `src/lib.rs` and `src/main.rs` forbid it. | `tests/rattle_wire.rs` compiles the wire format, which needs `unsafe`. |
+| RT12 | With `RATTLE_HOME` set, `bridge` makes a napi crate of portable TypeScript, not a WebAssembly one. | Rattle has no WebAssembly target, so the usual default would never reach it. |
+| RT13 | Generated crates set `overflow-checks = true` for release builds. | Rattle panics on overflow. Without it, a port that wraps passes with rustc and ends the process with Rattle. |
 
 Everything below is rust-anything's, in its own words.
 

@@ -8,23 +8,5 @@
     "source": "github"
   },
   "websiteUrl": "https://github.com/Bigchaka02/rattle-anything",
-  "version": "6.3.0",
-  "packages": [
-    {
-      "registryType": "npm",
-      "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "rattle-anything",
-      "version": "6.3.0",
-      "runtimeHint": "npx",
-      "transport": {
-        "type": "stdio"
-      },
-      "packageArguments": [
-        {
-          "type": "positional",
-          "value": "mcp"
-        }
-      ]
-    }
-  ]
+  "version": "6.3.0"
 }

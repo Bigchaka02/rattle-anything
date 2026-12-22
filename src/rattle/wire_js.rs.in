@@ -1,0 +1,14 @@
+
+use crate::js::RegExp;
+
+impl Wire for RegExp {
+    fn put(&self, out: &mut Vec<u8>) {
+        self.source.put(out);
+        self.flags.put(out);
+    }
+
+    fn get(from: &mut Reader<'_>) -> Self {
+        let source = String::get(from);
+        RegExp { source, flags: String::get(from) }
+    }
+}

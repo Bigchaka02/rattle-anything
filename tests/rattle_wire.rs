@@ -22,7 +22,7 @@ mod pynum {
     }
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, clippy::derivable_impls)]
 #[path = "../src/rattle/json.rs.in"]
 mod json;
 
@@ -102,3 +102,5 @@ fn values_come_back_from_the_wire_as_they_went_in() {
     f64::NAN.put(&mut bytes);
     assert!(f64::get(&mut Reader::new(&bytes)).is_nan());
 }
+
+include!("fixtures/json-idioms.rs");

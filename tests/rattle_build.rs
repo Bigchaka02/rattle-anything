@@ -65,13 +65,13 @@ fn values_and_classes_cross_to_code_that_was_joined() {
          add(by: number): number { this.n += by; return this.n }\n  label(): string { return this.name + this.n }\n}\n\
          export function tail(text: string, from: number): string { return text.slice(from) }\n\
          export function fill(items: number[], value: number): number[] { items.fill(value); return items }\n\
+         export function move(args: number[], result: number): number { return args.reduce((a, b) => a + b, result) }\n\
+         export function matches(what: RegExp, text: string): boolean { return what.test(text) }\n\
          export function count(words: string[]): Record<string, number> { const o: Record<string, number> = {}; \
          for (const w of words) o[w] = (o[w] ?? 0) + 1; return o }\n",
     );
-    run(&mut command(
-        &root,
-        &["bridge", ".", "src/box.ts", "--kind", "napi"],
-    ));
+    // Rattle has no wasm target, so this is a napi crate without being asked for.
+    run(&mut command(&root, &["bridge", ".", "src/box.ts"]));
     let port = root.join("rust/box-rs/src/port.rt");
     assert!(
         std::fs::read_to_string(&port)
@@ -88,12 +88,55 @@ fn values_and_classes_cross_to_code_that_was_joined() {
         "const m = require('./rust/box-rs/index.cjs')\n\
          const xs = [1, 2], c = new m.Counter(2.5, 'n')\n\
          let error; try { new m.Counter(-1, 'x') } catch (e) { error = e.message }\n\
-         console.log(JSON.stringify([m.tail('a😀b', 1), m.fill(xs, 7), xs, m.count(['x', 'y', 'x']), c.add(0.5), c.label(), error]))\n",
+         console.log(JSON.stringify([m.tail('a😀b', 1), m.fill(xs, 7), xs, m.count(['x', 'y', 'x']), m.move([1, 2], 3), m.matches(/b/i, 'aB'), c.add(0.5), c.label(), error]))\n",
     );
     assert_eq!(
         run(Command::new("node").arg("use.cjs").current_dir(&root)).trim(),
-        r#"["😀b",[7,7],[7,7],{"x":2,"y":1},3,"n3","negative"]"#
+        r#"["😀b",[7,7],[7,7],{"x":2,"y":1},6,true,3,"n3","negative"]"#
     );
+
+    // The port panics on an empty text, which ends the process that `diff` runs it in.
+    write(
+        root.join("calls.jsonl"),
+        "{\"fn\":\"tail\",\"args\":[\"ab\",1]}\n{\"fn\":\"matches\",\"args\":[{\"$regexp\":{\"source\":\"b\",\"flags\":\"i\"}},\"\"]}\n",
+    );
+    let inputs = ["--count", "0", "--inputs", "calls.jsonl"];
+    run(command(&root, &["record", "rust/box-rs"]).args(inputs));
+    let error = fails(&mut command(&root, &["diff", "rust/box-rs"]));
+    assert!(error.contains("(`matches`): the port panicked"), "{error}");
+
+    // Bindings that only know the Rust copy would run it, and the crate would still say Rattle.
+    let lib = root.join("rust/box-rs/src/lib.rs");
+    let text = std::fs::read_to_string(&lib).unwrap();
+    write(
+        &lib,
+        &text.replace("#[cfg(not(rattle))]\n", "").replacen(
+            "#[cfg(rattle)]\npub mod port",
+            "#[cfg(rattle)]\npub mod unused",
+            1,
+        ),
+    );
+    let error = fails(&mut command(&root, &["build", "rust/box-rs"]));
+    assert!(error.contains("rattle-anything refresh"), "{error}");
+    write(&lib, &text);
+
+    // A function that takes a borrowed iterator can't be called through bytes.
+    let source = std::fs::read_to_string(&port).unwrap();
+    write(
+        &port,
+        &source.replace("(args: Vec<f64>,", "(args: impl Iterator<Item = f64>,"),
+    );
+    let error = fails(&mut command(&root, &["build", "rust/box-rs"]));
+    assert!(
+        error.contains("Rattle can't be called for `r#move`"),
+        "{error}"
+    );
+}
+
+fn fails(cmd: &mut Command) -> String {
+    let output = cmd.output().unwrap();
+    assert!(!output.status.success());
+    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 #[test]

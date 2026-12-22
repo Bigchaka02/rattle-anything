@@ -11,8 +11,8 @@
   },
   "homepage": "https://github.com/Bigchaka02/rattle-anything",
   "author": {
-    "name": "Erkam Yaman",
-    "url": "https://github.com/erkamyaman"
+    "name": "Bigchaka02",
+    "url": "https://github.com/Bigchaka02"
   },
   "bin": {
     "rattle-anything": "bin/rattle-anything.js"

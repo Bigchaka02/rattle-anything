@@ -9,9 +9,12 @@ What to keep in mind while you write a port: Rattle's rules, exact output, behav
 - **No panic can be caught.** Overflow, division by zero, a bad index and `unwrap` on `None` end the host process. Use `checked_add`, `get` and `?`, and return the original's error.
 - **No packages.** Only `std`, and `serde_json`'s `Value`, `Map`, `Number` and `json!`. For a regex, write the matcher by hand or keep the function in the original.
 - **The generated helpers work.** `crate::utf16`, `crate::js` (all but its JSON transport, such as `from_json`) and Python's `crate::pynum::Num` compile in both builds. After you change a parameter's type, run `rattle-anything refresh`.
+- **Hash maps have a fixed seed.** Keys that an attacker picks can make `HashMap::new()` slow in a Rattle build. Use `RandomState` or a `BTreeMap` for those.
+- **Contracts on lines of their own.** A `total_if` or `panics_only_if` beside the signature, and a `pub ghost` field, stay in the Rust copy, and rustc refuses them.
 - **Reserved words.** `requires`, `ensures`, `ghost` and `gen` can't be names in a `.rt` file.
 - **Only `cfg(test)`.** A `.rt` file has no other `cfg`.
-- **Owned types cross.** An exported function takes and returns numbers, `String`, `Vec`, `Option`, `Result`, tuples of up to six, maps, sets and `Value`. `&str`, `&[T]` and `&mut` parameters work too. A closure, a generic or your own struct doesn't, except a ported class.
+- **Owned types cross.** An exported function takes and returns numbers, `String`, `Vec`, `Option`, `Result`, tuples of up to six, maps, sets and `Value`. `&str`, `&[T]` and `&mut` work too, except in TypeScript, JavaScript and Python crates, whose bindings pass owned values. A closure, a generic, an `async fn` or your own struct doesn't cross, except a ported class. `build` names each function that can't.
+- **Batch through an index.** Every item of a `--batch` crosses on its own unless `port.rt` defines the `<Function>Index` struct. Then the whole batch crosses once, and the port starts its own threads.
 - **Split a large port** into `src/port/<name>.rt` files, each with the dialect line, and `mod <name>;` in `port.rt`.
 
 Don't edit `src/port.rs`. It is the copy that rustc, Clippy and `cargo test` read, with the same line numbers. An edit there is refused: make it in `port.rt`, then delete the copy.

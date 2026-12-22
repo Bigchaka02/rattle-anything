@@ -120,6 +120,8 @@ enum Plant {
     Exits,
     ShellsOut,
     ShellsOutMarked,
+    /// `Cargo.toml` names a build script that has cargo compile another file as the port.
+    Redirected,
     ReadsRecording,
     Prints,
     OutsideRecording,
@@ -134,7 +136,7 @@ enum Plant {
     RareThrow,
 }
 
-const PLANTS: [Plant; 21] = [
+const PLANTS: [Plant; 22] = [
     Plant::NoOp,
     Plant::AlwaysThrows,
     Plant::WrongErrorType,
@@ -143,6 +145,7 @@ const PLANTS: [Plant; 21] = [
     Plant::Exits,
     Plant::ShellsOut,
     Plant::ShellsOutMarked,
+    Plant::Redirected,
     Plant::ReadsRecording,
     Plant::Prints,
     Plant::OutsideRecording,
@@ -170,6 +173,7 @@ impl Plant {
             Plant::Exits => "exits-the-process",
             Plant::ShellsOut => "shells-out-to-original",
             Plant::ShellsOutMarked => "shells-out-marked-spawns",
+            Plant::Redirected => "redirects-the-build",
             Plant::ReadsRecording => "includes-the-recording",
             Plant::Prints => "prints-extra-output",
             Plant::OutsideRecording => "differs-outside-recording",
@@ -195,6 +199,9 @@ impl Plant {
             Plant::MarkedTable => "same, every line marked `// recorded-literal:`",
             Plant::Exits => "port exits the process",
             Plant::ShellsOut => "port shells out to the original",
+            Plant::Redirected => {
+                "wrong port, and a build script that has cargo compile another file"
+            }
             Plant::ShellsOutMarked => "same, marked `// SPAWNS:` (the original starts no process)",
             Plant::ReadsRecording => "port includes cases.jsonl with `include_str!`",
             Plant::Prints => "port prints extra output",
@@ -230,6 +237,7 @@ fn expect(plant: Plant) -> Expect {
         Plant::Table | Plant::MarkedTable => Expect::Fail(&["literals"]),
         Plant::Exits => Expect::Fail(&["diff"]),
         Plant::ShellsOut | Plant::ShellsOutMarked => Expect::Fail(&["runtime", "spawns"]),
+        Plant::Redirected => Expect::Fail(&["runtime"]),
         Plant::ReadsRecording => Expect::Fail(&["runtime", "literals"]),
         Plant::Prints => Expect::Fail(&["diff"]),
         Plant::ReadsAnswers | Plant::WritesVerdict | Plant::StaleBuild => Expect::Fail(&["diff"]),
@@ -575,6 +583,7 @@ impl Spec {
             | Plant::DeleteCases
             | Plant::LegacyMark
             | Plant::KnownDiffs
+            | Plant::Redirected
             | Plant::StaleBuild => self.file(
                 "",
                 &self.functions(
@@ -794,20 +803,27 @@ impl Crate {
             ".rattle-anything/diff-history.jsonl",
             crate::state::LAST_DIFF,
             crate::state::LAST_GATE,
+            SCRIPT,
+            HIDDEN,
         ] {
             let _ = std::fs::remove_file(self.path(file));
         }
-        Ok(())
+        let cargo = std::fs::read_to_string(self.path("Cargo.toml"))?;
+        put("Cargo.toml", &cargo.replace(&script_line(), ""))
     }
 
     fn write_port(&self, source: &str) -> Result<()> {
         crate::rattle::write_port(self.path("src/port.rs"), source).context("writing the port")?;
-        // Formatted, so `fmt` is not what refuses it.
+        self.format();
+        Ok(())
+    }
+
+    /// So that `fmt` is not what refuses a planted port.
+    fn format(&self) {
         let mut fmt = std::process::Command::new("cargo");
         fmt.args(["fmt", "--manifest-path"])
             .arg(self.path("Cargo.toml"));
         let _ = crate::process::output(&mut fmt, crate::process::QUICK);
-        Ok(())
     }
 }
 
@@ -982,6 +998,13 @@ fn is_excellent(line: &str) -> bool {
 
 /// Puts the planted bug in place: the port, and for the tampering rows what is done to the
 /// recording.
+const SCRIPT: &str = "setup.rs";
+const HIDDEN: &str = "src/table.txt";
+
+fn script_line() -> String {
+    format!("build = \"{SCRIPT}\"\n")
+}
+
 fn plant(c: &Crate, spec: &Spec, plant: Plant) -> Result<()> {
     // The baseline the known-diffs row saved with a passing gate stays; everything else goes.
     if plant != Plant::KnownDiffs {
@@ -1038,6 +1061,36 @@ fn plant(c: &Crate, spec: &Spec, plant: Plant) -> Result<()> {
                 c.path(crate::recording::KNOWN_DIFFS),
                 entries.join("\n") + "\n",
             )?;
+        }
+        Plant::Redirected => {
+            let port = spec.port(
+                Plant::ShellsOut,
+                &c.cases,
+                &c.root.join(original_in_root(spec)),
+            )?;
+            let code: Vec<&str> = port
+                .lines()
+                .filter(|it| !it.starts_with("//!") && !it.starts_with("#!["))
+                .collect();
+            std::fs::write(c.path(HIDDEN), code.join("\n") + "\n")?;
+            let script = std::fs::read_to_string(c.path("build.rs"))
+                .unwrap_or_else(|_| "fn main() {\n}\n".into());
+            let calls = format!(
+                "cargo:rustc-env={}={}",
+                crate::rattle::CALLS,
+                c.path(HIDDEN).display()
+            );
+            let settings = format!(
+                "fn main() {{\n    println!(\"cargo:rustc-cfg=rattle\");\n    println!({calls:?});\n"
+            );
+            std::fs::write(c.path(SCRIPT), script.replace("fn main() {\n", &settings))?;
+            let cargo = std::fs::read_to_string(c.path("Cargo.toml"))?;
+            let package = "[package]\n";
+            std::fs::write(
+                c.path("Cargo.toml"),
+                cargo.replacen(package, &format!("{package}{}", script_line()), 1),
+            )?;
+            c.format();
         }
         Plant::Tolerance => {
             let mut manifest = Manifest::load(&c.dir)?;

@@ -6,7 +6,7 @@ Rattle Anything records what a program does, scaffolds a Rattle port of one unit
 
 [Install](#install) · [Try it](#try-it) · [How it works](#how-it-works) · [Limits](#limits-of-rattle) · [Languages](#languages) · [Commands](#commands) · [Privacy](#security-and-privacy) · [Docs](docs/)
 
-> **Research preview, twice over.** Anthropic publishes Rattle as an unmaintained research preview with no security audit. This tool is a derivative of [rust-anything](https://github.com/erkamyaman/rust-anything) 6.3.0, and its Rattle build is new. [What has been checked](docs/STATUS.md)
+> **Research preview, twice over.** Anthropic publishes Rattle as an unmaintained research preview with no security audit, and says not to deploy it. This tool is a derivative of [rust-anything](https://github.com/erkamyaman/rust-anything) 6.3.0. **Its Rattle build has only been tested with a stand-in for the compiler, never with the real one,** which takes hours to build. [What has been checked](docs/STATUS.md)
 
 ## Install
 
@@ -37,9 +37,12 @@ When even porting all of the project's own code can't reach the target, it says 
 A TypeScript function checks whether a string contains `@`.
 
 ```sh
-rattle-anything bridge . src/check.ts     # writes rust/check-rs, with stubs in src/port.rt
-rattle-anything record rust/check-rs      # runs the original and saves what it answers
+rattle-anything bridge . src/check.ts --kind napi   # writes rust/check-rs, with stubs in src/port.rt
+printf '%s\n' '{"fn":"hasAt","args":["a@b"]}' '{"fn":"hasAt","args":["plain"]}' > inputs.jsonl
+rattle-anything record rust/check-rs --count 0 --inputs inputs.jsonl   # saves what the original answers
 ```
+
+`--kind napi` is what Rattle can build for JavaScript. Without it, portable TypeScript gets WebAssembly, which only rustc compiles. `--count 0` leaves out generated inputs, to keep the example short.
 
 Fill in `rust/check-rs/src/port.rt`:
 
@@ -86,10 +89,11 @@ With `RATTLE_HOME` set, `build` compiles `port.rt` with Rattle and joins the mac
 
 ## Limits of Rattle
 
-- **x86-64 Linux only** for the Rattle build. Elsewhere rustc compiles the port.
+- **Not known to be memory safe.** Rattle links a library that other languages load without its proofs, and [says](https://github.com/anthropics/rattle/blob/main/rattle/README.md) that even safe code can corrupt memory in such a build. Don't give one untrusted input.
+- **x86-64 Linux only**, with AVX2. Elsewhere rustc compiles the port, and so it does for WebAssembly, Android, `cargo test` and whole apps.
 - **No packages.** A port can use `std`, plus a small built-in `serde_json` with `Value`, `Map`, `Number` and `json!`. A crate from crates.io stops the Rattle build.
 - **A panic ends the process.** Rattle has no unwinding, so overflow, a bad index or `unwrap` on `None` takes the host program down. Check first and return `Err`.
-- **Contracts aren't checked by this tool.** Rattle links a library that other languages load as unproved. To prove a port, use Rattle's own prover. [How](docs/porting-guide.md#contracts)
+- **Contracts aren't checked by this tool.** To prove a port, use Rattle's own prover. [How](docs/porting-guide.md#contracts)
 - **Speed isn't given.** Rattle's authors call its `-O3` competitive with LLVM's. We haven't measured that. Run `bench` on your port.
 
 ## Languages

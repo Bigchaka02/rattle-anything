@@ -2411,6 +2411,10 @@ fn build_unit(crate_dir: &Path) -> Result<PathBuf> {
                 crate_dir.join("pkg").join("package.json"),
                 "{\n  \"type\": \"commonjs\"\n}\n",
             )?;
+            crate::rattle::only_rustc(
+                crate_dir,
+                "it has no wasm target: bridge with `--kind napi`",
+            )?;
             Ok(crate_dir.join("pkg").join(format!("{lib}.js")))
         }
     }
@@ -5829,28 +5833,50 @@ fn watched_run(
     let progress = work.join("diff-progress");
     cmd.env("RATTLE_ANYTHING_PROGRESS", &progress);
     let timeout = case_timeout();
-    let output = match crate::process::output_watched(cmd, input, &progress, timeout)? {
-        crate::process::Watched::Done(output) => output,
-        crate::process::Watched::Stuck(index) => {
-            let text = cases();
-            let line = text
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-                .nth(index)
-                .unwrap_or("");
-            let case: Value = serde_json::from_str(line).unwrap_or(Value::Null);
-            let name = case["fn"]
-                .as_str()
-                .or_else(|| case["class"].as_str())
-                .unwrap_or("?");
-            let mut shown: String = line.chars().take(400).collect();
-            if shown.len() < line.len() {
-                shown.push_str(" ...");
+    match crate::process::output_watched(cmd, input, &progress, timeout)? {
+        crate::process::Watched::Done(mut output) => {
+            // Rattle can't unwind, so a panic in its code ends the driver's process.
+            if output.status.code().is_none()
+                && let Some(index) = std::fs::read_to_string(&progress)
+                    .ok()
+                    .and_then(|it| it.lines().last()?.trim().parse().ok())
+            {
+                let (name, shown) = nth_case(&cases(), index);
+                output.stderr.extend_from_slice(
+                    format!(
+                        "\nThe process ended in case {} of {CASES} (`{name}`): the port panicked, \
+                         or crashed. The case:\n{shown}\n",
+                        index + 1
+                    )
+                    .as_bytes(),
+                );
             }
-            bail!(case_stopped(index, name, &shown, timeout));
+            Ok(output)
         }
-    };
-    Ok(output)
+        crate::process::Watched::Stuck(index) => {
+            let (name, shown) = nth_case(&cases(), index);
+            bail!(case_stopped(index, &name, &shown, timeout));
+        }
+    }
+}
+
+/// What a recorded case calls, and its line, shortened.
+fn nth_case(cases: &str, index: usize) -> (String, String) {
+    let line = cases
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .nth(index)
+        .unwrap_or("");
+    let case: Value = serde_json::from_str(line).unwrap_or(Value::Null);
+    let name = case["fn"]
+        .as_str()
+        .or_else(|| case["class"].as_str())
+        .unwrap_or("?");
+    let mut shown: String = line.chars().take(400).collect();
+    if shown.len() < line.len() {
+        shown.push_str(" ...");
+    }
+    (name.to_string(), shown)
 }
 
 /// A successful driver wrote bytes outside per-call capture. Keep the bytes

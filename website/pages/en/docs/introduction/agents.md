@@ -22,7 +22,7 @@ rattle-anything setup
 | OpenCode | MCP server in `~/.config/opencode/opencode.json`, skill in `~/.config/opencode/skills/` |
 | Any other MCP client | add `rattle-anything mcp` as a stdio server by hand (below) |
 
-**Community integrations** (for rust-anything, not maintained by either project): [dsh-rust-anything](https://github.com/lonyness/dsh-rust-anything) by [@lonyness](https://github.com/lonyness) runs Rattle Anything inside DeepSeek Harness. It ships its own pinned copy of the engine (currently 3.3.0).
+**Community integrations** (for rust-anything, not maintained by either project): [dsh-rust-anything](https://github.com/lonyness/dsh-rust-anything) by [@lonyness](https://github.com/lonyness) runs rust-anything, not this tool, inside DeepSeek Harness. It ships its own pinned copy of the engine (currently 3.3.0).
 
 Before changing a file that exists, `setup` saves a copy beside it (`<file>.rattle-anything.bak`). `setup --remove` takes out only rattle-anything's entries; the copies it saved stay until you delete them.
 

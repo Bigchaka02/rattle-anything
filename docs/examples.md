@@ -33,7 +33,7 @@ Report: [`docs/real-world-languages.md`](real-world-languages.md).
 rattle-anything analyze ../x18n                                      # fuzzy.ts: ready, wasm-bindgen (core runs in browsers)
 rattle-anything bridge ../x18n packages/core/src/fuzzy.ts --out demo/fuzzy-rs
 rattle-anything record demo/fuzzy-rs --count 2000
-# write src/port.rs
+# write src/port.rt
 rattle-anything gate demo/fuzzy-rs
 ```
 

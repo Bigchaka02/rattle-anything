@@ -10,7 +10,11 @@ Back to the [README](../README.md).
 
 **Do I need the Rattle compiler?** No. Without `RATTLE_HOME`, rustc compiles the generated copy, `src/port.rs`. `build` warns, and `gate` notes which compiler it tested. [Set up Rattle](install.md#rattle)
 
-**Which platforms?** The Rattle build runs on x86-64 Linux only. With rustc, everywhere that rust-anything ran.
+**Is it memory safe?** Not for certain. Rattle links such a library without its proofs, and says that even safe code can corrupt memory then. With rustc, a port has Rust's usual guarantees.
+
+**Has this run with the real compiler?** No. Tests put rustc in its place. [Status](STATUS.md)
+
+**Which platforms?** The Rattle build runs on x86-64 Linux only, and never for WebAssembly or Android. With rustc, everywhere that rust-anything ran.
 
 **Can a port use crates?** Not with Rattle, which has no package registry. It gets `std` and a small `serde_json` (`Value`, `Map`, `Number`, `json!`). A port that needs a crate still builds with rustc.
 
