@@ -66,8 +66,28 @@ pub fn port_path(crate_dir: &Path) -> PathBuf {
     crate_dir.join(port_name(crate_dir))
 }
 
+/// The Rust copy of a `.rt` file. Its first line ends in a checksum, which an edit breaks.
+fn copy_of(text: &str) -> String {
+    let rust = as_rust(text);
+    let body = rust.strip_prefix(GENERATED).unwrap_or(&rust);
+    format!("{GENERATED} {}{body}", checksum(body))
+}
+
+fn checksum(body: &str) -> String {
+    // Git may check a file out with other line ends.
+    let hash = Sha256::digest(body.replace("\r\n", "\n"));
+    hash[..4].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The checksum in a Rust copy, and what follows its first line. `None` for Rust that isn't ours.
+fn marked(copy: &str) -> Option<(&str, &str)> {
+    let rest = copy.strip_prefix(GENERATED)?;
+    let end = rest.find('\n').unwrap_or(rest.len());
+    Some((rest[..end].trim(), &rest[end..]))
+}
+
 /// Writes the Rust copy of each `.rt` file under `src/`. It never overwrites Rust that someone
-/// wrote by hand.
+/// wrote by hand, or an edit of the copy.
 pub fn sync(crate_dir: &Path) -> Result<()> {
     if !has_port(crate_dir) {
         return Ok(());
@@ -82,16 +102,26 @@ pub fn sync(crate_dir: &Path) -> Result<()> {
             path.display()
         );
         match std::fs::read_to_string(&copy) {
-            Ok(on_disk) => ensure!(
-                on_disk.starts_with(GENERATED),
-                "{} was written by hand, and {} would overwrite it: keep one of the two",
-                copy.display(),
-                path.display()
-            ),
+            Ok(on_disk) => {
+                let Some((mark, body)) = marked(&on_disk) else {
+                    bail!(
+                        "{} was written by hand, and {} would overwrite it: keep one of the two",
+                        copy.display(),
+                        path.display()
+                    );
+                };
+                ensure!(
+                    mark == checksum(body),
+                    "{} was edited, but it is generated from {}: make the change there, then \
+                     delete the copy",
+                    copy.display(),
+                    path.display()
+                );
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("reading {}", copy.display())),
         }
-        crate::bridge::write_if_changed(&copy, &as_rust(&text))
+        crate::bridge::write_if_changed(&copy, &copy_of(&text))
             .with_context(|| format!("writing {}", copy.display()))?;
     }
     Ok(())
@@ -105,12 +135,10 @@ pub fn write_port(copy: impl AsRef<Path>, rust: impl AsRef<str>) -> std::io::Res
     if !port.is_file() {
         return std::fs::write(copy, rust);
     }
-    let body = rust
-        .strip_prefix(GENERATED)
-        .map_or(rust, |it| it.trim_start_matches('\n'));
+    let body = marked(rust).map_or(rust, |(_, body)| body.trim_start_matches('\n'));
     let text = port_text(body);
     std::fs::write(port, &text)?;
-    std::fs::write(copy, as_rust(&text))
+    std::fs::write(copy, copy_of(&text))
 }
 
 /// Leaves only the Rust copy, in a scratch crate that tries other ports with rustc.
@@ -590,7 +618,14 @@ mod tests {
         .unwrap();
         sync(&dir).unwrap();
         let copy = std::fs::read_to_string(dir.join(RUST_COPY)).unwrap();
-        assert_eq!(copy, format!("{GENERATED}\nmod table;\npub fn f() {{}}\n"));
+        let (mark, body) = marked(&copy).unwrap();
+        assert_eq!(body, "\nmod table;\npub fn f() {}\n");
+        assert_eq!(mark, checksum(body));
+        sync(&dir).unwrap();
+
+        std::fs::write(dir.join(RUST_COPY), copy.replace("fn f()", "fn g()")).unwrap();
+        let err = sync(&dir).unwrap_err().to_string();
+        assert!(err.contains("was edited"), "{err}");
         assert!(dir.join("src/port/table.rs").is_file());
 
         std::fs::write(dir.join(RUST_COPY), "pub fn mine() {}\n").unwrap();

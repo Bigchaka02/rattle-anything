@@ -86,7 +86,7 @@ fn shortest(x: f64) -> String {
     let mantissa = (bits & ((1 << 52) - 1)) | (1 << 52);
     let zeros = mantissa.trailing_zeros();
     let halvings = 1075 - ((bits >> 52) & 0x7ff) as i64 - zeros as i64;
-    if halvings < 1 || halvings > 25 {
+    if !(1..=25).contains(&halvings) {
         return text;
     }
     let exact = ((mantissa >> zeros) as u128 * 5u128.pow(halvings as u32)).to_string();

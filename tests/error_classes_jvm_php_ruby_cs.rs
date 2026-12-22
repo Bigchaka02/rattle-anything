@@ -919,7 +919,7 @@ impl PickIndex {
 }
 "#,
     );
-    std::fs::write(path, code).unwrap();
+    rattle_anything::rattle::write_port(path, code).unwrap();
     bridge::refresh(&dir).unwrap();
     port_with(
         &dir,

@@ -13,6 +13,8 @@ same change whenever a mistake is worth not repeating.
 
 **`Map::get` in the wire format was the wrong `get`.** The inherent method won over the trait's, so no port with JSON values compiled for a Rattle build, and nothing noticed: the file was only ever text. `tests/rattle_wire.rs` compiles it with rustc and sends every type through it.
 
+**An edit of `port.rs` was lost without a word.** The next command wrote the copy again from `port.rt`, and a test that added a batch to `port.rs` saw it vanish. The copy's first line now ends in a checksum, and an edited copy is refused. In a test, change a port with `rattle::write_port`.
+
 **The `serde_json` stand-in had never been compiled.** It was only text that a real compiler would read some day, and it held two impls that clash, moved values that the crate's `json!` borrows, and wrote `1e-5` and exact ties differently. A unit test now builds it with rustc and runs `js.rs`'s own tests on it, and `tests/rattle_wire.rs` compares 900,000 printed numbers with the crate. Whatever ships as text for another compiler is compiled and run here by some test.
 
 **A port that used `crate::js` could not have built with Rattle.** The helper names the `serde` crate, for the JSON transport of the bindings. `source::without_serde` leaves that part out of the copy that Rattle gets. A new helper goes into the list in `Build::new`, with a port in `tests/rattle_build.rs` that uses it.

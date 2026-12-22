@@ -14,7 +14,7 @@ What to keep in mind while you write a port: Rattle's rules, exact output, behav
 - **Owned types cross.** An exported function takes and returns numbers, `String`, `Vec`, `Option`, `Result`, tuples of up to six, maps, sets and `Value`. `&str`, `&[T]` and `&mut` parameters work too. A closure, a generic or your own struct doesn't, except a ported class.
 - **Split a large port** into `src/port/<name>.rt` files, each with the dialect line, and `mod <name>;` in `port.rt`.
 
-Don't edit `src/port.rs`. It is the copy that rustc, Clippy and `cargo test` read, with the same line numbers, and the next command writes it again.
+Don't edit `src/port.rs`. It is the copy that rustc, Clippy and `cargo test` read, with the same line numbers. An edit there is refused: make it in `port.rt`, then delete the copy.
 
 ### Contracts
 
