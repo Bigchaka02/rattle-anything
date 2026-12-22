@@ -1,0 +1,16 @@
+{
+  "schema": "rust-anything/contract@1",
+  "side": "rust",
+  "sha256": "3c9e290e38a8fb909f918abffbc99c69ca53a783d105c2940d98b4c5011b8422",
+  "language": "TypeScript/JavaScript",
+  "bridge": "napi-rs",
+  "functions": [
+    "cascadeSplits"
+  ],
+  "classes": [],
+  "cases": 181,
+  "matched": 181,
+  "missing": [],
+  "notes": [],
+  "passed": true
+}

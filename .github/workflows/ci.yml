@@ -1,0 +1,323 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^(src/|tests/|demo/|crates/|Cargo\.(toml|lock)$|build\.rs$|\.github/workflows/ci\.yml$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked --all-targets
+
+  check:
+    runs-on: ubuntu-latest
+    env:
+      RUST_ANYTHING_REQUIRE: node,cargo
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh scripts/check-secrets.sh --all
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+      - name: Check agent guides and batch recommendations
+        run: node --test scripts/skillunit/cli-proof.test.mjs scripts/batch-sweep.test.mjs
+      - name: Check SkillUnit target blocks
+        working-directory: scripts/skillunit
+        run: npm ci --ignore-scripts && npm run proof
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Reproduce the published HTTP mismatch and recovery
+        run: python3 scripts/replay-proof.py
+      - name: Reproduce the public Axios and Reqwest comparison
+        working-directory: demo/pro-http
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node check.mjs
+
+  # crates/js-compat: its own tests, and its oracle against Node 24.
+  js-compat:
+    runs-on: ubuntu-latest
+    env:
+      RUST_ANYTHING_REQUIRE: node
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/js-compat
+      - run: cargo fmt --check --manifest-path crates/js-compat/Cargo.toml
+      - run: cargo clippy --locked --all-targets --manifest-path crates/js-compat/Cargo.toml -- -D warnings
+      - run: cargo test --locked --manifest-path crates/js-compat/Cargo.toml
+
+  macos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    env:
+      RUST_ANYTHING_REQUIRE: node,python3,go,ruby,java,cc,cargo,pwsh,swiftc,php,dotnet,kotlinc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install PowerShell 7 when the image lacks it
+        run: command -v pwsh || brew install powershell
+      - name: Install PHP, the .NET SDK and Kotlin when the image lacks them
+        run: |
+          command -v php || brew install php
+          command -v dotnet || brew install --cask dotnet-sdk
+          command -v kotlinc || brew install kotlin
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+      - run: cargo install --path .
+      - name: Install the wasm-bindgen CLI the wasm demo uses
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' demo/fixtures/classes-rs/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Install the original library of the ts-ignore port
+        working-directory: tests/fixtures/ts-ignore
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Gate every demo port
+        run: |
+          for crate in demo/fixtures/*-rs; do
+            rust-anything gate "$crate"
+          done
+
+  windows:
+    runs-on: windows-latest
+    env:
+      RUST_ANYTHING_REQUIRE: node,python,go,ruby,java,cargo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: Swatinem/rust-cache@v2
+      - name: Test Windows command parsing
+        run: cargo test --locked --lib app::tests::shell_words
+      - name: Run the debug CLI (1 MB main-thread stack)
+        run: cargo test --locked --test analyze --test diff_missing_folder --test doctor --test cli_help --test shadow_replay
+      - name: Run native bridge integration tests
+        run: cargo test --locked --test native -- --nocapture
+
+  # PowerShell units end to end (bridge, record, diff, gate, enable) under pwsh 7.4+.
+  powershell:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUST_ANYTHING_REQUIRE: pwsh,cargo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install PowerShell 7 when the image lacks it
+        if: runner.os == 'Linux'
+        run: command -v pwsh || sudo snap install powershell --classic
+      - name: PowerShell version
+        run: pwsh -NoProfile -NonInteractive -Version
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --test powershell -- --nocapture
+      - run: cargo test --locked --lib lang::powershell
+
+  linux-sandbox:
+    runs-on: ubuntu-latest
+    env:
+      RUST_ANYTHING_REQUIRE: bubblewrap,python3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: Swatinem/rust-cache@v2
+      - name: Install and verify bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap
+          bwrap --version
+      - name: Run Linux sandbox integration tests
+        run: cargo test --locked --test sandbox -- --nocapture
+      - name: Verify the configured memory limit
+        env:
+          RUST_ANYTHING_SANDBOX_MEMORY_MB: 64
+        run: cargo test --locked --test sandbox linux_memory_limit_is_enforced -- --exact --nocapture
+
+  # The whole loop on a real port: build both bridges and pass the gate.
+  demo:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install --path .
+      - name: Install the original library of the ts-ignore port
+        working-directory: tests/fixtures/ts-ignore
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Gate the fixture ports
+        run: |
+          for crate in demo/fixtures/async-rs demo/fixtures/ts-ignore-rs; do
+            rust-anything gate "$crate"
+          done
+
+  # The single status check branch protection must require before merging.
+  ci-required:
+    name: ci-required
+    if: always()
+    needs:
+      - changes
+      - actionlint
+      - msrv
+      - check
+      - js-compat
+      - macos
+      - windows
+      - powershell
+      - demo
+      - linux-sandbox
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce required CI results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          ACTIONLINT_RESULT: ${{ needs.actionlint.result }}
+          MSRV_RESULT: ${{ needs.msrv.result }}
+          CHECK_RESULT: ${{ needs.check.result }}
+          JS_COMPAT_RESULT: ${{ needs.js-compat.result }}
+          MACOS_RESULT: ${{ needs.macos.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
+          POWERSHELL_RESULT: ${{ needs.powershell.result }}
+          SANDBOX_RESULT: ${{ needs.linux-sandbox.result }}
+          DEMO_RESULT: ${{ needs.demo.result }}
+        run: |
+          set -eu
+
+          require_success() {
+            job="$1"
+            result="$2"
+            if [ "$result" != "success" ]; then
+              echo "::error::Required CI job '$job' finished with '$result'."
+              exit 1
+            fi
+          }
+
+          require_success changes "$CHANGES_RESULT"
+          require_success actionlint "$ACTIONLINT_RESULT"
+          require_success msrv "$MSRV_RESULT"
+          require_success check "$CHECK_RESULT"
+          require_success js-compat "$JS_COMPAT_RESULT"
+          require_success windows "$WINDOWS_RESULT"
+          require_success powershell "$POWERSHELL_RESULT"
+          require_success linux-sandbox "$SANDBOX_RESULT"
+          require_success demo "$DEMO_RESULT"
+
+          case "$CODE_CHANGED" in
+            true)
+              require_success macos "$MACOS_RESULT"
+              ;;
+            false)
+              if [ "$MACOS_RESULT" != "skipped" ]; then
+                echo "::error::macOS must be skipped when no relevant code changed; got '$MACOS_RESULT'."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::Unexpected code-change output: '$CODE_CHANGED'."
+              exit 1
+              ;;
+          esac
+
+          echo "All required CI jobs passed."

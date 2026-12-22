@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="197" height="28" viewBox="0 0 197 28" role="img" aria-label="Rustify for Apple Silicon">
+  <rect width="197" height="28" rx="6" fill="#151515"/>
+  <path fill="#aa4117" d="M73 0h118q6 0 6 6v16q0 6-6 6H73z"/>
+  <g fill="white" font-family="system-ui,sans-serif" font-size="13" text-anchor="middle">
+    <text x="36" y="19" font-weight="700">Rustify</text>
+    <text x="135" y="19">Apple Silicon</text>
+  </g>
+</svg>

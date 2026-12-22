@@ -1,0 +1,7 @@
+{
+  "name": "pro-http-check",
+  "private": true,
+  "dependencies": {
+    "axios": "1.22.0"
+  }
+}

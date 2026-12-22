@@ -1,0 +1,89 @@
+name: contributor cards
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/contributor-cards/**
+      - .github/workflows/contributor-cards.yml
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Merged PR number(s) to refresh, space separated, or all to rebuild every contributor"
+        required: false
+        default: all
+
+permissions: {}
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Test contributor-card refresh
+        run: python3 -m unittest discover -s .github/contributor-cards -p 'test_*.py' -v
+
+  cards:
+    # A rank change may rewrite any card. Serialize publishers across SHAs,
+    # and queue pushes so that a later merge doesn't replace a pending run.
+    concurrency:
+      group: contributor-cards-publish
+      queue: max
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      discussions: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CARDS_REPO: ${{ github.repository }}
+      CARDS_WORK: ${{ github.workspace }}/work
+      CARDS_BRANCH_DIR: ${{ github.workspace }}/branch
+      CARDS_WAIT: "600"
+      CARDS_GIT_NAME: github-actions[bot]
+      CARDS_GIT_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      CHROME: google-chrome
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: base
+          persist-credentials: false
+          sparse-checkout: .github/contributor-cards
+      - uses: actions/checkout@v7
+        with:
+          ref: contributors
+          path: branch
+          persist-credentials: false
+      - name: Install fonts
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+      - name: Refresh cards
+        env:
+          PR: ${{ inputs.pr || '' }}
+          BEFORE: ${{ github.event.before || '' }}
+          AFTER: ${{ github.sha }}
+        run: |
+          gh auth setup-git
+          mkdir -p "$CARDS_WORK"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            PR=$(python3 base/.github/contributor-cards/discover.py "$CARDS_REPO" "$BEFORE" "$AFTER")
+            if [ -z "$PR" ]; then
+              echo "No newly merged contributor PRs in this push; skipping."
+              exit 0
+            fi
+          else
+            PR=${PR:-all}
+          fi
+          read -ra targets <<< "$PR"
+          python3 base/.github/contributor-cards/refresh.py "${targets[@]}"

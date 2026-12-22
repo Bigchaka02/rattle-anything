@@ -1,0 +1,13 @@
+target/
+__pycache__/
+*.pyc
+
+website/node_modules/
+website/dist/
+website/.void/
+website/.cloudflare/
+website/.wrangler/
+/result
+website/agent/worker/build/
+website/agent/worker/.wrangler/
+website/agent/worker/.dev.vars

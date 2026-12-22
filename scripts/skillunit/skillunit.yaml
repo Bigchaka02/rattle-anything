@@ -1,0 +1,4 @@
+skill: ../../skills/rust-anything
+proof:
+  run: "node --test ./targets.mjs"
+  units: ./tmp/units

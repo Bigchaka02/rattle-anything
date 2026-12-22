@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/void/schema.json",
+  "output": "server",
+  "routing": {
+    "redirects": {
+      "/en": { "to": "/", "status": 301 },
+      "/en/*": { "to": "/:splat", "status": 301 },
+      "/docs": { "to": "/docs/introduction/what-is-rust-anything", "status": 301 },
+      "/docs/": { "to": "/docs/introduction/what-is-rust-anything", "status": 301 },
+      "/docs/*/": { "to": "/docs/:splat", "status": 301 }
+    },
+    "rewrites": {
+      "/": "/en",
+      "/about": "/en/about",
+      "/brand": "/en/brand",
+      "/pro": "/en/pro",
+      "/pro/setup": "/en/pro-setup",
+      "/privacy": "/en/privacy",
+      "/terms": "/en/terms",
+      "/kvkk": "/en/kvkk",
+      "/verify": "/en/verify",
+      "/docs/*": "/en/docs/:splat"
+    },
+    "headers": {
+      "/*.md": ["Content-Type: text/markdown; charset=utf-8"]
+    }
+  },
+  "head": {
+    "titleTemplate": "%s · Rust Anything",
+    "htmlAttrs": { "lang": "en" },
+    "meta": [
+      { "name": "viewport", "content": "width=device-width, initial-scale=1" },
+      { "property": "og:site_name", "content": "Rust Anything" },
+      { "property": "og:type", "content": "website" },
+      { "name": "twitter:card", "content": "summary_large_image" },
+      { "name": "theme-color", "content": "#0d0d0d" }
+    ],
+    "link": [
+      { "rel": "icon", "href": "/favicon.ico", "sizes": "any" },
+      { "rel": "icon", "type": "image/png", "sizes": "96x96", "href": "/favicon-96.png" },
+      { "rel": "apple-touch-icon", "href": "/apple-touch-icon.png" }
+    ]
+  },
+  "worker": {
+    "compatibility_date": "2026-02-24"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "name": "rust-anything-website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Documentation website for rust-anything",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "test": "node --test scripts/downloads.test.mjs && playwright test",
+    "build": "vp build",
+    "postbuild": "node scripts/asset-bypass.mjs && node scripts/agents/docs.mjs && node scripts/indexnow.mjs --after-build",
+    "indexnow": "node scripts/indexnow.mjs",
+    "preview": "vp preview",
+    "deploy": "npm run build && npx --yes wrangler@4.171.1 deploy --config dist/ssr/wrangler.json",
+    "deploy:agent": "(cd agent/worker && worker-build --release) && npx --yes wrangler@4.171.1 d1 migrations apply DB --remote --config agent/worker/wrangler.jsonc && npx --yes wrangler@4.171.1 deploy --config agent/worker/wrangler.jsonc",
+    "cli-help": "node scripts/cli-help.mjs",
+    "check:agents": "node scripts/agents/check.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/mona-sans": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@fontsource/ibm-plex-sans-condensed": "5.3.0",
+    "@void/md": "1.10.0",
+    "@void/react": "1.10.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@resvg/resvg-wasm": "2.6.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "satori": "0.67.1",
+    "tailwindcss": "4.3.5",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
+    "vite-plus": "1.7.0",
+    "void": "1.10.0"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.12"
+    }
+  }
+}

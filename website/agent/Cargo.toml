@@ -1,0 +1,37 @@
+[workspace]
+members = [".", "worker"]
+resolver = "3"
+
+[package]
+name = "site-agent"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "A2A agent and agent sign-up for a public website, as a Cloudflare Worker"
+
+[features]
+cloudflare = ["dep:worker", "dep:futures-util", "dep:wasm-bindgen", "dep:uuid", "getrandom/wasm_js"]
+
+[dependencies]
+a2a = { package = "a2a-lf", version = "0.4.4" }
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3", default-features = false, optional = true }
+getrandom = "0.4"
+hex = "0.4"
+hmac = "0.13"
+jwt-compact = { version = "0.8", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+uuid = { version = "1", default-features = false, features = ["js"], optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+worker = { version = "0.9", features = ["d1"], optional = true }
+
+[dev-dependencies]
+pollster = "0.4"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

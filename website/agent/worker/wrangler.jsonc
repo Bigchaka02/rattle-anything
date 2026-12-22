@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json.schemastore.org/wrangler.json",
+  "name": "rust-anything-agent",
+  "main": "build/index.js",
+  "compatibility_date": "2026-02-24",
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rust-anything-agent",
+      "database_id": "a58ea686-3348-40ff-aaad-d56406a97e34",
+      "migrations_dir": "../migrations"
+    }
+  ],
+  "services": [{ "binding": "WEBSITE", "service": "rust-anything-website" }],
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "26001", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "triggers": { "crons": ["17 3 * * *"] },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

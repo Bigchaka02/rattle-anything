@@ -1,0 +1,71 @@
+{
+  "recording_sha256": "63eef4a3d1b3872880994b596799991acc5f7f01d829077c00309d3957a22307",
+  "expected_statuses": {
+    "200": 348,
+    "201": 16,
+    "204": 3,
+    "206": 2,
+    "400": 11,
+    "404": 98,
+    "416": 1,
+    "500": 35
+  },
+  "changed": {
+    "passed": 0,
+    "total": 1,
+    "skipped": 0,
+    "failures": [
+      {
+        "case": "a004-posts",
+        "args": [
+          "GET",
+          "/posts"
+        ],
+        "problems": [
+          {
+            "field": "body",
+            "detail": "  [\n    {\n      \"id\": \"1\",\n-     \"title\": \"a title\",\n+     \"title\": \"a changed title\",\n      \"views\": 100,\n      \"published\": true,\n      \"userId\": \"1\",\n  ⋮\n",
+            "at": {
+              "channel": "body",
+              "kind": "text",
+              "line": 4,
+              "column": 17,
+              "offset": {
+                "char": 37,
+                "byte": 37
+              },
+              "expected_len": 787,
+              "actual_len": 814,
+              "context": {
+                "expected": "    \"title\": \"a ⟨t⟩itle\",",
+                "actual": "    \"title\": \"a ⟨c⟩hanged title\","
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "selection": {
+      "kind": "cases",
+      "selected": 1,
+      "available": 514
+    },
+    "fallback": null,
+    "groups": [
+      {
+        "id": "6b521040",
+        "channel": "body",
+        "kind": "text",
+        "cases": 1,
+        "example": "a004-posts"
+      }
+    ]
+  },
+  "restored": {
+    "passed": 514,
+    "total": 514,
+    "skipped": 0,
+    "failures": [],
+    "fallback": null
+  }
+}

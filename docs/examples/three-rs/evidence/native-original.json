@@ -1,0 +1,31 @@
+{
+  "schema": "rust-anything/contract@1",
+  "side": "original",
+  "sha256": "8aae744a527643fb12190129ad4da1ff2480cbbbb70a4973d58b99cfd215507e",
+  "language": "TypeScript/JavaScript",
+  "bridge": "napi-rs",
+  "functions": [
+    "seeded",
+    "randomInteger",
+    "randomFloat",
+    "randomSpread",
+    "uuid",
+    "normalized",
+    "denormalized",
+    "urlBase",
+    "resolvePath",
+    "lodSweep",
+    "textureBytes",
+    "crease",
+    "sandboxRgba",
+    "bitonicTrace",
+    "varyingPair",
+    "computeDispatch"
+  ],
+  "classes": [],
+  "cases": 6383,
+  "matched": null,
+  "missing": [],
+  "notes": [],
+  "passed": true
+}

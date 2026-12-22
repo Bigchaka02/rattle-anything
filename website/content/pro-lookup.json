@@ -1,0 +1,33 @@
+{
+  "arguments": {
+    "ecosystem": "npm",
+    "package": "axios"
+  },
+  "structuredContent": {
+    "crates": [
+      {
+        "name": "reqwest",
+        "use_for": "HTTP client"
+      }
+    ],
+    "differences": [
+      {
+        "evidence": "https://github.com/erkamyaman/rust-anything/tree/main/demo/pro-http",
+        "text": "axios rejects every status outside 200-299 (its default validateStatus); reqwest's send() returns Ok for all of them. In a check of 7 statuses (200, 204, 302, 304, 404, 429, 500), plain send() matched axios on 2, error_for_status() on 5 (it still accepts 302 and 304), and checking status().is_success() on all 7.",
+        "verified": true
+      },
+      {
+        "text": "axios parses JSON response bodies automatically; with reqwest, call .json() yourself.",
+        "verified": false
+      }
+    ],
+    "ecosystem": "js",
+    "found": true,
+    "matched_alias": null,
+    "package": "axios",
+    "recipes": [],
+    "reviewed": false,
+    "unverified": "Differences marked verified: false come from the catalog, not from a recorded check. Record the original's behavior with rust-anything record and compare with rust-anything diff before relying on them."
+  },
+  "tool": "crate_lookup"
+}

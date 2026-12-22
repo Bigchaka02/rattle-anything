@@ -1,0 +1,55 @@
+{
+  "axios": "1.22.0",
+  "reqwest": "0.13.5",
+  "rows": [
+    {
+      "status": 200,
+      "axios": true,
+      "raw": true,
+      "checked": true,
+      "strict": true
+    },
+    {
+      "status": 204,
+      "axios": true,
+      "raw": true,
+      "checked": true,
+      "strict": true
+    },
+    {
+      "status": 302,
+      "axios": false,
+      "raw": true,
+      "checked": true,
+      "strict": false
+    },
+    {
+      "status": 304,
+      "axios": false,
+      "raw": true,
+      "checked": true,
+      "strict": false
+    },
+    {
+      "status": 404,
+      "axios": false,
+      "raw": true,
+      "checked": false,
+      "strict": false
+    },
+    {
+      "status": 429,
+      "axios": false,
+      "raw": true,
+      "checked": false,
+      "strict": false
+    },
+    {
+      "status": 500,
+      "axios": false,
+      "raw": true,
+      "checked": false,
+      "strict": false
+    }
+  ]
+}

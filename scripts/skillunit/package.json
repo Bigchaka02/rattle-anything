@@ -1,0 +1,12 @@
+{
+  "name": "rust-anything-skillunit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "proof": "skillunit proof",
+    "proof:write": "skillunit proof --write && node ./sync-copies.mjs"
+  },
+  "devDependencies": {
+    "skillunit": "^0.6.1"
+  }
+}

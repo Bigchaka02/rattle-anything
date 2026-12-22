@@ -1,0 +1,58 @@
+[[case]]
+name = "py-textkit"
+lang = "python"
+source = "../py-textkit/original"
+workload_file = "workloads/py_textkit.py"
+workload = ["python3", "py_textkit.py"]
+functions = ["title_case", "format_number", "parse_kv", "wrap"]
+
+[[case]]
+name = "ts-textkit"
+lang = "ts"
+source = "../ts-textkit/original"
+workload_file = "workloads/ts_textkit.ts"
+workload = ["node", "ts_textkit.ts"]
+functions = ["slugify", "truncate", "formatBytes", "parseDuration"]
+
+[[case]]
+name = "py-compute"
+lang = "python"
+source = "cases/py-compute"
+workload_file = "workloads/py_compute.py"
+workload = ["python3", "py_compute.py"]
+functions = ["levenshtein", "top_words", "crc32"]
+
+[[case]]
+name = "ts-compute"
+lang = "ts"
+source = "cases/ts-compute"
+workload_file = "workloads/ts_compute.ts"
+workload = ["node", "ts_compute.ts"]
+functions = ["topWords", "crc32", "levenshtein"]
+
+[[case]]
+name = "go-textkit"
+lang = "go"
+source = "cases/go-textkit"
+workload_file = "workloads/go_bench_test.go"
+workload_dest = "bench_test.go"
+workload = ["go", "test", "-run", "XXX", "-bench", "Mix", "-benchtime", "2000000x", "."]
+functions = ["ParseRange"]
+
+[[case]]
+name = "rb-compute"
+lang = "ruby"
+source = "cases/rb-compute"
+workload_file = "workloads/rb_compute.rb"
+workload = ["ruby", "rb_compute.rb"]
+functions = ["top_words", "levenshtein"]
+
+[[case]]
+name = "java-compute"
+lang = "java"
+source = "cases/java-compute"
+workload_file = "workloads/JavaBench.java"
+workload_dest = "src/main/java/com/example/compute/Bench.java"
+extra_files = { "run_java.sh" = "workloads/run_java.sh" }
+workload = ["sh", "run_java.sh"]
+functions = ["topWords"]

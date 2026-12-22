@@ -1,0 +1,30 @@
+{
+  "schema": "rust-anything/contract@1",
+  "side": "rust",
+  "sha256": "5818c87eab53951f3bafa40641db958d398c016d86eb6ec137004521f0aa68a9",
+  "language": "TypeScript/JavaScript",
+  "bridge": "napi-rs",
+  "functions": [
+    "clamp",
+    "euclideanModulo",
+    "mapLinear",
+    "inverseLerp",
+    "lerp",
+    "damp",
+    "pingpong",
+    "smoothstep",
+    "smootherstep",
+    "degToRad",
+    "radToDeg",
+    "isPowerOfTwo",
+    "ceilPowerOfTwo",
+    "floorPowerOfTwo",
+    "sampleCurve"
+  ],
+  "classes": [],
+  "cases": 4812,
+  "matched": 4812,
+  "missing": [],
+  "notes": [],
+  "passed": true
+}

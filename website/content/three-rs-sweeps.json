@@ -1,0 +1,1058 @@
+[
+  {
+    "benchmark": "Three.js sampleCurve vs isolated three-rs math, serial custom N-API export. Fresh Float64Array packing and readback per chunk.",
+    "host": {
+      "platform": "darwin",
+      "os": "27.3.0",
+      "arch": "arm64",
+      "cpu": "Apple M4",
+      "node": "v24.22.3",
+      "napi": "10",
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
+    },
+    "sha256": {
+      "cases": "61770fe1b1913f935c6c0e2606aa307093757bbe92762925d3190650cd24a713",
+      "lock": "3ce32cd83c5871272765851c16c68d3e91781b220cf276384ce68dac7b155cec",
+      "sampler_js": "542f9af729657bacf21b4ccddcf694c8c90c32b7efd4871f5d2069c71e31331d",
+      "port_rs": "f94c0ba59b97ae06406302ec90d5bc3bb7c4958a942d3dd2e513613872e30247",
+      "addon": "b7df50f9167bbade80bd582d0ab22eb08730622337393aa94bb665e3766ced02",
+      "script": "1b43f1a875c8749830422d7ddbe5badc4fcb799d705541b4e6527e2404b8970e",
+      "driver": "1710a94e98ea3d96a891097c02d6c5ba51be127546a1da1f3814129f7f143624"
+    },
+    "cases": {
+      "recording": 4812,
+      "curves": 953,
+      "selected": 600,
+      "interior": 537,
+      "negative_zero_times": 24,
+      "nonfinite_parameters": 38,
+      "selection": "0 <= t <= 1 in recorded order, including duplicates and endpoints"
+    },
+    "validation": "Each JS and batch result matched its recording under Object.is, including signed zeros and NaN.",
+    "sizes": [
+      1,
+      2,
+      5,
+      10,
+      20,
+      50,
+      100,
+      200,
+      300,
+      600
+    ],
+    "minMs": 300,
+    "check_only": false,
+    "result": {
+      "cases": 600,
+      "trials": 5,
+      "recommended_size": 50,
+      "rows": [
+        {
+          "size": 1,
+          "tail": 0,
+          "original_ns": 117.28833138173302,
+          "batch_ns": 582.589234496124,
+          "speedup": 0.20140232437551664,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 139.53074151557416,
+              "batch_ns": 623.9635093167702
+            },
+            {
+              "original_ns": 117.22295277127245,
+              "batch_ns": 582.589234496124
+            },
+            {
+              "original_ns": 117.28833138173302,
+              "batch_ns": 582.3583801498128
+            },
+            {
+              "original_ns": 118.08331761006289,
+              "batch_ns": 603.5504518072289
+            },
+            {
+              "original_ns": 117.03094541910332,
+              "batch_ns": 568.5365435606061
+            }
+          ]
+        },
+        {
+          "size": 2,
+          "tail": 0,
+          "original_ns": 117.18741803278688,
+          "batch_ns": 357.43675595238096,
+          "speedup": 0.3327732184749544,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 117.11135477582846,
+              "batch_ns": 350.5832400932401
+            },
+            {
+              "original_ns": 117.18741803278688,
+              "batch_ns": 352.1539941520468
+            },
+            {
+              "original_ns": 120.08394957983194,
+              "batch_ns": 372.8038475836431
+            },
+            {
+              "original_ns": 121.79850261991133,
+              "batch_ns": 359.88384292565945
+            },
+            {
+              "original_ns": 116.03675367362722,
+              "batch_ns": 357.43675595238096
+            }
+          ]
+        },
+        {
+          "size": 5,
+          "tail": 0,
+          "original_ns": 117.05181871345029,
+          "batch_ns": 197.10911918795023,
+          "speedup": 0.5953720353930586,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 117.05181871345029,
+              "batch_ns": 196.60281597904387
+            },
+            {
+              "original_ns": 116.67508547008546,
+              "batch_ns": 197.10911918795023
+            },
+            {
+              "original_ns": 116.72971022948269,
+              "batch_ns": 197.31139053254438
+            },
+            {
+              "original_ns": 145.82427536231884,
+              "batch_ns": 196.98682086614173
+            },
+            {
+              "original_ns": 146.80871212121212,
+              "batch_ns": 246.35958818958818
+            }
+          ]
+        },
+        {
+          "size": 10,
+          "tail": 0,
+          "original_ns": 168.17810364145657,
+          "batch_ns": 223.24316532258064,
+          "speedup": 0.7533404366420067,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 168.17810364145657,
+              "batch_ns": 223.24316532258064
+            },
+            {
+              "original_ns": 180.08266147635524,
+              "batch_ns": 240.1218283045977
+            },
+            {
+              "original_ns": 129.20497846683892,
+              "batch_ns": 211.1468600562588
+            },
+            {
+              "original_ns": 233.63625244618396,
+              "batch_ns": 262.54750217580505
+            },
+            {
+              "original_ns": 158.41197996918336,
+              "batch_ns": 208.99457898399444
+            }
+          ]
+        },
+        {
+          "size": 20,
+          "tail": 0,
+          "original_ns": 149.97209645177412,
+          "batch_ns": 164.24021038251365,
+          "speedup": 0.957089443668114,
+          "wins": 2,
+          "samples": [
+            {
+              "original_ns": 176.6173339011925,
+              "batch_ns": 170.79251845542305
+            },
+            {
+              "original_ns": 148.75029467232437,
+              "batch_ns": 164.24021038251365
+            },
+            {
+              "original_ns": 149.97209645177412,
+              "batch_ns": 156.69600938967136
+            },
+            {
+              "original_ns": 156.80642225689027,
+              "batch_ns": 149.99046517412935
+            },
+            {
+              "original_ns": 136.83775877792976,
+              "batch_ns": 392.6130196078431
+            }
+          ]
+        },
+        {
+          "size": 50,
+          "tail": 0,
+          "original_ns": 166.7214138888889,
+          "batch_ns": 145.225331002331,
+          "speedup": 1.2666455839430175,
+          "wins": 4,
+          "samples": [
+            {
+              "original_ns": 198.18425309849968,
+              "batch_ns": 143.82643400447427
+            },
+            {
+              "original_ns": 166.7214138888889,
+              "batch_ns": 131.6243596491228
+            },
+            {
+              "original_ns": 150.9367144293615,
+              "batch_ns": 150.29121031746033
+            },
+            {
+              "original_ns": 184.43357581338245,
+              "batch_ns": 145.225331002331
+            },
+            {
+              "original_ns": 147.75049236829148,
+              "batch_ns": 170.4257751277683
+            }
+          ]
+        },
+        {
+          "size": 100,
+          "tail": 0,
+          "original_ns": 125.2452711722987,
+          "batch_ns": 103.7277633851468,
+          "speedup": 1.1820230259648967,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 131.38888888888889,
+              "batch_ns": 111.91585943325876
+            },
+            {
+              "original_ns": 125.2452711722987,
+              "batch_ns": 108.20737234042554
+            },
+            {
+              "original_ns": 122.06902032520325,
+              "batch_ns": 103.27127106983144
+            },
+            {
+              "original_ns": 122.66509911003236,
+              "batch_ns": 102.56979782534829
+            },
+            {
+              "original_ns": 127.62613307823129,
+              "batch_ns": 103.7277633851468
+            }
+          ]
+        },
+        {
+          "size": 200,
+          "tail": 0,
+          "original_ns": 120.55087148594377,
+          "batch_ns": 99.97627372627373,
+          "speedup": 1.2038271254639796,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 118.70024515618822,
+              "batch_ns": 99.97627372627373
+            },
+            {
+              "original_ns": 119.44833929992045,
+              "batch_ns": 99.22383104125737
+            },
+            {
+              "original_ns": 123.7215909090909,
+              "batch_ns": 104.43276418620455
+            },
+            {
+              "original_ns": 120.55087148594377,
+              "batch_ns": 99.21319293029401
+            },
+            {
+              "original_ns": 143.79509818007662,
+              "batch_ns": 100.25899534264803
+            }
+          ]
+        },
+        {
+          "size": 300,
+          "tail": 0,
+          "original_ns": 120.20991987179487,
+          "batch_ns": 102.04398148148148,
+          "speedup": 1.218173812747867,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 119.13665674603175,
+              "batch_ns": 102.24257775524002
+            },
+            {
+              "original_ns": 137.56749893842888,
+              "batch_ns": 103.1299347751459
+            },
+            {
+              "original_ns": 122.53100567721006,
+              "batch_ns": 100.58581492637215
+            },
+            {
+              "original_ns": 120.20991987179487,
+              "batch_ns": 102.04398148148148
+            },
+            {
+              "original_ns": 116.19781649245064,
+              "batch_ns": 93.02332093023256
+            }
+          ]
+        },
+        {
+          "size": 600,
+          "tail": 0,
+          "original_ns": 119.38201919310615,
+          "batch_ns": 95.23476213130353,
+          "speedup": 1.2381206353370466,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 117.45264475743349,
+              "batch_ns": 94.48663522012579
+            },
+            {
+              "original_ns": 116.82467911318552,
+              "batch_ns": 94.35645911949686
+            },
+            {
+              "original_ns": 120.32911057692307,
+              "batch_ns": 95.23476213130353
+            },
+            {
+              "original_ns": 119.38201919310615,
+              "batch_ns": 99.36591509745622
+            },
+            {
+              "original_ns": 119.96192689709972,
+              "batch_ns": 113.7879218809253
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "benchmark": "Three.js sampleCurve vs isolated three-rs math, serial custom N-API export. Fresh Float64Array packing and readback per chunk.",
+    "host": {
+      "platform": "darwin",
+      "os": "27.3.0",
+      "arch": "arm64",
+      "cpu": "Apple M4",
+      "node": "v24.22.3",
+      "napi": "10",
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
+    },
+    "sha256": {
+      "cases": "61770fe1b1913f935c6c0e2606aa307093757bbe92762925d3190650cd24a713",
+      "lock": "3ce32cd83c5871272765851c16c68d3e91781b220cf276384ce68dac7b155cec",
+      "sampler_js": "542f9af729657bacf21b4ccddcf694c8c90c32b7efd4871f5d2069c71e31331d",
+      "port_rs": "f94c0ba59b97ae06406302ec90d5bc3bb7c4958a942d3dd2e513613872e30247",
+      "addon": "a4c545ce2bf842d58d5b4e70f4ce7767378e30f81543bcb319978c1f63f660d0",
+      "script": "1b43f1a875c8749830422d7ddbe5badc4fcb799d705541b4e6527e2404b8970e",
+      "driver": "1710a94e98ea3d96a891097c02d6c5ba51be127546a1da1f3814129f7f143624"
+    },
+    "cases": {
+      "recording": 4812,
+      "curves": 953,
+      "selected": 600,
+      "interior": 537,
+      "negative_zero_times": 24,
+      "nonfinite_parameters": 38,
+      "selection": "0 <= t <= 1 in recorded order, including duplicates and endpoints"
+    },
+    "validation": "Each JS and batch result matched its recording under Object.is, including signed zeros and NaN.",
+    "sizes": [
+      1,
+      2,
+      5,
+      10,
+      20,
+      50,
+      100,
+      200,
+      300,
+      600
+    ],
+    "minMs": 300,
+    "check_only": false,
+    "result": {
+      "cases": 600,
+      "trials": 5,
+      "recommended_size": 50,
+      "rows": [
+        {
+          "size": 1,
+          "tail": 0,
+          "original_ns": 175.720818815331,
+          "batch_ns": 706.8886854460094,
+          "speedup": 0.2381308534262906,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 140.9943262910798,
+              "batch_ns": 610.4200609756098
+            },
+            {
+              "original_ns": 141.5311986863711,
+              "batch_ns": 594.3421301775148
+            },
+            {
+              "original_ns": 567.0759803921569,
+              "batch_ns": 1488.595737704918
+            },
+            {
+              "original_ns": 175.720818815331,
+              "batch_ns": 1078.7796038251365
+            },
+            {
+              "original_ns": 248.21879759519038,
+              "batch_ns": 706.8886854460094
+            }
+          ]
+        },
+        {
+          "size": 2,
+          "tail": 0,
+          "original_ns": 125.21850229453483,
+          "batch_ns": 381.45463878326996,
+          "speedup": 0.33625772659392417,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 158.2931170886076,
+              "batch_ns": 435.8813405797101
+            },
+            {
+              "original_ns": 218.65659752547307,
+              "batch_ns": 399.46907038512614
+            },
+            {
+              "original_ns": 125.21850229453483,
+              "batch_ns": 372.3884758364312
+            },
+            {
+              "original_ns": 124.6861602324616,
+              "batch_ns": 381.45463878326996
+            },
+            {
+              "original_ns": 122.95719082719083,
+              "batch_ns": 371.46630864197533
+            }
+          ]
+        },
+        {
+          "size": 5,
+          "tail": 0,
+          "original_ns": 123.36904027949033,
+          "batch_ns": 214.94963161659513,
+          "speedup": 0.5771927578924809,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 125.37396291768542,
+              "batch_ns": 217.21333333333334
+            },
+            {
+              "original_ns": 124.03707145807518,
+              "batch_ns": 214.94963161659513
+            },
+            {
+              "original_ns": 123.36904027949033,
+              "batch_ns": 217.16528199566162
+            },
+            {
+              "original_ns": 123.28321839080459,
+              "batch_ns": 205.17802254098362
+            },
+            {
+              "original_ns": 120.30198317307692,
+              "batch_ns": 202.98976383265858
+            }
+          ]
+        },
+        {
+          "size": 10,
+          "tail": 0,
+          "original_ns": 118.68879398971926,
+          "batch_ns": 149.61873193821626,
+          "speedup": 0.793810338566155,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 118.68879398971926,
+              "batch_ns": 149.33146766169153
+            },
+            {
+              "original_ns": 121.25571630347054,
+              "batch_ns": 149.61873193821626
+            },
+            {
+              "original_ns": 117.75923333333333,
+              "batch_ns": 148.346812345679
+            },
+            {
+              "original_ns": 117.46372848200313,
+              "batch_ns": 420.0247843137255
+            },
+            {
+              "original_ns": 137.4104817351598,
+              "batch_ns": 395.44466403162056
+            }
+          ]
+        },
+        {
+          "size": 20,
+          "tail": 0,
+          "original_ns": 124.95301081980857,
+          "batch_ns": 133.63557478368355,
+          "speedup": 0.917407619375261,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 130.80988528138528,
+              "batch_ns": 184.32844996930632
+            },
+            {
+              "original_ns": 124.95301081980857,
+              "batch_ns": 138.2483310564663
+            },
+            {
+              "original_ns": 126.18834788029925,
+              "batch_ns": 127.8814136904762
+            },
+            {
+              "original_ns": 122.59829452614379,
+              "batch_ns": 133.63557478368355
+            },
+            {
+              "original_ns": 118.5629526627219,
+              "batch_ns": 123.15071135711356
+            }
+          ]
+        },
+        {
+          "size": 50,
+          "tail": 0,
+          "original_ns": 122.61974060457516,
+          "batch_ns": 107.30247138769671,
+          "speedup": 1.144082947690489,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 118.48980552314275,
+              "batch_ns": 107.30247138769671
+            },
+            {
+              "original_ns": 116.93730529595015,
+              "batch_ns": 107.70287764621457
+            },
+            {
+              "original_ns": 122.61974060457516,
+              "batch_ns": 105.06601540616246
+            },
+            {
+              "original_ns": 124.6776231884058,
+              "batch_ns": 108.9760348583878
+            },
+            {
+              "original_ns": 129.8969440887751,
+              "batch_ns": 107.0867467948718
+            }
+          ]
+        },
+        {
+          "size": 100,
+          "tail": 0,
+          "original_ns": 117.47261345852895,
+          "batch_ns": 101.20857263228851,
+          "speedup": 1.1622265285377462,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 117.52730633802817,
+              "batch_ns": 101.20857263228851
+            },
+            {
+              "original_ns": 116.85625973520249,
+              "batch_ns": 101.34754456777665
+            },
+            {
+              "original_ns": 117.67764165689722,
+              "batch_ns": 101.25189777327935
+            },
+            {
+              "original_ns": 117.47261345852895,
+              "batch_ns": 100.56629350736279
+            },
+            {
+              "original_ns": 117.41392801251956,
+              "batch_ns": 100.47425870147255
+            }
+          ]
+        },
+        {
+          "size": 200,
+          "tail": 0,
+          "original_ns": 117.61089894242068,
+          "batch_ns": 97.37421692607003,
+          "speedup": 1.2098116069490323,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 117.96162539308176,
+              "batch_ns": 97.5041276803119
+            },
+            {
+              "original_ns": 117.61089894242068,
+              "batch_ns": 97.37421692607003
+            },
+            {
+              "original_ns": 117.20628415300547,
+              "batch_ns": 98.49436843832021
+            },
+            {
+              "original_ns": 116.97478582554517,
+              "batch_ns": 96.38112877328196
+            },
+            {
+              "original_ns": 118.13278827233373,
+              "batch_ns": 96.56290218790218
+            }
+          ]
+        },
+        {
+          "size": 300,
+          "tail": 0,
+          "original_ns": 117.47065727699531,
+          "batch_ns": 95.86579501915709,
+          "speedup": 1.2302729828413232,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 117.46063184663537,
+              "batch_ns": 98.07562030688867
+            },
+            {
+              "original_ns": 117.47065727699531,
+              "batch_ns": 95.86579501915709
+            },
+            {
+              "original_ns": 117.06514035087719,
+              "batch_ns": 94.4859537299339
+            },
+            {
+              "original_ns": 118.15254820936639,
+              "batch_ns": 96.0376679462572
+            },
+            {
+              "original_ns": 117.83879858657244,
+              "batch_ns": 94.21893069927877
+            }
+          ]
+        },
+        {
+          "size": 600,
+          "tail": 0,
+          "original_ns": 117.1798575331772,
+          "batch_ns": 95.85515006385695,
+          "speedup": 1.2339344154695364,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 117.1798575331772,
+              "batch_ns": 96.37443802183687
+            },
+            {
+              "original_ns": 116.96710526315789,
+              "batch_ns": 94.79199526066351
+            },
+            {
+              "original_ns": 116.93633177570094,
+              "batch_ns": 94.69765058341217
+            },
+            {
+              "original_ns": 120.30332341269842,
+              "batch_ns": 95.85515006385695
+            },
+            {
+              "original_ns": 117.7011431372549,
+              "batch_ns": 96.46335583413693
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "benchmark": "Three.js sampleCurve vs isolated three-rs math, serial custom N-API export. Fresh Float64Array packing and readback per chunk.",
+    "host": {
+      "platform": "darwin",
+      "os": "27.3.0",
+      "arch": "arm64",
+      "cpu": "Apple M4",
+      "node": "v24.22.3",
+      "napi": "10",
+      "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)"
+    },
+    "sha256": {
+      "cases": "61770fe1b1913f935c6c0e2606aa307093757bbe92762925d3190650cd24a713",
+      "lock": "3ce32cd83c5871272765851c16c68d3e91781b220cf276384ce68dac7b155cec",
+      "sampler_js": "542f9af729657bacf21b4ccddcf694c8c90c32b7efd4871f5d2069c71e31331d",
+      "port_rs": "f94c0ba59b97ae06406302ec90d5bc3bb7c4958a942d3dd2e513613872e30247",
+      "addon": "bee16426bef0d60e9c92fb50c682228f82059de1c4fd49790fdd45cdeaa85347",
+      "script": "1b43f1a875c8749830422d7ddbe5badc4fcb799d705541b4e6527e2404b8970e",
+      "driver": "1710a94e98ea3d96a891097c02d6c5ba51be127546a1da1f3814129f7f143624"
+    },
+    "cases": {
+      "recording": 4812,
+      "curves": 953,
+      "selected": 600,
+      "interior": 537,
+      "negative_zero_times": 24,
+      "nonfinite_parameters": 38,
+      "selection": "0 <= t <= 1 in recorded order, including duplicates and endpoints"
+    },
+    "validation": "Each JS and batch result matched its recording under Object.is, including signed zeros and NaN.",
+    "sizes": [
+      1,
+      2,
+      5,
+      10,
+      20,
+      50,
+      100,
+      200,
+      300,
+      600
+    ],
+    "minMs": 300,
+    "check_only": false,
+    "result": {
+      "cases": 600,
+      "trials": 5,
+      "recommended_size": 50,
+      "rows": [
+        {
+          "size": 1,
+          "tail": 0,
+          "original_ns": 129.3463881802721,
+          "batch_ns": 630.39453125,
+          "speedup": 0.20242846809659484,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 137.50953983516484,
+              "batch_ns": 613.0750304878048
+            },
+            {
+              "original_ns": 129.3463881802721,
+              "batch_ns": 623.4912008281574
+            },
+            {
+              "original_ns": 134.22279937444148,
+              "batch_ns": 663.0628618421052
+            },
+            {
+              "original_ns": 126.78874106767549,
+              "batch_ns": 838.1041666666666
+            },
+            {
+              "original_ns": 125.95131821998321,
+              "batch_ns": 630.39453125
+            }
+          ]
+        },
+        {
+          "size": 2,
+          "tail": 0,
+          "original_ns": 118.45192307692308,
+          "batch_ns": 375.5529588014981,
+          "speedup": 0.3195729601662947,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 120.01657074340528,
+              "batch_ns": 375.5529588014981
+            },
+            {
+              "original_ns": 117.92141146446801,
+              "batch_ns": 360.78687050359713
+            },
+            {
+              "original_ns": 118.45192307692308,
+              "batch_ns": 356.7306761565836
+            },
+            {
+              "original_ns": 117.88092265410286,
+              "batch_ns": 505.0072907153729
+            },
+            {
+              "original_ns": 120.71851183313277,
+              "batch_ns": 415.85119640387273
+            }
+          ]
+        },
+        {
+          "size": 5,
+          "tail": 0,
+          "original_ns": 117.2218149882904,
+          "batch_ns": 199.98641716566866,
+          "speedup": 0.5884271057936309,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 120.5314342948718,
+              "batch_ns": 204.4705238095238
+            },
+            {
+              "original_ns": 118.35757593688363,
+              "batch_ns": 199.98641716566866
+            },
+            {
+              "original_ns": 117.2218149882904,
+              "batch_ns": 200.6394722778891
+            },
+            {
+              "original_ns": 116.82859423676013,
+              "batch_ns": 198.54386904761904
+            },
+            {
+              "original_ns": 117.02582846003898,
+              "batch_ns": 199.8145375914837
+            }
+          ]
+        },
+        {
+          "size": 10,
+          "tail": 0,
+          "original_ns": 125.53368125,
+          "batch_ns": 164.13570218579235,
+          "speedup": 0.7506661807812364,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 125.53368125,
+              "batch_ns": 171.6701170091324
+            },
+            {
+              "original_ns": 147.000786163522,
+              "batch_ns": 260.4528342013889
+            },
+            {
+              "original_ns": 123.21112068965517,
+              "batch_ns": 164.13570218579235
+            },
+            {
+              "original_ns": 138.55945983379502,
+              "batch_ns": 149.4799451918286
+            },
+            {
+              "original_ns": 117.68921568627451,
+              "batch_ns": 147.03928046989722
+            }
+          ]
+        },
+        {
+          "size": 20,
+          "tail": 0,
+          "original_ns": 117.90145268943856,
+          "batch_ns": 121.40437777777778,
+          "speedup": 0.9692563206796785,
+          "wins": 0,
+          "samples": [
+            {
+              "original_ns": 118.8111144101346,
+              "batch_ns": 126.19056239737274
+            },
+            {
+              "original_ns": 117.75816862745098,
+              "batch_ns": 123.27372331691298
+            },
+            {
+              "original_ns": 117.14440281030446,
+              "batch_ns": 120.86008655394525
+            },
+            {
+              "original_ns": 117.90145268943856,
+              "batch_ns": 120.50410040160642
+            },
+            {
+              "original_ns": 117.90873184138202,
+              "batch_ns": 121.40437777777778
+            }
+          ]
+        },
+        {
+          "size": 50,
+          "tail": 0,
+          "original_ns": 117.5720544457501,
+          "batch_ns": 106.66496268656716,
+          "speedup": 1.1095821262246175,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 117.5720544457501,
+              "batch_ns": 105.82385361552028
+            },
+            {
+              "original_ns": 117.68700980392157,
+              "batch_ns": 108.31135371959942
+            },
+            {
+              "original_ns": 117.32219617037906,
+              "batch_ns": 106.66496268656716
+            },
+            {
+              "original_ns": 117.32398788589293,
+              "batch_ns": 104.99489856593215
+            },
+            {
+              "original_ns": 122.04734387672345,
+              "batch_ns": 109.9939706959707
+            }
+          ]
+        },
+        {
+          "size": 100,
+          "tail": 0,
+          "original_ns": 117.18530444964871,
+          "batch_ns": 100.23606940273606,
+          "speedup": 1.172324724857431,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 116.98464912280701,
+              "batch_ns": 101.44637115839244
+            },
+            {
+              "original_ns": 117.50922248335291,
+              "batch_ns": 100.23606940273606
+            },
+            {
+              "original_ns": 117.18530444964871,
+              "batch_ns": 99.60664176626825
+            },
+            {
+              "original_ns": 117.51914719626168,
+              "batch_ns": 99.9907504970179
+            },
+            {
+              "original_ns": 117.17737268518519,
+              "batch_ns": 101.14234772423025
+            }
+          ]
+        },
+        {
+          "size": 200,
+          "tail": 0,
+          "original_ns": 119.59013540422143,
+          "batch_ns": 99.3064515061238,
+          "speedup": 1.211571676442257,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 120.07852118305355,
+              "batch_ns": 99.71046314741037
+            },
+            {
+              "original_ns": 119.59013540422143,
+              "batch_ns": 99.83834973753281
+            },
+            {
+              "original_ns": 132.24222148833113,
+              "batch_ns": 99.3064515061238
+            },
+            {
+              "original_ns": 117.65404929577464,
+              "batch_ns": 97.10861650485437
+            },
+            {
+              "original_ns": 117.16221116315378,
+              "batch_ns": 96.7012882447665
+            }
+          ]
+        },
+        {
+          "size": 300,
+          "tail": 0,
+          "original_ns": 117.91813898704358,
+          "batch_ns": 96.74027562862669,
+          "speedup": 1.2166958737940814,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 118.14890710382514,
+              "batch_ns": 104.83490566037736
+            },
+            {
+              "original_ns": 120.14480792316927,
+              "batch_ns": 100.03368
+            },
+            {
+              "original_ns": 117.10040983606558,
+              "batch_ns": 93.8294017494533
+            },
+            {
+              "original_ns": 117.91813898704358,
+              "batch_ns": 96.74027562862669
+            },
+            {
+              "original_ns": 117.08138629283489,
+              "batch_ns": 96.22896634615384
+            }
+          ]
+        },
+        {
+          "size": 600,
+          "tail": 0,
+          "original_ns": 115.75290415704389,
+          "batch_ns": 94.9990772396328,
+          "speedup": 1.2222536973608988,
+          "wins": 5,
+          "samples": [
+            {
+              "original_ns": 116.51718859138533,
+              "batch_ns": 96.72832043842682
+            },
+            {
+              "original_ns": 116.40399031007752,
+              "batch_ns": 94.9990772396328
+            },
+            {
+              "original_ns": 115.64595375722543,
+              "batch_ns": 96.70256360708535
+            },
+            {
+              "original_ns": 115.68497109826589,
+              "batch_ns": 94.64890255439924
+            },
+            {
+              "original_ns": 115.75290415704389,
+              "batch_ns": 94.36215880503144
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

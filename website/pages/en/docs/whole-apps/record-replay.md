@@ -1,0 +1,69 @@
+---
+title: Record and replay
+description: app record runs the whole app on its documented examples, your inputs and traps; app replay runs any build against the cases.
+---
+
+# Record and replay
+
+`record` and `diff` check one unit; `app record` and `app replay` check the app, for CLIs and servers in any language: the app is a black box, run by its command.
+
+```sh
+rust-anything app record . -- python3 cli.py          # the command that runs the original
+rust-anything app replay .                            # the original must pass 100%
+rust-anything app replay . --build "target/release/mytool"
+```
+
+## Where the cases come from
+
+`app record` runs the original on:
+
+- the app's own documented examples: `$ mytool ...` lines in its Markdown and shell files, with the files they name;
+- an `--inputs` JSONL file, one `{"name", "args", "stdin", "env", "files", "remove"}` per line, where `"remove"` deletes paths from the `--fresh` copy before the case runs;
+- semantic traps derived from those cases: non-ASCII and emoji strings, negative division and modulo, overflow, large and tiny floats, map order, missing files.
+
+Every case runs once, then every case runs a second time, more than a second after the first pass ended. What differs between the two runs becomes a `[..]` wildcard. A clock that shows only minutes or the date can still read the same twice: name it with `--normalize`. `--normalize timestamps|uuids|key-order` or `--normalize name=regex` adds normalizers, saved with the cases. `app record` reports what differed by kind: values (now wildcards), order (lines compared in any order) and lines (a `...` that matches anything). Look at every one.
+
+Three warnings to read before you port against the cases:
+
+- **A missing file.** Without `--fresh`, a case can fail only because the app did not find its files. `app record` then prints the `--fresh` values to add (`fresh_missing` in `--json`).
+- **Failed examples.** Documented examples that failed are listed (`failed_examples`).
+- **Personal data.** `app record` warns when an input holds what looks like an email address, a card number, a private key or an access key. It looks for those four only, so no warning does not mean there is none.
+
+## The cases are plain files
+
+Cases are [trycmd](https://docs.rs/trycmd) files in `rust/app-cases/`:
+
+| File | Holds |
+| --- | --- |
+| `<case>.toml` | argv, env, exit code |
+| `<case>.stdin` | standard input |
+| `<case>.stdout`, `<case>.stderr` | what the original printed |
+| `<case>.in/` | files in |
+| `<case>.out/` | files written |
+| `<case>.removed` | paths the case deleted, one per line |
+| `<case>.effects` | what reached the `--effects` sinks |
+
+Read and edit them by hand; a Rust test can run them with `trycmd` once the port has a binary.
+
+## Replay
+
+- `app replay` runs any build against the cases, prints `passed/total`, writes `rust/app-cases/replay-report.md` with a diff per failing case, and exits non-zero on any mismatch.
+- A build that appends to the file named by `RUST_ANYTHING_FALLBACK_LOG` (one line per fallback to the original), as the [front door](/docs/whole-apps/front-door) does, also gets its fallback rate reported.
+- `app replay --case <name>` reruns one case by the name the report gives it: the fast, repeatable loop for fixing a mismatch before running everything again.
+
+## Replay in CI
+
+The report has no timings or temporary paths: two replays of the same build write the same file. Commit it, then run in CI:
+
+```sh
+rust-anything app replay .
+git diff --exit-code rust/app-cases/replay-report.md
+```
+
+A half-ported app then fails CI on any change in what passes, better or worse, until the report is updated with it.
+
+## Numeric output
+
+`app record --float-tolerance 1e-9` lets numbers match within that share of the larger value. See [Float tolerance](/docs/concepts/float-tolerance).
+
+Checking a CLI? See [Check that a CLI rewrite behaves the same](/docs/migrate/cli-parity). Already use [trycmd or snapbox](/docs/compare/trycmd-snapbox)?

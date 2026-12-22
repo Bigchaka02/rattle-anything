@@ -1,0 +1,25 @@
+{
+  "held_out": {
+    "requested": 50,
+    "seed": 187,
+    "fresh": 383,
+    "explored": 0,
+    "perturbed": 592,
+    "accepted": 0,
+    "failed": 0,
+    "ill_typed": 0
+  },
+  "passed": true,
+  "failed": [],
+  "behavior": {
+    "matched": 4812,
+    "total": 4812
+  },
+  "progress": {
+    "passing": 4812,
+    "known_failing": 0,
+    "failing": 0,
+    "total": 4812,
+    "listed": 0
+  }
+}
