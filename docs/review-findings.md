@@ -2,7 +2,7 @@
 
 Two read-only reviews looked at commit `047a376` on 22 December 2026: [one that the owner added](rattle-anything-review.md), with findings O1 to O19 here, and [one that this fork's own session ran](rattle-layer-review.md), with findings R1 to R38. Each finding was checked against the code before anything changed. A test covers each code fix unless its row says otherwise.
 
-**What neither review could do** is run the real Rattle compiler. Everything below was tried with rustc in its place.
+**What neither review could do** is run the real Rattle compiler. Everything below was tried with rustc in its place, and [part of it](STATUS.md) with Rattle's reference implementation.
 
 ## Fixed in the code
 
@@ -27,7 +27,7 @@ Two read-only reviews looked at commit `047a376` on 22 December 2026: [one that 
 | The verifier's id left out Rattle's variables (O19) | They are in. No test |
 | rustc wrapped on overflow where Rattle stops (R8) | New crates set `overflow-checks`, so a rustc build stops too |
 | A Rattle build left a broken `lib<name>.a` for C (R5) | The file is removed, and `bridge` says to link the shared library. No test |
-| 36 of 48 common `serde_json` idioms didn't compile with the stand-in (R10) | The usual ones do, such as `value == "x"`, `value.get(0)` and `values_mut`. The same test runs on the crate and on the stand-in |
+| 36 of 48 common `serde_json` idioms didn't compile with the stand-in (R10) | The usual ones do, such as `value == "x"`, `value.get(0)` and `values_mut`. The same test runs on the crate and on the stand-in. The first version used `PartialEq<str>`, which Rattle refuses: its reference implementation found that, and a unit test now looks for it |
 | `equiv --reference` and `mutate --variant` couldn't read a `.rt` file (R16) | They can. No test |
 | `package` checked Rattle's binary and shipped rustc's (O5, R7) | It still does, and says so. A runner has no Rattle compiler |
 
@@ -55,6 +55,7 @@ Two read-only reviews looked at commit `047a376` on 22 December 2026: [one that 
 | Lists of 1,000 objects took about 2.6 times as long as in a rustc build, which itself took over 20 times as long as JavaScript (R6) | Measured before the stand-in changed. Objects are a poor fit for a port either way |
 | Whole apps, `cargo test`, `equiv` and `mutate` always use rustc | Rattle can't build the crates they need |
 | `serde_json::from_str` and `from_value` | The stand-in has no parser |
+| `value == *"x"` | `str` isn't a type in Rattle. Write `value == "x"` |
 | Contracts written as a `pub ghost` field, or `total_if` on a signature's line (R29) | They stay in the copy, so rustc reports them |
 | Parameters named `requires`, `ensures`, `ghost` or `gen` (R28) | Reserved words: rename them in `port.rt` |
 | `cfg(debug_assertions)` is on for a `.rs` file that Rattle compiles, and off in a rustc release build (R32) | Write `.rt` files |

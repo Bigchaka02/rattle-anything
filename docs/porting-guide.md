@@ -9,6 +9,7 @@ What to keep in mind while you write a port: Rattle's rules, exact output, behav
 - **No panic can be caught.** Overflow, division by zero, a bad index and `unwrap` on `None` end the host process. Use `checked_add`, `get` and `?`, and return the original's error.
 - **No packages.** Only `std`, and `serde_json`'s `Value`, `Map`, `Number` and `json!`. For a regex, write the matcher by hand or keep the function in the original.
 - **The generated helpers work.** `crate::utf16`, `crate::js` (all but its JSON transport, such as `from_json`) and Python's `crate::pynum::Num` compile in both builds. After you change a parameter's type, run `rattle-anything refresh`.
+- **`str` isn't a type,** so write `value == "x"` or `impl PartialEq<&str>`, not `*"x"` or `PartialEq<str>`.
 - **Hash maps have a fixed seed.** Keys that an attacker picks can make `HashMap::new()` slow in a Rattle build. Use `RandomState` or a `BTreeMap` for those.
 - **Contracts on lines of their own.** A `total_if` or `panics_only_if` beside the signature, and a `pub ghost` field, stay in the Rust copy, and rustc refuses them.
 - **Reserved words.** `requires`, `ensures`, `ghost` and `gen` can't be names in a `.rt` file.

@@ -27,6 +27,8 @@ same change whenever a mistake is worth not repeating.
 
 **The generated calls shared names with the port.** Locals called `args` and `result` met parameters of the same names. What is generated around a user's names has a prefix of its own (`rattle_`), and the test port in `tests/fixtures/box-port.rt` uses the plain ones.
 
+**rustc passed code for Rattle that Rattle refuses.** The `serde_json` stand-in got `impl PartialEq<str> for Value`, and every test passed, since rustc answers for Rattle in all of them. In Rattle `str` isn't a type, so no port with JSON would have built. A unit test now keeps bare `str` out of what ships for Rattle. After changing a `.rs.in` file or the generated calls, read the limits in Rattle's `tests/dialect/README.md`, and compile them with its reference implementation (`docs/STATUS.md` says what that leaves out).
+
 **The wire format needed a crate that C ports lack.** `wire.rs.in` used `serde_json` for every port, and a C crate doesn't depend on it. The JSON half is its own file, added only when the port names `serde_json`.
 
 ## Generated code and bridges

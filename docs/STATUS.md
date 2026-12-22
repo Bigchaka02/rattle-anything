@@ -10,14 +10,21 @@ What works, and how each part was last checked.
 | Generated exports for both sides (`src/rattle/exports.rs`) | Unit tests: both parse and name the same symbols |
 | How values cross (`src/rattle/wire*.rs.in`), and the `serde_json` stand-in (`src/rattle/json.rs.in`) | `tests/rattle_wire.rs`: every type there and back, and 900,000 printed numbers against the crate |
 | Building and joining a port, with rustc answering the Rattle compiler's commands | `tests/rattle_build.rs`: strings, a changed list, JSON, a `RegExp`, a class and errors, called from Node, and a panic that `diff` names |
-| One example port with its generated calls, wire format and stand-in, compiled by Rattle's reference implementation | Ran once by hand, as a program of its own. It printed what the rustc build printed. See below |
+| One example port with its generated calls, wire format and stand-in, compiled by Rattle's reference implementation | Run by hand, as a program of its own. It printed what the rustc build printed. See below |
 | Crates that rustc builds from the copy | The suites below that bridge and build a crate |
 | **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Never run with the real compiler.** Treat it as untested |
 | Speed of a port that Rattle compiled | Not measured |
 | Two reviews of this layer | [Findings, and what was done](review-findings.md) |
 | CI | rustc only. No runner has a Rattle compiler |
 
-**What the reference run leaves out.** Rattle's reference implementation stands in for a compiler that takes hours to build, and accepts less than it. For that run, `extern "C"`, the `Sized` bound and `#[cfg(test)]` came out of the text, and the example used integers where it had used floats, because no cast between the two compiled. The reference checks no borrows or contracts, and it skipped `pynum`'s arithmetic, `js::sort`, `js::is_marker_object` and the stand-in's `keys` and `values`. So the C boundary and those functions have only been built by rustc.
+**What the reference run leaves out.** Rattle's reference implementation stands in for a compiler that takes hours to build, and accepts less than it. The last run was on 22 December 2026, and these have only been built by rustc:
+
+- The C boundary: `extern "C"` came out of the text, and so did the `Sized` bound and `#[cfg(test)]`.
+- Casts between floats and integers, so the example used integers, and `as_f64` wasn't compiled.
+- The stand-in's comparisons with other types (`value == "x"`), its random hash keys, and `keys`, `values`, `iter_mut` and `values_mut`.
+- `js::sort`, `js::is_marker_object`, and `+`, `-` and `*` of `pynum`.
+
+The reference also checks no borrows or contracts. It did find that the stand-in compared with a bare `str`, which Rattle refuses and rustc takes.
 
 **Text that still describes rust-anything:** the website, in every language, except its pages that include a file of `docs/`; the contributor cards; and `docs/{audit,research,design,proposals,batch-2026-12}`, `docs/real-world*.md`, `docs/case-studies.md` and `docs/hdfs-hbase.md`. The demos are its Rust ports, with no `port.rt`.
 

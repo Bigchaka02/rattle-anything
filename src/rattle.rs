@@ -817,6 +817,42 @@ fn json_is_written_as_the_crate_writes_it() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// rustc takes `PartialEq<str>`. Rattle has no type `str`, and refuses it as a trait's argument.
+    #[test]
+    fn what_ships_for_rattle_names_str_only_behind_a_reference() {
+        fn bare(tokens: proc_macro2::TokenStream) -> Option<usize> {
+            use proc_macro2::TokenTree::{Group, Ident, Punct};
+            let tokens: Vec<_> = tokens.into_iter().collect();
+            tokens.iter().enumerate().find_map(|(at, token)| match token {
+                Group(it) => bare(it.stream()),
+                Ident(it) if it == "str" => {
+                    let before = |by: usize| at.checked_sub(by).map(|at| tokens[at].to_string());
+                    let is_reference = before(1).is_some_and(|it| it == "&" || it == "mut")
+                        || before(2).is_some_and(|it| it == "'");
+                    let after = tokens.get(at + 1);
+                    let is_path = matches!((after, tokens.get(at + 2)), (Some(Punct(a)), Some(Punct(b)))
+                        if a.as_char() == ':' && b.as_char() == ':');
+                    (!is_reference && !is_path).then(|| it.span().start().line)
+                }
+                _ => None,
+            })
+        }
+        let line = |text: &str| bare(text.parse().unwrap());
+        assert_eq!(line("fn a(b: &str, c: &'a str) { str::len(b) }"), None);
+        assert_eq!(line("impl A<str> for B {}"), Some(1));
+        assert_eq!(line("impl A for str {}"), Some(1));
+        assert_eq!(line("equal! {\n str: it => 1;\n}"), Some(2));
+        for (name, text) in [
+            ("wire", WIRE_RS),
+            ("wire_json", WIRE_JSON_RS),
+            ("wire_num", WIRE_NUM_RS),
+            ("wire_js", WIRE_JS_RS),
+            ("json", JSON_RS),
+        ] {
+            assert_eq!(line(text), None, "a line of {name}.rs.in names `str`");
+        }
+    }
+
     #[test]
     fn the_library_order_reads_bazel_files() {
         let std = "rattle_library(\n    deps = [\n        \"//library/alloc\",\n        \"//library/os\",\n    ],\n)";

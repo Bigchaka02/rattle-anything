@@ -6,7 +6,7 @@ fn json_idioms_work() {
 
     let mut value = json!({ "name": "x", "n": 2, "f": 1.5, "on": true, "list": [1, "b", null] });
     let name = String::from("name");
-    assert!(value["name"] == "x" && value["name"] == *"x" && "x" == value["name"]);
+    assert!(value["name"] == "x" && "x" == value["name"]);
     let x = String::from("x");
     assert!(value[&*name] == x && value.get(&name).is_some());
     assert!(value["n"] == 2 && value["n"] == 2u64 && value["f"] == 1.5 && value["on"] == true);
