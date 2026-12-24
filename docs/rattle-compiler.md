@@ -1,6 +1,6 @@
 # Get a Rattle compiler
 
-Rattle has no download, and its full bootstrap takes four to six hours on 12 cores with 32 GiB of memory. This tool needs less than that to start: the first of its five stages. Back to [Install](install.md#rattle).
+Rattle has no download, and its full bootstrap takes four to six hours on 12 cores with 32 GiB of memory. To start, this tool should need only the first of its five stages: that one has every step that `build` runs. Nobody has built a port with it yet. Back to [Install](install.md#rattle).
 
 | You have | Do this | You can then |
 | --- | --- | --- |

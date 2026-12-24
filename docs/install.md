@@ -26,7 +26,7 @@ the exact version.
 
 Optional, and x86-64 Linux with AVX2 only. Without it, rustc compiles the port's Rust copy, and `build` and `gate` say so.
 
-Anthropic publishes the source and no binary, so you build the compiler once. **[The first stage alone](rattle-compiler.md) builds and runs ports,** without the optimizer, and an ARM machine can make it. For the whole compiler, Rattle's README asks for rustup, Bash 4.4, 32 GiB of memory and four to six hours on 12 cores:
+Anthropic publishes the source and no binary, so you build the compiler once. **[The first stage alone](rattle-compiler.md) should be enough to build and run ports,** without the optimizer, and an ARM machine can make it. Nobody has tried that to the end yet. For the whole compiler, Rattle's README asks for rustup, Bash 4.4, 32 GiB of memory and four to six hours on 12 cores:
 
 ```sh
 git clone https://github.com/anthropics/rattle
