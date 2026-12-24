@@ -26,7 +26,7 @@ the exact version.
 
 Optional, and x86-64 Linux with AVX2 only. Without it, rustc compiles the port's Rust copy, and `build` and `gate` say so.
 
-Anthropic publishes the source and no binary, so you build the compiler once. Its README asks for rustup, Bash 4.4, 32 GiB of memory and four to six hours on 12 cores:
+Anthropic publishes the source and no binary, so you build the compiler once. **[The first stage alone](rattle-compiler.md) builds and runs ports,** without the optimizer, and an ARM machine can make it. For the whole compiler, Rattle's README asks for rustup, Bash 4.4, 32 GiB of memory and four to six hours on 12 cores:
 
 ```sh
 git clone https://github.com/anthropics/rattle
@@ -39,8 +39,8 @@ export RATTLE_HOME=$PWD
 | Variable | Meaning |
 | --- | --- |
 | `RATTLE_HOME` | The `rattle/` folder of the checkout, with `library/`. When it is set, `build` compiles a `.rt` port with Rattle, `bridge` picks napi over WebAssembly for TypeScript, and a wrong path is an error, never a silent rustc build. rustc still compiles WebAssembly and Android builds, with a warning, and [everything else that reads the copy](how-it-works.md#what-builds-the-port). |
-| `RATTLE` | The compiler, if it isn't `$RATTLE_HOME/build/rattle` |
-| `RATTLE_OPT` | `O3` (default), `dev`, or `baseline` for no optimizer |
+| `RATTLE` | The compiler. Without it, `$RATTLE_HOME/build/rattle`, or else the first stage at `build/stage1/bootstrap` |
+| `RATTLE_OPT` | `O3` (default), `dev`, or `baseline` for no optimizer. The first stage only has `baseline`, and defaults to it |
 
 **A Rattle build isn't known to be memory safe.** It is linked without proofs, and Rattle's README says that even safe code can corrupt memory then. In the process that loads it, Rattle also reserves 256 MiB of address space. Don't strip the library, and don't call a port from a signal handler, or in a child after `fork` if another thread may have been inside one.
 

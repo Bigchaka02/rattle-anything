@@ -4,6 +4,14 @@
 # says nothing about what Rattle itself accepts.
 set -euo pipefail
 step=$1; shift
+# Under the first stage's name it has that compiler's steps, as `compiler/cli/src/lib.rt` lists them.
+if [ "$(basename "$0")" = bootstrap ]; then
+  case "$step $*" in
+    interface\ * | codegen-interface\ * | imports\ * | link\ *) ;;
+    object\ *--baseline*) ;;
+    *) echo "error: the bootstrap compiler doesn't have this step" >&2; exit 1 ;;
+  esac
+fi
 inputs=() image=
 while [ $# -gt 0 ]; do
   case $1 in

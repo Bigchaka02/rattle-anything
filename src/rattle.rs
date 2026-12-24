@@ -257,6 +257,16 @@ pub fn is_wanted() -> bool {
     std::env::var_os("RATTLE_HOME").is_some_and(|it| !it.is_empty())
 }
 
+impl Toolchain {
+    /// Whether this is what the first stage of Rattle's `bootstrap.sh` makes. It compiles and links
+    /// as the finished compiler does, but it has no optimizer.
+    pub fn is_first_stage(&self) -> bool {
+        self.compiler
+            .file_name()
+            .is_some_and(|it| it == "bootstrap")
+    }
+}
+
 /// The compiler that `RATTLE_HOME` names, or `None` without one. A `RATTLE_HOME` that has no
 /// compiler is an error, so a typo never turns into a silent rustc build.
 pub fn toolchain() -> Result<Option<Toolchain>> {
@@ -266,7 +276,18 @@ pub fn toolchain() -> Result<Option<Toolchain>> {
     let home = PathBuf::from(home);
     let compiler = std::env::var_os("RATTLE")
         .filter(|it| !it.is_empty())
-        .map_or_else(|| home.join("build/rattle"), PathBuf::from);
+        .map_or_else(
+            || {
+                let finished = home.join("build/rattle");
+                let first = home.join("build/stage1/bootstrap");
+                if !finished.is_file() && first.is_file() {
+                    first
+                } else {
+                    finished
+                }
+            },
+            PathBuf::from,
+        );
     ensure!(
         cfg!(all(target_os = "linux", target_arch = "x86_64")),
         "RATTLE_HOME is set, but Rattle only targets x86-64 Linux: unset it to build with rustc"
@@ -284,14 +305,14 @@ pub fn toolchain() -> Result<Option<Toolchain>> {
     );
     ensure!(
         compiler.is_file(),
-        "no compiler at {}: run ./bootstrap.sh in {} (four to six hours), or set RATTLE",
-        compiler.display(),
-        home.display()
+        "no compiler at {}: build one as docs/rattle-compiler.md says, or set RATTLE",
+        compiler.display()
     );
     Ok(Some(Toolchain { home, compiler }))
 }
 
-/// How the port is compiled. `RATTLE_OPT` is `O3` (the default), `dev` or `baseline`.
+/// How the port is compiled. `RATTLE_OPT` is `O3`, `dev` or `baseline`. The default is `O3`, or
+/// `baseline` with a compiler that has no more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
     O3,
@@ -300,13 +321,21 @@ enum Level {
 }
 
 impl Level {
-    fn chosen() -> Result<Self> {
-        match std::env::var("RATTLE_OPT").as_deref() {
-            Err(_) | Ok("" | "O3") => Ok(Self::O3),
-            Ok("dev") => Ok(Self::Dev),
-            Ok("baseline") => Ok(Self::Baseline),
+    fn chosen(tools: &Toolchain) -> Result<Self> {
+        let level = match std::env::var("RATTLE_OPT").as_deref() {
+            Err(_) | Ok("") if tools.is_first_stage() => Self::Baseline,
+            Err(_) | Ok("" | "O3") => Self::O3,
+            Ok("dev") => Self::Dev,
+            Ok("baseline") => Self::Baseline,
             Ok(other) => bail!("RATTLE_OPT is `{other}`: use O3, dev or baseline"),
-        }
+        };
+        ensure!(
+            level == Self::Baseline || !tools.is_first_stage(),
+            "RATTLE_OPT is `{}`, but {} is Rattle's first stage, which has no optimizer: unset it",
+            level.name(),
+            tools.compiler.display()
+        );
+        Ok(level)
     }
 
     fn name(self) -> &'static str {
@@ -488,9 +517,14 @@ pub fn gate_note(crate_dir: &Path) -> Option<String> {
     let engine = engine(crate_dir)?;
     Some(match engine.level {
         Some(level) => format!(
-            "Rattle compiled this port ({level}). A library that other languages load is linked \
+            "Rattle compiled this port ({level}{}). A library that other languages load is linked \
              unproved: no contract is checked, and Rattle does not promise that such a build is \
-             memory safe"
+             memory safe",
+            if level == Level::Baseline.name() {
+                ", without its optimizer, so don't judge its speed"
+            } else {
+                ""
+            }
         ),
         None => format!(
             "rustc compiled this port, not Rattle: {}",
@@ -544,7 +578,7 @@ impl Build {
         let port = exports::Port::read(&crate_dir.join(RUST_COPY))?;
         let refused = port.refused(bindings);
         ensure!(refused.is_empty(), "{}", advice(&refused));
-        let level = Level::chosen()?;
+        let level = Level::chosen(&tools)?;
         let library = tools.library(level)?;
         let dir = target.join("rattle").join(lib);
         if dir.exists() {

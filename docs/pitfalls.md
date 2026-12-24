@@ -29,6 +29,8 @@ same change whenever a mistake is worth not repeating.
 
 **rustc passed code for Rattle that Rattle refuses.** The `serde_json` stand-in got `impl PartialEq<str> for Value`, and every test passed, since rustc answers for Rattle in all of them. In Rattle `str` isn't a type, so no port with JSON would have built. A unit test now keeps bare `str` out of what ships for Rattle. After changing a `.rs.in` file or the generated calls, read the limits in Rattle's `tests/dialect/README.md`, and compile them with its reference implementation (`docs/STATUS.md` says what that leaves out).
 
+**A refusal by Rattle's reference was taken for Rattle's own.** It refused `#[rustfmt::skip]`, and so does the compiler's parser, so ports got the attribute renamed. But the compiler erases every `#[..::skip]` in a pass before its parser (`compiler/syntax/expand`), and nothing was wrong. Before changing a port or this tool for a refusal, find the form in Rattle's tests, or follow it through every pass from the source text on.
+
 **The wire format needed a crate that C ports lack.** `wire.rs.in` used `serde_json` for every port, and a C crate doesn't depend on it. The JSON half is its own file, added only when the port names `serde_json`.
 
 ## Generated code and bridges

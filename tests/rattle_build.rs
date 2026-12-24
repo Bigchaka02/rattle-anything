@@ -2,6 +2,9 @@
 //!
 //! `fixtures/rattle-by-rustc.sh` takes the compiler's place, since the real one takes hours to
 //! build. So this covers everything but what Rattle accepts of the generated code.
+//!
+//! With `RATTLE_TEST_HOME` set to the `rattle/` folder of a checkout whose compiler is built, the
+//! same tests run with that compiler.
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
@@ -15,8 +18,14 @@ fn write(path: impl AsRef<Path>, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A checkout with an empty library, and the commands that build with it.
+/// A command that builds with a checkout that has an empty library, or with the real one.
 fn command(root: &Path, args: &[&str]) -> Command {
+    if let Some(home) = std::env::var_os("RATTLE_TEST_HOME") {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rattle-anything"));
+        cmd.args(args).current_dir(root).env("RATTLE_HOME", home);
+        cmd.env_remove("RATTLE").env_remove("RATTLE_OPT");
+        return cmd;
+    }
     let home = root.join("rattle");
     for name in ["core", "os", "access", "global", "alloc", "heap", "std"] {
         write(home.join("library").join(name).join("src/lib.rt"), "");
@@ -162,4 +171,42 @@ fn a_port_that_does_not_compile_says_where() {
         !output.status.success() && text.contains("rattle interface failed"),
         "{text}"
     );
+}
+
+/// Rattle's first stage takes hours less than the finished compiler, and is enough to build a port.
+#[test]
+fn the_first_stage_builds_without_being_asked() {
+    if !common::have("node") || std::env::var_os("RATTLE_TEST_HOME").is_some() {
+        return;
+    }
+    let scratch = common::Scratch::unique("rattle-anything-join-stage1");
+    let root = scratch.0.clone();
+    write(
+        root.join("src/one.ts"),
+        "export function one(): number { return 1 }\n",
+    );
+    run(&mut command(&root, &["bridge", ".", "src/one.ts"]));
+    write(
+        root.join("rust/one-rs/src/port.rt"),
+        "#![dialect(Rust)]\n\npub fn one() -> Result<f64, String> {\n    Ok(1.0)\n}\n",
+    );
+    let first = root.join("rattle/build/stage1/bootstrap");
+    std::fs::create_dir_all(first.parent().unwrap()).unwrap();
+    let stand_in = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rattle-by-rustc.sh");
+    std::os::unix::fs::symlink(stand_in, &first).unwrap();
+    let build = || {
+        let mut cmd = command(&root, &["build", "rust/one-rs"]);
+        cmd.env_remove("RATTLE");
+        cmd
+    };
+    run(&mut build());
+    let engine = root.join("rust/one-rs/.rattle-anything/engine.json");
+    let engine = std::fs::read_to_string(engine).unwrap();
+    assert!(engine.contains("\"baseline\""), "{engine}");
+    let one = "console.log(require('./rust/one-rs/index.cjs').one())";
+    let node = run(Command::new("node").args(["-e", one]).current_dir(&root));
+    assert_eq!(node.trim(), "1");
+
+    let error = fails(build().env("RATTLE_OPT", "O3"));
+    assert!(error.contains("has no optimizer"), "{error}");
 }

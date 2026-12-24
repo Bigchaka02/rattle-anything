@@ -12,7 +12,10 @@ What works, and how each part was last checked.
 | Building and joining a port, with rustc answering the Rattle compiler's commands | `tests/rattle_build.rs`: strings, a changed list, JSON, a `RegExp`, a class and errors, called from Node, and a panic that `diff` names |
 | One example port with its generated calls, wire format and stand-in, compiled by Rattle's reference implementation | Run by hand, as a program of its own. It printed what the rustc build printed. See below |
 | Crates that rustc builds from the copy | The suites below that bridge and build a crate |
-| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Never run with the real compiler.** Treat it as untested |
+| Common Rust in a port ([262 idioms](../tests/fixtures/rattle-idioms.rs)) | Rattle's reference front end takes 245. The other 17 use [forms that it lacks](rattle-compiler.md#check-a-port-without-a-compiler) |
+| Building with Rattle's first stage alone, unoptimized | `tests/rattle_build.rs`, with rustc answering its commands |
+| [`scripts/rattle.sh`](rattle-compiler.md) | `check`: run on the idioms and on the port of `tests/rattle_build.rs`. `stage1`: started and resumed on x86-64, never finished, and not run on ARM |
+| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Never run with the real compiler.** Treat it as untested. [How to get one](rattle-compiler.md) |
 | Speed of a port that Rattle compiled | Not measured |
 | Two reviews of this layer | [Findings, and what was done](review-findings.md) |
 | CI | rustc only. No runner has a Rattle compiler |

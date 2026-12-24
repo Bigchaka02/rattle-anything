@@ -18,6 +18,8 @@ What to keep in mind while you write a port: Rattle's rules, exact output, behav
 - **Batch through an index.** Every item of a `--batch` crosses on its own unless `port.rt` defines the `<Function>Index` struct. Then the whole batch crosses once, and the port starts its own threads.
 - **Split a large port** into `src/port/<name>.rt` files, each with the dialect line, and `mod <name>;` in `port.rt`.
 
+To see what Rattle's front end says about a port before you have the compiler, run [`scripts/rattle.sh check`](rattle-compiler.md#check-a-port-without-a-compiler).
+
 Don't edit `src/port.rs`. It is the copy that rustc, Clippy and `cargo test` read, with the same line numbers. An edit there is refused: make it in `port.rt`, then delete the copy.
 
 ### Contracts

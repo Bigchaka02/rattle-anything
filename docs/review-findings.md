@@ -47,7 +47,7 @@ Two read-only reviews looked at commit `047a376` on 22 December 2026: [one that 
 | Finding | Why |
 | --- | --- |
 | Nothing is on `main`, so installs from GitHub fail and CI never ran (O1) | **The owner decides** whether to open and merge a pull request |
-| CI has one job instead of ten (O14, R25) | It costs the owner's runner minutes |
+| CI has one job instead of ten (O14, R25) | It is the owner's to choose. GitHub's standard runners are free for a public repository |
 | The website still describes rust-anything, and many pages offer its paid "Pro" | It is a rewrite of its own, and nothing publishes it |
 | Only the README, FAQ, install guide and translations are much shorter than upstream's (R26) | Shortening 320,000 lines of working code risks more than it gains |
 | A batch crosses to Rattle once per item (100,000 strings took 4 to 5 times as long) (R6) | A port can define its own index, which crosses once. [How](porting-guide.md#write-rattle) |

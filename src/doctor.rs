@@ -314,7 +314,15 @@ fn rattle_check(found: anyhow::Result<Option<crate::rattle::Toolchain>>) -> Chec
         Ok(Some(tools)) => (
             Status::Ok,
             false,
-            tools.compiler.display().to_string(),
+            format!(
+                "{}{}",
+                tools.compiler.display(),
+                if tools.is_first_stage() {
+                    " (first stage: no optimizer)"
+                } else {
+                    ""
+                }
+            ),
             None,
         ),
         Ok(None) => (

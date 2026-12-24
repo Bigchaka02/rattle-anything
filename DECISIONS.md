@@ -19,6 +19,8 @@ Choices made so far, with reasons. Each one can be revisited.
 | RT11 | `Cargo.toml` denies `unsafe_code`, and `src/lib.rs` and `src/main.rs` forbid it. | `tests/rattle_wire.rs` compiles the wire format, which needs `unsafe`. |
 | RT12 | With `RATTLE_HOME` set, `bridge` makes a napi crate of portable TypeScript, not a WebAssembly one. | Rattle has no WebAssembly target, so the usual default would never reach it. |
 | RT13 | Generated crates set `overflow-checks = true` for release builds. | Rattle panics on overflow. Without it, a port that wraps passes with rustc and ends the process with Rattle. |
+| RT14 | Rattle's first stage is enough to build a port. `build` finds it at `build/stage1/bootstrap` and then defaults to `RATTLE_OPT=baseline`. | It has every step that this tool runs except the optimizer's, and takes a fraction of the full bootstrap. Asking it for `O3` is an error, so nobody takes its speed for Rattle's. |
+| RT15 | `scripts/rattle.sh check` lists what Rattle's reference refuses in a port, and `gate` doesn't run it. | The reference refuses some code that the compiler takes, so its answer is a hint for a person. |
 
 Everything below is rust-anything's, in its own words.
 
