@@ -7,8 +7,6 @@ use serde_json::{Value, json};
 
 const BAD_PATTERN: &str = "syntax error in pattern";
 
-/// Go's `utf8.DecodeRuneInString`: the rune at the start of `s` and its length; an invalid
-/// or truncated sequence reads as U+FFFD with length 1.
 fn decode_rune(s: &[u8]) -> (u32, usize) {
     if s.is_empty() {
         return (0xFFFD, 0);
@@ -21,7 +19,6 @@ fn decode_rune(s: &[u8]) -> (u32, usize) {
     (0xFFFD, 1)
 }
 
-/// Port of `Match` (`path/match.go:37`).
 pub fn r#match(pattern: String, name: String) -> Result<bool, String> {
     let mut pattern = pattern.as_bytes();
     let mut name = name.as_bytes();
@@ -29,7 +26,6 @@ pub fn r#match(pattern: String, name: String) -> Result<bool, String> {
         let (star, chunk, rest) = scan_chunk(pattern);
         pattern = rest;
         if star && chunk.is_empty() {
-            // A trailing * matches the rest of the name unless it has a /.
             return Ok(!name.contains(&b'/'));
         }
         let (t, ok, err) = match_chunk(chunk, name);
@@ -58,7 +54,6 @@ pub fn r#match(pattern: String, name: String) -> Result<bool, String> {
                 i += 1;
             }
         }
-        // Before answering false, the rest of the pattern must still be well formed.
         while !pattern.is_empty() {
             let (_, chunk, rest) = scan_chunk(pattern);
             pattern = rest;
@@ -71,7 +66,6 @@ pub fn r#match(pattern: String, name: String) -> Result<bool, String> {
     Ok(name.is_empty())
 }
 
-/// The next segment of the pattern: a non-star string, possibly preceded by stars.
 fn scan_chunk(mut pattern: &[u8]) -> (bool, &[u8], &[u8]) {
     let mut star = false;
     while pattern.first() == Some(&b'*') {
@@ -97,7 +91,6 @@ fn scan_chunk(mut pattern: &[u8]) -> (bool, &[u8], &[u8]) {
     (star, &pattern[..i], &pattern[i..])
 }
 
-/// Whether `chunk` matches the start of `s`; the rest of `s` if it does.
 fn match_chunk<'s>(mut chunk: &[u8], mut s: &'s [u8]) -> (&'s [u8], bool, Option<&'static str>) {
     let mut failed = false;
     while !chunk.is_empty() {
@@ -186,7 +179,6 @@ fn match_chunk<'s>(mut chunk: &[u8], mut s: &'s [u8]) -> (&'s [u8], bool, Option
     }
 }
 
-/// A possibly escaped character of a class, and the rest of the chunk.
 fn get_esc(mut chunk: &[u8]) -> Result<(u32, &[u8]), &'static str> {
     if chunk.is_empty() || chunk[0] == b'-' || chunk[0] == b']' {
         return Err(BAD_PATTERN);
@@ -206,7 +198,6 @@ fn get_esc(mut chunk: &[u8]) -> Result<(u32, &[u8]), &'static str> {
     Ok((r, rest))
 }
 
-/// Port of `Clean` (`path/path.go:69`).
 pub fn clean(path: String) -> Result<String, String> {
     Ok(clean_bytes(path.as_bytes()))
 }
@@ -217,7 +208,6 @@ fn clean_bytes(path: &[u8]) -> String {
     }
     let rooted = path[0] == b'/';
     let n = path.len();
-    // Go's lazybuf: a buffer and a write index `w`; bytes past `w` stay and are read back.
     let mut buf: Vec<u8> = Vec::with_capacity(n);
     let mut w = 0;
     let append = |buf: &mut Vec<u8>, w: &mut usize, c: u8| {
@@ -235,7 +225,6 @@ fn clean_bytes(path: &[u8]) -> String {
         dotdot = 1;
     }
     while r < n {
-        // An empty element, or `.`.
         if path[r] == b'/' || (path[r] == b'.' && (r + 1 == n || path[r + 1] == b'/')) {
             r += 1;
         } else if path[r] == b'.' && path[r + 1] == b'.' && (r + 2 == n || path[r + 2] == b'/') {
@@ -269,13 +258,11 @@ fn clean_bytes(path: &[u8]) -> String {
     String::from_utf8_lossy(&buf[..w]).into_owned()
 }
 
-/// Port of `Split` (`path/path.go:145`).
 pub fn split(path: String) -> Result<Value, String> {
     let i = path.rfind('/').map_or(0, |i| i + 1);
     Ok(json!([&path[..i], &path[i..]]))
 }
 
-/// Port of `Ext` (`path/path.go:154`).
 pub fn ext(path: String) -> Result<String, String> {
     let bytes = path.as_bytes();
     for i in (0..bytes.len()).rev() {
@@ -288,7 +275,6 @@ pub fn ext(path: String) -> Result<String, String> {
     Ok(String::new())
 }
 
-/// Port of `Base` (`path/path.go:168`).
 pub fn base(path: String) -> Result<String, String> {
     if path.is_empty() {
         return Ok(".".into());
@@ -302,12 +288,10 @@ pub fn base(path: String) -> Result<String, String> {
     })
 }
 
-/// Port of `IsAbs` (`path/path.go:188`).
 pub fn is_abs(path: String) -> Result<bool, String> {
     Ok(path.starts_with('/'))
 }
 
-/// Port of `Dir` (`path/path.go:199`).
 pub fn dir(path: String) -> Result<String, String> {
     let i = path.rfind('/').map_or(0, |i| i + 1);
     Ok(clean_bytes(&path.as_bytes()[..i]))

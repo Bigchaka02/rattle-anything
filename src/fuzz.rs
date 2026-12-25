@@ -1,10 +1,3 @@
-//! Live differential testing: fresh inputs from a new seed, run through the original and the
-//! port, mismatches reported and optionally kept in the recording.
-//!
-//! Every language's record and diff drivers read and write `cases.jsonl`, so a round records
-//! its fresh cases there, diffs them, and puts the recording back. Whatever happens, the file
-//! the round started from is restored before anything is kept.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -33,50 +26,33 @@ pub enum Keep {
 
 pub struct FuzzOptions<'a> {
     pub crate_dir: &'a Path,
-    /// Fresh cases per function and class in each round.
     pub cases: usize,
-    /// The first round's seed; later rounds count up from it. Random when `None`.
     pub seed: Option<u64>,
-    /// Keep starting rounds until this much time has passed; one round when `None`.
     pub time: Option<Duration>,
     pub keep: Option<Keep>,
     pub resolve_from: Option<&'a Path>,
     pub node_args: &'a [String],
-    /// Run the original in the sandbox `record --sandbox` uses, in every round.
     pub sandbox: bool,
-    /// A command that prints each round's inputs in the `record --inputs` format, in place of the
-    /// built-in generator. It runs with `RATTLE_ANYTHING_SEED` (the round's seed) and
-    /// `RATTLE_ANYTHING_CASES` set.
     pub generator: Option<&'a str>,
     pub explore: crate::explore::Bounds,
-    /// A shadow module's mismatch journal (`RATTLE_ANYTHING_SHADOW_JOURNAL`): its calls in place of
-    /// generated ones, each run twice through the original, and compared only when both runs agree.
     pub journal: Option<&'a Path>,
 }
 
 #[derive(Debug, Default, Serialize)]
 pub struct FuzzOutcome {
-    /// Replays this run with `--seed`.
     pub seed: u64,
     pub rounds: u64,
-    /// Fresh cases run on both sides (inputs the original timed out on are left out).
     pub cases: usize,
     pub passed: usize,
     pub failed: usize,
-    /// Exports the port does not provide.
     pub missing: Vec<String>,
-    /// The first mismatches: `{ fn, args, expected, actual }`.
     pub mismatches: Vec<Value>,
-    /// Cases appended to `cases.jsonl` (`--keep`).
     pub kept: usize,
     pub recording: PathBuf,
-    /// Fresh inputs the original could not be recorded on (its result could not be encoded, or it
-    /// ended the run): they were not compared.
     #[serde(skip_serializing_if = "is_zero")]
     pub dropped: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub explored: usize,
-    /// What `--journal` found in the journal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub journal: Option<JournalCounts>,
     #[serde(skip_serializing_if = "is_zero")]
@@ -87,22 +63,14 @@ pub struct FuzzOutcome {
     pub smaller: Vec<Smaller>,
 }
 
-/// The calls of a shadow's mismatch journal, by what became of them. A call is compared only when
-/// the original gives the same answer twice; it is kept (`--keep`) only when the port then differs.
 #[derive(Debug, Default, Serialize)]
 pub struct JournalCounts {
     pub path: PathBuf,
-    /// Lines in the journal.
     pub lines: usize,
-    /// Calls of ported functions the recording did not hold, each once.
     pub new: usize,
-    /// Lines of a function this unit does not port (any more).
     pub not_ported: usize,
-    /// Calls the recording already holds, or an earlier line of the journal.
     pub repeated: usize,
-    /// Calls the original could not be recorded on.
     pub not_recorded: usize,
-    /// Calls the original answered differently on its two runs: not compared, never kept.
     pub nondeterministic: usize,
 }
 
@@ -112,16 +80,10 @@ fn is_zero(n: &usize) -> bool {
 
 const SHOWN: usize = 20;
 
-/// The copy of the round's files, under `.rattle-anything/`, and the list of which were present.
 const RESTORE_DIR: &str = "fuzz-restore";
 const RESTORE_LIST: &str = "present.txt";
-/// Beside the copy, not in it: what a round that ended writes before it deletes its copy. A copy
-/// it cannot delete (a read-only folder, an immutable file, a volume that went read-only) is left
-/// with this next to it, and [`put_back_locked`] discards such a copy instead of putting it back.
 const RESTORE_FINISHED: &str = "fuzz-restore-finished";
 
-/// Ignore only an absent file. In particular a failed read is not evidence that a
-/// recording did not exist, and a failed unlink must prevent snapshot reuse.
 fn optional<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -130,7 +92,6 @@ fn optional<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
     }
 }
 
-/// The files a round writes into and puts back: the recording and the two lists the drivers write.
 fn round_files(crate_dir: &Path) -> Vec<PathBuf> {
     let work = crate_dir.join(WORK_DIR);
     vec![
@@ -156,9 +117,6 @@ fn is_finished(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Restore the recording before accepting any new cases. A top-level run also
-/// keeps a disk copy so the next reader can recover after interruption or an I/O
-/// failure. A nested exploration only needs the in-memory copy.
 pub(crate) struct RestorePoint {
     files: Vec<(PathBuf, Option<Vec<u8>>)>,
     snapshot: Option<PathBuf>,
@@ -181,8 +139,6 @@ impl RestorePoint {
     pub(crate) fn save(crate_dir: &Path) -> Result<Self> {
         let dir = restore_dir(crate_dir);
         let finished = restore_finished(crate_dir);
-        // Never clear the marker of a surviving copy. A snapshot without a
-        // marker belongs to an interrupted run and must be recovered first.
         if dir.try_exists()? {
             anyhow::ensure!(
                 is_finished(&finished)?,
@@ -210,8 +166,6 @@ impl RestorePoint {
         Ok(point)
     }
 
-    /// Consume the guard once. An error leaves the disk copy unmarked and
-    /// intact for the next reader, even if some files were already restored.
     pub(crate) fn restore(mut self) -> Result<()> {
         self.put_back()
     }
@@ -241,8 +195,6 @@ impl RestorePoint {
 
 impl Drop for RestorePoint {
     fn drop(&mut self) {
-        // Early returns and unwinding cannot report a second error. The next
-        // reader retries a failed restore from the unmarked snapshot.
         let _ = self.put_back();
     }
 }
@@ -264,21 +216,14 @@ fn file_name(path: &Path) -> String {
         .into_owned()
 }
 
-/// Puts the files of an interrupted round back from its copy, and says so. Caller holds the
-/// recording lock.
 fn put_back_locked(crate_dir: &Path) -> Result<Option<String>> {
     let dir = restore_dir(crate_dir);
     let finished = restore_finished(crate_dir);
     if !dir.try_exists()? {
-        // A marker of a copy this crate no longer has says nothing about the next copy.
         let _ = std::fs::remove_file(&finished);
         return Ok(None);
     }
     if is_finished(&finished)? {
-        // The round that made this copy ended: it put the recording back itself, and what it kept
-        // is in there now. The copy only outlived the run because the run could not delete it, so
-        // it is not one to put back, and the marker stays for as long as the copy does: a copy
-        // still there without one would read as an interrupted round's.
         if std::fs::remove_dir_all(&dir).is_ok() {
             let _ = std::fs::remove_file(&finished);
         }
@@ -290,7 +235,6 @@ fn put_back_locked(crate_dir: &Path) -> Result<Option<String>> {
         )));
     }
     let Some(list) = optional(std::fs::read_to_string(dir.join(RESTORE_LIST)))? else {
-        // The copy was still being made, so the recording was not touched yet.
         std::fs::remove_dir_all(&dir)?;
         let _ = std::fs::remove_file(&finished);
         return Ok(None);
@@ -321,9 +265,6 @@ fn put_back_locked(crate_dir: &Path) -> Result<Option<String>> {
     )))
 }
 
-/// Puts back what an interrupted `fuzz` or `held-out` left in the recording. Does nothing while
-/// a run holds the recording lock (a live run is not interrupted). Called by every command that
-/// reads the recording before it reads it.
 pub fn recover_interrupted(crate_dir: &Path) -> Result<Option<String>> {
     if !restore_dir(crate_dir).try_exists()? {
         return Ok(None);
@@ -334,9 +275,6 @@ pub fn recover_interrupted(crate_dir: &Path) -> Result<Option<String>> {
     put_back_locked(crate_dir)
 }
 
-/// Removes the driver's scratch files (the inputs it was given, what it recorded so far, the
-/// diff it wrote) when dropped, also on an error, so inputs the recording does not hold are not
-/// left in `.rattle-anything/`. Each run writes them again, and nothing reads them in between.
 pub(crate) struct Leftovers(Vec<PathBuf>);
 
 impl Leftovers {
@@ -365,13 +303,6 @@ impl Drop for Leftovers {
     }
 }
 
-/// An exclusive lock on one crate's recording for as long as it lives. `fuzz` and `held_out`
-/// put their cases into `cases.jsonl` and put the recording back, and `record` replaces it, so
-/// none of them may overlap another, nor a command that reads the recording more than once
-/// (`diff`, `bench`, `gate`, `report`): it would see a round's temporary cases, or a recording
-/// put back over a newer one. The MCP server runs each call on its own thread, so the lock is a
-/// file lock; a thread that already holds it takes it again at no cost, so `gate` can hold it
-/// across its checks and still call `diff` and `held_out`.
 pub struct RecordingLock(Option<(std::fs::File, PathBuf)>);
 
 thread_local! {
@@ -397,8 +328,6 @@ fn open_lock(path: &Path) -> Result<std::fs::File> {
 }
 
 impl RecordingLock {
-    /// Waits for the lock on `crate_dir`'s recording. A folder that is no bridged crate has no
-    /// recording to hold, and nothing is written in it.
     pub fn take(crate_dir: &Path) -> Result<Self> {
         if !crate_dir.join(crate::bridge::MANIFEST).is_file() {
             return Ok(Self(None));
@@ -424,8 +353,6 @@ impl RecordingLock {
         Ok(Self(Some((file, path))))
     }
 
-    /// [`RecordingLock::take`], then puts back what an interrupted `fuzz` or `held-out` left in
-    /// the recording, unless this thread already held the lock (its own run is not interrupted).
     pub fn take_recovered(crate_dir: &Path) -> Result<Self> {
         let lock = Self::take(crate_dir)?;
         if lock.0.is_some() && crate::mcp::cancelled() {
@@ -439,8 +366,6 @@ impl RecordingLock {
         Ok(lock)
     }
 
-    /// [`RecordingLock::take`] without waiting: `None` when another run holds the lock, this
-    /// thread's own included.
     fn try_take(crate_dir: &Path) -> Result<Option<Self>> {
         let path = lock_file(crate_dir)?;
         if held_here(&path) {
@@ -481,15 +406,10 @@ fn random_seed() -> u64 {
     splitmix((nanos as u64) ^ u64::from(std::process::id())) % 1_000_000_000
 }
 
-/// JavaScript numbers compared by value and object keys sorted, so `1` and `1.0` or an
-/// object with its keys in a different order have the same key. Other languages use
-/// `norm_for_language` to retain their own numeric distinctions.
 pub(crate) fn norm(v: &Value) -> Value {
     norm_for_language(v, crate::lang::Lang::Ts)
 }
 
-/// Canonicalizes object keys for every language, but applies JavaScript's number semantics only
-/// to TypeScript/JavaScript units. Other languages retain JSON integer and float distinctions.
 pub(crate) fn norm_for_language(v: &Value, language: crate::lang::Lang) -> Value {
     match v {
         Value::Number(n) if language == crate::lang::Lang::Ts => n
@@ -530,8 +450,6 @@ fn non_empty_kwargs(c: &Value) -> Option<&Value> {
         .filter(|k| k.as_object().is_some_and(|o| !o.is_empty()))
 }
 
-/// Structural identity used to deduplicate cases in `seen`, keeping positional `args` and
-/// `kwargs` separate so calls with different argument styles stay distinct.
 #[cfg(test)]
 pub(crate) fn case_id(c: &Value) -> String {
     case_id_for_language(c, crate::lang::Lang::Ts)
@@ -556,9 +474,6 @@ pub(crate) fn case_id_for_language(c: &Value, language: crate::lang::Lang) -> St
     .unwrap_or_default()
 }
 
-/// The key a case is reported under by the language drivers' mismatches: the function and its
-/// arguments (with non-empty keyword arguments appended, as Python and Ruby show them), or the
-/// class with its constructor arguments and calls.
 pub(crate) fn case_keys_for_language(c: &Value, language: crate::lang::Lang) -> Vec<String> {
     let (target, args) = case_mismatch_input(c);
     vec![key_for_language(target, args.as_ref(), language)]
@@ -588,7 +503,6 @@ pub(crate) fn lines(text: &str) -> impl Iterator<Item = (&str, Value)> {
         .filter_map(|(_, line)| harness::parse_deep(line).ok().map(|v| (line, v)))
 }
 
-/// The options `record_with` and `diff_text` take for a round of `count` cases per function.
 fn drivers<'a>(
     crate_dir: &'a Path,
     count: usize,
@@ -685,9 +599,6 @@ impl<'a> Sides<'a> {
         Ok((steady, changed))
     }
 
-    /// When not one of the inputs could be recorded (the original timed out on all of them, or the
-    /// driver dropped them), the returned recording is empty and nothing is diffed: the caller says
-    /// what that means for its run, since an empty diff reads as "0 of 0 match", a pass.
     fn round(&self, cases: &[Value], sample: &[Value]) -> Result<Round> {
         let asked: Vec<Value> = cases.iter().chain(sample).cloned().collect();
         let text = self.ask(&asked)?;
@@ -721,8 +632,6 @@ impl<'a> Sides<'a> {
         (round.ran, round.nondeterministic) = self.steady(&first, &answered)?;
         self.point.rewind()?;
         if !round.ran.is_empty() {
-            // A port that loops on an input the recording never had must fail the check, not hang it.
-            // `RATTLE_ANYTHING_COMMAND_TIMEOUT` replaces the default, as for every outside program.
             let limit = crate::process::limit(harness::case_timeout() * 12);
             round.diff = diff_recorded(
                 self.diff_opts,
@@ -736,8 +645,6 @@ impl<'a> Sides<'a> {
         Ok(round)
     }
 
-    /// Leaves out a large declared domain the original would answer too slowly, measured on its
-    /// first calls.
     fn leave_out_slow_domains(&self, added: &mut crate::inputs::Added) -> Result<()> {
         let mut left = DOMAIN_TIME;
         for domain in added.large_domains() {
@@ -952,16 +859,11 @@ impl Recheck {
     }
 }
 
-/// What the original answers now to the inputs in the recording.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OriginalNow {
-    /// Recorded inputs of the functions this crate ports.
     pub recorded: usize,
-    /// How many of them were asked again.
     pub asked: usize,
-    /// Answers that differ from the recorded one, the same on two runs.
     pub changed: usize,
-    /// Answers that differ from the recorded one and from one run to the next.
     pub unstable: usize,
 }
 
@@ -1023,8 +925,6 @@ pub(crate) struct AskedAgain {
     pub(crate) port: Option<Result<PortAnswers>>,
 }
 
-/// For each line of the recording asked again, whether the port fails the recorded answer and
-/// whether it fails the new one.
 pub(crate) struct PortAnswers(HashMap<usize, (bool, bool)>);
 
 impl PortAnswers {
@@ -1038,8 +938,6 @@ impl PortAnswers {
     }
 }
 
-/// Asks the original every recorded input again, in recorded order, and puts the recording back
-/// as it was. With `port`, the built port is compared with both answers when one changed.
 pub(crate) fn ask_again(opts: &AskOptions, port: bool) -> Result<AskedAgain> {
     let crate_dir = std::path::absolute(opts.crate_dir)?;
     let manifest = Manifest::load(&crate_dir)?;
@@ -1202,7 +1100,6 @@ impl Smaller {
     }
 }
 
-/// Diffs the `count` inputs `recorded` holds against the port.
 fn diff_recorded(
     diff_opts: &DiffOptions,
     manifest: &Manifest,
@@ -1224,7 +1121,6 @@ fn diff_recorded(
     }
 }
 
-/// What `fuzz --journal` prints before the mismatches; `None` for a run of generated inputs.
 pub fn journal_lines(f: &FuzzOutcome) -> Option<Vec<String>> {
     let j = f.journal.as_ref()?;
     let calls = |n: usize| crate::report::count(n, "call");
@@ -1270,7 +1166,6 @@ pub fn journal_lines(f: &FuzzOutcome) -> Option<Vec<String>> {
     Some(lines)
 }
 
-/// The new calls of a shadow's journal, as `record --inputs` lines, and what became of the rest.
 fn journal_inputs(
     journal: &Path,
     text: &str,
@@ -1321,8 +1216,6 @@ fn journal_inputs(
     Ok((inputs, counts))
 }
 
-/// The recorded lines of `first` that `second` recorded the same, how many `first` holds, and how
-/// many of those `second` recorded otherwise.
 fn steady_lines(first: &str, second: &str, language: crate::lang::Lang) -> (String, usize, usize) {
     let mut again: HashMap<String, Value> = lines(second)
         .map(|(_, c)| (case_id_for_language(&c, language), c))
@@ -1330,8 +1223,6 @@ fn steady_lines(first: &str, second: &str, language: crate::lang::Lang) -> (Stri
     let (mut steady, mut recorded, mut changed) = (String::new(), 0, 0);
     for (line, c) in lines(first) {
         recorded += 1;
-        // Each second observation can verify one first observation. Object
-        // iteration order can be observable even when JSON equality ignores it.
         if again
             .remove(&case_id_for_language(&c, language))
             .is_some_and(|other| crate::recording::same_listed_value(&other, &c))
@@ -1345,8 +1236,6 @@ fn steady_lines(first: &str, second: &str, language: crate::lang::Lang) -> (Stri
     (steady, recorded, changed)
 }
 
-/// `fuzz --journal`: the calls a shadow journaled, run twice through the original; a call whose
-/// two answers agree is compared with the port, and `--keep` appends the ones that still differ.
 fn from_journal(
     opts: &FuzzOptions,
     journal: &Path,
@@ -1419,7 +1308,6 @@ fn from_journal(
     Ok(outcome)
 }
 
-/// The error for a held-out run that generated inputs and recorded none.
 fn nothing_recorded(crate_dir: &Path, generated: usize, seed: u64) -> anyhow::Error {
     let timed_out = std::fs::read_to_string(crate_dir.join(WORK_DIR).join(harness::TIMED_OUT))
         .ok()
@@ -1538,8 +1426,6 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
                     &mut fresh,
                 )?;
                 if fresh.is_empty() {
-                    // This round's seed made nothing new. With a time budget the next round has
-                    // another seed; a generator that stays exhausted is given up on.
                     empty_rounds += 1;
                     let more = opts.time.is_some_and(|budget| started.elapsed() < budget);
                     if more && empty_rounds < 1000 {
@@ -1558,8 +1444,6 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
                 } = round;
                 outcome.nondeterministic += nondeterministic;
                 if lines(&ran).next().is_none() && nondeterministic == 0 {
-                    // Nothing of this round could be recorded: keep what earlier rounds found, and
-                    // let the check after the loop say so if no round compared anything.
                     unrecorded += fresh.len();
                 }
                 outcome.dropped += dropped;
@@ -1624,8 +1508,6 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
             CASES,
         )));
     }
-    // Inputs were generated but none could be recorded and compared: nothing was verified, and
-    // that is a failure of the run, not "nothing new to try" (which `main` reports as such).
     if outcome.cases == 0 && (outcome.dropped > 0 || unrecorded > 0) {
         let n = outcome.dropped.max(unrecorded);
         bail!(
@@ -1761,8 +1643,6 @@ pub fn problem_fix(o: &HeldOutOutcome, crate_dir: &Path) -> String {
     }
 }
 
-/// Runs `fuzz --generator`'s command for one round and reads its output as `record --inputs`
-/// reads a file. Its output goes to a file, not a pipe: a pipe keeps only the last MiB.
 pub(crate) fn from_generator(
     command: &str,
     record_opts: &RecordOptions,
@@ -1804,11 +1684,6 @@ pub(crate) fn from_generator(
     Ok(inputs)
 }
 
-/// Why `gate` does not run the held-out check for this unit, `None` when it does. `fuzz` drives
-/// every language's record and diff drivers, and `gate` runs this check only on the paths run end
-/// to end against a real port (`tests/fuzz.rs`, `tests/held_out.rs`): TypeScript/JavaScript napi
-/// and Python PyO3. A check that fails a gate on a path nobody has run would block ports for the
-/// wrong reason, so the others skip and say so.
 pub fn unsupported(language: crate::lang::Lang, kind: crate::bridge::Kind) -> Option<String> {
     use crate::bridge::Kind;
     use crate::lang::Lang;
@@ -1828,9 +1703,7 @@ pub fn unsupported(language: crate::lang::Lang, kind: crate::bridge::Kind) -> Op
 
 pub struct HeldOutOptions<'a> {
     pub crate_dir: &'a Path,
-    /// Fresh inputs per function (and scenarios per class), and perturbed ones per function.
     pub cases: usize,
-    /// Random (from the clock) when `None`.
     pub seed: Option<u64>,
     pub node_args: &'a [String],
     pub explore: crate::explore::Bounds,
@@ -1838,14 +1711,11 @@ pub struct HeldOutOptions<'a> {
 
 #[derive(Debug, Default, Serialize)]
 pub struct HeldOutOutcome {
-    /// `fuzz --seed` replays the fresh half of this run.
     pub seed: u64,
-    /// Fresh inputs recorded on the original and run on both sides.
     pub fresh: usize,
     pub fresh_failed: usize,
     pub explored: usize,
     pub explored_failed: usize,
-    /// Recorded arguments with one change, run on both sides.
     pub perturbed: usize,
     pub perturbed_failed: usize,
     pub boundary: usize,
@@ -1860,18 +1730,10 @@ pub struct HeldOutOutcome {
     pub varies: usize,
     pub depends_on_order: bool,
     pub smaller: Vec<Smaller>,
-    /// Exports the port does not provide.
     pub missing: Vec<String>,
-    /// Inputs whose difference `known-diffs.jsonl` explains: not in `fresh_failed` or
-    /// `perturbed_failed`.
     pub accepted: usize,
-    /// The `known-diffs.jsonl` entries that explained one of these inputs, as `stale_known` lists
-    /// them.
     pub used_known: Vec<Value>,
-    /// Every mismatch, the one with the shortest arguments first.
     pub mismatches: Vec<Value>,
-    /// Inputs left out because an argument does not fit its parameter's declared type (a
-    /// non-array for an array parameter): a call outside the signature, not one the port owes.
     pub ill_typed: usize,
 }
 
@@ -1894,7 +1756,6 @@ impl HeldOutOutcome {
     }
 }
 
-/// A small seeded source of choices.
 struct Pick(u64);
 
 impl Pick {
@@ -1904,7 +1765,6 @@ impl Pick {
     }
 }
 
-/// The original string with one character replaced by another, or `"a"` for an empty one.
 fn change_char(s: &str, pick: &mut Pick) -> Option<String> {
     let mut chars: Vec<char> = s.chars().collect();
     if chars.is_empty() {
@@ -1923,21 +1783,16 @@ fn change_char(s: &str, pick: &mut Pick) -> Option<String> {
     Some(chars.into_iter().collect())
 }
 
-/// An integer with its sign flipped; zero becomes 1.
 fn flip_sign(n: &serde_json::Number) -> Option<Value> {
     let i = n.as_i64()?;
     Some(Value::from(if i == 0 { 1 } else { i.checked_neg()? }))
 }
 
-/// A float with its sign flipped; zero becomes 1.0. An integer recorded for a `float` parameter
-/// (a Python caller may pass one) is read as its `f64` value, so the result stays a float.
 fn flip_sign_float(n: &serde_json::Number) -> Option<Value> {
     let f = n.as_f64()?;
     serde_json::Number::from_f64(if f == 0.0 { 1.0 } else { -f }).map(Value::Number)
 }
 
-/// One change to a list: two different items swapped, one element removed, one element added
-/// (a copy of another, so it has the list's type), or one element perturbed.
 fn change_list(items: &[Value], inner: &RType, pick: &mut Pick) -> Option<Value> {
     for _ in 0..8 {
         let mut out = items.to_vec();
@@ -1975,16 +1830,11 @@ fn change_list(items: &[Value], inner: &RType, pick: &mut Pick) -> Option<Value>
     None
 }
 
-/// Whether `v` is one of the record codec's markers (`{"$undefined": true}`, `{"$num": "NaN"}`,
-/// `{"$utf16": [..]}`): the key it carries says which kind of value it stands for.
 fn marker(v: &Value) -> Option<&str> {
     let o = v.as_object().filter(|o| o.len() == 1)?;
     o.keys().next().and_then(|k| k.strip_prefix('$'))
 }
 
-/// Whether `v` is a value of the TypeScript type `shape`, as far as the type says. A type this
-/// module does not model (`unknown`, a library type, a name not in scope) accepts anything: only
-/// what the signature rules out is ruled out. Deeper than a few levels nothing is judged.
 fn conforms(v: &Value, shape: &Shape, types: &[LocalType], depth: usize) -> bool {
     if depth > 8 {
         return true;
@@ -2057,9 +1907,6 @@ fn conforms(v: &Value, shape: &Shape, types: &[LocalType], depth: usize) -> bool
     }
 }
 
-/// Whether every argument is a value of its parameter's declared type. A rest parameter and
-/// arguments beyond the declared ones are not judged; an optional parameter also takes `null`
-/// and `undefined`.
 pub(crate) fn call_conforms(args: &[Value], params: &[Param], types: &[LocalType]) -> bool {
     args.iter().zip(params).all(|(a, p)| {
         p.rest
@@ -2068,8 +1915,6 @@ pub(crate) fn call_conforms(args: &[Value], params: &[Param], types: &[LocalType
     })
 }
 
-/// The declared parameters of each export, with the types of its file in scope, to tell a call
-/// the signature allows from one it does not.
 struct Signatures(HashMap<String, (Vec<Param>, Vec<LocalType>)>);
 
 impl Signatures {
@@ -2086,16 +1931,12 @@ impl Signatures {
         Self(by_fn)
     }
 
-    /// Whether a call to `name` with `args` is within its signature. A function this does not
-    /// know is not judged.
     fn allows(&self, name: &str, args: &[Value]) -> bool {
         self.0
             .get(name)
             .is_none_or(|(params, types)| call_conforms(args, params, types))
     }
 
-    /// Whether each keyword argument of a call to `name` is within the parameter of the same
-    /// name. A function or a name this does not know is not judged.
     fn allows_kwargs(&self, name: &str, kwargs: Option<&Value>) -> bool {
         let Some(kwargs) = kwargs.and_then(Value::as_object) else {
             return true;
@@ -2109,7 +1950,6 @@ impl Signatures {
         })
     }
 
-    /// [`Self::allows`] for a generated case; class scenarios are not judged.
     fn allows_case(&self, case: &Value) -> bool {
         match (case["fn"].as_str(), case["args"].as_array()) {
             (Some(name), Some(args)) => self.allows(name, args),
@@ -2118,9 +1958,6 @@ impl Signatures {
     }
 }
 
-/// One change to a value of type `ty`, or `None` when it cannot be changed without leaving the
-/// type (structured values, byte buffers, encoded `NaN` or `undefined`): changing a value's
-/// content is a held-out input, changing its type is a different function call.
 fn perturb_value(v: &Value, ty: &RType, pick: &mut Pick) -> Option<Value> {
     match (ty, v) {
         (RType::Opt(inner), _) if !v.is_null() => perturb_value(v, inner, pick),
@@ -2133,9 +1970,6 @@ fn perturb_value(v: &Value, ty: &RType, pick: &mut Pick) -> Option<Value> {
     }
 }
 
-/// Whether a list of `ty` is made of values `perturb_value` understands (strings, numbers,
-/// booleans, and lists or optionals of those): adding or removing an element of a structured
-/// type would be a change to a value this check does not know the shape of.
 fn plain(ty: &RType) -> bool {
     match ty {
         RType::Str | RType::F64 | RType::Int | RType::Bool => true,
@@ -2144,7 +1978,6 @@ fn plain(ty: &RType) -> bool {
     }
 }
 
-/// `args` with one argument changed, trying each argument from a random one on.
 fn perturb_args(
     args: &[Value],
     params: &[crate::ts::exports::Param],
@@ -2154,8 +1987,6 @@ fn perturb_args(
     let start = pick.below(args.len());
     (0..args.len()).find_map(|k| {
         let i = (start + k) % args.len();
-        // A type with a string literal in it (`"fast" | "safe"`, a template literal) is a
-        // smaller set than `string`: changing a character would leave it.
         let p = params.get(i).filter(|p| {
             !p.rest && !p.ts_type.contains(['\'', '"', '`']) && !fixed.contains(&p.name.as_str())
         })?;
@@ -2166,9 +1997,6 @@ fn perturb_args(
     })
 }
 
-/// Up to `per_function` new cases for each function, each a recorded call with one positional
-/// argument changed, or a keyword argument when no positional argument can change. Other
-/// bindings are kept as recorded. Keys already in `seen` (recorded, or generated fresh) are left out.
 fn perturbed_cases(
     recorded: &str,
     manifest: &Manifest,
@@ -2242,18 +2070,10 @@ fn perturbed_cases(
     cases
 }
 
-/// Inputs the recording does not hold, run through the original and the port: fresh ones from a
-/// new seed (what `fuzz` generates) and recorded arguments with one change each (a character, two
-/// list items swapped, a sign, an element added or removed). A port that memorised or
-/// approximated the recorded cases passes `diff`, and is caught here on an input where it differs.
-///
-/// `cases.jsonl` is put back as it was before the port runs, and nothing is kept.
 pub fn held_out(opts: &HeldOutOptions) -> Result<HeldOutOutcome> {
     held_out_within(opts, ASK_AGAIN_TIME)
 }
 
-/// [`held_out`], with `ask_again` as the time the original gets to answer every recorded input
-/// again. Past it, only the sample counts as asked.
 pub fn held_out_within(opts: &HeldOutOptions, ask_again: Duration) -> Result<HeldOutOutcome> {
     let entries = crate::recording::known_diffs(opts.crate_dir)?;
     held_out_reviewed(opts, &entries, ask_again)
@@ -2281,7 +2101,6 @@ pub(crate) fn held_out_reviewed(
         seed,
         ..HeldOutOutcome::default()
     };
-    // The same salt as the first round of `fuzz --seed`, so the fresh half replays with it.
     let salt = splitmix(seed) | 0x100;
     let recorded: Vec<Value> = lines(&original).map(|(_, c)| c).collect();
     let recorded_ids = seen.clone();
@@ -2501,8 +2320,6 @@ fn add_explored(
     Ok(ids)
 }
 
-/// Appends kept fuzz cases to `recording`, refusing before writing if any kept case holds the
-/// value of a secret-looking environment variable. Existing cases in `recording` stay untouched.
 fn append_kept(
     recording: &Path,
     original: String,
@@ -2528,8 +2345,6 @@ fn append_kept(
     }
     let mut text = original;
     if !text.is_empty() && !text.ends_with('\n') {
-        // A lone CR is part of the hashed last row. Give it a separate
-        // CRLF so str::lines still sees that CR as data after the append.
         text.push_str(if text.ends_with('\r') { "\r\n" } else { "\n" });
     }
     text.push_str(keep);
@@ -2731,8 +2546,6 @@ mod tests {
 
     #[test]
     fn a_case_key_ignores_the_order_of_object_keys() {
-        // The original and the port are different runtimes: the same value comes back with its
-        // keys in a different order, and a case must still match its own report.
         let left = json!({ "fn": "f", "args": [{ "a": 1, "b": [2, { "c": 3, "d": 4 }] }] });
         let right = json!({ "fn": "f", "args": [{ "b": [2, { "d": 4, "c": 3 }], "a": 1 }] });
         assert_eq!(
@@ -2790,7 +2603,6 @@ mod tests {
         std::fs::write(&cases, "before").unwrap();
         let point = RestorePoint::save(&dir).unwrap();
         std::fs::remove_file(&cases).unwrap();
-        // A directory in place of the recording fails even as root.
         std::fs::create_dir(&cases).unwrap();
         assert!(point.restore().is_err());
         assert!(!restore_finished(&dir).exists());
@@ -2850,8 +2662,6 @@ mod tests {
         let cases = dir.join(CASES);
         let original = b"original recording\n";
         std::fs::write(&cases, original).unwrap();
-        // A crash during the temporary list write must not make recovery treat the
-        // (not yet published) empty list as a completed snapshot.
         std::fs::write(restore_dir(&dir).join(format!("{RESTORE_LIST}.tmp")), "").unwrap();
 
         assert!(put_back_locked(&dir).unwrap().is_none());
@@ -2878,10 +2688,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A `--keep` round that ends is over even when it cannot delete its copy (a read-only
-    /// folder, a locked or immutable file, a volume that went read-only): the next reader must
-    /// discard that copy, not put it back over the cases the round kept, and must go on
-    /// discarding it for as long as the copy is there to read.
     #[cfg(unix)]
     #[test]
     fn a_copy_a_finished_round_could_not_delete_is_not_put_back() {
@@ -2902,8 +2708,6 @@ mod tests {
             assert!(RestorePoint::save(&dir).is_err());
             assert!(restore_finished(&dir).is_file());
         }
-        // The read that finds the copy cannot delete it either: it is still there for the read
-        // after that one, which must not read it as an interrupted round's.
         let first = put_back_locked(&dir).unwrap();
         let _ = std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755));
         let second = put_back_locked(&dir).unwrap();
@@ -2911,7 +2715,7 @@ mod tests {
         let left = copy.exists();
         let _ = std::fs::remove_dir_all(&dir);
         if !survived {
-            return; // Running as root: the mode does not keep the folder.
+            return;
         }
         assert!(
             first.is_some() && second.is_some(),
@@ -2968,7 +2772,6 @@ mod tests {
             format!("{original}{clean}")
         );
 
-        // A lone trailing CR is JSON whitespace and part of the recorded hash.
         let prior = format!("\u{feff}{}\r", original.trim_end());
         append_kept(&recording, prior.clone(), clean, Vec::new()).unwrap();
         let after = std::fs::read_to_string(&recording).unwrap();
@@ -3136,8 +2939,6 @@ mod tests {
     #[test]
     fn a_value_is_not_perturbed_when_that_would_change_its_type() {
         let mut pick = Pick(2);
-        // Structured values, byte buffers, a missing optional, encoded NaN/undefined and a
-        // string for a number stay as recorded: the type is the function's, not ours to change.
         for (v, ty) in [
             (json!({ "a": 1 }), RType::Json),
             (json!([1, 2]), RType::Bytes),
@@ -3151,7 +2952,6 @@ mod tests {
         ] {
             assert_eq!(perturb_value(&v, &ty, &mut pick), None, "{v}");
         }
-        // An empty list has nothing to swap, remove or copy; an empty string gains a character.
         assert_eq!(
             perturb_value(&json!([]), &RType::Vec(Box::new(RType::Str)), &mut pick),
             None
@@ -3164,7 +2964,6 @@ mod tests {
             perturb_value(&json!(0), &RType::Int, &mut pick),
             Some(json!(1))
         );
-        // A list of equal items cannot be swapped, but it can lose or gain one.
         let same = json!(["x", "x"]);
         for _ in 0..50 {
             let c = perturb_value(&same, &RType::Vec(Box::new(RType::Str)), &mut pick);
@@ -3174,7 +2973,6 @@ mod tests {
 
     #[test]
     fn a_call_outside_its_declared_types_is_not_a_held_out_input() {
-        // The demo fixture's signature: `normalize(entries: readonly Entry[], prefix?: string)`.
         let types = [LocalType {
             name: "Entry".into(),
             text: "export interface Entry { readonly key: string; readonly value: string | null }"
@@ -3197,7 +2995,6 @@ mod tests {
         ]));
         assert!(ok(&[json!([entry]), json!({ "$undefined": true })]));
         assert!(ok(&[json!([]), json!(null)]));
-        // A non-list for a list, a list of things that are not entries, a number for a string.
         for bad in [json!(0), json!(true), json!({}), json!("x"), json!(null)] {
             assert!(!ok(&[bad.clone(), json!("p")]), "{bad}");
         }
@@ -3214,14 +3011,11 @@ mod tests {
             "a required property is missing"
         );
         assert!(!ok(&[json!([]), json!(3)]));
-        // A type nobody models accepts anything, so nothing is dropped for lack of knowledge: an
-        // unknown element type takes any element, though the parameter is still a list.
         let unknown_list = [param("readonly Unknown[]")];
         assert!(call_conforms(&[json!([0, "x", null])], &unknown_list, &[]));
         assert!(!call_conforms(&[json!(0)], &unknown_list, &[]));
         assert!(call_conforms(&[json!(0)], &[param("unknown")], &[]));
         assert!(call_conforms(&[json!(0)], &[param("Unknown")], &[]));
-        // Literals, unions and numbers; the record codec's markers stand for what they encode.
         assert!(call_conforms(
             &[json!("fast")],
             &[param("'fast' | 'safe'")],
@@ -3257,7 +3051,6 @@ mod tests {
             &[param("number[]")],
             &[]
         ));
-        // A rest parameter and extra arguments are not judged.
         let rest = [Param {
             rest: true,
             ..param("number")
@@ -3283,7 +3076,6 @@ mod tests {
     #[test]
     fn lists_of_structured_values_and_literal_typed_strings_are_left_alone() {
         let mut pick = Pick(5);
-        // A list is only edited when its elements are values this check understands.
         let objects = json!([{ "id": 1 }, { "id": 2 }]);
         assert_eq!(
             perturb_value(&objects, &RType::Vec(Box::new(RType::Json)), &mut pick),
@@ -3292,7 +3084,6 @@ mod tests {
         let nested = json!([["a", "b"], ["c"]]);
         let ty = RType::Vec(Box::new(RType::Vec(Box::new(RType::Str))));
         assert!(perturb_value(&nested, &ty, &mut pick).is_some());
-        // A string typed as a union of literals is a smaller set than `string`.
         for literal in ["'fast' | 'safe'", "\"a\" | \"b\"", "`id-${number}`"] {
             let params = [param(literal)];
             for _ in 0..20 {
@@ -3323,7 +3114,6 @@ mod tests {
             HashSet::from([0, 1]),
             "the object argument is left alone"
         );
-        // Only an argument that cannot change: no perturbation.
         assert_eq!(
             perturb_args(&[json!({ "k": 1 })], &[param("Opts")], &[], &mut pick),
             None
@@ -3522,7 +3312,6 @@ mod tests {
                 assert_eq!(case["kwargs"]["text"], expected);
             }
             let mut blocked = HashSet::from([case_id_for_language(case, manifest.language)]);
-            // These types have exactly one sign/boolean perturbation.
             if ty != "string" {
                 assert!(
                     perturbed_cases(

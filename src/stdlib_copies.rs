@@ -1,9 +1,3 @@
-//! Hand-written copies of standard-library routines: where the original calls a routine such as
-//! `path.extname` and the port splits on the last `.` by hand, the copy usually differs on the
-//! routine's edge cases (`..png`, `.bashrc`). Each routine is a row of [`ROUTINES`]: a pattern for
-//! the original's call, one for the port's hand-written version, and the inputs where they part.
-//! Both have to be found in the unit, so the list stays precise; add a row to extend it.
-
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -15,13 +9,9 @@ use crate::gate::Check;
 use crate::lang::Lang;
 
 pub struct Routine {
-    /// What the routine does, as a finding names it.
     pub what: &'static str,
-    /// The original's call, in any of the languages the tool reads.
     pub original: &'static str,
-    /// A hand-written version in the port's Rust.
     pub port: &'static str,
-    /// Inputs where a hand-written version and the routine usually differ.
     pub edges: &'static str,
 }
 
@@ -85,13 +75,9 @@ static COMPILED: LazyLock<Vec<(Regex, Regex)>> = LazyLock::new(|| {
 #[derive(Debug, Clone, Serialize)]
 pub struct Finding {
     pub what: &'static str,
-    /// `file:line` in the port, relative to the crate.
     pub port_at: String,
-    /// The hand-written code.
     pub port_code: String,
-    /// `file:line` of the original's first call, relative to the repository.
     pub original_at: String,
-    /// The call.
     pub original_call: String,
     pub edges: &'static str,
 }
@@ -127,7 +113,6 @@ fn relative(path: &Path, base: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// Local names imported from standard-library modules, mapped to their original names.
 fn imported_stdlib_names(source: &str) -> std::collections::HashMap<String, String> {
     let source = source
         .lines()
@@ -192,7 +177,6 @@ fn imported_stdlib_names(source: &str) -> std::collections::HashMap<String, Stri
     names
 }
 
-/// A bare call is accepted only when its identifier was imported from its owning module.
 fn imported_original_call(
     index: usize,
     names: &std::collections::HashMap<String, String>,
@@ -230,7 +214,6 @@ fn imported_original_call(
     None
 }
 
-// Ruby percent literals and regexes can contain both comments-as-text and live interpolation.
 fn original_code(lang: Lang, raw: &str) -> String {
     if lang == Lang::Ruby
         && let Some(tree) = crate::lang::syntax::parse(&tree_sitter_ruby::LANGUAGE.into(), raw)
@@ -274,7 +257,6 @@ fn component_code(path: &str, text: &str) -> String {
     crate::ts::script_of(path, text)
 }
 
-/// The first call of each routine in the original's files: its place and text.
 fn original_calls(files: &[PathBuf], root: &Path, lang: Lang) -> Vec<Option<(String, String)>> {
     let mut found: Vec<Option<(String, String)>> = vec![None; ROUTINES.len()];
     for file in files {
@@ -316,7 +298,6 @@ fn original_calls(files: &[PathBuf], root: &Path, lang: Lang) -> Vec<Option<(Str
     found
 }
 
-/// Every hand-written copy in `port_files` of a routine the original calls in `original_files`.
 pub fn find(
     crate_dir: &Path,
     port_files: &[PathBuf],
@@ -353,8 +334,6 @@ pub fn find(
     findings
 }
 
-/// What `gate` does with the findings: a failed `stdlib copies` check when `gate-settings.json`
-/// sets `block_stdlib_copies`, otherwise one note each.
 pub fn check(
     crate_dir: &Path,
     manifest: &Manifest,

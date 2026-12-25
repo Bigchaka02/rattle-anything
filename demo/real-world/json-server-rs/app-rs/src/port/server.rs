@@ -1,8 +1,3 @@
-//! `createApp` (`src/app.ts`) on @tinyhttp/app 3.0.1's router, as it runs: every middleware
-//! and route whose path matches, tried in order, re-matched each time `next()` is called on the
-//! URL the last middleware left. That is why `HEAD /posts` ends in `POST`'s 400 and `//posts`
-//! skips the CORS headers; the port keeps both.
-
 use std::path::PathBuf;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -15,17 +10,14 @@ use json_server_js::sirv::{self, Folder};
 
 use super::index;
 
-/// A request as the server received it.
 #[derive(Debug, Clone, Default)]
 pub struct Request {
     pub method: String,
-    /// The request target as sent: path and query, not decoded.
     pub target: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
 }
 
-/// Headers Node keeps the first of when a request repeats them; others are joined with `, `.
 const SINGLE_HEADERS: [&str; 18] = [
     "age",
     "authorization",
@@ -48,7 +40,6 @@ const SINGLE_HEADERS: [&str; 18] = [
 ];
 
 impl Request {
-    /// `req.headers[name]`, as Node folds repeated headers.
     pub fn header(&self, name: &str) -> Option<String> {
         let mut values = self
             .headers
@@ -68,14 +59,11 @@ impl Request {
     }
 }
 
-/// A response as Node would send it.
 #[derive(Debug, Clone)]
 pub struct Response {
     pub status: u16,
-    /// In the order they were set; a header set to a list appears once per value.
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
-    /// The connection closes after this response (Node's answer to a request it cannot parse).
     pub close: bool,
     ended: bool,
     head_written: bool,
@@ -93,12 +81,10 @@ impl Response {
         }
     }
 
-    /// `res.setHeader(name, value)`.
     pub fn set_header(&mut self, name: &str, value: &str) {
         self.set_header_values(name, &[value.to_string()]);
     }
 
-    /// `res.setHeader(name, [values])`: one header line per value.
     pub fn set_header_values(&mut self, name: &str, values: &[String]) {
         match self
             .headers
@@ -130,18 +116,15 @@ impl Response {
         self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
     }
 
-    /// `res.writeHead(status)`: the headers are fixed, so Node will not add a Content-Length.
     pub fn write_head(&mut self) {
         self.head_written = true;
     }
 
-    /// `res.end(body)`.
     pub fn end(&mut self, body: Vec<u8>) {
         self.body = body;
         self.ended = true;
     }
 
-    /// What Node adds and drops when the response goes out.
     fn finish(&mut self, method: &str) {
         let bodiless = method == "HEAD" || self.status == 204 || self.status == 304;
         if !self.head_written && !bodiless && self.header("Content-Length").is_none() {
@@ -153,7 +136,6 @@ impl Response {
         }
     }
 
-    /// Whether Node sends this body in chunks (no Content-Length).
     pub fn chunked(&self) -> bool {
         self.header("Content-Length").is_none() && self.status != 204 && self.status != 304
     }
@@ -161,17 +143,11 @@ impl Response {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Pattern {
-    /// `use(fn)`: any path.
     Any,
-    /// `get('/')`.
     Root,
-    /// `options('*')`.
     Wild,
-    /// `'/:name'` as a route.
     Name,
-    /// `'/:name/:id'`.
     NameId,
-    /// `use('/:name', fn)`: the first segment, and anything under it.
     NamePrefix,
 }
 
@@ -185,7 +161,6 @@ impl Pattern {
         }
     }
 
-    /// The raw captures when `pathname` matches (regexparam's regexes, by hand).
     fn captures(self, pathname: &str) -> Option<Vec<(&'static str, String)>> {
         let rest = pathname.strip_prefix('/');
         match self {
@@ -251,7 +226,6 @@ enum Slot {
 }
 
 impl Slot {
-    /// `(path, is middleware)` of the entries tinyhttp adds itself.
     fn shape(self, defs: &[Def]) -> (Pattern, bool, bool) {
         match self {
             Slot::Extensions | Slot::HeadEnd => (Pattern::Any, true, false),
@@ -306,7 +280,6 @@ fn trail(x: &str) -> &str {
     x.strip_suffix('/').unwrap_or(x)
 }
 
-/// `str.substring(0, n)` / `str.substring(n)` on a URL by UTF-16 length `n`.
 fn split_utf16(s: &str, n: usize) -> (&str, &str) {
     let mut units = 0;
     for (i, c) in s.char_indices() {
@@ -318,7 +291,6 @@ fn split_utf16(s: &str, n: usize) -> (&str, &str) {
     (s, "")
 }
 
-/// The methods Node's HTTP parser accepts (`http.METHODS`); it answers any other with a 400.
 const NODE_METHODS: [&str; 35] = [
     "ACL",
     "BIND",
@@ -359,7 +331,6 @@ const NODE_METHODS: [&str; 35] = [
 
 const RESERVED_QUERY_KEYS: [&str; 5] = ["_sort", "_page", "_per_page", "_embed", "_where"];
 
-/// `-0` comes out of `parseWhere` marked for JS; JSON-side it is just 0.
 fn unmark(v: Value) -> Value {
     match v {
         Value::Object(map) if map.len() == 1 && map.contains_key("$num") => value::num(0.0),
@@ -386,7 +357,6 @@ fn etag(body: &[u8]) -> String {
 mod base64_like {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-    /// Standard base64 with padding.
     pub fn encode(bytes: &[u8]) -> String {
         let mut out = String::new();
         for chunk in bytes.chunks(3) {
@@ -408,7 +378,6 @@ mod base64_like {
     }
 }
 
-/// jshttp `fresh` as tinyhttp has it, for a response with an ETag and no Last-Modified.
 fn fresh(req: &Request, etag: &str) -> bool {
     let modified_since = req.header("if-modified-since").filter(|s| !s.is_empty());
     let none_match = req.header("if-none-match").filter(|s| !s.is_empty());
@@ -431,8 +400,6 @@ fn fresh(req: &Request, etag: &str) -> bool {
     modified_since.is_none()
 }
 
-/// The app: the Service over the database, and the folders sirv serves. Reads share the
-/// Service; a write has it alone.
 pub struct App {
     pub service: RwLock<Service>,
     folders: Vec<Folder>,
@@ -440,8 +407,6 @@ pub struct App {
 }
 
 impl App {
-    /// `createApp(db, { static })`: `public` and the static folders, relative to the working
-    /// directory.
     pub fn new(data: Map<String, Value>, static_dirs: &[PathBuf]) -> App {
         let mut folders = vec![Folder::new(std::path::Path::new("public"))];
         folders.extend(static_dirs.iter().map(|d| Folder::new(d)));
@@ -494,17 +459,14 @@ impl App {
         }
     }
 
-    /// The Service, shared with other reads.
     pub fn read(&self) -> RwLockReadGuard<'_, Service> {
         self.service.read().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The Service, alone.
     pub fn write(&self) -> RwLockWriteGuard<'_, Service> {
         self.service.write().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The data, once the app is done with it.
     pub fn into_data(self) -> Map<String, Value> {
         self.service
             .into_inner()
@@ -512,8 +474,6 @@ impl App {
             .data
     }
 
-    /// Answers one request; the flag says whether the data changed (and the file must be
-    /// written).
     pub fn handle(&self, req: &Request) -> (Response, bool) {
         if req
             .target
@@ -840,12 +800,8 @@ fn cors(ctx: &mut Ctx, allowed: Option<Vec<String>>) -> Flow {
 
 const PAYLOAD_LIMIT: usize = 102_400;
 
-/// milliparsec checks the limit before each chunk it reads, against the chunks before it, so a
-/// body passes while all but its last 64 KiB read stay under the limit.
 const READ_SIZE: usize = 65_536;
 
-/// milliparsec's `json()`: every POST, PUT, PATCH and DELETE body is JSON, whatever its type;
-/// an empty body is `{}`.
 fn parse_body(ctx: &mut Ctx) -> Flow {
     if !matches!(ctx.req.method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
         return Flow::Next;
@@ -882,7 +838,6 @@ fn bad_body(ctx: &mut Ctx) -> Flow {
     Flow::Done
 }
 
-/// `res.json(data)`.
 fn send_json(ctx: &mut Ctx, data: &Found) {
     ctx.res.set_header("Content-Type", "application/json");
     let body = match data {
@@ -899,7 +854,6 @@ fn send_json(ctx: &mut Ctx, data: &Found) {
     ctx.res.end(body);
 }
 
-/// `res.send(text)` with the type already chosen, ETag and freshness included.
 fn send_text(ctx: &mut Ctx, body: Vec<u8>, content_type: &str) {
     ctx.res.set_header("Content-Type", content_type);
     let mut body = body;
@@ -925,7 +879,6 @@ fn send_text(ctx: &mut Ctx, body: Vec<u8>, content_type: &str) {
     ctx.res.end(body);
 }
 
-/// `res.sendStatus(code)`.
 fn send_status(ctx: &mut Ctx, code: u16) {
     ctx.res.status = code;
     let text = match code {
@@ -935,7 +888,6 @@ fn send_status(ctx: &mut Ctx, code: u16) {
     send_text(ctx, text.as_bytes().to_vec(), "text/plain; charset=utf-8");
 }
 
-/// tinyhttp's `onError` for an `Error`: status 500 and the message, no type.
 fn on_error(res: &mut Response, message: &str) {
     eprintln!("Error: {message}");
     res.status = 500;

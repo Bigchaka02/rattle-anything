@@ -1,7 +1,3 @@
-// Prints a table per run directory: per generator and language, the count in each result
-// category, idempotence counts, and the 95% upper bound on the mismatch rate (3/N, N = inputs
-// both sides formatted) where no mismatch or soundness bug was seen.
-// Usage: node report.mjs RUN_DIR...
 import fs from "node:fs";
 import path from "node:path";
 

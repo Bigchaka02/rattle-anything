@@ -1,6 +1,3 @@
-//! `explain <topic>`: answers from the docs, sized for an agent's context. `brief <crate>`: one
-//! screen about a bridged unit, read instead of its source.
-
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -131,7 +128,6 @@ fn explain(topic: Option<Topic>, subject: Option<&str>, domain: Option<&str>) ->
     })
 }
 
-/// The text from `heading` to the next heading of the same or a higher level.
 fn section(doc: &str, heading: &str) -> Result<String> {
     let level = heading.chars().take_while(|c| *c == '#').count();
     let Some(start) = doc.lines().position(|line| line.trim_end() == heading) else {
@@ -169,7 +165,6 @@ fn types(lang: Lang) -> Result<String> {
     Ok(out.trim_end().to_string() + "\n")
 }
 
-/// The words a STATUS cell names a language with.
 fn names_of(lang: Lang) -> &'static [&'static str] {
     match lang {
         Lang::Ts => &[
@@ -207,7 +202,6 @@ fn names_any(cell: &str) -> bool {
     Lang::ALL.iter().any(|lang| names(cell, *lang))
 }
 
-/// The cells of a Markdown table row; `\|` inside a cell does not split it.
 fn cells(row: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cell = String::new();
@@ -228,7 +222,6 @@ fn cells(row: &str) -> Vec<String> {
     out
 }
 
-/// A section's table, with the rows `keep` accepts, after the section's text up to the table.
 fn table(heading: &str, keep: impl Fn(&[String]) -> bool) -> Result<String> {
     let text = section(STATUS, heading)?;
     let mut out = String::new();
@@ -448,8 +441,6 @@ fn brief(crate_dir: &Path) -> Result<String> {
     Ok(out)
 }
 
-/// Spaces out comments and string/char literals, keeping bytes and newlines in place, so
-/// text that only mentions a function in a comment or a string cannot look like its signature.
 fn code_only(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out = bytes.to_vec();
@@ -532,7 +523,6 @@ fn code_only(source: &str) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-/// `pub fn name(...) -> T` as written in `port.rs`, on one line.
 fn port_signature(port: &str, name: &str) -> Option<String> {
     let code = code_only(port);
     let needles = [
@@ -561,7 +551,6 @@ fn port_signature(port: &str, name: &str) -> Option<String> {
     )
 }
 
-/// The recording: cases and throws per function, whether it is stale, and the last diff.
 fn recording(crate_dir: &Path, m: &Manifest) -> String {
     let mut out = String::new();
     let cases = crate_dir.join(rattle_anything::harness::CASES);
@@ -571,9 +560,6 @@ fn recording(crate_dir: &Path, m: &Manifest) -> String {
             rattle_anything::app::cli_path(crate_dir)
         );
     }
-    // The lines `cases` prints, from its reader and its summary: a case that threw is one with
-    // `error`, with `panic`, or with an error in a call of a class, and a line that is not a case
-    // is refused with its number instead of leaving it out of the count.
     let recorded = match rattle_anything::cases::read(crate_dir) {
         Ok(recorded) => recorded,
         Err(e) => {
@@ -721,7 +707,6 @@ mod tests {
         }
     }
 
-    /// A repository with one unit, bridged: the folder to remove and the crate it made.
     fn bridged(tag: &str) -> (PathBuf, PathBuf) {
         let dir = std::env::temp_dir().join(format!("ra-brief-{tag}-{}", std::process::id()));
         let root = dir.join("repo");
@@ -842,7 +827,7 @@ mod tests {
         std::fs::set_permissions(&port, std::fs::Permissions::from_mode(0o644)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         if hidden.is_ok() {
-            return; // Running as root: the mode does not hide the file.
+            return;
         }
         let err = result.expect_err("an unreadable src/port.rs was reported as no src/port.rs");
         assert!(format!("{err:#}").contains("src/port.rs"), "{err:#}");

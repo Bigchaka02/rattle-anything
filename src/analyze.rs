@@ -1,8 +1,3 @@
-//! Builds the migration plan: units, their dependency graph, port order and readiness.
-//!
-//! A *unit* is the smallest thing we suggest porting at once: a folder of source files,
-//! or a single file that sits directly in a package's source root.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,24 +22,17 @@ pub use order::{Action, Check, Evidence, Plan};
 pub use scope::{LeftOut, PackageScope, Reason, Scope, ScopeReport};
 pub use seam::SeamItem;
 
-/// Version of the JSON output. Bump on any breaking change to its shape.
 pub const SCHEMA: &str = "rattle-anything/analyze@1";
 const SAMPLES_PER_RISK: usize = 3;
-/// Prefer units at least this large unless the repo is small or they are prerequisites.
 const MIN_CANDIDATE_LOC: usize = 20;
-/// A unit with more high-severity risk hits than this is `caution`, not `ready`.
 const MAX_READY_HIGH_HITS: usize = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
-    /// Good to port now.
     Ready,
-    /// Portable, with risks to handle first.
     Caution,
-    /// Depends on something with no Rust equivalent, or on dynamic code.
     Blocked,
-    /// UI or editor code: stays in JS/TS.
     Keep,
 }
 
@@ -64,24 +52,16 @@ impl Status {
 pub enum Bridge {
     NapiRs,
     WasmBindgen,
-    /// Keep in the source language (named for JS, the first language; applies to all).
     KeepInJs,
     Pyo3,
-    /// A C ABI: drop-in `extern "C"` functions for C.
     CAbi,
-    /// Go through cgo over a C ABI.
     Cgo,
-    /// Ruby through a magnus native extension. `--json` keeps the value `fiddle`, which the
-    /// bridge was called before it generated magnus crates, so readers of it keep working.
     #[serde(rename = "fiddle")]
     Magnus,
     Jni,
-    /// PHP through its FFI extension over a C ABI.
     PhpFfi,
     DotnetFfi,
-    /// PowerShell through P/Invoke over a C ABI, declared at run time with Reflection.Emit.
     PwshFfi,
-    /// Swift through a C module map over a C ABI.
     SwiftFfi,
 }
 
@@ -103,7 +83,6 @@ impl Bridge {
         }
     }
 
-    /// The bridge a language uses for code that can move.
     pub fn for_lang(lang: Lang) -> Self {
         match lang {
             Lang::Ts => Self::NapiRs,
@@ -120,7 +99,6 @@ impl Bridge {
     }
 }
 
-/// The Rust counterpart of a dependency, from the language's table.
 pub fn crate_for(lang: Lang, name: &str) -> Option<deps::CrateMatch> {
     match lang {
         Lang::Ts => deps::lookup(name),
@@ -136,13 +114,10 @@ pub struct Report {
     pub summary: Summary,
     pub packages: Vec<PackageReport>,
     pub units: Vec<UnitReport>,
-    /// Unit ids suggested as the first ports, best first.
     pub start_here: Vec<String>,
     pub dependencies: Vec<DependencyReport>,
-    /// `analyze --whole-app`: entry points, every dependency, pieces and decisions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub whole_app: Option<crate::whole_app::WholeApp>,
-    /// Problems with the input itself, such as every source file being excluded by ignore rules.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -153,13 +128,10 @@ pub struct Report {
     pub next: Vec<Next>,
 }
 
-/// How the warning for a folder with no source of a supported language starts; the folder follows.
 pub const NO_SOURCE: &str = "no source files of a supported language \
     (TS/JS, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell, Swift)";
 
 impl Report {
-    /// The warning that the folder has no source file of a supported language, when `analyze`
-    /// gave it: the plan and the port map say so instead of describing an empty project.
     pub fn no_source_warning(&self) -> Option<&str> {
         self.warnings
             .iter()
@@ -187,9 +159,7 @@ pub struct Summary {
 pub struct PackageReport {
     pub name: String,
     pub dir: String,
-    /// Position in dependency order: packages come after the workspace packages they use.
     pub order: usize,
-    /// `node` when any of its code uses Node APIs, else `portable`.
     pub runtime: &'static str,
     pub workspace_deps: Vec<String>,
     pub test_files: usize,
@@ -202,9 +172,7 @@ pub struct UnitReport {
     pub package: String,
     pub files: Vec<String>,
     pub loc: usize,
-    /// Port order inside the repo: a unit's dependencies are in earlier waves.
     pub wave: usize,
-    /// 0-100: how safe and easy a port looks from the code alone.
     pub readiness: u32,
     pub status: Status,
     pub bridge: Bridge,
@@ -213,27 +181,16 @@ pub struct UnitReport {
     pub internal_deps: Vec<String>,
     pub workspace_deps: Vec<String>,
     pub external_deps: Vec<String>,
-    /// Test files importing values or explicitly loading this unit for side effects.
     pub direct_tests: usize,
-    /// Units that import this one.
     pub fan_in: usize,
-    /// Loops and string-offset operations per 100 lines: a rough hint of compute-heavy code.
     pub density: f64,
-    /// 0-100: readiness balanced with value (compute-heavy, tested, big enough to matter).
-    /// Used to rank peers with comparable runtime dependencies and review needs.
     pub priority: u32,
-    /// Exported functions and classes, and how many of them can cross a bridge unchanged.
     pub exports: usize,
     pub bridgeable: usize,
-    /// Files of the unit with a syntax error, or that are not valid UTF-8: the export list above
-    /// may be missing functions that follow the error, so `bridge` refuses it without `--force`.
     pub parse_errors: usize,
-    /// Which of the unit's `files` those are, so bridging one file of the unit is judged by that
-    /// file alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parse_error_files: Vec<String>,
     pub notes: Vec<String>,
-    /// The notes that explain `status` when it is blocked or keep, for `map`.
     #[serde(skip)]
     pub reasons: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -255,7 +212,6 @@ pub struct RiskReport {
     pub risk: Risk,
     pub severity: Severity,
     pub count: usize,
-    /// `path:line` of the first occurrences.
     pub samples: Vec<String>,
 }
 
@@ -264,12 +220,10 @@ pub struct DependencyReport {
     pub name: String,
     pub used_by: usize,
     pub crates: Option<&'static str>,
-    /// `good`, `partial`, `none`, or `unknown` when the table has no entry.
     pub fit: &'static str,
     pub note: &'static str,
 }
 
-/// What an import specifier points at.
 enum Target {
     File(usize),
     Workspace(String),
@@ -295,11 +249,9 @@ struct UnitBuild {
     workspace_deps: BTreeSet<String>,
     external_deps: BTreeSet<String>,
     unresolved: usize,
-    /// One note per parameter decoded inside an exported function (TS/JS).
     decoded: Vec<String>,
     unfollowed_requires: Vec<String>,
     parse_errors: usize,
-    /// The files that counted in `parse_errors`.
     parse_error_files: Vec<usize>,
     direct_tests: usize,
     fan_in: usize,
@@ -308,7 +260,6 @@ struct UnitBuild {
     left_out: BTreeSet<String>,
 }
 
-/// Compiled or packaged files: what someone may point `analyze` at instead of source.
 const COMPILED: [&str; 17] = [
     "apk", "aab", "ipa", "xapk", "jar", "war", "aar", "class", "dex", "exe", "dll", "so", "dylib",
     "wasm", "pyc", "msi", "appimage",
@@ -337,9 +288,6 @@ fn compiled_hint() -> &'static str {
      visible behavior is a separate project"
 }
 
-/// The source files of *other* supported languages under `root`, by language: a repository is analysed
-/// as one language, and a file of another one is not a source file here. Counting them lets the plan
-/// say why a mixed folder came out empty instead of saying nothing.
 fn other_language_sources(root: &Path, lang: Lang) -> Vec<(Lang, usize)> {
     present_languages(root)
         .into_iter()
@@ -351,13 +299,11 @@ fn other_language_sources(root: &Path, lang: Lang) -> Vec<(Lang, usize)> {
         .collect()
 }
 
-/// The languages with a file of one of their extensions under `root`, in the order of their names.
 fn present_languages(root: &Path) -> Vec<Lang> {
     use crate::walk::Entries;
     use clap::ValueEnum;
     let mut present: BTreeMap<&'static str, Lang> = BTreeMap::new();
     for entry in crate::walk::builder(root).entries().flatten() {
-        // `.flatten()` yields directories too: a folder called `example.py` is not a Python source.
         if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
@@ -373,7 +319,6 @@ fn present_languages(root: &Path) -> Vec<Lang> {
     present.into_values().collect()
 }
 
-/// The source files `lang`'s own discovery finds under `root`; none when it fails.
 fn discovered(lang: Lang, root: &Path) -> usize {
     let ws = match lang {
         Lang::Ts => discover::discover(root),
@@ -382,11 +327,6 @@ fn discovered(lang: Lang, root: &Path) -> usize {
     ws.map_or(0, |ws| ws.files.len())
 }
 
-/// The source files ignore rules keep out of each language's own discovery under `root`, for the
-/// languages with no source found there (`found` says which have some), in the order of their
-/// names. For those, all their discovery finds with the rules off is what the rules exclude. So a
-/// folder that discovery skips anyway (a virtual environment, C# build output, a Go folder starting
-/// with `_`) holds no ignored source.
 fn ignored_sources(root: &Path, found: impl Fn(Lang) -> bool) -> Vec<(Lang, usize)> {
     crate::walk::without_ignore_rules(|| present_languages(root))
         .into_iter()
@@ -398,7 +338,6 @@ fn ignored_sources(root: &Path, found: impl Fn(Lang) -> bool) -> Vec<(Lang, usiz
         .collect()
 }
 
-/// "1 file of Go, 2 files of Python": counts of files by language, as the warnings name them.
 fn files_of(counts: &[(Lang, usize)]) -> String {
     counts
         .iter()
@@ -407,8 +346,6 @@ fn files_of(counts: &[(Lang, usize)]) -> String {
         .join(", ")
 }
 
-/// C++ sources and plain C sources under `root`: `.h` files count for neither, since both
-/// languages use them.
 fn cpp_and_c_sources(root: &Path) -> (usize, usize) {
     use crate::walk::Entries;
     let (mut cpp, mut c) = (0, 0);
@@ -446,9 +383,6 @@ fn cpp_hint(root: &Path, cpp: usize, c: usize) -> String {
 }
 
 pub fn analyze(root: &Path) -> Result<Report> {
-    // A crate folder made by `bridge` stands for the repository its manifest names, as it does for
-    // `map`, `rules` and `log` (#1743). `analyze_lang` is `bridge`'s entry point and does not
-    // resolve, because `bridge` builds the crate it was given (review of #1766).
     analyze_opts(&crate::rules::repo_of(root), None)
 }
 
@@ -522,8 +456,6 @@ fn analyze_inner(
     let exports_early =
         lang == Lang::Python && scope.packages.is_empty() && scope.include.is_empty();
     let scan_file = |file: &discover::SourceFile| -> Option<(FileFacts, bool, Option<Exports>)> {
-        // Go requires UTF-8. Parsing a transcoded or lossy source here can
-        // report a different file from the one the package pass will read.
         let (text, lossy) = if lang == Lang::Go && file.kind == FileKind::Source {
             (std::fs::read_to_string(root.join(&file.path)).ok()?, false)
         } else {
@@ -569,8 +501,6 @@ fn analyze_inner(
         .max()
         .unwrap_or(0);
     let scanned = par_map(&ws.files, crate::obligations::stack_for(biggest), scan_file);
-    // A file read with replacement characters is a file the scan may have misread: count it as
-    // a parse error, so its unit is `caution` and says the results are partial.
     let mut not_utf8 = Vec::<String>::new();
     let mut unreadable_go = Vec::new();
     let mut facts: Vec<Option<FileFacts>> = Vec::with_capacity(scanned.len());
@@ -618,25 +548,16 @@ fn analyze_inner(
         } else {
             format!("{} {what}", not_utf8.len())
         };
-        // One file is one file, and a file is in no unit when it is a test or sits outside the
-        // folders `analyze` maps: the note says what holds for a unit that does hold one, rather
-        // than claiming each file has a unit (`report.rs` states its parse-error note this way).
         report.warnings.push(format!(
             "{what} not valid UTF-8 and read with replacement characters (units that hold one \
              have partial results): {}. Save {them} as UTF-8 to analyze {them}.",
             not_utf8.join(", "),
         ));
     }
-    // A language the folder does not hold (a typo, or code in a subfolder) would read like a
-    // finished plan with nothing to do. Any file of the language counts, UI and tests included,
-    // and the warnings (files hidden by ignore rules) say why the plan would have been empty.
     if ws.files.is_empty()
         && let Some(detected) = Lang::detect_optional(root)
         && detected != lang
     {
-        // The mixed-folder warning says this again, and its advice ("passing `--lang` picks
-        // another") is what the user just did (issue #1206). Ignored source of other languages
-        // does not say why this language found nothing.
         let mixed = format!("no {} source file was analyzed, but ", lang.name());
         let ignored_others = format!("no {} source file was analyzed, and ", lang.name());
         let reasons: String = report
@@ -651,9 +572,6 @@ fn analyze_inner(
                 }
             })
             .collect();
-        // The value the CLI accepts, not the file extension: `cs` is `csharp`, `ps1` is `powershell`
-        // (review of #1206). The retained warnings come before the fix, so the sentence ends with
-        // what to do.
         use clap::ValueEnum as _;
         let hint = detected
             .to_possible_value()
@@ -676,8 +594,6 @@ fn analyze_inner(
         &mut steps,
     );
     if lang == Lang::Go {
-        // The package pass insists on UTF-8. Include its strict read failures
-        // alongside the initial scan, once per path even for scoped siblings.
         report.summary.parse_errors = ws
             .files
             .iter()
@@ -700,8 +616,6 @@ fn analyze_inner(
     Ok((report, ws))
 }
 
-/// `f` over `items`, in order, on up to 8 threads whose stack is `stack` bytes: the scans go down
-/// a chain of calls one level per link, so a thread must not have less than the caller reserved.
 pub(crate) fn par_map<T: Sync, R: Send>(
     items: &[T],
     stack: usize,
@@ -735,7 +649,6 @@ pub(crate) fn par_map<T: Sync, R: Send>(
                     .is_ok()
             })
             .count();
-        // No thread could start: do the work here, as before.
         if started == 0 {
             work();
         }
@@ -750,10 +663,6 @@ pub(crate) fn par_map<T: Sync, R: Send>(
         .collect()
 }
 
-/// Whether Node runs this file as CommonJS: `.cjs` always, `.js` unless the nearest
-/// `package.json` says `"type": "module"`, never `.mjs` or any other extension. The nearest
-/// `package.json` may sit above the analysed folder, as Node looks there too; only its `type` is
-/// read. One that cannot be read or does not parse decides nothing, so the strict parse stands.
 fn is_commonjs_file(root: &Path, rel: &str) -> bool {
     let path = std::path::absolute(root.join(rel)).unwrap_or_else(|_| root.join(rel));
     match path.extension().and_then(|e| e.to_str()) {
@@ -762,7 +671,6 @@ fn is_commonjs_file(root: &Path, rel: &str) -> bool {
         _ => return false,
     }
     for dir in path.ancestors().skip(1) {
-        // Node does not look past the `node_modules` folder a package is installed in.
         if dir.file_name().is_some_and(|n| n == "node_modules") {
             break;
         }
@@ -777,9 +685,6 @@ fn is_commonjs_file(root: &Path, rel: &str) -> bool {
     true
 }
 
-/// A source file's text. A file that is not UTF-8 (Latin-1 Java, UTF-16 PowerShell saved from the
-/// ISE) is decoded rather than skipped: UTF-16 by its byte-order mark, anything else with
-/// replacement characters. The flag says the text may not be what the file holds.
 pub fn read_source(path: &Path) -> Option<(String, bool)> {
     let bytes = std::fs::read(path).ok()?;
     match String::from_utf8(bytes) {
@@ -788,7 +693,6 @@ pub fn read_source(path: &Path) -> Option<(String, bool)> {
             let bytes = e.into_bytes();
             let utf16 = |le: bool| {
                 let (pairs, rest) = bytes[2..].as_chunks::<2>();
-                // A byte left over is a code unit cut off: the text is not what was written.
                 if !rest.is_empty() {
                     return None;
                 }
@@ -830,19 +734,13 @@ type Exports = (
     Vec<crate::ts::exports::ExportedClass>,
 );
 
-/// An export `bridge` keeps in the original, and why.
 struct Kept {
     name: String,
     why: String,
-    /// It reads something outside its arguments (the clock, the environment, app state).
     reads: bool,
-    /// A C signature the ABI bridge cannot carry, whatever the body does.
     abi: bool,
 }
 
-/// Counts each unit's exports that can cross a bridge, with the rules `bridge` applies. A unit
-/// whose exports are all JS-shaped (plugin objects, callbacks) cannot be ported without an API
-/// change: it is marked `caution` and left out of `start_here`.
 #[allow(clippy::too_many_arguments)]
 fn check_bridgeable(
     root: &Path,
@@ -856,11 +754,8 @@ fn check_bridgeable(
 ) {
     crate::profile::use_project_types(root, lang);
     let mut ts_memo: BTreeMap<String, Vec<seam::Def>> = BTreeMap::new();
-    // Every file of every unit reaches the same barrels and workspace packages: parse each once.
     let mut type_cache = crate::bridge::TypeCache::for_workspace(lang, workspace);
     let mut outside_index = None;
-    // Python's exports are read on several threads, in the order the loop below takes them.
-    // Only Python: C and C# keep project types in thread-local state the workers would not see.
     let mut python_exports = if lang == Lang::Python {
         let files: Vec<&String> = report.units.iter().flat_map(|u| &u.files).collect();
         let index: HashMap<&str, usize> = workspace
@@ -904,8 +799,6 @@ fn check_bridgeable(
     .into_iter();
     let csharp_project_aliases = (lang == Lang::Csharp)
         .then(|| crate::lang::csharp::project_global_aliases(root, workspace));
-    // Scope limits reported exports. A selected Go file still sees the active
-    // declarations of its entire package, including sources outside --include.
     let mut go_packages: HashMap<&str, Vec<(&String, bool)>> = HashMap::new();
     if lang == Lang::Go {
         for (file, facts) in workspace.files.iter().zip(facts) {
@@ -1014,11 +907,8 @@ fn check_bridgeable(
             bridgeable += defs.iter().filter(|d| d.reason.is_none()).count();
             ts_memo.insert(file.clone(), defs);
         }
-        // `bridge` keeps every default export in TS when a unit has more than one.
         let mut dup_defaults = false;
         if lang == Lang::Ts {
-            // An already-kept default (for example a class) still occupies its name.
-            // Only subtract the entries included in the bridgeable count above.
             let defaults = unit
                 .files
                 .iter()
@@ -1061,8 +951,6 @@ fn check_bridgeable(
             crate::lang::php::resolve_unit_readers(root, &mut foreign);
             crate::lang::php::qualify_clashing_methods(&mut foreign);
         }
-        // A helper in another unit carries the state it reads (#1042). Qualify PHP
-        // class methods and group their keep decisions just as the bridge does.
         let outside = crate::bridge::outside_state_calls(lang, root, &mut outside_index, &foreign);
         let states = crate::bridge::state_through_calls_with(&foreign, &outside);
         let mut planned: Vec<_> = foreign
@@ -1101,7 +989,6 @@ fn check_bridgeable(
         bridgeable += planned.len() - kept.len();
         unit.exports = exports;
         unit.bridgeable = bridgeable;
-        // A unit that stays in the original keeps its status, but its exports are still there.
         if matches!(unit.status, Status::Keep | Status::Blocked) {
             continue;
         }
@@ -1109,8 +996,6 @@ fn check_bridgeable(
         if exports > 0 && bridgeable == 0 {
             unit.status = Status::Caution;
             let note = match lang {
-                // A C export whose signature crosses fine is kept for what it does (`getenv`,
-                // `rand`): that takes the reason below, not a wrapper with plain arguments.
                 Lang::C if kept.first().is_none_or(|k| k.abi) => {
                     "No export can cross the C ABI bridge (contexts, function pointers, \
                      structs by value, pointers it cannot pair with a length): bridge a wrapper \
@@ -1147,8 +1032,6 @@ fn check_bridgeable(
                             .to_string()
                     }
                 }
-                // Other languages keep an export for the reason `bridge` gives (#1402): the
-                // clock, the environment, app state, a type the wrapper cannot carry.
                 _ => match kept.first() {
                     Some(Kept {
                         name, why, reads, ..
@@ -1215,7 +1098,6 @@ fn ts_defs(
 ) -> Option<Vec<seam::Def>> {
     let (text, _) = read_source(&root.join(file))?;
     let types = crate::bridge::types_in_scope_cached(root, file, &text, cache);
-    // A component's markup is not TypeScript: count from its `<script>` blocks, as the scan does.
     let code = crate::ts::script_of(file, &text);
     let mut out = Vec::new();
     for f in crate::bridge::ts_functions(root, file, &code, &types) {
@@ -1247,7 +1129,6 @@ pub fn port_warning(name: &str, warning: &str) -> String {
     format!("`{name}` {warning}.")
 }
 
-/// Keep the warning alongside the per-unit notes for consumers that skip the table.
 fn note_caution_starts(units: &mut [UnitReport], start: &[String]) {
     for u in units
         .iter_mut()
@@ -1275,7 +1156,6 @@ fn build(
     let workspace_names: HashSet<&str> = ws.packages.iter().map(|p| p.name.as_str()).collect();
     let alias_cache: std::cell::RefCell<HashMap<String, crate::ts::tsconfig::PathAliases>> =
         std::cell::RefCell::new(HashMap::new());
-    // Every import of a run asks the same questions of the same file paths: answer them once.
     let resolve_cache = crate::lang::ResolveCache::default();
     let classify = |from: &str, spec: &str| -> Target {
         if lang != Lang::Ts {
@@ -1300,7 +1180,6 @@ fn build(
         if scan::platform_of(spec).is_some() {
             return Target::Platform;
         }
-        // tsconfig `paths` (`~/utils`, `@/lib`), from the tsconfig nearest the importing file.
         let dir = from.rsplit_once('/').map_or("", |(d, _)| d);
         let aliases = alias_cache
             .borrow_mut()
@@ -1340,7 +1219,6 @@ fn build(
         .map(|(f, _)| f.package)
         .collect();
 
-    // Group source and UI files into units.
     let mut units: Vec<UnitBuild> = Vec::new();
     let mut unit_ids: HashMap<String, usize> = HashMap::new();
     let mut unit_of: Vec<Option<usize>> = vec![None; ws.files.len()];
@@ -1373,7 +1251,6 @@ fn build(
     let resolve_import = |from: &str, spec: &str| resolve_workspace(classify(from, spec), spec);
     merge_cycles(&mut units, &mut unit_of, ws, facts, &resolve_import);
 
-    // Aggregate facts and imports per unit; credit tests to what they import.
     let mut package_tests = vec![0usize; ws.packages.len()];
     let mut summary = Summary {
         packages: ws.packages.len(),
@@ -1438,8 +1315,6 @@ fn build(
             entry.0 += lines.len();
             for line in lines {
                 let sample = format!("{}:{line}", file.path);
-                // Several hits on one line count separately but share one sample, so the slots
-                // go to distinct locations.
                 if entry.1.len() < SAMPLES_PER_RISK && !entry.1.contains(&sample) {
                     entry.1.push(sample);
                 }
@@ -1517,7 +1392,6 @@ fn build(
         .map(|u| u.deps.iter().copied().collect())
         .collect();
     let (waves, cycles) = waves(&edges);
-    // Type-only imports do not load another module's Node APIs.
     let runtime_edges: Vec<Vec<usize>> = units
         .iter()
         .map(|u| u.runtime_deps.iter().copied().collect())
@@ -1529,8 +1403,6 @@ fn build(
             .map(|u| u.platforms.contains(&Platform::Node))
             .collect::<Vec<_>>(),
     );
-    // A runtime cycle may span several packages. Count every member's source
-    // root, excluding build scripts beside it, regardless of the retained id.
     let node_packages: BTreeSet<usize> = units
         .iter()
         .enumerate()
@@ -1602,11 +1474,7 @@ fn build(
     });
     let mut warnings = Vec::new();
     if ws.files.is_empty() {
-        // A mixed folder: files of another language are there, but this plan is for `lang`, so they
-        // are not sources here. Saying so beats "No unit to port was found" with no reason.
         let others = other_language_sources(root, lang);
-        // Source that ignore rules exclude, of `lang` and of the languages with no source found:
-        // a folder whose only source is ignored is not a folder without source.
         let ignored = ignored_sources(root, |l| others.iter().any(|(o, _)| *o == l));
         let hidden = ignored
             .iter()
@@ -1793,8 +1661,6 @@ fn score(u: usize, ctx: &Ctx) -> UnitReport {
         .iter()
         .map(|(risk, (count, _))| risk.severity().weight() * (1.0 + *count as f64).ln())
         .sum();
-    // Readiness is a logarithm of each risk's count, so a hundred string slices cost little more
-    // than ten: a unit with that many high-severity hits is not "ready" however short it is.
     let high_hits: usize = unit
         .risks
         .iter()
@@ -1985,8 +1851,6 @@ fn score(u: usize, ctx: &Ctx) -> UnitReport {
         }
     };
     let density = per_100_lines(unit.loops + string_ops);
-    // What a port would speed up is loops. String offsets are counted in `density` for what they
-    // say about the code, but they are also a penalised risk: they must not buy priority.
     let compute_density = per_100_lines(unit.loops);
     let bridge = if keep {
         Bridge::KeepInJs
@@ -2182,7 +2046,6 @@ fn dependency_reports(units: &[UnitReport], lang: Lang) -> Vec<DependencyReport>
     out
 }
 
-/// Readiness balanced with how much a port would gain.
 fn priority(
     readiness: f64,
     density: f64,
@@ -2198,7 +2061,6 @@ fn priority(
     } else {
         0.0
     };
-    // Below ~80 lines a port rarely pays for its bridge; past ~600 it is too big for a first step.
     let size = match loc {
         0..80 => loc as f64 / 4.0,
         80..600 => 20.0,
@@ -2218,7 +2080,6 @@ fn importers(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     inbound
 }
 
-/// For each node, whether it or anything reachable from it is flagged.
 fn reaches(edges: &[Vec<usize>], flagged: &[bool]) -> Vec<bool> {
     let inbound = importers(edges);
     let mut out = flagged.to_vec();
@@ -2234,7 +2095,6 @@ fn reaches(edges: &[Vec<usize>], flagged: &[bool]) -> Vec<bool> {
     out
 }
 
-/// The unit id for a file: its folder, or the file itself when it sits at the source root.
 fn unit_id(package: &Package, path: &str) -> String {
     let base =
         if !package.src_root.is_empty() && path.starts_with(&format!("{}/", package.src_root)) {
@@ -2249,9 +2109,6 @@ fn unit_id(package: &Package, path: &str) -> String {
     };
     match rel.rsplit_once('/') {
         Some((parent, _)) => format!("{}/", discover::join(base, parent)),
-        // A Go unit is the package folder, even when its files sit at the module root: the
-        // functions of one package share its types across files, and the go tool builds them
-        // together.
         None if path.ends_with(".go") => {
             if base.is_empty() {
                 ".".to_string()
@@ -2263,13 +2120,11 @@ fn unit_id(package: &Package, path: &str) -> String {
     }
 }
 
-/// Resolves `./x`, `../x.js` and folder imports the way TS bundler resolution does.
 fn resolve_relative(from: &str, spec: &str, index: &HashMap<&str, usize>) -> Option<usize> {
     let dir = from.rsplit_once('/').map_or("", |(d, _)| d);
     resolve_base(&normalize(&discover::join(dir, spec))?, index)
 }
 
-/// A root-relative import target, with the extensions and index files bundlers try.
 fn resolve_base(base: &str, index: &HashMap<&str, usize>) -> Option<usize> {
     if let Some(&i) = index.get(base) {
         return Some(i);
@@ -2305,7 +2160,6 @@ fn resolve_base(base: &str, index: &HashMap<&str, usize>) -> Option<usize> {
         .find_map(|ext| probe(&[base, dir, "index", ext]))
 }
 
-/// Collapses `.` and `..` segments; `None` when the path leaves the root.
 fn normalize(path: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -2320,8 +2174,6 @@ fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Iterative Kosaraju traversal. Walking importers first emits each component after its
-/// dependencies, without recursing along long chains or copying a cycle for every member.
 fn components(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     let inbound = importers(edges);
     let mut seen = vec![false; edges.len()];
@@ -2369,13 +2221,10 @@ fn components(edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     out
 }
 
-/// Port waves from strongly connected components: a unit comes after everything it imports.
-/// Returns each node's wave and the members of its component.
 pub(crate) fn waves(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<Vec<usize>>) {
     let mut wave = vec![None; edges.len()];
     let mut members = vec![Vec::new(); edges.len()];
     for component in components(edges) {
-        // Only edges inside this component are still unassigned.
         let w = component
             .iter()
             .flat_map(|&v| edges[v].iter())
@@ -2393,7 +2242,6 @@ pub(crate) fn waves(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<Vec<usize>>) {
     )
 }
 
-/// Kahn's algorithm; nodes in cycles are appended in index order.
 fn topological(deps_of: &[Vec<usize>]) -> Vec<usize> {
     let n = deps_of.len();
     let mut remaining: Vec<usize> = deps_of.iter().map(Vec::len).collect();
@@ -2418,7 +2266,6 @@ mod tests {
     #[test]
     fn par_map_keeps_the_order_of_its_items() {
         let items: Vec<u64> = (0..1000).collect();
-        // Uneven work, so the threads finish out of order.
         let out = super::par_map(&items, 8 << 20, |n| {
             std::thread::sleep(std::time::Duration::from_micros(n % 7 * 50));
             n * 2
@@ -2443,8 +2290,6 @@ mod tests {
 
     #[test]
     fn a_root_below_a_skipped_name_is_still_counted() {
-        // Review on #1070: only components inside `root` count. A project that lives under a folder
-        // called `docs` is found by `--lang python`, so it has to be counted.
         let outer =
             std::env::temp_dir().join(format!("rattle-anything-docs-{}", std::process::id()));
         let dir = outer.join("docs");
@@ -2462,8 +2307,6 @@ mod tests {
 
     #[test]
     fn a_virtual_environment_is_not_counted_as_python_sources() {
-        // Found by reviewing #1070: Python discovery skips `venv`, so counting `venv/lib/a.py` would
-        // tell a reader to pick Python, which then finds no source files at all.
         let dir = std::env::temp_dir().join(format!("rattle-anything-venv-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("venv/lib")).unwrap();
@@ -2522,7 +2365,6 @@ mod tests {
 
     #[test]
     fn a_directory_named_like_a_source_file_is_not_counted() {
-        // The walk yields directories as well as files, so `src/example.py/` used to count as a file.
         let dir =
             std::env::temp_dir().join(format!("rattle-anything-dirpy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2539,8 +2381,6 @@ mod tests {
 
     #[test]
     fn a_cpp_codebase_is_not_analyzed_as_c() {
-        // Issue #2078: JavaScriptCore (C++ with `.h` headers) was detected as C, and the C adapter
-        // read its headers, failed on 1,992 of 2,014 files and planned around the errors.
         let dir = std::env::temp_dir().join(format!("rattle-anything-cpp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("runtime")).unwrap();
@@ -2583,9 +2423,6 @@ mod tests {
 
     #[test]
     fn a_folder_of_another_language_says_so() {
-        // Found by probing, not from an issue: a Python project that carries a `package.json` for its
-        // tooling was analysed as TypeScript/JavaScript and answered "No unit to port was found" with
-        // no reason at all.
         let dir =
             std::env::temp_dir().join(format!("rattle-anything-mixed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2608,8 +2445,6 @@ mod tests {
 
     #[test]
     fn a_unit_is_its_folder_under_the_source_root() {
-        // Issue #786: the id becomes the unit's name and its column in the plan, so a file one
-        // folder deeper has to keep its folder.
         let pkg = package("packages/app", "packages/app/src");
         assert_eq!(
             unit_id(&pkg, "packages/app/src/text/a.ts"),
@@ -2619,7 +2454,6 @@ mod tests {
             unit_id(&pkg, "packages/app/src/text/deep/a.ts"),
             "packages/app/src/text/deep/"
         );
-        // A file at the source root is its own unit, never an empty id.
         assert_eq!(
             unit_id(&pkg, "packages/app/src/a.ts"),
             "packages/app/src/a.ts"
@@ -2628,27 +2462,21 @@ mod tests {
 
     #[test]
     fn a_unit_falls_back_to_the_package_folder() {
-        // No `src/`: the package folder is the base, so the first path component is the unit.
         let pkg = package("packages/app", "packages/app");
         assert_eq!(
             unit_id(&pkg, "packages/app/text/a.ts"),
             "packages/app/text/"
         );
-        // A file at the repository root has no folder and stays itself.
         let root = package("", "");
         assert_eq!(unit_id(&root, "a.ts"), "a.ts");
     }
 
     #[test]
     fn priority_keeps_the_size_bands_and_the_test_bonus() {
-        // Issue #786: with readiness, density and tests at 0 the score is half the size value, and
-        // the value is `loc / 4` below 80 lines, 20 from 80 to 599 and 10 from 600.
         let size = |loc| priority(0.0, 0.0, loc, 0, 0);
         assert_eq!(size(0), 0, "no lines, no value");
         assert_eq!(size(40), 5, "40 lines: value 10, halved");
         assert_eq!(size(60), 8, "60 lines: value 15, halved and rounded");
-        // 79 and 80 differ by a rounding step, not a jump: the band is continuous there on purpose,
-        // so a port that only just reaches 80 lines is not punished.
         assert_eq!(size(79), 10, "79 lines: value 19.75, halved and rounded");
         assert_eq!(size(80), 10, "the `20` band starts here");
         assert_eq!(size(599), 10);
@@ -2657,14 +2485,11 @@ mod tests {
 
     #[test]
     fn priority_scores_tests_and_compute_density() {
-        // Compute density is capped at 50, so a dense unit cannot outweigh everything else.
         assert_eq!(priority(0.0, 100.0, 0, 0, 0), 25);
         assert_eq!(priority(0.0, 12.5, 0, 0, 0), 25, "12.5 * 4 = 50, the cap");
-        // Direct tests are worth twice a package's tests, and half of each lands in the score.
         assert_eq!(priority(0.0, 0.0, 0, 1, 0), 15);
         assert_eq!(priority(0.0, 0.0, 0, 0, 1), 8, "15 / 2 rounds to 8");
         assert_eq!(priority(0.0, 0.0, 0, 1, 1), 15, "a direct test wins");
-        // Readiness is the other half, and the result stays in 0 to 100.
         assert_eq!(priority(100.0, 0.0, 0, 0, 0), 50);
         assert_eq!(
             priority(100.0, 100.0, 79, 1, 1),
@@ -2679,8 +2504,6 @@ mod tests {
         assert_eq!(Status::Caution.label(), "caution");
         assert_eq!(Status::Blocked.label(), "blocked");
         assert_eq!(Status::Keep.label(), "keep");
-        // `analyze` decides two statuses before readiness, so the one place that explains the
-        // statuses has to name all four; the plan's summary table has a column for each.
         let doc = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/how-it-works.md"),
         )
@@ -2802,7 +2625,6 @@ mod tests {
 
     #[test]
     fn orders_waves_and_cycles() {
-        // 0 -> 1 -> 2, 3 <-> 4 -> 2
         let edges = vec![vec![1], vec![2], vec![], vec![4], vec![3, 2]];
         let (wave, members) = waves(&edges);
         assert_eq!(wave, [2, 1, 0, 1, 1]);
@@ -2852,8 +2674,6 @@ mod tests {
 
     #[test]
     fn a_unit_that_imports_a_sibling_says_which_one() {
-        // `fs.ts` is in wave 1 because it imports `util.ts`; the details used to say nothing, so the
-        // wave order looked arbitrary.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini");
         let report = analyze_lang(&root, Lang::Ts).unwrap();
         let fs = report
@@ -2870,7 +2690,6 @@ mod tests {
             "{:?}",
             fs.notes
         );
-        // A unit with no sibling import keeps the leaf wording.
         let leaf = report
             .units
             .iter()
@@ -2887,8 +2706,6 @@ mod tests {
 
     #[test]
     fn a_c_unit_kept_for_what_it_reads_is_not_told_to_fix_its_signature() {
-        // Issue #1583: plain `int` exports that read `getenv` and `rand` cross the C ABI fine,
-        // so the note names the reason `bridge` gives; a function pointer keeps the ABI note.
         let root = std::env::temp_dir().join(format!("ra-c-kept-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).unwrap();
@@ -2936,8 +2753,6 @@ mod tests {
 
     #[test]
     fn python_exports_are_counted_per_unit_in_file_order() {
-        // The exports are read on several threads: each unit still counts its own files', and the
-        // note names the first kept export in file order.
         let root = std::env::temp_dir().join(format!("ra-py-exports-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for unit in ["alpha", "beta"] {
@@ -3126,9 +2941,6 @@ mod tests {
 
     #[test]
     fn a_crate_folder_plans_the_repository_its_manifest_names() {
-        // `map`, `rules` and `log` take a crate folder made by `bridge` for its repository
-        // (#1743); `analyze` planned the crate, so its plan's only unit was the generated
-        // `index.cjs` wrapper and its note was about a folder nobody ports.
         let repo = crate::app::temp_dir("analyze-crate-folder").unwrap();
         std::fs::write(repo.join("package.json"), "{\"name\": \"demo\"}\n").unwrap();
         std::fs::write(
@@ -3148,7 +2960,6 @@ mod tests {
             "{\n  \"schema\": \"rattle-anything/bridge@1\",\n  \"root\": \"../..\",\n  \"unit\": \"util.js\",\n  \"language\": \"ts\",\n  \"kind\": \"wasm\",\n  \"crate_name\": \"util-rs\",\n  \"exports\": []\n}\n",
         )
         .unwrap();
-        // A folder with no manifest is nobody's crate: it still stands for itself.
         let plain = crate::app::temp_dir("analyze-plain-folder").unwrap();
         std::fs::write(
             plain.join("pad.js"),

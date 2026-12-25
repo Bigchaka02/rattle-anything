@@ -1,11 +1,5 @@
-// Loads the native module built by `rattle-anything build`.
 const native = require('./ts_ignore_rs.node')
 
-// Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
-// or bytes, and Rust strings no lone surrogates: those travel as one-key marker objects
-// (`{"$undefined": true}`, `{"$num": "NaN"}`, `{"$map": [[k, v]]}`, `{"$bytes": [...]}`, a RegExp
-// as `{"$regexp": {"source": "a+", "flags": "g"}}`, ...),
-// the same markers recordings use. Plain marker-shaped objects are escaped under `$object`.
 const MARKERS = ['$undefined', '$utf16', '$num', '$bigint', '$date', '$regexp', '$bytes', '$buffer', '$map', '$set', '$object']
 const single = (v, key) => Object.keys(v).length === 1 && key in v
 const looksLikeMarker = v => {
@@ -50,7 +44,6 @@ const revive = v => Array.isArray(v) ? v.map(revive)
       : single(v, '$set') ? new Set(v.$set.map(revive))
       : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])))
     : v
-// Most results carry no marker: skip the walk unless the text has one.
 const decode = text => {
   const value = JSON.parse(text)
   return text.includes('"$') ? revive(value) : value
@@ -64,16 +57,11 @@ const fromUnits = (units) => {
 
 module.exports = native
 
-// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
-// from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
-// Its own ArrayBuffer: Bun (JavaScriptCore) may relocate a small typed array whose `.buffer`
-// nobody read, and Rust then reads a length of 0 and reports `wire data ended early`.
 const wLen = new Uint32Array(new ArrayBuffer(8))
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
 native.rattleAnythingWireInit(wIn, wOut, wLen)
 const regrow = () => native.rattleAnythingWireInit(wIn, wOut, wLen)
-// Runs a wire function; a result larger than `wOut` is fetched once `wOut` has grown.
 const wireCall = fn => {
   if (wLen[1] !== 1) regrow()
   wLen[0] = at
@@ -112,12 +100,7 @@ const wUnits = s => {
   for (let i = 0; i < s.length; i++) { iv.setUint16(at, s.charCodeAt(i), true); at += 2 }
 }
 const wStr = s => { wU8(4); wUnits(s) }
-// A bigint, RegExp, Map, Set or bytes has no tag of its own: it goes as the JSON text the JSON path sends
-// for it (tag 8), so the rest of the call stays binary.
 const wJson = v => { wU8(8); wUnits(JSON.stringify(enc(v))); return true }
-// A Date goes as its time value (tag 9), and Rust gives the port the marker `enc` makes of it,
-// `toISOString()` or 'Invalid'. Only while `getTime` and `toISOString` are V8's own, as they were
-// when this file loaded: a Date whose methods were replaced goes as JSON text, through `enc`.
 const ownCode = f => typeof f === 'function' && /\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(f))
 const DATE_TIME = ownCode(Date.prototype.getTime) ? Date.prototype.getTime : null
 const DATE_ISO = ownCode(Date.prototype.toISOString) ? Date.prototype.toISOString : null
@@ -140,7 +123,6 @@ const wDyn = v => {
       if (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) return false
       {
         const keys = Object.keys(v)
-        // A plain object shaped like a marker goes through JSON, which escapes it.
         if (keys.length === 1 && MARKERS.includes(keys[0])) return false
         wU8(7); wU32(keys.length)
         for (const k of keys) { wUnits(k); if (!wDyn(v[k])) return false }
@@ -152,7 +134,6 @@ const wDyn = v => {
 const rU8 = () => ov.getUint8(p++)
 const rU32 = () => { const v = ov.getUint32(p, true); p += 4; return v }
 const rF64 = () => { const v = ov.getFloat64(p, true); p += 8; return v }
-// ignoreBOM: a leading U+FEFF is part of the string, not a byte-order mark.
 const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true })
 const rUnits = (wellFormed) => {
   const n = rU32()
@@ -165,7 +146,6 @@ const rUnits = (wellFormed) => {
   p += 2 * n
   return s
 }
-// Tag 1: a string from Rust (well-formed); 4: raw code units, lone surrogates included.
 const rStr = () => rUnits(rU8() === 1)
 const rDyn = () => {
   switch (rU8()) {
@@ -177,10 +157,7 @@ const rDyn = () => {
     case 5: return rUnits(false)
     case 6: { const n = rU32(); const a = new Array(n); for (let i = 0; i < n; i++) a[i] = rDyn(); return a }
     case 7: { const n = rU32(); const o = {}; for (let i = 0; i < n; i++) { const k = rUnits(false); put(o, k, rDyn()) } return o }
-    // A bigint, Date, Map, Set, bytes or escaped object: JSON text with its markers.
     case 8: return revive(JSON.parse(rStr()))
-    // A Date whose marker text was `toISOString()` of this time value, or 'Invalid' (NaN). Rust
-    // sends no other text this way: `revive` would have made `new Date(text)` of it, the same Date.
     case 9: return new Date(rF64())
   }
 }
@@ -189,7 +166,6 @@ const put = (o, k, v) => {
   else o[k] = v
 }
 
-// `ignores`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.ignores
 const call = native.ignoresWire
@@ -259,8 +235,6 @@ for (const [name, [isAsync, strings]] of Object.entries(guards)) {
     ? { [name]: async function (...a) { check(a); try { return await f(...a) } catch (e) { throw jsError(e) } } }[name]
     : { [name]: function (...a) { check(a); try { return f(...a) } catch (e) { throw jsError(e) } } }[name]
 }
-// Classes: [constructor string arguments, { method: [async, string arguments] }]. The methods are
-// guarded on the prototype and `new` through a proxy, so `instanceof` and subclasses still work.
 for (const [name, [ctorStrings, methods]] of Object.entries(guardedClasses)) {
   const Native = module.exports[name]
   if (typeof Native !== 'function') continue

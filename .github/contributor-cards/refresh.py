@@ -144,9 +144,6 @@ def stale_rank_logins(data, exclude=()):
 
 
 def reconcile_ranks(data, author, d_id, found, failed=()):
-    # The published stats remain the source of truth even if a previous run
-    # stopped between git push and the last Discussion update. Compare locally
-    # on every retry. Only the PR author should get a new comment.
     ok = True
     for person in data["people"]:
         login = person["login"]
@@ -176,7 +173,6 @@ def refresh(pr):
     s = make.build(login, data)
     login = s["login"]
 
-    # Deliver the author's card before unrelated rendering or API calls.
     publish([login], f"Cards for {login} after #{pr}")
     d_id, found = comments()
     author_comment = found.get(login.lower())

@@ -1,4 +1,3 @@
-"""Find PRs whose merge commits became reachable in this push to main."""
 import json
 import subprocess
 import sys
@@ -14,9 +13,6 @@ def gh_pages(*args):
     return json.loads(result.stdout)
 
 
-# Commit associations can return just the outer PR for every commit of a group.
-# Ask for independent merge records in this repository. Project only the three
-# fields needed, including for older PRs that were merged indirectly.
 MERGED = """
 query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {

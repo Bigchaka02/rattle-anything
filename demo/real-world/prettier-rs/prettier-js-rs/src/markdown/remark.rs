@@ -290,7 +290,6 @@ enum RefKind {
     Hex,
 }
 
-/// parse-entities: the text and reference pieces of `v`, with each reference's source.
 pub fn decode_pieces(v: &[char], non_terminated: bool) -> Vec<(String, Option<String>)> {
     let mut out: Vec<(String, Option<String>)> = Vec::new();
     let mut queue = String::new();
@@ -1950,7 +1949,6 @@ impl Parser {
             if silent && queue != "1" {
                 return Ok(false);
             }
-            // `parseInt(queue, 10)`: a double, rounded past 2^53 and Infinity past ~1e308.
             start = Some(queue.parse::<f64>().unwrap_or(f64::INFINITY));
             marker = c;
         }
@@ -3456,7 +3454,6 @@ pub fn parse_front_matter(text: &str) -> Option<FrontMatter> {
     })
 }
 
-/// remark's `parse` for Prettier's `markdown` parser: the mdast root.
 pub fn parse(text: &str) -> Option<Node> {
     let chars: Vec<char> = text.chars().collect();
     let mut line_starts = Vec::new();

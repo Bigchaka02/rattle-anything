@@ -1,6 +1,3 @@
-//! A one-server HTTP recorder. Forward once. Never replay against the original
-//! to check stability, since even a single additional POST can change its state.
-
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -32,7 +29,6 @@ pub struct CaptureOutcome {
     pub trace: PathBuf,
 }
 
-/// Only fixed labels and counts belong in the trace, including for malformed responses.
 #[derive(Debug, Serialize)]
 pub struct Exchange {
     pub index: usize,
@@ -51,7 +47,6 @@ pub enum Event<'a> {
     Recorded(&'a Exchange),
 }
 
-// Bound the buffered HTTP/1 messages and the time spent reading a slow client.
 struct Limited<S> {
     stream: S,
     remaining: usize,
@@ -106,8 +101,6 @@ fn method_name(method: &str) -> &'static str {
         .unwrap_or("OTHER")
 }
 
-// A guard against common mistakes in explicitly opted-in fixtures. The default trace
-// does not rely on this heuristic. Never replace a secret with a fake golden value.
 fn sensitive(text: &str) -> bool {
     let text = http::percent_decode(text).to_ascii_lowercase();
     [
@@ -194,8 +187,6 @@ impl Cases {
         let path = self.dir.join(http::HTTP_DIR);
         let staging = self.dir.join(".pending");
         http::write_capture(&staging, &name, req, resp, &self.norm)?;
-        // Publish a case only after the response body is in place. An interrupted
-        // capture must never silently convert a missing body into a status-only test.
         for extension in ["body", "toml"] {
             let file = format!("{name}.{extension}");
             fs::rename(staging.join(&file), path.join(&file))?;
@@ -376,7 +367,6 @@ mod tests {
     fn a_failed_case_move_does_not_publish_the_case_in_config() {
         let out = app::temp_dir("capture-atomic").unwrap();
         let mut cases = Cases::new(&out, 30).unwrap();
-        // Make the second file move fail after the body has already moved.
         let blocked = cases
             .dir
             .join(http::HTTP_DIR)

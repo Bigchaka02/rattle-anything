@@ -1,7 +1,3 @@
-//! Directive comments: `ConfigCommentParser` (@eslint/plugin-kit 0.7.3),
-//! `SourceCode#getInlineConfigNodes/getDisableDirectives/applyInlineConfig`, and
-//! `lib/linter/apply-disable-directives.js`.
-
 use crate::report::{Fix, Problem, Shape};
 use crate::source::{SourceCode, TokKind, Token};
 
@@ -25,7 +21,6 @@ pub fn is_ws(c: char) -> bool {
     )
 }
 
-/// `/\s-{2,}\s/u` split, then `directivesPattern = /^([a-z]+(?:-[a-z]+)*)(?:\s|$)/u`.
 pub fn parse_directive(value: &str) -> Option<DirectiveComment<'_>> {
     let (directive, justification) = {
         let chars: Vec<(usize, char)> = value.char_indices().collect();
@@ -113,7 +108,6 @@ pub fn inline_config_nodes(sc: &SourceCode) -> Vec<&Token> {
         .collect()
 }
 
-/// `parseListConfig`: rule ids in order, unique.
 pub fn parse_list_config(s: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for part in s.split(',') {
@@ -129,10 +123,8 @@ pub fn parse_list_config(s: &str) -> Vec<String> {
     out
 }
 
-/// `parseStringConfig`: `name[:value]` pairs; later duplicates overwrite earlier ones in place.
 pub fn parse_string_config(s: &str) -> Vec<(String, Option<String>)> {
     let trimmed = s.trim_matches(is_ws);
-    // .replace(/(?<!\s)\s*([:,])\s*/gu, "$1")
     let chars: Vec<char> = trimmed.chars().collect();
     let mut norm = String::new();
     let mut i = 0;
@@ -268,7 +260,6 @@ fn individual_removals(
     Some(out)
 }
 
-/// `(?:^|\s*,\s*)(['"]?)<ruleId>\1(?:\s*,\s*|$)`: the leftmost match, as byte offsets.
 fn find_rule_in_list(text: &str, rule_id: &str) -> Option<(usize, usize)> {
     let idx: Vec<usize> = text
         .char_indices()
@@ -539,7 +530,6 @@ fn apply(
     Some((out, unused))
 }
 
-/// The module export of apply-disable-directives.js. `None` when a case is outside the port.
 pub fn apply_disable_directives(o: ApplyOptions, sc: &SourceCode) -> Option<Vec<Problem>> {
     let mut block: Vec<Item> = o
         .directives

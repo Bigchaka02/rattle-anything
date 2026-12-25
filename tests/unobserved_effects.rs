@@ -1,13 +1,8 @@
-//! `record` compares return values only, so an export that changes its argument in place,
-//! prints, or returns nothing is "matched" by a port that does nothing. Every language keeps
-//! such an export in the original, with the reason, and bridges its pure neighbour.
-
 use std::path::Path;
 
 use rattle_anything::bridge;
 use rattle_anything::lang::Lang;
 
-/// Bridges `file` and returns the bridged export names and `name: reason` of those kept.
 fn bridge_one(lang: Lang, file: &str, source: &str) -> (Vec<String>, Vec<String>) {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
@@ -25,7 +20,6 @@ fn bridge_one(lang: Lang, file: &str, source: &str) -> (Vec<String>, Vec<String>
         kind: None,
         out: Some(out.clone()),
         name: Some("sample-rs".into()),
-        // `--force` does not bring such an export back: it only bridges a unit the plan refuses.
         force: true,
         keep: Vec::new(),
         lang: Some(lang),
@@ -46,7 +40,6 @@ fn bridge_one(lang: Lang, file: &str, source: &str) -> (Vec<String>, Vec<String>
 
 fn assert_split(lang: Lang, file: &str, source: &str, pure: &str, kept: &[(&str, &str)]) {
     let (exports, reasons) = bridge_one(lang, file, source);
-    // A class that can be bridged is listed as `class Name`; the functions are what is judged here.
     let exports: Vec<String> = exports
         .into_iter()
         .filter(|e| !e.starts_with("class "))
@@ -68,9 +61,6 @@ fn assert_split(lang: Lang, file: &str, source: &str, pure: &str, kept: &[(&str,
 
 #[test]
 fn typescript_bridges_mutators_and_printers_and_keeps_what_it_cannot_see() {
-    // `record` keeps the arguments after the call and what a call printed to standard output
-    // (`tests/post_call_state.rs`), so these are bridged. Standard error, and a function that
-    // returns nothing and does nothing visible, are not seen.
     let (exports, kept) = bridge_one(
         Lang::Ts,
         "m.ts",
@@ -157,8 +147,6 @@ fn python_bridges_mutators_and_printers_and_keeps_what_it_cannot_see() {
     );
 }
 
-/// Python's parent, effective and group id calls read the same process as `getpid` and
-/// `getuid`, so an export that uses one stays in Python while its pure neighbour is bridged.
 #[test]
 fn python_keeps_process_identity_reads() {
     let (exports, kept) = bridge_one(
@@ -186,8 +174,6 @@ fn python_keeps_process_identity_reads() {
     assert_eq!(exports, ["join", "twice"], "kept {kept:?}");
 }
 
-/// `os.getcwdb()` is `os.getcwd()` as bytes, and `os.path.realpath()` resolves a relative path
-/// against the working directory as `os.path.abspath()` does, so each export stays in Python.
 #[test]
 fn python_keeps_working_directory_reads() {
     let (exports, kept) = bridge_one(
@@ -211,8 +197,6 @@ fn python_keeps_working_directory_reads() {
     assert_eq!(exports, ["twice"], "kept {kept:?}");
 }
 
-/// The same reads through an imported name: the function's text holds only `realpath(p)` or
-/// `getcwdb()`, so the bridge resolves it through the file's imports, as `analyze` does.
 #[test]
 fn python_keeps_working_directory_reads_through_imported_names() {
     for (file, source) in [
@@ -243,9 +227,6 @@ fn python_keeps_working_directory_reads_through_imported_names() {
     }
 }
 
-/// An import inside one function binds its name in that function only: `pure` calls the
-/// module's own `normalize`, not the `realpath` that `_unrelated` imports under that name. An
-/// import in the function's own body still counts.
 #[test]
 fn python_reads_a_function_local_import_only_in_its_function() {
     let (exports, kept) = bridge_one(
@@ -264,10 +245,6 @@ fn python_reads_a_function_local_import_only_in_its_function() {
     );
 }
 
-/// `os.path.expandvars` substitutes environment variables from `os.environ`, as Go's
-/// `os.ExpandEnv` and C#'s `Environment.ExpandEnvironmentVariables` do, so every direct or
-/// imported call stays in Python while a local pure `expandvars` helper and `os.path.normpath`
-/// still bridge.
 #[test]
 fn python_keeps_os_path_expandvars_reads() {
     let (exports, kept) = bridge_one(
@@ -316,7 +293,6 @@ fn python_keeps_os_path_expandvars_reads() {
 
 #[test]
 fn a_method_that_changes_an_argument_or_prints_stays_with_its_class() {
-    // The recording follows the arguments of functions, not of methods.
     let (exports, kept) = bridge_one(
         Lang::Ts,
         "k.ts",
@@ -352,8 +328,6 @@ fn go_bridges_slice_mutators_and_printers_and_keeps_what_it_cannot_see() {
     );
 }
 
-/// Ruby's parent, effective and group id calls read the same process as `Process.pid` and
-/// `Process.uid`, so an export that uses one stays in Ruby while its pure neighbour is bridged.
 #[test]
 fn ruby_keeps_process_identity_reads() {
     let (exports, kept) = bridge_one(
@@ -389,11 +363,6 @@ fn ruby_keeps_process_identity_reads() {
     assert_eq!(exports, ["twice"], "kept {kept:?}");
 }
 
-/// Every identity call of Go's `os` package reads the machine, and `go doc os` lists six:
-/// `Getpid`, `Getppid`, `Getuid`, `Geteuid`, `Getgid` and `Getegid`. `Geteuid` and `Getegid` were
-/// left out, so a function that read either was bridged and a port that reads nothing matched the
-/// recording, which holds this machine's ids. A neighbour of the same package that reads no
-/// machine state, `os.Getpagesize`, still bridges, as does a pure function.
 #[test]
 fn go_keeps_every_identity_call_of_the_os_package() {
     let (exports, kept) = bridge_one(
@@ -420,10 +389,6 @@ fn go_keeps_every_identity_call_of_the_os_package() {
     assert_eq!(exports, ["PageSize", "Twice"], "kept {kept:?}");
 }
 
-/// `filepath.Abs` joins a relative path to the working directory, as Python's `os.path.abspath`
-/// and C#'s `Path.GetFullPath` do, so the recording would hold this machine's directory and a port
-/// that returns it would match every case. A neighbour that reads only its argument,
-/// `filepath.Base`, still bridges.
 #[test]
 fn go_keeps_a_working_directory_read_through_filepath_abs() {
     let (exports, kept) = bridge_one(
@@ -715,9 +680,6 @@ fn go_function_returning_only_an_error_is_bridged_because_the_error_is_recorded(
     assert_eq!(exports, ["Check"]);
 }
 
-// Functions that take a callback or a class instance cross as JSON: the port cannot call the
-// callback, a recording holds only throws or a flattened object, and the diff is vacuous.
-
 #[test]
 fn typescript_keeps_function_valued_and_instance_valued_parameters() {
     assert_split(
@@ -760,8 +722,6 @@ fn untyped_javascript_keeps_a_parameter_it_calls() {
 
 #[test]
 fn go_bridges_a_defined_type_and_keeps_a_struct_with_a_pointer() {
-    // `type Color int` crosses as the builtin it is defined over, so `Paint` is bridged now.
-    // `Opt` has a pointer field, which JSON cannot carry, so `UseOpt` still stays in Go.
     let (exports, kept) = bridge_one(
         Lang::Go,
         "t.go",
@@ -788,7 +748,6 @@ fn python_keeps_a_string_parameter_a_number_would_not_cover() {
     );
     assert_eq!(exports, ["parse"]);
     let manifest_json = {
-        // The parameter stays untyped, so records hold strings as well as numbers.
         let found = rattle_anything::lang::python::exports(
             "p.py",
             "def parse(s):\n    return int(s) + 1\n",
@@ -857,9 +816,6 @@ fn exports_that_read_the_environment_or_shared_state_are_kept() {
     );
 }
 
-/// A call written with a space before its parenthesis is still a call: PHP allows it, and GNU C
-/// style writes `time (NULL)`, so `getenv ('HOME')` reads the environment and `time (NULL)` the
-/// clock (#1499). Before the fix the lists searched for `getenv(` and found neither.
 #[test]
 fn a_space_before_the_parenthesis_is_still_a_call() {
     use rattle_anything::lang::effects::reason;
@@ -891,7 +847,6 @@ fn a_space_before_the_parenthesis_is_still_a_call() {
         );
     }
 
-    // `analyze` lists the same call as a risk: this is what its report showed.
     let facts = rattle_anything::lang::scan(Lang::Php, "paths.php", home);
     assert!(
         facts
@@ -902,7 +857,6 @@ fn a_space_before_the_parenthesis_is_still_a_call() {
         facts.risks
     );
 
-    // A mutator and a printer spelled that way are seen too, in function and method form.
     for (lang, code) in [
         (
             Lang::Java,
@@ -919,14 +873,12 @@ fn a_space_before_the_parenthesis_is_still_a_call() {
         assert_eq!(sorted.mutates, ["xs"], "{lang:?}: {code}");
     }
     assert!(rattle_anything::lang::effects::observed(Lang::Python, &[], "print ('x')\n").prints);
-    // `print (x, file=f)` goes where `f` says, not to standard output.
     assert!(
         !rattle_anything::lang::effects::observed(Lang::Python, &[], "print ('x', file=f)\n")
             .prints
     );
 }
 
-/// A bare name, or a longer one in front of the parenthesis, is not a call.
 #[test]
 fn a_bare_or_longer_name_is_not_a_call() {
     use rattle_anything::lang::effects::reason;

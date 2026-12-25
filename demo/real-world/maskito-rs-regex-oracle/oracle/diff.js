@@ -1,10 +1,3 @@
-// Runs cases through Node and through jsre (examples/oracle.rs) and reports
-// every case whose results differ.
-//
-//   node oracle/diff.js <cases.jsonl> [--jobs 3] [--chunk 1500] [--timeout 120] [--out disagreements.jsonl]
-//
-// Cases run in chunks, in parallel; a chunk that times out on either side is
-// split until the slow case is found, and that case is reported as a timeout.
 'use strict';
 
 const fs = require('fs');
@@ -14,7 +7,6 @@ const util = require('util');
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
-// JSRE_ORACLE names another build of the example (one with overflow checks).
 const RUST = process.env.JSRE_ORACLE || path.join(ROOT, 'target/release/examples/oracle');
 const NODE_EVAL = path.join(__dirname, 'node_eval.js');
 
@@ -99,8 +91,6 @@ async function evalChunk(lines, opt, stats, report) {
     }
     if (a.err) stats.errors++;
     if (a.res) stats.inputs += a.res.length;
-    // A case with a modifier group carries V8's result for its twin, the
-    // pattern with the flags applied by hand (gen.js dense).
     const twin = a.twin;
     delete a.twin;
     if (twin) stats.twins++;

@@ -1,6 +1,3 @@
-//! `projects` lists the projects in a folder without running or changing any of them, and reads
-//! back what `worth-it --json` measured.
-
 mod common;
 
 use std::collections::BTreeMap;

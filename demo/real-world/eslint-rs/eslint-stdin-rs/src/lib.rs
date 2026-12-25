@@ -1,6 +1,3 @@
-//! JS bindings for `wrappers/eslint-stdin.js`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod port;
@@ -36,7 +33,6 @@ async fn run_async<T>(f: impl std::future::Future<Output = Result<T, String>>) -
     }
 }
 
-/// `lintStdin`.
 #[napi(js_name = "lintStdin")]
 pub async fn lint_stdin(args: Vec<String>, text: String) -> napi::Result<String> {
     run_async(async move {

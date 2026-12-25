@@ -78,7 +78,6 @@ public class Wildcards {
     std::fs::create_dir_all(root.join("acme"))?;
     std::fs::write(root.join("acme/Wildcards.java"), src)?;
 
-    // Bridge the class and compile the generated Java wrapper + wire classes with javac.
     let out = root.join("port");
     bridge::bridge(&bridge::Options {
         root,
@@ -110,7 +109,6 @@ public class Wildcards {
     }
     run(&mut javac)?;
 
-    // Compile the original class with the driver and run diff across valid and invalid inputs.
     let run_dir = root.join("driver-run");
     std::fs::create_dir_all(run_dir.join("acme"))?;
     std::fs::write(run_dir.join("RattleAnythingDriver.java"), DRIVER_JAVA)?;
@@ -523,8 +521,6 @@ fn java_wrapper_reads_a_packaged_optional_as_the_jdk_type() {
     ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("acme")).unwrap();
-    // The signature names `Optional` with its package, as a class that cannot import it does:
-    // both the parameter type and the return type are `java.util.Optional<String>`.
     let src = r#"package acme;
 public class Finder {
     public static java.util.Optional<String> find(String s) {

@@ -1,6 +1,3 @@
-//! Whether two answers of the original to one call are the same, under the settings `diff` uses.
-//! The port is never asked: what this decides cannot depend on it.
-
 use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};

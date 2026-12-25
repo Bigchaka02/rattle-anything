@@ -1,7 +1,3 @@
-/// JS `Number.prototype.toString()` (what `${n}` and `String(n)` print): `1e+21`, `5e-324`,
-/// `0` for `-0`, `NaN`, `Infinity`, and the shortest digits that read back as the same number
-/// (the closest of them on a tie, as V8 picks). The digits come from serde_json's printer, several
-/// times faster than `format!`.
 #[allow(dead_code)]
 pub fn number_to_string(x: f64) -> String {
     if x.is_nan() {
@@ -58,8 +54,6 @@ pub fn number_to_string(x: f64) -> String {
     out
 }
 
-/// JS `Math.round`: the nearest integer, halves toward positive infinity (`-2.5` gives `-2`,
-/// where Rust's `round` gives `-3`), and `-0` for negatives that round to zero.
 #[allow(dead_code)]
 pub fn math_round(x: f64) -> f64 {
     if !x.is_finite() || x == x.trunc() {

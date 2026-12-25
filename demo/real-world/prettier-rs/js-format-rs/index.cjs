@@ -1,10 +1,5 @@
-// Loads the native module built by `rattle-anything build`.
 const native = require('./js_format_rs.node')
 
-// Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
-// or bytes, and Rust strings no lone surrogates: those travel as one-key marker objects
-// (`{"$undefined": true}`, `{"$num": "NaN"}`, `{"$map": [[k, v]]}`, `{"$bytes": [...]}`, ...),
-// the same markers recordings use.
 const replacer = function (k, v) {
   const raw = this[k]
   if (raw instanceof Date) return { $date: Number.isNaN(raw.getTime()) ? 'Invalid' : raw.toISOString() }
@@ -33,7 +28,6 @@ const revive = v => Array.isArray(v) ? v.map(revive)
       : single(v, '$set') ? new Set(v.$set.map(revive))
       : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])))
     : v
-// Most results carry no marker: skip the walk unless the text has one.
 const decode = text => {
   const value = JSON.parse(text)
   return text.includes('"$') ? revive(value) : value
@@ -53,9 +47,7 @@ const classes = {
 
 }
 const convert = result => result === 'json' ? decode : result === 'units' ? fromUnits : x => x
-// An omitted structured argument is `undefined`, not a missing value.
 const prepare = (a, structured) => Array.from({ length: Math.max(a.length, structured.length) }, (_, i) => structured[i] ? encode(a[i]) : a[i])
-// Functions: [structured arguments, result kind, async].
 for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
   const call = native[name]
   const out = convert(result)
@@ -63,7 +55,6 @@ for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
     ? async (...a) => out(await call(...prepare(a, structured)))
     : (...a) => out(call(...prepare(a, structured)))
 }
-// Classes: a JS class around the native one, converting arguments and results.
 const INNER = Symbol('native')
 for (const [name, [ctor, methods]] of Object.entries(classes)) {
   const Native = native[name]

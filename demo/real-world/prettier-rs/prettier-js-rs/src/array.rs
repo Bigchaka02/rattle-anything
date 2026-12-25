@@ -1,5 +1,3 @@
-//! `src/language-js/print/array.js`, for array expressions and patterns.
-
 use crate::value::Value;
 
 use crate::comments::{Comments, Flags};

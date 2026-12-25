@@ -1,5 +1,3 @@
-//! Links every port so its `rattle_anything_*` exports land in this staticlib.
-
 pub use adler32_rs as adler32;
 pub use avstring_rs as avstring;
 pub use base64_rs as base64;

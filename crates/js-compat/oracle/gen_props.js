@@ -1,15 +1,3 @@
-// Generates src/jsre/unicode_props.rs from the running V8: the code points of
-// every property `\p{...}` takes with the `u` flag (General_Category values,
-// the binary properties, Script and Script_Extensions values) under every name
-// V8 accepts, and the case folding of Unicode mode. Each set is read from what
-// V8 matches; each name is kept only when V8 accepts it in that place. Run
-// `cargo fmt` afterwards.
-//
-// Unicode mode matches case-insensitively by simple case folding: two code
-// points match when they fold to the same one. FOLD maps each code point that
-// matches another one to a representative of its class (the smallest member),
-// read from what `/c/giu` matches over every code point that changes under
-// case mapping or folding, and checked by matching each pair back.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -335,7 +323,6 @@ const fail = (...m) => {
   bad++;
 };
 
-// General_Category values: alone and after gc= or General_Category=.
 const gcNames = [];
 for (const names of GC) {
   const ranges = rangesOf(`\\p{gc=${names[0]}}`);
@@ -385,7 +372,6 @@ for (const names of SCRIPTS) {
 const missing = covered.indexOf(0);
 if (missing >= 0) fail('no Script value covers', missing.toString(16));
 
-// Simple case folding classes.
 const caseful = rangesOf('[\\p{Changes_When_Casemapped}\\p{Changes_When_Casefolded}]').flatMap(([a, b]) =>
   Array.from({ length: b - a + 1 }, (_, i) => a + i),
 );

@@ -1,5 +1,3 @@
-//! lib/rules/no-useless-assignment.js
-
 use super::segs;
 use crate::ast::{Ast, NodeId};
 use crate::code_path::{Event, Graph, SegId};

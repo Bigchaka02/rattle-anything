@@ -1,8 +1,5 @@
 //! The Rust port of `src/rust/relevance.ts`: Fuse.js's Bitap search and string-list scoring.
 //! Fuse.js is Copyright Kiro Risk, Apache License 2.0 (https://github.com/krisk/Fuse).
-//!
-//! Text is compared in UTF-16 code units, as JS does, and every bit operation keeps JS's
-//! 32-bit integer semantics, so scores match Fuse's to the last bit.
 
 #![forbid(unsafe_code)]
 
@@ -16,7 +13,6 @@ use crate::js::math_round;
 
 const MAX_BITS: usize = 32;
 
-/// The options `relevance` takes, with Fuse's defaults.
 #[derive(Clone, Debug)]
 struct Options {
     is_case_sensitive: bool,
@@ -58,7 +54,6 @@ fn marker(v: &Value) -> Option<(&str, &Value)> {
     }
 }
 
-/// A JS number as the bridge carries it: plain, or a `{"$num": ...}` marker.
 fn number(v: &Value) -> Option<f64> {
     if let Some(n) = v.as_f64() {
         return Some(n);
@@ -83,7 +78,6 @@ fn type_error(message: impl std::fmt::Display) -> String {
     format!("TypeError: {message}")
 }
 
-/// `checkOptions` and the defaults of `BitapSearch` and `relevance`.
 #[hotpath::measure]
 fn parse_options(options: &Value) -> Result<Options, String> {
     let not_object = || type_error("options must be an object");
@@ -138,7 +132,6 @@ fn parse_options(options: &Value) -> Result<Options, String> {
     Ok(o)
 }
 
-/// `String.prototype.trim` is empty: JS whitespace and line terminators only.
 fn is_blank(text: &str) -> bool {
     text.chars().all(|c| {
         matches!(
@@ -158,12 +151,10 @@ fn is_blank(text: &str) -> bool {
     })
 }
 
-/// Fuse's field-length norm: `round(1000 / tokens^(0.5 * weight)) / 1000`.
 fn field_norm(tokens: usize, weight: f64) -> f64 {
     math_round(1000.0 / (tokens as f64).powf(0.5 * weight)) / 1000.0
 }
 
-/// Words separated by ASCII whitespace or NBSP, at least 1.
 fn token_count(units: &[u16]) -> usize {
     let mut tokens = 0;
     let mut in_word = false;
@@ -372,7 +363,6 @@ fn combining(c: char) -> bool {
     RANGES.iter().any(|&(a, b)| (a..=b).contains(&c))
 }
 
-/// Fuse's `stripDiacritics`: NFD, combining marks dropped, a few letters spelled out.
 fn strip_diacritics(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.nfd().filter(|c| !combining(*c)) {
@@ -395,7 +385,6 @@ fn strip_diacritics(s: &str) -> String {
     out
 }
 
-/// What `BitapSearch` does to a string before comparing it.
 #[hotpath::measure]
 fn prepare(s: &str, o: &Options) -> Vec<u16> {
     let lowered;
@@ -449,7 +438,6 @@ impl Chunk {
     }
 }
 
-/// `BitapSearch`: a prepared pattern, searched in many texts.
 struct Searcher {
     options: Options,
     pattern: Vec<u16>,
@@ -484,7 +472,6 @@ impl Searcher {
         }
     }
 
-    /// `searchIn` on a text already prepared: whether it matches, and its score.
     fn search_in(&self, text: &[u16]) -> (bool, f64) {
         if self.pattern == text {
             if (text.len() as f64) < self.options.min_match_char_length {
@@ -517,7 +504,6 @@ fn index_of(text: &[u16], pattern: &[u16], from: usize) -> Option<usize> {
         .map(|p| p + from)
 }
 
-/// Fuse's `search` (Bitap with a location and distance penalty) for one chunk.
 fn bitap(text: &[u16], chunk: &Chunk, o: &Options) -> (bool, f64) {
     let pattern = &chunk.pattern;
     let pattern_len = pattern.len() as i64;
@@ -571,7 +557,6 @@ thread_local! {
         const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
 }
 
-/// Where the best match is, after the exact-match scan.
 struct Found {
     best_location: i64,
     best_errors: i64,
@@ -613,7 +598,6 @@ impl Found {
     }
 }
 
-/// The Bitap scan, one error level at a time, in two reused bit arrays.
 #[allow(clippy::too_many_arguments)]
 fn search_errors(
     text: &[u16],
@@ -698,7 +682,6 @@ fn search_errors(
     }
 }
 
-/// Whether `convertMaskToIndices` finds a run of at least `min` matched units.
 fn has_indices(mask: &[bool], min: f64) -> bool {
     let mut start: i64 = -1;
     for (i, &m) in mask.iter().enumerate() {
@@ -716,7 +699,6 @@ fn has_indices(mask: &[bool], min: f64) -> bool {
     len > 0 && mask[mask.len() - 1] && (len - start) as f64 >= min
 }
 
-/// One string of a list, prepared for searching.
 struct Item {
     blank: bool,
     tokens: usize,
@@ -761,7 +743,6 @@ impl Item {
     }
 }
 
-/// Port of `relevance` (`src/rust/relevance.ts:23`).
 pub fn relevance(text: String, pattern: String, options: Value) -> Result<f64, String> {
     let options = parse_options(&options)?;
     let searcher = Searcher::new(&pattern, &options);
@@ -770,8 +751,6 @@ pub fn relevance(text: String, pattern: String, options: Value) -> Result<f64, S
 
 type LastRun = (String, Value, Vec<f64>);
 
-/// The strings of a `RelevanceBatch`, prepared once: lowercased, counted and checked for blanks.
-/// The last results are kept, so `rank` then `run` for the same search scores the list once.
 pub struct RelevanceIndex {
     items: Vec<Item>,
     last: std::sync::Mutex<Option<LastRun>>,

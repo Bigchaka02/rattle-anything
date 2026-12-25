@@ -1,5 +1,3 @@
-//! lib/rules/no-redeclare.js
-
 use super::common::bool_object;
 use crate::ast::NodeId;
 use crate::linter::Cx;
@@ -36,7 +34,6 @@ enum Kind {
     Comment,
 }
 
-/// ast-utils `getNameLocationInGlobalDirectiveComment(sourceCode, comment, name)`.
 pub fn name_location_in_global_comment(cx: &Cx, ci: usize, name: &str) -> Loc {
     let c = &cx.sc.comments[ci];
     let value: Vec<u16> = c.value.encode_utf16().collect();

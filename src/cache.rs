@@ -1,13 +1,3 @@
-//! One cargo target folder for every port and bridge, so dependencies compile once.
-//!
-//! The folder is `CARGO_TARGET_DIR` when set, else `rattle-anything/target` in the user's cache
-//! folder. Cargo files a crate's build under its package name and its library under the library
-//! name alone, so two crates with one of those names would overwrite each other's artifact there.
-//! Each name therefore belongs to one crate folder (`owners.json`, written under a file lock);
-//! another crate with that name, or a crate with a path dependency inside its own folder, builds
-//! into its own `target/` as before. Built libraries are copied to the crate's own
-//! `target/release`, where every loader reads them. Front doors keep their own `target/`.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +7,6 @@ use serde::Serialize;
 const OWNERS: &str = "owners.json";
 const LOCK: &str = "owners.lock";
 
-/// The shared target folder in effect.
 pub fn shared_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR").filter(|d| !d.is_empty()) {
         let dir = PathBuf::from(dir);
@@ -59,8 +48,6 @@ pub(crate) fn user_cache() -> PathBuf {
     )
 }
 
-/// Where cargo builds this crate: the shared folder, or the crate's own `target/` when another
-/// crate with the same package name owns that name there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub dir: PathBuf,
@@ -88,10 +75,6 @@ pub fn target_in(shared: &Path, crate_dir: &Path) -> Result<Target> {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(owners) => owners,
             Err(e) => {
-                // Bytes that do not read back are not the folder nobody owns yet: that reading
-                // hands a name to a second crate, and its build lands on the first one's
-                // artifacts. Until the list reads again no crate takes a name here, and the
-                // file is left as it is, for whoever wrote it to look at.
                 eprintln!(
                     "warning: {} does not read back ({e}), so {} builds in its own target: delete that file to start the list over",
                     path.display(),
@@ -132,9 +115,6 @@ pub fn target_in(shared: &Path, crate_dir: &Path) -> Result<Target> {
     })
 }
 
-/// Writes the list in one step, under the lock the reader holds too. A write that stops part way
-/// (a full disk, a killed process) on the file itself would leave bytes that do not read back, and
-/// the names with them; the list is written beside it and put in its place.
 fn write_owners(shared: &Path, text: &[u8]) -> Result<()> {
     let path = shared.join(OWNERS);
     let tmp = shared.join(format!("{OWNERS}.{}.tmp", std::process::id()));
@@ -157,7 +137,6 @@ fn lock(shared: &Path) -> Result<std::fs::File> {
     Ok(lock)
 }
 
-/// Drops what cargo built for `packages` in this folder, so it compiles them again.
 pub(crate) fn forget(target: &Target, packages: &[String]) -> Result<()> {
     if !target.dir.is_dir() {
         return Ok(());
@@ -173,8 +152,6 @@ pub(crate) fn forget(target: &Target, packages: &[String]) -> Result<()> {
 }
 
 fn forget_builds(shared: &Path, name: &str) {
-    // A symlink inside the target folder points at something that is not this cache; like
-    // `clean`, the cleanup stays on real folders instead of following it.
     fn real_dir(path: &Path) -> bool {
         std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
     }
@@ -218,10 +195,6 @@ fn forget_builds(shared: &Path, name: &str) {
     }
 }
 
-/// The names this crate's build is filed under in the folder: the package name (fingerprints) and
-/// the library name (`release/lib<lib>.*`). `None` when the manifest cannot be read or names no
-/// package right now; no names when a path dependency inside the crate would share another
-/// crate's build (cargo files it by its relative path).
 fn names(crate_dir: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(crate_dir.join("Cargo.toml")).ok()?;
     let doc: toml_edit::DocumentMut = text.parse().ok()?;
@@ -263,10 +236,6 @@ fn has_inner_path_dependency(doc: &toml_edit::DocumentMut, crate_dir: &Path) -> 
         })
 }
 
-/// Copies the crate's built libraries (`lib<name>.so`, `.dylib`, `.a`, `<name>.dll`, ...) from
-/// `release` into the crate's own `target/release`, the path every loader reads. Only the kinds
-/// its `crate-type` builds are copied: another kind there is a former owner's. Returns that
-/// folder.
 pub fn publish(
     target: &Target,
     crate_dir: &Path,
@@ -306,7 +275,6 @@ pub fn publish(
     Ok(own)
 }
 
-/// The crate's `[lib] crate-type`, `["lib"]` when unset; `None` when Cargo.toml cannot be read.
 fn crate_types(crate_dir: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(crate_dir.join("Cargo.toml")).ok()?;
     let doc: toml_edit::DocumentMut = text.parse().ok()?;
@@ -325,27 +293,15 @@ fn crate_types(crate_dir: &Path) -> Option<Vec<String>> {
 #[derive(Debug, Serialize)]
 pub struct Cleaned {
     pub dir: PathBuf,
-    /// Bytes the folder held when `clean` read it, whatever happened next.
     pub bytes: u64,
-    /// Entries were removed. The folder itself stays, with the owners file and its lock, so
-    /// `exists` still holds.
     pub removed: bool,
-    /// `CARGO_TARGET_DIR` named the folder: other cargo projects may build there too.
     pub from_env: bool,
-    /// The folder was there before this run.
     pub exists: bool,
-    /// `--dry-run` asked to measure only. Without it, `removed: false` and `exists: true` is the
-    /// `CARGO_TARGET_DIR` refusal the text names, not a measurement.
     pub dry_run: bool,
-    /// The command to override a cleanup refusal for a shared `CARGO_TARGET_DIR`.
-    /// Dry runs only measure the cache and carry no next command.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
 }
 
-/// Empties the shared target folder (or only measures it with `dry_run`), under the owners lock
-/// and keeping the owners, so a build in progress keeps its name. A folder named by
-/// `CARGO_TARGET_DIR` is emptied only with `force`, since other projects may use it.
 pub fn clean(dry_run: bool, force: bool) -> Result<Cleaned> {
     let from_env = std::env::var_os("CARGO_TARGET_DIR").is_some_and(|d| !d.is_empty());
     clean_in(shared_dir(), from_env, dry_run, force)
@@ -357,14 +313,11 @@ pub(crate) fn clean_in(
     dry_run: bool,
     force: bool,
 ) -> Result<Cleaned> {
-    // The cache path itself may be a symlink to another volume. Its children
-    // still use symlink_metadata so a link inside the cache is never traversed.
     let bytes = dir
         .canonicalize()
         .map_or_else(|_| size(&dir), |root| size(&root));
     let exists = dir.exists();
     let removed = !dry_run && (!from_env || force) && exists;
-    // Only an actual cleanup request can be refused because the cache is shared.
     let next = (!dry_run && exists && from_env && !force)
         .then(|| "rattle-anything clean --force".to_string());
     if removed {
@@ -414,8 +367,6 @@ pub fn human(bytes: u64) -> String {
     const UNITS: [&str; 7] = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
     let mut value = bytes as f64;
     let mut unit = 0;
-    // One decimal of the unit below reads `1024.0` from `1023.95` up, so a value that rounds to it
-    // belongs in the next unit: `human(1_048_575)` is `1.0 MB`, not `1024.0 KB`.
     while (unit == 0 && value >= 1023.5) || (unit > 0 && value >= 1023.95) {
         if unit == UNITS.len() - 1 {
             break;
@@ -751,7 +702,6 @@ mod tests {
         assert_eq!(human(512), "512 B");
         assert_eq!(human(1536), "1.5 KB");
         assert_eq!(human(3 * 1024 * 1024 * 1024), "3.0 GB");
-        // A value whose one-decimal form would read `1024.0` belongs in the next unit.
         assert_eq!(human(1_048_575), "1.0 MB");
         assert_eq!(human(1_073_741_823), "1.0 GB");
         assert_eq!(human(1_048_000), "1023.4 KB");
@@ -793,19 +743,16 @@ mod tests {
         let missing = root.join("missing-dir");
         assert!(!missing.exists());
 
-        // Without force
         let c = clean_in(missing.clone(), false, false, false).unwrap();
         assert!(!c.exists);
         assert!(!c.removed);
         assert_eq!(c.bytes, 0);
 
-        // With force and from_env
         let c = clean_in(missing.clone(), true, false, true).unwrap();
         assert!(!c.exists);
         assert!(!c.removed);
         assert_eq!(c.bytes, 0);
 
-        // Dry run
         let c = clean_in(missing.clone(), false, true, false).unwrap();
         assert!(!c.exists);
         assert!(!c.removed);
@@ -822,7 +769,6 @@ mod tests {
         std::fs::write(target.join("file.txt"), "hello").unwrap();
         assert!(target.exists());
 
-        // from_env without force: not removed
         let c = clean_in(target.clone(), true, false, false).unwrap();
         assert!(c.exists);
         assert!(!c.removed);
@@ -834,13 +780,11 @@ mod tests {
         assert!(!c.removed);
         assert!(c.next.is_none());
 
-        // dry_run with force: not removed, but exists
         let c = clean_in(target.clone(), true, true, true).unwrap();
         assert!(c.exists);
         assert!(!c.removed);
         assert!(target.exists());
 
-        // normal clean: removed!
         let c = clean_in(target.clone(), false, false, false).unwrap();
         assert!(c.exists);
         assert!(c.removed);
@@ -858,8 +802,6 @@ mod tests {
         krate(&b, "fuzzy-rs");
         assert!(target_in(&shared, &a).unwrap().shared);
 
-        // What a write that stopped part way (a full disk, a killed process) or a hand edit
-        // leaves: the list, cut short.
         let list = std::fs::read_to_string(shared.join(OWNERS)).unwrap();
         let cut = (0..=list.len() / 2)
             .rev()

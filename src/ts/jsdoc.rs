@@ -1,6 +1,3 @@
-//! Types for untyped JavaScript: JSDoc `@param`/`@returns` tags and sibling `.d.ts` declarations,
-//! written in the same TS dialect the TypeScript path reads.
-
 use std::path::Path;
 
 use oxc_allocator::Allocator;

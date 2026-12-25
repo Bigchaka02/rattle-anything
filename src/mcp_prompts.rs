@@ -1,13 +1,9 @@
-//! MCP prompts: the skill's playbooks as ready-to-send messages, for agents that load prompts
-//! rather than skills.
-
 use serde_json::{Value, json};
 
 const SKILL: &str = include_str!("../skills/rattle-anything/SKILL.md");
 const WHOLE_APP: &str = include_str!("../skills/rattle-anything/whole-app.md");
 const PROMPTS: [&str; 2] = ["port_unit", "port_whole_app"];
 
-/// The `prompts/list` result.
 pub fn list() -> Value {
     let languages = language_names();
     let (last, rest) = languages
@@ -47,7 +43,6 @@ pub fn list() -> Value {
     ] })
 }
 
-/// The `prompts/get` result, or the JSON-RPC invalid-params message.
 pub fn get(name: &str, arguments: &Value) -> Result<Value, String> {
     if !PROMPTS.contains(&name) {
         return Err(format!(
@@ -80,7 +75,6 @@ pub fn get(name: &str, arguments: &Value) -> Result<Value, String> {
                 ),
             )
         }
-        // port_whole_app: the name was checked above.
         _ => (
             "Port a whole app to Rust",
             format!(
@@ -124,8 +118,6 @@ pub fn get(name: &str, arguments: &Value) -> Result<Value, String> {
     }))
 }
 
-/// The skill's `languages/<file>.md` files, each as `(name, file, text)`, in the order they ship.
-/// `name` is the language as analyze and the tools spell it: `typescript.md` is `ts`.
 fn languages() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     crate::setup::SKILL_FILES.iter().filter_map(|(file, text)| {
         let file = file.strip_prefix("languages/")?.strip_suffix(".md")?;
@@ -134,13 +126,10 @@ fn languages() -> impl Iterator<Item = (&'static str, &'static str, &'static str
     })
 }
 
-/// The names `language` lists: one per language file the skill ships, spelled as the tools do.
 fn language_names() -> Vec<&'static str> {
     languages().map(|(name, _, _)| name).collect()
 }
 
-/// `languages/<name>.md` from the skill, or the names there are. Takes the tools' name for the
-/// language or the file's (`ts` or `typescript`).
 fn language_file(name: &str) -> Result<&'static str, String> {
     languages()
         .find(|(lang, file, _)| *lang == name || *file == name)

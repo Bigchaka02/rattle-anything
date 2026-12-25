@@ -1,6 +1,3 @@
-//! The cases recorded from the original (`cases.jsonl`), run on the port directly: what
-//! `rattle-anything diff` checked through the bindings before the lift.
-
 use json_server_js::json;
 use serde_json::Value;
 

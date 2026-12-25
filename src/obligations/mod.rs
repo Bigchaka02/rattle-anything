@@ -1,17 +1,3 @@
-//! The obligation registry: the static inventory of what the original offers (exports, commands,
-//! flags, routes, environment variables, error paths), read from the source code and not from
-//! the recordings. A feature that nobody recorded is listed all the same.
-//!
-//! The registry fails closed. Everything that can be named is an obligation; what exists without
-//! being nameable is an unenumerated site, and a family that has one stays open (`partial` or
-//! `unknown`).
-//!
-//! The registry does not certify what it cannot prove. Only the `export` family can be
-//! `complete`: its items are read in full from the syntax. Commands, flags, routes and
-//! environment variables are declared in ways that no detector knows all of; these families are
-//! at best `enumerated` (what the detectors recognise is listed, nothing unknown was seen) or
-//! `none-found`, and a person attests that there is nothing else.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -45,14 +31,10 @@ pub(crate) mod unit_sources;
 use facts::{FileFacts, PythonClass};
 use surface::{Found, Surface};
 
-/// Version of the registry format.
 pub const SCHEMA: &str = "rattle-anything/obligations@1";
-/// Where `--write` puts the registry, from the root of the repository.
 pub const LEDGER_FILE: &str = "rust/OBLIGATIONS.json";
 
-/// Maximum length, in characters, of the "statement" part of an error id.
 const SLUG_LENGTH: usize = 60;
-/// Number of unenumerated sites shown in the text; the JSON lists them all.
 const SHOWN_UNRESOLVED: usize = 50;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -67,7 +49,6 @@ pub enum Family {
 }
 
 impl Family {
-    /// The families in registry order.
     pub const ALL: [Self; 6] = [
         Self::Export,
         Self::Command,
@@ -77,7 +58,6 @@ impl Family {
         Self::ErrorPath,
     ];
 
-    /// The name written in the JSON and in the text.
     pub fn label(self) -> &'static str {
         match self {
             Self::Export => "export",
@@ -89,7 +69,6 @@ impl Family {
         }
     }
 
-    /// The name used in a sentence.
     fn noun(self) -> &'static str {
         match self {
             Self::Export => "export",
@@ -105,7 +84,6 @@ impl Family {
 impl std::str::FromStr for Family {
     type Err = String;
 
-    /// Reads the name written by `label`; the error lists the valid names.
     fn from_str(s: &str) -> Result<Self, String> {
         Self::ALL
             .into_iter()
@@ -120,25 +98,16 @@ impl std::str::FromStr for Family {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Completeness {
-    /// Everything the family contains is listed, with proof: a complete reading of the syntax.
-    /// Only the `export` family can be this.
     Complete,
-    /// What the detectors recognise is listed and they saw nothing they could not name. This is
-    /// not proof: a form they do not know stays invisible, and a person attests the family.
     Enumerated,
-    /// Part of it is listed; some sites could not be.
     Partial,
-    /// It is not known what the family contains.
     Unknown,
-    /// The detectors found nothing and nothing signals this surface. Not proof either: a person
-    /// attests that the application has none.
     NoneFound,
 }
 
 impl std::str::FromStr for Completeness {
     type Err = String;
 
-    /// Reads the name written by `label`; the error lists the valid names.
     fn from_str(s: &str) -> Result<Self, String> {
         [
             Self::Complete,
@@ -168,44 +137,30 @@ impl Completeness {
         }
     }
 
-    /// The registry knows that the family holds items it does not list.
     pub fn is_open(self) -> bool {
         matches!(self, Self::Partial | Self::Unknown)
     }
 
-    /// Nothing unknown was seen, but nothing proves it: a person's attestation is needed.
     pub fn needs_attestation(self) -> bool {
         matches!(self, Self::Enumerated | Self::NoneFound)
     }
 }
 
-/// The detail of a flag that is a positional argument.
 pub const POSITIONAL: &str = "positional";
-/// The detail of a positional that may swallow the options written after it
-/// (`argparse.REMAINDER`, `"..."`, `argparse.PARSER`, or an `nargs` the detector cannot read).
 pub const POSITIONAL_REMAINDER: &str = "positional remainder";
-/// The detail segment of an option that takes the rest of the line (`nargs=argparse.REMAINDER`,
-/// `"..."`, `PARSER`, or an `nargs` the detector cannot read): the options written after it may
-/// belong to it. It follows the aliases, separated by `; `.
 pub const OPTION_REMAINDER: &str = "takes the rest of the line";
 
-/// A thing the original offers and that a port must carry over or set aside knowingly.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Obligation {
-    /// Stable from one run to the next: holds no line number.
     pub id: String,
     pub family: Family,
     pub name: String,
-    /// `path/from/the/root.ts:12`, relative to the repository, `/` separators.
     pub site: String,
-    /// The `analyze` unit that contains the file, when there is one.
     pub unit: Option<String>,
-    /// A flag's alias, a route's handler, the statement that raises an error...
     pub detail: Option<String>,
 }
 
 impl Obligation {
-    /// A positional argument, whether or not it swallows the options that follow it.
     pub fn is_positional(&self) -> bool {
         matches!(
             self.detail.as_deref(),
@@ -213,12 +168,10 @@ impl Obligation {
         )
     }
 
-    /// A positional that may swallow the options written after it.
     pub fn is_remainder(&self) -> bool {
         self.detail.as_deref() == Some(POSITIONAL_REMAINDER)
     }
 
-    /// An option that may swallow the options written after it (see `OPTION_REMAINDER`).
     pub fn is_remainder_option(&self) -> bool {
         self.detail
             .as_deref()
@@ -226,7 +179,6 @@ impl Obligation {
     }
 }
 
-/// A place where surface exists without having been enumerated.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unresolved {
     pub family: Family,
@@ -240,7 +192,6 @@ pub struct FamilyReport {
     pub completeness: Completeness,
     pub count: usize,
     pub reason: Option<String>,
-    /// The detectors that read this family: what produced its enumeration.
     #[serde(default)]
     pub detectors: Vec<String>,
 }
@@ -249,28 +200,19 @@ pub struct FamilyReport {
 pub struct Ledger {
     pub schema: String,
     pub language: Lang,
-    /// `cli`, `server` or `library`, as in `analyze --whole-app`.
     pub shape: String,
     pub families: Vec<FamilyReport>,
     pub obligations: Vec<Obligation>,
     pub unresolved: Vec<Unresolved>,
     #[serde(skip)]
     class_aliases: BTreeMap<String, String>,
-    /// `analyze` warned that the folder has no source of a supported language. Not serialized,
-    /// so a ledger read back from JSON has it `false`.
     #[serde(skip)]
     no_source: bool,
-    /// What `analyze` planned and left out, in its words, when it left something out. Not
-    /// serialized.
     #[serde(skip)]
     scope_line: Option<String>,
 }
 
 impl Ledger {
-    /// The refusal of `verb` (list, attest, waive, check) in a folder with nothing to list, with
-    /// the folder as `repo` names it; `None` when something is listed. Nothing is listed when the
-    /// folder has no source of a supported language (`analyze` said so; it does not when the
-    /// language is given) and no obligation or open site was found.
     pub fn nothing_to(&self, verb: &str, repo: &Path) -> Option<String> {
         (self.no_source && self.obligations.is_empty() && self.unresolved.is_empty()).then(|| {
             format!(
@@ -286,14 +228,12 @@ impl Ledger {
     }
 }
 
-/// An obligation with its place in the sources, to sort it and remove duplicates.
 struct Draft {
     file: String,
     line: u32,
     obligation: Obligation,
 }
 
-/// An unenumerated site, with its place as numbers to sort it in line order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Site {
     family: Family,
@@ -312,34 +252,25 @@ impl Site {
     }
 }
 
-/// What reading the files gathered.
 #[derive(Default)]
 struct Inventory {
     exports: Vec<Draft>,
     errors: Vec<Draft>,
-    /// The functions whose error paths are looked for by reading lines (languages without tree
-    /// reading): (name, file, line).
     raisers: Vec<(String, String, u32)>,
     surface: Vec<Draft>,
     sites: Vec<Site>,
-    /// The relative re-exports without a rename: (file, line, specifier).
     reexports: Vec<(String, u32, String)>,
     python_classes: Vec<(String, PythonClass)>,
     class_aliases: BTreeMap<String, String>,
     recognised: BTreeSet<(Family, String)>,
-    /// The packages that the detector of the last file read cannot classify: (package, line).
-    /// The closure takes them up at once, with the file's imports.
     pending_packages: Vec<(String, u32)>,
 }
 
-/// The reason for an unknown-package site, after `package <name> `.
 const UNKNOWN_PACKAGE: &str = "is not one rattle-anything knows: it may declare commands, flags or \
                                routes, or read the environment";
 
-/// The families that an unknown package may declare or read.
 const SURFACE_FAMILIES: [Family; 4] = [Family::Command, Family::Flag, Family::Route, Family::Env];
 
-/// The reason for the site of an unknown package imported by `files` files.
 fn unknown_package_reason(package: &str, files: usize) -> String {
     if files > 1 {
         format!("package {package} {UNKNOWN_PACKAGE} (imported by {files} files)")
@@ -348,8 +279,6 @@ fn unknown_package_reason(package: &str, files: usize) -> String {
     }
 }
 
-/// The package name of a specifier, as the detectors normalise it (`@scope/pkg` or `pkg` in TS,
-/// top-level module in Python); `None` for a relative import.
 fn package_of(lang: Lang, spec: &str) -> Option<&str> {
     match lang {
         Lang::Ts if !(spec.starts_with("./") || spec.starts_with("../")) => {
@@ -360,25 +289,16 @@ fn package_of(lang: Lang, spec: &str) -> Option<&str> {
     }
 }
 
-/// The surface detector of a file: `(path, text)`.
 pub type Detector<'a> = &'a (dyn Fn(&str, &str) -> Surface + Sync);
 
-/// The obligation registry of the repository `root`. `lang` forces the language; otherwise
-/// `rust/obligations-source.toml` does, or it is detected.
-/// It covers the code `analyze` plans with the `package`, `include` and `exclude` of that file,
-/// the published code when it names none.
 pub fn ledger(root: &Path, lang: Option<Lang>) -> Result<Ledger> {
     build(root, lang, None, None)
 }
 
-/// Like `ledger`, over the code `analyze` plans with `scope` instead of the one
-/// `rust/obligations-source.toml` gives.
 pub fn ledger_in(root: &Path, lang: Option<Lang>, scope: &Scope) -> Result<Ledger> {
     build(root, lang, None, Some(scope))
 }
 
-/// Like `ledger`, with a surface detector supplied (for tests): it reads every source file,
-/// whatever the language.
 pub fn ledger_with(root: &Path, lang: Option<Lang>, detector: Detector) -> Result<Ledger> {
     build(root, lang, Some(detector), None)
 }
@@ -393,9 +313,6 @@ fn build(
     let declared_source = source::read(&root)?;
     let lang = lang.or(declared_source.lang);
     let scope = scope.cloned().unwrap_or_else(|| declared_source.scope());
-    // `analyze` recurses into the files: on the calling thread, a file with a chain of tens of
-    // thousands of links overflows the stack. So the analysis runs on a thread whose stack
-    // follows the biggest file of the repository; nothing is written before the end.
     let biggest = declared_source
         .entries
         .iter()
@@ -448,7 +365,6 @@ fn build(
     };
     let detector = injected.or(default);
 
-    // The package names of the repository: a folder that contains an `__init__.py`.
     let own: HashSet<String> = known
         .iter()
         .filter_map(|p| p.strip_suffix("/__init__.py"))
@@ -485,7 +401,6 @@ fn build(
         aliases: std::cell::RefCell::new(HashMap::new()),
     };
 
-    // Python: the scripts and commands that the manifests declare, and the scripts with a shebang.
     let entries = if lang == Lang::Python {
         python::manifest::entries(&root, &workspace, &repo, &app.entry_points)
     } else {
@@ -501,9 +416,6 @@ fn build(
         shares_python_parse: injected.is_none(),
         own: &own,
     };
-    // The discovery inventory, then the closure of its literal imports: a file that discovery
-    // skips (`*.config.ts`, a `testing` subpackage) but that a file already read imports is read
-    // too.
     let mut read: HashSet<String> = inventoried.clone();
     let mut queue: VecDeque<(String, Depth)> =
         sources.iter().map(|s| (s.clone(), Depth::Whole)).collect();
@@ -515,7 +427,6 @@ fn build(
             queued.1 = Depth::Entry;
         }
     }
-    // The files of the inventory, loaded on several threads; the loop applies them in order.
     let mut loaded: HashMap<String, Loaded> = HashMap::new();
     if reader.loads_anywhere() && sources.len() > 1 {
         let files = par_map(&sources, facts::stack_for(biggest), |path| {
@@ -524,15 +435,10 @@ fn build(
         loaded.extend(sources.iter().cloned().zip(files));
     }
     let mut configs_queued = false;
-    // The external packages unknown to the detectors, (package, file, line), and the packages
-    // with an import that is already an "is not followed" site.
     let mut foreign: Vec<(String, String, u32)> = Vec::new();
     let mut unfollowed: HashSet<String> = HashSet::new();
     loop {
         let Some((path, depth)) = queue.pop_front() else {
-            // The configuration files that discovery skips by name and that the closure did not
-            // reach: they do run (`next.config.js`), so the surface detectors read them, once the
-            // closure of the inventory is done.
             if configs_queued {
                 break;
             }
@@ -562,8 +468,6 @@ fn build(
                 .get(package.as_str())
                 .cloned()
                 .unwrap_or_default();
-            // A package that the closure already makes a site stays here: `unknown_packages`
-            // drops it once all the "is not followed" sites are known.
             if !resolver.owns(&path, &package, &specs) {
                 foreign.push((package, path.clone(), line));
             }
@@ -617,10 +521,6 @@ fn build(
     Ok(ledger)
 }
 
-/// The part of `workspace` that `analyze` planned: the inventory the closure starts from. A plan
-/// that was `scoped` holds its files in `units`; a package none of whose files it holds is left
-/// out with them, so its manifest names no entry point. A left-out file that a file read imports
-/// is still read, as the closure reads what discovery skips.
 fn planned(workspace: Workspace, units: &HashMap<&str, &str>, scoped: bool) -> Workspace {
     let in_plan = |f: &SourceFile| f.kind == FileKind::Test || units.contains_key(f.path.as_str());
     if !scoped || workspace.files.iter().all(in_plan) {
@@ -664,7 +564,6 @@ fn planned(workspace: Workspace, units: &HashMap<&str, &str>, scoped: bool) -> W
     }
 }
 
-/// The name of the reader that walked the files for the surface families.
 fn surface_reader(lang: Lang) -> String {
     match lang {
         Lang::Ts => "oxc-surface".to_string(),
@@ -680,88 +579,61 @@ fn discover(root: &Path, lang: Lang) -> Result<Workspace> {
     }
 }
 
-/// What is known about the application when deciding whether its families are complete.
 struct App {
     lang: Lang,
     shape: String,
-    /// The surface reader that walked the files; `None` without a detector for the language.
     reader: Option<String>,
     has_cli: bool,
     has_server: bool,
 }
 
-/// The reason for the site left by a file whose links lead outside the repository.
 const OUTSIDE: &str = "the file is a link that leaves the repository; it is not read";
 
-/// Whether the file `path` of the repository is still under `root` once its links are resolved. A
-/// missing file counts as inside: it will not be opened.
 pub(crate) fn stays_inside(root: &Path, path: &str) -> bool {
     root.canonicalize()
         .map_or(true, |real| resolves_under(&real, root, path))
 }
 
-/// The text of the file `path` of the repository, if it can be read and stays under `root` once
-/// its links are resolved. Manifests go through here: a link that leaves the repository is not
-/// opened.
 pub(crate) fn read_inside(root: &Path, path: &str) -> Option<String> {
     stays_inside(root, path)
         .then(|| std::fs::read_to_string(root.join(path)).ok())
         .flatten()
 }
 
-/// `stays_inside` when the resolved root `real` is already known.
 fn resolves_under(real: &Path, root: &Path, path: &str) -> bool {
     root.join(path)
         .canonicalize()
         .map_or(true, |full| full.starts_with(real))
 }
 
-/// What the registry reads of a file.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Depth {
-    /// Everything: exports, error paths and surface. The inventory's files and those that a file
-    /// already read imports.
     Whole,
-    /// Surface only: a configuration file that discovery skips by name. What it exports or
-    /// raises is a tool's configuration, not a function of the application; what it reads from
-    /// the environment counts.
     Surface,
-    /// An executable named in `rust/obligations-source.toml`: its surface and its error paths.
-    /// Its functions are not exports: nobody calls them from outside the program.
     Entry,
 }
 
 struct Reader<'a> {
     root: &'a Path,
-    /// The root once its links are resolved, to judge where each file leads.
     real_root: Option<std::path::PathBuf>,
     lang: Lang,
     detector: Option<Detector<'a>>,
-    /// The detector is the built-in one, which can read a tree parsed for the file's facts.
     shares_python_parse: bool,
-    /// The names of the repository's Python packages (a folder that contains `__init__.py`).
     own: &'a HashSet<String>,
 }
 
-/// What a file gives before it touches the inventory. It depends on the file alone, so the files of
-/// the inventory are loaded on several threads and applied in order.
 enum Loaded {
-    /// A link that leads outside the repository: not opened.
     Outside,
     Unreadable,
     Read {
         facts: Box<FileFacts>,
-        /// `None` without a detector for the language.
         surface: Option<Surface>,
         imports: Vec<Import>,
     },
 }
 
 impl Reader<'_> {
-    /// Opens and reads a file; the inventory is not touched.
     fn load(&self, path: &str) -> Loaded {
-        // Every file of the registry is opened here: a link that leads outside the repository is
-        // not followed, wherever it comes from (an import, a manifest, discovery).
         if self
             .real_root
             .as_deref()
@@ -774,12 +646,10 @@ impl Reader<'_> {
         };
         let text = crate::enable::without_blocks(&text, self.lang);
         if self.lang == Lang::Python {
-            // One parse serves the facts, the surface and the imports of the file.
             let tree = crate::lang::python::parse(&text);
             let tree = tree.as_ref();
             return Loaded::Read {
                 facts: Box::new(py_file::read(path, &text, tree, self.own)),
-                // An injected detector (a test's) still reads the file itself.
                 surface: self.detector.map(|detect| {
                     if self.shares_python_parse {
                         python::surface_in(path, &text, tree)
@@ -801,14 +671,10 @@ impl Reader<'_> {
         }
     }
 
-    /// Whether `load` may run on any thread: the languages whose reading keeps no state on the
-    /// thread (C and C# read the project's typedefs and shapes from the thread that set them).
     fn loads_anywhere(&self) -> bool {
         matches!(self.lang, Lang::Ts | Lang::Python)
     }
 
-    /// Records what a loaded file offers and returns the specifiers of its imports, for the
-    /// closure.
     fn read(
         &self,
         inv: &mut Inventory,
@@ -855,18 +721,13 @@ impl Reader<'_> {
         imports
     }
 
-    /// The specifiers, literal or not, that the file imports, read by the existing scanner.
     fn imports(&self, path: &str, text: &str, tree: Option<&tree_sitter::Tree>) -> Vec<Import> {
         let lang = self.lang;
         let scanned = match lang {
             Lang::Ts | Lang::Python => facts::on_stack_for(text, &|| match lang {
                 Lang::Ts => crate::ts::scan::scan(path, text),
-                // `lang::scan` adds no risk to Python, and only the imports are read here.
                 _ => crate::lang::python::scan_in(text, tree),
             }),
-            // The other languages have no closure (`Resolver::follow` ignores them): their files
-            // are all in the discovery inventory, and `export_limit` says what reading them
-            // leaves out.
             _ => return Vec::new(),
         };
         let needles: Vec<&str> = scanned
@@ -887,8 +748,6 @@ impl Reader<'_> {
             .collect()
     }
 
-    /// Records what the file offers; its exports only when `exports` (an executable's functions
-    /// are not called from outside, but their error paths count).
     fn record(
         &self,
         inv: &mut Inventory,
@@ -963,11 +822,9 @@ impl Reader<'_> {
     }
 }
 
-/// An import read in a file, for the closure.
 struct Import {
     specifier: String,
     type_only: bool,
-    /// The first line that contains the specifier (1 by default).
     line: u32,
 }
 
@@ -997,8 +854,6 @@ fn first_lines_with(text: &str, needles: &[&str]) -> Vec<u32> {
     lines
 }
 
-/// What reading a file of a language without tree reading gives the registry: its exported
-/// functions (and classes).
 fn other_facts(lang: Lang, path: &str, text: &str) -> FileFacts {
     let (functions, classes) = crate::lang::exports(lang, path, text);
     let mut named: Vec<facts::Named> = functions
@@ -1022,14 +877,12 @@ fn other_facts(lang: Lang, path: &str, text: &str) -> FileFacts {
         }
     }
     FileFacts {
-        // Only the syntax error count is used: the risks of `scan` would be read for nothing.
         parse_errors: crate::lang::scan_syntax(lang, text).parse_errors,
         named,
         ..FileFacts::default()
     }
 }
 
-/// The languages whose error paths are read from the syntax tree.
 fn ast_errors(lang: Lang) -> bool {
     matches!(lang, Lang::Ts | Lang::Python)
 }
@@ -1044,14 +897,12 @@ impl Inventory {
         });
     }
 
-    /// A site that may hide any family.
     fn site_all(&mut self, file: &str, line: u32, reason: &str) {
         for family in Family::ALL {
             self.site(family, file, line, reason);
         }
     }
 
-    /// A site on the families that reading at this depth covers.
     fn site_at(&mut self, depth: Depth, file: &str, line: u32, reason: &str) {
         match depth {
             Depth::Whole => self.site_all(file, line, reason),
@@ -1068,9 +919,6 @@ impl Inventory {
         }
     }
 
-    /// What `rust/obligations-source.toml` adds: a site on the commands and the flags of an entry
-    /// where no detector saw any, unless a person listed them; then the commands and the flags
-    /// that person listed, as obligations of the first entry (of the file itself without one).
     fn declared_source(&mut self, declared: &source::Source) {
         let from_file = |family: Family, file: &str, drafts: &[Draft], sites: &[Site]| {
             drafts
@@ -1135,10 +983,6 @@ impl Inventory {
         }
     }
 
-    /// One site per unknown package and per surface family, at the first import in (path, line)
-    /// order. `foreign`: (package, file, line) of the unknown external packages; `unfollowed`:
-    /// the packages with an import that is already an "is not followed" site, which covers all
-    /// the families.
     fn unknown_packages(
         &mut self,
         mut foreign: Vec<(String, String, u32)>,
@@ -1146,7 +990,6 @@ impl Inventory {
     ) {
         foreign.retain(|(package, _, _)| !unfollowed.contains(package));
         foreign.sort_by(|a, b| (&a.1, a.2, &a.0).cmp(&(&b.1, b.2, &b.0)));
-        // Per package: the first site, and the distinct files that import it.
         let mut first: BTreeMap<&str, (&str, u32)> = BTreeMap::new();
         let mut importers: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (package, file, line) in &foreign {
@@ -1183,8 +1026,6 @@ impl Inventory {
         }
     }
 
-    /// An `export * from './x'` hides nothing when `./x` is inventoried: its names are listed
-    /// there.
     fn resolve_reexports(&mut self, lang: Lang, known: &HashSet<String>, bases: &[String]) {
         for (file, line, spec) in std::mem::take(&mut self.reexports) {
             let found = match lang {
@@ -1243,13 +1084,10 @@ impl Inventory {
                 Some("class".to_string()),
             ));
         }
-        // Gate and constructor cases use the defining ID. Saved waivers and bindings can still
-        // use the re-export ID without giving the class a second ledger entry.
         self.exports
             .retain(|d| !self.class_aliases.contains_key(&d.obligation.id));
     }
 
-    /// The error paths of the languages read line by line.
     fn scan_lines(&mut self, lang: Lang, root: &Path, units: &HashMap<&str, &str>) {
         if ast_errors(lang) || self.raisers.is_empty() {
             return;
@@ -1269,9 +1107,6 @@ impl Inventory {
     }
 }
 
-/// The files that a Python import may name, from most to least likely. A relative import (`.x`,
-/// `..a.b`) starts from the file's folder; an absolute import is looked up under each root of
-/// `bases` and beside the file.
 fn python_modules(from: &str, module: &str, bases: &[String]) -> Vec<String> {
     let dots = module.chars().take_while(|c| *c == '.').count();
     let rest = module[dots..].replace('.', "/");
@@ -1307,8 +1142,6 @@ fn python_modules(from: &str, module: &str, bases: &[String]) -> Vec<String> {
         } else {
             format!("{target}/__init__.py")
         };
-        // `from . import x` (nothing after the dots) names the package, not a module of the same
-        // name.
         if !rest.is_empty() {
             out.push(format!("{target}.py"));
         }
@@ -1346,10 +1179,6 @@ pub(crate) fn export_id(file: &str, name: &str) -> String {
     format!("export:{file}#{name}")
 }
 
-/// The id of a command, flag, route or variable; `None` for the families that do not come from a
-/// surface detector. A command, flag and route carry the file that declares them, not a package:
-/// two files may have the same command, and the path does not change when a package is added. An
-/// environment variable is global.
 fn surface_id(found: &Found, file: &str) -> Option<String> {
     let name = &found.name;
     match (found.family, &found.scope) {
@@ -1365,8 +1194,6 @@ fn surface_id(found: &Found, file: &str) -> Option<String> {
 static RAISING: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b(?:throw|raise)\b").expect("valid regex"));
 
-/// The statement that raises the error in a line read without a tree: from the keyword on,
-/// whitespace collapsed to one space.
 fn statement(line: &str) -> String {
     let from = RAISING.find(line).map_or(0, |m| m.start());
     facts::collapse(&line[from..])
@@ -1377,7 +1204,6 @@ fn error_id(file: &str, owner: &str, statement: &str) -> String {
     format!("error:{file}#{owner}:{slug}")
 }
 
-/// Keeps one obligation per id: the first in source order.
 fn dedupe(mut drafts: Vec<Draft>) -> Vec<Draft> {
     drafts.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     let mut seen = HashSet::new();
@@ -1385,10 +1211,6 @@ fn dedupe(mut drafts: Vec<Draft>) -> Vec<Draft> {
     drafts
 }
 
-/// The surface obligations: an environment variable has a single id (the first read in source
-/// order is its site); the others merge only when it is the same declaration of the same file
-/// (same id, same line). Two distinct declarations with the same name in one file stay two
-/// obligations, `~2`, `~3`...
 fn dedupe_surface(mut drafts: Vec<Draft>) -> Vec<Draft> {
     drafts.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     let mut env = HashSet::new();
@@ -1403,8 +1225,6 @@ fn dedupe_surface(mut drafts: Vec<Draft>) -> Vec<Draft> {
     disambiguate(drafts)
 }
 
-/// Makes the ids unique by suffixing the later ones `~2`, `~3`..., in source order. Two identical
-/// statements of one function are two obligations.
 fn disambiguate(mut drafts: Vec<Draft>) -> Vec<Draft> {
     drafts.sort_by(|a, b| (&a.file, a.line).cmp(&(&b.file, b.line)));
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -1450,7 +1270,6 @@ fn assemble(inventory: Inventory, context: &App) -> Ledger {
     }
 }
 
-/// The detectors that read a family.
 fn detectors(
     family: Family,
     context: &App,
@@ -1469,7 +1288,6 @@ fn detectors(
             lang if crate::error_paths::reads_raises(lang) => vec!["line-scan-raise".to_string()],
             _ => Vec::new(),
         },
-        // The reader that walked the files, then the recognised libraries.
         _ => context
             .reader
             .iter()
@@ -1479,7 +1297,6 @@ fn detectors(
     }
 }
 
-/// The libraries recognised in use for a family.
 fn libraries(family: Family, recognised: &BTreeSet<(Family, String)>) -> Vec<String> {
     recognised
         .iter()
@@ -1520,21 +1337,14 @@ fn family_report(
     }
 }
 
-/// What is known about a family when deciding whether it is complete.
 struct Evidence<'a> {
     lang: Lang,
     shape: &'a str,
-    /// A surface detector read the files.
     has_detector: bool,
-    /// A command entry point exists (manifest or code).
     has_cli: bool,
     has_server: bool,
-    /// What read the family. For commands and flags: the argument parsers seen in use, whether
-    /// or not they declare anything.
     recognised: &'a [String],
-    /// The family's obligations.
     found: usize,
-    /// Unenumerated sites that concern the family, and the first of them in line order.
     unresolved: usize,
     first_unresolved: Option<&'a str>,
 }
@@ -1543,7 +1353,6 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// `partial` (or `unknown` when nothing was found) when sites could not be enumerated.
 fn from_unresolved(e: &Evidence, what: &str) -> Option<(Completeness, Option<String>)> {
     if e.unresolved == 0 {
         return None;
@@ -1625,8 +1434,6 @@ pub(crate) fn import_candidates(file: &str, specifier: &str) -> Vec<String> {
     }
 }
 
-/// What reading the exports of a language without tree reading leaves out. `None`: the reading
-/// covers everything the language exports.
 pub(crate) fn export_limit(lang: Lang) -> Option<&'static str> {
     match lang {
         Lang::Ts | Lang::Python => None,
@@ -1668,7 +1475,6 @@ pub(crate) fn export_limit(lang: Lang) -> Option<&'static str> {
     }
 }
 
-/// The rule that decides whether a family is complete, without reading a single file.
 fn completeness(family: Family, e: &Evidence) -> (Completeness, Option<String>) {
     match family {
         Family::Export => export_family(e),
@@ -1694,7 +1500,6 @@ fn export_family(e: &Evidence) -> (Completeness, Option<String>) {
     }
 }
 
-/// What reading the error paths of a language read from the tree leaves out.
 const ERROR_PATH_LIMIT: &str = concat!(
     "explicit failure statements of every inventoried file (throw/raise, exit calls, ",
     "rejected promises); errors raised by called code, error callbacks and HTTP error ",
@@ -1712,8 +1517,6 @@ fn error_family(e: &Evidence) -> (Completeness, Option<String>) {
         return gap;
     }
     if ast_errors(e.lang) {
-        // Never `complete`: what calls, error callbacks and HTTP responses raise cannot be read
-        // in a statement.
         return (Completeness::Partial, Some(ERROR_PATH_LIMIT.to_string()));
     }
     (
@@ -1726,11 +1529,9 @@ fn error_family(e: &Evidence) -> (Completeness, Option<String>) {
     )
 }
 
-/// Why `enumerated` is not `complete`.
 const NOT_A_PROOF: &str =
     "what the detectors recognise is listed; another way of declaring one would not be seen";
 
-/// Never `complete`: what the family contains cannot be read in full from the syntax.
 fn surface_family(family: Family, e: &Evidence) -> (Completeness, Option<String>) {
     if !e.has_detector {
         return (
@@ -1748,10 +1549,6 @@ fn surface_family(family: Family, e: &Evidence) -> (Completeness, Option<String>
     if e.found > 0 {
         return (Completeness::Enumerated, Some(NOT_A_PROOF.to_string()));
     }
-    // Nothing found, but an argument parser was read in full with no unenumerated site: it
-    // declares nothing visible. A CLI with no subcommand or no flag is common. There is no
-    // equivalent rule for routes: a framework with no recognised route is more often a way of
-    // declaring them that the detector does not read.
     if matches!(family, Family::Command | Family::Flag) && !e.recognised.is_empty() {
         return (
             Completeness::NoneFound,
@@ -1762,8 +1559,6 @@ fn surface_family(family: Family, e: &Evidence) -> (Completeness, Option<String>
             )),
         );
     }
-    // Otherwise the absence reads as `none-found` only if the entry point that would carry this
-    // surface was not seen either.
     let (app, present, none_found) = match family {
         Family::Command | Family::Flag => ("CLI", e.has_cli, "no argument parser was recognised"),
         Family::Route => ("server", e.has_server, "no route was recognised"),
@@ -1790,10 +1585,6 @@ fn surface_family(family: Family, e: &Evidence) -> (Completeness, Option<String>
     }
 }
 
-/// Writes the registry to `rust/OBLIGATIONS.json` of the repository `root` (indented JSON, final
-/// newline) and returns the path written. A folder with nothing to list is refused before
-/// anything is written: a `rust/` folder in a docs folder or a mistyped path looks like the start
-/// of a port.
 pub fn write(root: &Path, ledger: &Ledger) -> Result<std::path::PathBuf> {
     if let Some(refusal) = ledger.nothing_to("list", root) {
         let kept = if root.join(LEDGER_FILE).exists() {
@@ -1811,7 +1602,6 @@ pub fn write(root: &Path, ledger: &Ledger) -> Result<std::path::PathBuf> {
     Ok(root.join(LEDGER_FILE))
 }
 
-/// The report for a human: one line per family, the unenumerated sites, a summary.
 pub fn text(ledger: &Ledger) -> String {
     let mut out = String::new();
     let _ = render(&mut out, ledger);
@@ -1846,7 +1636,6 @@ fn render(out: &mut String, ledger: &Ledger) -> std::fmt::Result {
     }
     if !ledger.unresolved.is_empty() {
         writeln!(out, "\nNot enumerated:")?;
-        // A site that hides several families is written once.
         let mut groups: Vec<((&str, &str), Vec<Family>)> = Vec::new();
         let mut index: BTreeMap<(&str, &str), usize> = BTreeMap::new();
         for u in &ledger.unresolved {
@@ -2014,12 +1803,10 @@ mod tests {
                     );
                 }
             }
-            // An unenumerated site wins over the recognised parser.
             let mut gap = evidence(lang, 0, 1);
             gap.has_cli = true;
             gap.recognised = &parser;
             assert_eq!(rule(Family::Flag, &gap), Completeness::Unknown);
-            // A recognised framework with no route proves nothing.
             let mut server = evidence(lang, 0, 0);
             server.has_server = true;
             server.recognised = &parser;
@@ -2037,8 +1824,6 @@ mod tests {
         }
     }
 
-    /// No input evidence makes a surface family say `complete`: not the items found, not a
-    /// recognised parser, not a missing entry point.
     #[test]
     fn no_evidence_makes_a_surface_family_complete() {
         let parser = ["commander".to_string()];
@@ -2110,7 +1895,6 @@ mod tests {
             let (c, reason) = completeness(Family::Export, &evidence(lang, 3, 0));
             assert_eq!(c, Completeness::Partial, "{lang:?}");
             assert!(reason.unwrap().contains(lang.name()), "{lang:?}");
-            // An unenumerated site is added to the language's limit instead of replacing it.
             let (_, both) = completeness(Family::Export, &evidence(lang, 3, 1));
             let both = both.unwrap();
             assert!(
@@ -2129,7 +1913,6 @@ mod tests {
         assert_eq!(c, Completeness::Partial);
         assert!(reason.unwrap().contains("line scan"));
         for lang in [Lang::Ts, Lang::Python] {
-            // Never `complete`: at best `partial`, with the limit of the reading.
             let (c, reason) = completeness(Family::ErrorPath, &evidence(lang, 3, 0));
             assert_eq!(c, Completeness::Partial);
             assert!(reason.unwrap().contains("explicit failure statements"));
@@ -2172,7 +1955,6 @@ mod tests {
             id(found(Family::Route, "GET /users/:id", None)),
             "route:src/cli.ts#GET /users/:id"
         );
-        // An environment variable is global: the file is not part of its id.
         assert_eq!(id(found(Family::Env, "HOME", None)), "env:HOME");
         assert!(surface_id(&found(Family::Export, "f", None), "a.ts").is_none());
         assert_eq!(
@@ -2227,7 +2009,6 @@ mod tests {
             at("a.ts", 5, "y"),
         ];
         let out = disambiguate(drafts);
-        // Lines compare as numbers: 9 before 10.
         assert_eq!(
             ids(&out),
             [
@@ -2258,12 +2039,9 @@ mod tests {
             draft(family, id.to_string(), "n", file, line, None, None)
         };
         let drafts = vec![
-            // The same declaration seen twice: one obligation.
             surface("a.ts", 4, "command:a.ts#run", Family::Command),
             surface("a.ts", 4, "command:a.ts#run", Family::Command),
-            // Two declarations with the same name in one file: two obligations.
             surface("a.ts", 9, "command:a.ts#run", Family::Command),
-            // A variable read in two files: one obligation, at the first site.
             surface("b.ts", 2, "env:HOME", Family::Env),
             surface("a.ts", 30, "env:HOME", Family::Env),
         ];
@@ -2378,8 +2156,6 @@ mod tests {
 
     #[test]
     fn files_loaded_on_several_threads_give_the_same_ledger_on_every_run() {
-        // Every file waits a different time in the detector, so the threads finish out of order;
-        // one file is not text. The ledger must not depend on the order they finish in.
         let mut files: Vec<(String, String)> = (0..40)
             .map(|i| {
                 (

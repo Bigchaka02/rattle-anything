@@ -1,10 +1,3 @@
-//! The stdout bullet of "What a call is compared on" in `docs/how-it-works.md` names every call
-//! `stdout_printers` in `src/lang/effects.rs` treats as printing to standard output: a printer
-//! added to the code without the doc naming it (Ruby `printf`, `putc` and `p`, Kotlin `print`, PHP
-//! `vprintf` and C# `Console.Out` were) fails here. A name counts wherever the bullet gives it, not
-//! per language: `print` named for Python also covers Kotlin's.
-
-/// The string entries of `stdout_printers`, read from the source as text.
 fn code_printers() -> Vec<String> {
     let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lang/effects.rs"))
         .unwrap();
@@ -15,15 +8,12 @@ fn code_printers() -> Vec<String> {
         .expect("`fn stdout_printers` is in src/lang/effects.rs");
     let mut printers = Vec::new();
     for line in body.lines() {
-        // Drop comments; the entries hold no `//` and no escaped quotes, so every other `"` opens a
-        // string literal.
         let line = line.split("//").next().unwrap();
         printers.extend(line.split('"').skip(1).step_by(2).map(str::to_string));
     }
     printers
 }
 
-/// The bullet that starts "**What it printed to standard output**", up to the next bullet.
 fn doc_bullet() -> String {
     let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/how-it-works.md"))
         .unwrap();

@@ -1,32 +1,9 @@
-// A Rust port of FFmpeg n7.1 libavutil/adler32.c, itself a modified version of adler32.c from
-// zlib. This is an altered version: it is not the original software.
-//
 // Copyright (C) 1995 Mark Adler
-//
-// This software is provided 'as-is', without any express or implied warranty. In no event will
-// the authors be held liable for any damages arising from the use of this software.
-//
-// Permission is granted to anyone to use this software for any purpose, including commercial
-// applications, and to alter it and redistribute it freely, subject to the following
-// restrictions:
-//
-// 1. The origin of this software must not be misrepresented; you must not claim that you wrote
-//    the original software. If you use this software in a product, an acknowledgment in the
-//    product documentation would be appreciated but is not required.
-// 2. Altered source versions must be plainly marked as such, and must not be misrepresented as
-//    being the original software.
-// 3. This notice may not be removed or altered from any source distribution.
-
-//! The Rust port of `adler32.c`: safe Rust; `lib.rs` exports each function under its C name.
 
 #![forbid(unsafe_code)]
 
 const BASE: u64 = 65521;
 
-/// Port of `AVAdler av_adler32_update(AVAdler adler, const uint8_t *buf, size_t len)` (`adler32.c:44`).
-///
-/// The 64-bit path (`HAVE_FAST_64BIT && HAVE_FAST_UNALIGNED && !CONFIG_SMALL`): eight
-/// interleaved sums per 64-bit word, folded back into `s1` and `s2`.
 pub fn av_adler32_update(adler: u32, buf: &[u8]) -> u32 {
     let mut s1 = u64::from(adler & 0xffff);
     let mut s2 = u64::from(adler >> 16);

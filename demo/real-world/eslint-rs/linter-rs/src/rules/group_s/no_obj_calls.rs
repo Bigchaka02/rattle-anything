@@ -1,5 +1,3 @@
-//! lib/rules/no-obj-calls.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

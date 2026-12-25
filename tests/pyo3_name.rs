@@ -1,10 +1,3 @@
-//! PyO3 extension and workspace-library regressions (#1091 and #2176).
-//!
-//! `#[pyfunction] fn slug` also defines a module called `slug`, so with the crate's library named
-//! `slug` too, rustdoc's doctest build passes `--extern slug` and the unqualified `wrap_pyfunction!`
-//! is ambiguous (`error[E0659]`). `cargo build` and `cargo test --lib` pass, which is why it only
-//! shows up here.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -81,7 +74,6 @@ fn a_crate_named_like_its_export_still_passes_cargo_test() {
         "the registration is qualified: {lib}"
     );
 
-    // The check that fails without the qualification: rustdoc builds the doctest with `--extern slug`.
     let test = Command::new("cargo")
         .args(["test", "--features", "python-module"])
         .current_dir(&dir)
@@ -140,7 +132,6 @@ fn workspace_libraries_link_and_the_front_unit_builds_as_a_python_extension() {
     bridge::refresh(&leaf).unwrap();
     bridge::refresh(&front).unwrap();
 
-    // Detect feature unification even on linkers that discard the duplicate initializer.
     let tests = front.join("tests");
     std::fs::create_dir_all(&tests).unwrap();
     std::fs::write(

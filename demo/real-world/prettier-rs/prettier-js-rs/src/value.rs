@@ -344,12 +344,8 @@ impl<'de> Deserialize<'de> for Value {
     }
 }
 
-/// What an overflowing number becomes in the JSON text before serde_json reads it.
 const INFINITY_MARK_JSON: &str = "\\u0000prettier-js-rs:Infinity";
 
-/// Reads oxc's ESTree JSON. oxc writes an overflowing number literal's value (`1e400`) as
-/// `1e+400`, which `JSON.parse` reads as `Infinity` but serde_json rejects; those tokens come
-/// back as `Number::F(±INFINITY)`, the value Prettier sees.
 pub fn from_estree_json(json: &str) -> Result<Value, serde_json::Error> {
     let marked = json.contains("1e+400").then(|| mark_infinities(json));
     let mut de = serde_json::Deserializer::from_str(marked.as_ref().map_or(json, |m| &m.0));
@@ -362,8 +358,6 @@ pub fn from_estree_json(json: &str) -> Result<Value, serde_json::Error> {
     Ok(value)
 }
 
-/// Replaces `1e+400` and `-1e+400` number tokens (outside strings) with marker strings, and
-/// returns, for each, its index among the string values of the JSON text and its sign.
 fn mark_infinities(json: &str) -> (String, Vec<(usize, bool)>) {
     let b = json.as_bytes();
     let mut out = String::with_capacity(json.len());

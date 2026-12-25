@@ -1,29 +1,15 @@
-//! Pattern parser: a port of V8's `RegExpParserImpl` (src/regexp/regexp-parser.cc,
-//! V8 13.6 as shipped in Node 24) without the `v` flag. The control flow
-//! follows V8 closely so that the same patterns are accepted, the same Annex B
-//! fallbacks apply outside Unicode mode and the first error reported is the
-//! one V8 reports.
-//!
-//! The result is an arena of [`Node`]s; flags that modifiers (`(?i:...)`) can
-//! change are resolved here, per node.
-
 use super::unicode::{
     DIGIT_RANGES, LINE_TERMINATOR_RANGES, MAX_CP, SPACE_RANGES, WORD_RANGES, close_over_cps,
     is_identifier_part, is_identifier_start, negate_cps, negate_ranges, normalize_cps,
     normalize_ranges, property, widen,
 };
 
-/// V8's `RegExpTree::kInfinity`: quantifier bounds saturate here.
 pub(super) const INFINITY: u32 = i32::MAX as u32;
 
-/// V8's `RegExpMacroAssembler::kMaxCaptures`.
 const MAX_CAPTURES: u32 = 32767;
 
-/// V8's `kEndMarker`.
 const END: u32 = 1 << 21;
 
-/// The reasons V8 gives in "Invalid regular expression: /src/flags: reason"
-/// that can occur without the `v` flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ParseError {
     UnterminatedGroup,
@@ -85,7 +71,6 @@ impl ParseError {
     }
 }
 
-/// The flags a group can change with modifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(super) struct ModFlags {
     pub(super) ignore_case: bool,
@@ -101,10 +86,7 @@ pub(super) enum Assertion {
     EndOfLine,
     Boundary,
     NonBoundary,
-    /// `\b` with the `u` and `i` flags, where U+017F and U+212A are word
-    /// characters too.
     UnicodeBoundary,
-    /// `\B` with the `u` and `i` flags.
     UnicodeNonBoundary,
 }
 
@@ -113,20 +95,15 @@ pub(super) type NodeId = usize;
 #[derive(Clone, Debug)]
 pub(super) enum Node {
     Empty,
-    /// One code unit.
     Char {
         c: u16,
         icase: bool,
     },
-    /// Sorted, merged ranges of code units.
     Class {
         ranges: Vec<(u16, u16)>,
         negated: bool,
         icase: bool,
     },
-    /// One code point of sorted, merged ranges (Unicode mode, case folding
-    /// and negation already applied): a surrogate pair is one code point, a
-    /// surrogate is one only when it is not part of a pair.
     CodePoints {
         ranges: Vec<(u32, u32)>,
     },
@@ -140,7 +117,6 @@ pub(super) enum Node {
     Group {
         body: NodeId,
     },
-    /// Captures `cap_from + 1 ..= cap_from + cap_count` are inside.
     Look {
         body: NodeId,
         behind: bool,
@@ -148,9 +124,6 @@ pub(super) enum Node {
         cap_from: u32,
         cap_count: u32,
     },
-    /// A back reference; a named one to duplicate names lists every group
-    /// (in the order V8 creates them). The list is empty only while a named
-    /// reference waits to be resolved.
     BackRef {
         indices: Vec<u32>,
         icase: bool,
@@ -163,18 +136,13 @@ pub(super) enum Node {
     },
 }
 
-/// A parsed pattern.
 pub(super) struct Ast {
     pub(super) nodes: Vec<Node>,
-    /// V8's `min_match()` per node (saturating at [`INFINITY`]).
     pub(super) min_match: Vec<u32>,
-    /// Inclusive range of capture indices inside each node (`lo > hi` when none).
     pub(super) caps: Vec<(u32, u32)>,
     pub(super) root: NodeId,
     pub(super) capture_count: u32,
-    /// `(name, capture index)` for every named group, sorted by index.
     pub(super) named: Vec<(Vec<u16>, u32)>,
-    /// Unicode mode (the `u` flag).
     pub(super) unicode: bool,
 }
 
@@ -193,7 +161,6 @@ enum InClass {
     No,
 }
 
-/// V8's `RegExpBuilder` for one alternative list.
 struct Builder {
     flags: ModFlags,
     terms: Vec<NodeId>,
@@ -212,7 +179,6 @@ impl Builder {
     }
 }
 
-/// V8's `RegExpParserState`.
 struct State {
     builder: Builder,
     group_type: GroupType,
@@ -238,7 +204,6 @@ struct Parser<'a> {
     min_match: Vec<u32>,
     max_match: Vec<u32>,
     caps: Vec<(u32, u32)>,
-    /// Name -> capture indices, in creation order.
     named_captures: Vec<(Vec<u16>, Vec<u32>)>,
     named_back_references: Vec<(NodeId, Vec<u16>)>,
 }
@@ -254,7 +219,6 @@ fn sat_add(a: u32, b: u32) -> u32 {
 }
 
 fn sat_mul(n: u32, m: u32) -> u32 {
-    // V8: if (n > 0 && m > kInfinity / n) kInfinity else n * m
     if n > 0 && m > INFINITY / n {
         INFINITY
     } else {
@@ -348,8 +312,6 @@ pub(super) fn parse(input: &[u16], flags: ModFlags, unicode: bool) -> Result<Ast
 }
 
 impl Parser<'_> {
-    // ---- Input handling (V8: Advance, Next, Reset, position, ...) ----
-
     fn has_next(&self) -> bool {
         self.next_pos < self.input.len()
     }
@@ -358,7 +320,6 @@ impl Parser<'_> {
         self.unicode || self.force_unicode
     }
 
-    /// V8's `ReadNext`: (character, position after it).
     fn read_next(&self) -> (u32, usize) {
         let mut pos = self.next_pos;
         let c0 = u32::from(self.input[pos]);
@@ -441,8 +402,6 @@ impl Parser<'_> {
         self.has_more = false;
     }
 
-    // ---- AST construction ----
-
     fn new_node(&mut self, node: Node) -> NodeId {
         let (min, max, caps) = match &node {
             Node::Empty | Node::Assert(_) => (0, 0, NO_CAPS),
@@ -506,8 +465,6 @@ impl Parser<'_> {
         b.terms.push(id);
     }
 
-    /// Adds one code point of `ranges` (Unicode mode): a code unit matcher
-    /// when no surrogate and nothing above U+FFFF can match.
     fn add_code_points(&mut self, b: &mut Builder, mut ranges: Vec<(u32, u32)>, negated: bool) {
         b.pending_empty = false;
         normalize_cps(&mut ranges);
@@ -539,8 +496,6 @@ impl Parser<'_> {
         b.terms.push(id);
     }
 
-    /// The ranges of `\d \D \s \S \w \W` in Unicode mode, where `\w` with
-    /// the `i` flag holds every code point that matches a word character.
     fn unicode_class_escape(escape: u32, icase: bool) -> Vec<(u32, u32)> {
         let base = match escape {
             0x64 | 0x44 => widen(DIGIT_RANGES),
@@ -598,7 +553,6 @@ impl Parser<'_> {
         }
     }
 
-    /// V8's `RegExpBuilder::AddQuantifierToAtom`.
     fn add_quantifier_to_atom(
         &mut self,
         b: &mut Builder,
@@ -611,7 +565,6 @@ impl Parser<'_> {
             return true;
         }
         let Some(atom) = b.terms.pop() else {
-            // Unreachable in V8: a quantifier always follows an atom.
             return false;
         };
         match &self.nodes[atom] {
@@ -620,12 +573,9 @@ impl Parser<'_> {
                 if let Node::Look { behind, .. } = node
                     && (*behind || self.unicode)
                 {
-                    // Lookbehinds are not quantifiable, nor any lookaround in
-                    // Unicode mode.
                     return false;
                 }
                 if self.max_match[atom] == 0 {
-                    // Guaranteed to only match an empty string.
                     if min == 0 {
                         return true;
                     }
@@ -643,8 +593,6 @@ impl Parser<'_> {
         b.terms.push(id);
         true
     }
-
-    // ---- Disjunction ----
 
     fn is_inside_capture_group(stack: &[State], index: u32) -> bool {
         for s in stack.iter().rev() {
@@ -691,7 +639,7 @@ impl Parser<'_> {
                     let mut state = stack.pop()?;
                     return Some(self.finish_builder(&mut state.builder));
                 }
-                0x29 /* ')' */ => {
+                0x29 => {
                     if stack.len() <= 1 {
                         self.report_error(ParseError::UnmatchedParen);
                         return None;
@@ -703,30 +651,36 @@ impl Parser<'_> {
                     let capture_index = state.capture_index;
                     let node = match state.group_type {
                         GroupType::Capture => {
-                            if state.capture_name.is_some() && !self.create_named_capture_at_index(&state) {
+                            if state.capture_name.is_some()
+                                && !self.create_named_capture_at_index(&state)
+                            {
                                 return None;
                             }
-                            Node::Capture { index: capture_index, body }
+                            Node::Capture {
+                                index: capture_index,
+                                body,
+                            }
                         }
                         GroupType::Grouping => Node::Group { body },
-                        GroupType::PositiveLookaround | GroupType::NegativeLookaround => Node::Look {
-                            body,
-                            behind: state.behind,
-                            negative: state.group_type == GroupType::NegativeLookaround,
-                            cap_from: capture_index,
-                            cap_count: end_capture_index - capture_index,
-                        },
+                        GroupType::PositiveLookaround | GroupType::NegativeLookaround => {
+                            Node::Look {
+                                body,
+                                behind: state.behind,
+                                negative: state.group_type == GroupType::NegativeLookaround,
+                                cap_from: capture_index,
+                                cap_count: end_capture_index - capture_index,
+                            }
+                        }
                         GroupType::Initial => Node::Empty,
                     };
                     let id = self.new_node(node);
                     let top = stack.last_mut()?;
                     self.add_atom(&mut top.builder, id);
                 }
-                0x7C /* '|' */ => {
+                0x7C => {
                     self.advance();
                     let captures_started = self.captures_started;
                     let top = stack.last_mut()?;
-                    // RegExpParserState::NewAlternative
                     if top.non_participating.1 != 0 {
                         top.non_participating.1 = captures_started;
                     } else {
@@ -735,25 +689,33 @@ impl Parser<'_> {
                     self.flush_terms(&mut top.builder);
                     continue;
                 }
-                0x2A | 0x2B | 0x3F /* '*' '+' '?' */ => {
+                0x2A | 0x2B | 0x3F => {
                     self.report_error(ParseError::NothingToRepeat);
                     return None;
                 }
-                0x5E /* '^' */ => {
+                0x5E => {
                     self.advance();
                     let top = stack.last_mut()?;
-                    let a = if top.builder.flags.multiline { Assertion::StartOfLine } else { Assertion::StartOfInput };
+                    let a = if top.builder.flags.multiline {
+                        Assertion::StartOfLine
+                    } else {
+                        Assertion::StartOfInput
+                    };
                     self.add_assertion(&mut top.builder, a);
                     continue;
                 }
-                0x24 /* '$' */ => {
+                0x24 => {
                     self.advance();
                     let top = stack.last_mut()?;
-                    let a = if top.builder.flags.multiline { Assertion::EndOfLine } else { Assertion::EndOfInput };
+                    let a = if top.builder.flags.multiline {
+                        Assertion::EndOfLine
+                    } else {
+                        Assertion::EndOfInput
+                    };
                     self.add_assertion(&mut top.builder, a);
                     continue;
                 }
-                0x2E /* '.' */ => {
+                0x2E => {
                     self.advance();
                     let top = stack.last_mut()?;
                     if self.unicode {
@@ -764,29 +726,35 @@ impl Parser<'_> {
                         };
                         self.add_code_points(&mut top.builder, ranges, false);
                     } else {
-                        let ranges =
-                            if top.builder.flags.dot_all { vec![(0, 0xFFFF)] } else { negate_ranges(LINE_TERMINATOR_RANGES) };
+                        let ranges = if top.builder.flags.dot_all {
+                            vec![(0, 0xFFFF)]
+                        } else {
+                            negate_ranges(LINE_TERMINATOR_RANGES)
+                        };
                         self.add_class(&mut top.builder, ranges, false);
                     }
                 }
-                0x28 /* '(' */ => {
+                0x28 => {
                     let top = stack.last()?;
                     let state = self.parse_open_parenthesis(top)?;
                     stack.push(state);
                     continue;
                 }
-                0x5B /* '[' */ => {
+                0x5B => {
                     let icase = stack.last()?.builder.flags.ignore_case;
                     let (ranges, negated) = self.parse_character_class(icase)?;
                     let top = stack.last_mut()?;
                     if self.unicode {
                         self.add_code_points(&mut top.builder, ranges, negated);
                     } else {
-                        let ranges = ranges.iter().map(|&(lo, hi)| (lo as u16, hi as u16)).collect();
+                        let ranges = ranges
+                            .iter()
+                            .map(|&(lo, hi)| (lo as u16, hi as u16))
+                            .collect();
                         self.add_class(&mut top.builder, ranges, negated);
                     }
                 }
-                0x5C /* '\\' */ => {
+                0x5C => {
                     let next = self.next();
                     match next {
                         END => {
@@ -801,7 +769,10 @@ impl Parser<'_> {
                                     top.builder.pending_empty = true;
                                 } else {
                                     let icase = stack.last()?.builder.flags.ignore_case;
-                                    let id = self.new_node(Node::BackRef { indices: vec![index], icase });
+                                    let id = self.new_node(Node::BackRef {
+                                        indices: vec![index],
+                                        icase,
+                                    });
                                     let top = stack.last_mut()?;
                                     self.add_atom(&mut top.builder, id);
                                 }
@@ -821,7 +792,7 @@ impl Parser<'_> {
                                 }
                             }
                         }
-                        0x30 /* '0' */ => {
+                        0x30 => {
                             self.advance();
                             if self.unicode && is_decimal_digit(self.next()) {
                                 self.report_error(ParseError::InvalidDecimalEscape);
@@ -831,29 +802,32 @@ impl Parser<'_> {
                             let top = stack.last_mut()?;
                             self.add_char(&mut top.builder, octal);
                         }
-                        0x62 | 0x42 /* 'b' 'B' */ => {
+                        0x62 | 0x42 => {
                             self.advance_by(2);
                             let top = stack.last_mut()?;
-                            let a = match (next == 0x62, self.unicode && top.builder.flags.ignore_case) {
-                                (true, false) => Assertion::Boundary,
-                                (false, false) => Assertion::NonBoundary,
-                                (true, true) => Assertion::UnicodeBoundary,
-                                (false, true) => Assertion::UnicodeNonBoundary,
-                            };
+                            let a =
+                                match (next == 0x62, self.unicode && top.builder.flags.ignore_case)
+                                {
+                                    (true, false) => Assertion::Boundary,
+                                    (false, false) => Assertion::NonBoundary,
+                                    (true, true) => Assertion::UnicodeBoundary,
+                                    (false, true) => Assertion::UnicodeNonBoundary,
+                                };
                             self.add_assertion(&mut top.builder, a);
                             continue;
                         }
-                        0x64 | 0x44 | 0x73 | 0x53 | 0x77 | 0x57 /* d D s S w W */ => {
+                        0x64 | 0x44 | 0x73 | 0x53 | 0x77 | 0x57 => {
                             self.advance_by(2);
                             let top = stack.last_mut()?;
                             if self.unicode {
-                                let ranges = Self::unicode_class_escape(next, top.builder.flags.ignore_case);
+                                let ranges =
+                                    Self::unicode_class_escape(next, top.builder.flags.ignore_case);
                                 self.add_code_points(&mut top.builder, ranges, false);
                             } else {
                                 self.add_class(&mut top.builder, class_escape_ranges(next), false);
                             }
                         }
-                        0x70 | 0x50 /* p P */ => {
+                        0x70 | 0x50 => {
                             self.advance_by(2);
                             if self.unicode {
                                 let Some(ranges) = self.parse_property(next == 0x50) else {
@@ -868,7 +842,9 @@ impl Parser<'_> {
                             }
                         }
                         _ => {
-                            if next == ch(b'k') && (self.unicode || self.has_named_captures(InClass::No)) {
+                            if next == ch(b'k')
+                                && (self.unicode || self.has_named_captures(InClass::No))
+                            {
                                 self.advance_by(2);
                                 if !self.parse_named_back_reference(&mut stack) {
                                     return None;
@@ -884,7 +860,7 @@ impl Parser<'_> {
                         }
                     }
                 }
-                0x7B /* '{' */ => {
+                0x7B => {
                     if self.parse_interval_quantifier().is_some() {
                         self.report_error(ParseError::NothingToRepeat);
                         return None;
@@ -897,19 +873,17 @@ impl Parser<'_> {
                     self.add_char(&mut top.builder, c);
                     self.advance();
                 }
-                0x7D | 0x5D /* '}' ']' */ if self.unicode => {
+                0x7D | 0x5D if self.unicode => {
                     self.report_error(ParseError::LoneQuantifierBrackets);
                     return None;
                 }
                 _ => {
-                    // Includes '}' and ']' (Annex B).
                     let top = stack.last_mut()?;
                     self.add_char(&mut top.builder, c);
                     self.advance();
                 }
             }
 
-            // Quantifier.
             let (min, max) = match self.current() {
                 0x2A => {
                     self.advance();
@@ -957,7 +931,6 @@ impl Parser<'_> {
         }
     }
 
-    /// V8's `ParseOpenParenthesis`.
     fn parse_open_parenthesis(&mut self, state: &State) -> Option<State> {
         let mut behind = state.behind;
         let mut is_named_capture = false;
@@ -965,14 +938,13 @@ impl Parser<'_> {
         let mut flags = state.builder.flags;
         let mut parsing_modifiers = false;
         let mut modifiers_polarity = true;
-        // Bits: 1 = i, 2 = m, 4 = s.
         let mut modifiers: u8 = 0;
         self.advance();
         if self.current() == ch(b'?') {
             loop {
                 let next = self.next();
                 match next {
-                    0x2D /* '-' */ => {
+                    0x2D => {
                         self.advance();
                         parsing_modifiers = true;
                         if !modifiers_polarity {
@@ -981,7 +953,7 @@ impl Parser<'_> {
                         }
                         modifiers_polarity = false;
                     }
-                    0x6D | 0x69 | 0x73 /* m i s */ => {
+                    0x6D | 0x69 | 0x73 => {
                         self.advance();
                         parsing_modifiers = true;
                         let bit = match next {
@@ -1000,12 +972,12 @@ impl Parser<'_> {
                             _ => flags.dot_all = modifiers_polarity,
                         }
                     }
-                    0x3A /* ':' */ => {
+                    0x3A => {
                         self.advance_by(2);
                         parsing_modifiers = false;
                         group_type = GroupType::Grouping;
                     }
-                    0x3D /* '=' */ | 0x21 /* '!' */ => {
+                    0x3D | 0x21 => {
                         self.advance_by(2);
                         if parsing_modifiers {
                             self.report_error(ParseError::InvalidGroup);
@@ -1018,7 +990,7 @@ impl Parser<'_> {
                             GroupType::NegativeLookaround
                         };
                     }
-                    0x3C /* '<' */ => {
+                    0x3C => {
                         self.advance();
                         if parsing_modifiers {
                             self.report_error(ParseError::InvalidGroup);
@@ -1074,7 +1046,6 @@ impl Parser<'_> {
         })
     }
 
-    /// V8's `ScanForCaptures`.
     fn scan_for_captures(&mut self, in_class: InClass) {
         let saved_position = self.position();
         let mut capture_count = self.captures_started;
@@ -1134,7 +1105,6 @@ impl Parser<'_> {
         self.reset(saved_position);
     }
 
-    /// V8's `ParseBackReferenceIndex`.
     fn parse_back_reference_index(&mut self) -> Option<u32> {
         let start = self.position();
         let mut value = self.next() - ch(b'0');
@@ -1164,8 +1134,6 @@ impl Parser<'_> {
         Some(value)
     }
 
-    /// V8's `ParseCaptureGroupName`; the parser is on the first character of
-    /// the name.
     fn parse_capture_group_name(&mut self) -> Option<Vec<u16>> {
         self.rewind_by_one_codepoint();
         let mut name = Vec::new();
@@ -1214,7 +1182,6 @@ impl Parser<'_> {
         Some(name)
     }
 
-    /// V8's `CreateNamedCaptureAtIndex` (with duplicate named groups enabled).
     fn create_named_capture_at_index(&mut self, state: &State) -> bool {
         let Some(name) = state.capture_name.as_ref() else {
             return true;
@@ -1235,7 +1202,6 @@ impl Parser<'_> {
         true
     }
 
-    /// V8's `ParseNamedBackReference`; the parser is after `\k`.
     fn parse_named_back_reference(&mut self, stack: &mut [State]) -> bool {
         if self.current() != ch(b'<') {
             self.report_error(ParseError::InvalidNamedReference);
@@ -1261,7 +1227,6 @@ impl Parser<'_> {
         true
     }
 
-    /// V8's `PatchNamedBackReferences`.
     fn patch_named_back_references(&mut self) {
         if self.named_back_references.is_empty() {
             return;
@@ -1283,7 +1248,6 @@ impl Parser<'_> {
         }
     }
 
-    /// V8's `HasNamedCaptures`.
     fn has_named_captures(&mut self, in_class: InClass) -> bool {
         if self.has_named_captures || self.is_scanned_for_captures {
             return self.has_named_captures;
@@ -1292,7 +1256,6 @@ impl Parser<'_> {
         self.has_named_captures
     }
 
-    /// V8's `ParseIntervalQuantifier`; on failure the position is restored.
     fn parse_interval_quantifier(&mut self) -> Option<(u32, u32)> {
         let start = self.position();
         self.advance();
@@ -1354,7 +1317,6 @@ impl Parser<'_> {
         Some((min, max))
     }
 
-    /// V8's `ParseOctalLiteral`: up to three octal digits below 256.
     fn parse_octal_literal(&mut self) -> u32 {
         let mut value = self.current().wrapping_sub(ch(b'0'));
         self.advance();
@@ -1406,7 +1368,6 @@ impl Parser<'_> {
         Some(x)
     }
 
-    /// V8's `ParseUnicodeEscape`; `\u` has been read.
     fn parse_unicode_escape(&mut self) -> Option<u32> {
         if self.current() == ch(b'{') && self.is_unicode_mode() {
             let start = self.position();
@@ -1440,8 +1401,6 @@ impl Parser<'_> {
         result
     }
 
-    /// V8's `ParseCharacterEscape`; the parser is on the backslash. Returns 0
-    /// after reporting an error.
     fn parse_character_escape(&mut self, in_class: InClass) -> u32 {
         self.advance();
         let c = self.current();
@@ -1466,7 +1425,7 @@ impl Parser<'_> {
                 self.advance();
                 return 0x0B;
             }
-            0x63 /* 'c' */ => {
+            0x63 => {
                 let control_letter = self.next();
                 let letter = control_letter & !(ch(b'A') ^ ch(b'a'));
                 if (ch(b'A')..=ch(b'Z')).contains(&letter) {
@@ -1483,7 +1442,6 @@ impl Parser<'_> {
                     self.advance_by(2);
                     return control_letter & 0x1F;
                 }
-                // The backslash is read as a literal character.
                 return ch(b'\\');
             }
             0x30 if !is_decimal_digit(self.next()) => {
@@ -1497,7 +1455,7 @@ impl Parser<'_> {
                 }
                 return self.parse_octal_literal();
             }
-            0x78 /* 'x' */ => {
+            0x78 => {
                 self.advance();
                 if let Some(v) = self.parse_hex_escape(2) {
                     return v;
@@ -1508,7 +1466,7 @@ impl Parser<'_> {
                 }
                 return ch(b'x');
             }
-            0x75 /* 'u' */ => {
+            0x75 => {
                 self.advance();
                 if let Some(v) = self.parse_unicode_escape() {
                     return v;
@@ -1521,7 +1479,6 @@ impl Parser<'_> {
             }
             _ => {}
         }
-        // IdentityEscape.
         if self.unicode {
             let syntax = matches!(
                 c,
@@ -1555,8 +1512,6 @@ impl Parser<'_> {
         c
     }
 
-    /// V8's `ParseCharacterClass` (without `/v`); the parser is on `[`.
-    /// The ranges are code points in Unicode mode, code units otherwise.
     fn parse_character_class(&mut self, icase: bool) -> Option<(Vec<(u32, u32)>, bool)> {
         self.advance();
         let mut negated = false;
@@ -1581,7 +1536,6 @@ impl Parser<'_> {
         Some((ranges, negated))
     }
 
-    /// V8's `ParseClassRanges`.
     fn parse_class_ranges(&mut self, ranges: &mut Vec<(u32, u32)>, icase: bool) {
         while self.has_more && self.current() != ch(b']') {
             let (char_1, is_class_1) = self.parse_class_escape(ranges, icase);
@@ -1628,8 +1582,6 @@ impl Parser<'_> {
         }
     }
 
-    /// V8's `ParseClassEscape`: a class escape is added to `ranges`,
-    /// otherwise the character is returned (`(char, false)`).
     fn parse_class_escape(&mut self, ranges: &mut Vec<(u32, u32)>, icase: bool) -> (u32, bool) {
         if self.current() != ch(b'\\') {
             let c = self.current();
@@ -1638,7 +1590,7 @@ impl Parser<'_> {
         }
         let next = self.next();
         match next {
-            0x62 /* 'b' */ => {
+            0x62 => {
                 self.advance_by(2);
                 return (0x08, false);
             }
@@ -1669,9 +1621,6 @@ impl Parser<'_> {
         (c, false)
     }
 
-    /// V8's `ParsePropertyClassName` and `AddPropertyClassRange`; the parser
-    /// is after `\p` or `\P`. `None` for every error, which V8 reports as an
-    /// invalid property name.
     fn parse_property(&mut self, negate: bool) -> Option<Vec<(u32, u32)>> {
         if self.current() != ch(b'{') {
             return None;
@@ -1703,8 +1652,6 @@ impl Parser<'_> {
     }
 }
 
-/// The ranges of `\d \D \s \S \w \W` (code units only: without `/u` nothing
-/// above U+FFFF can match).
 fn class_escape_ranges(escape: u32) -> Vec<(u16, u16)> {
     match escape {
         0x64 => DIGIT_RANGES.to_vec(),

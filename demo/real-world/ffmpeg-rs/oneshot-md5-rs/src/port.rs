@@ -1,14 +1,10 @@
 // A Rust port of FFmpeg n7.1 libavutil/md5.c, changed from the C original.
 // Copyright (C) 2006 Michael Niedermayer
 // Copyright (C) 2003-2005 by Christopher R. Hertel
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `md5.c` (context, update, final), exported as `oneshot_md5`: the one-shot
-//! wrapper around `av_md5_init`, `av_md5_update` and `av_md5_final` that the recordings call.
 
 #![forbid(unsafe_code)]
 
@@ -21,7 +17,6 @@ const S: [[u32; 4]; 4] = [
     [6, 10, 15, 21],
 ];
 
-/// `T` of `md5.c`: `T[i] = floor(abs(sin(i + 1)) * 2^32)`.
 const T: [u32; 64] = [
     0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
     0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
@@ -33,14 +28,12 @@ const T: [u32; 64] = [
     0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
 ];
 
-/// `AVMD5`: the byte count, the pending block, and the state (stored D, C, B, A as in C).
 struct Md5 {
     len: u64,
     block: [u8; 64],
     abcd: [u32; 4],
 }
 
-/// One step of `CORE` for step `$i`, with the round's function picked at compile time.
 macro_rules! core {
     ($x:ident, $i:expr, $a:ident, $b:ident, $c:ident, $d:ident) => {{
         const I: usize = $i;
@@ -55,7 +48,6 @@ macro_rules! core {
     }};
 }
 
-/// `CORE4` of `md5.c`: sixteen steps, unrolled as the C is.
 macro_rules! core4 {
     ($x:ident, $i:expr, $a:ident, $b:ident, $c:ident, $d:ident) => {
         core!($x, $i, $a, $b, $c, $d);
@@ -137,8 +129,6 @@ impl Md5 {
     }
 }
 
-/// Port of `int oneshot_md5(uint8_t *dst, int dst_size, const uint8_t *src, size_t len, int chunk)` (`oneshot_md5.c:10`):
-/// the MD5 of `src`, fed to the context `chunk` bytes at a time (all at once when `chunk` <= 0).
 pub fn oneshot_md5(dst: &mut [u8], src: &[u8], chunk: c_int) -> c_int {
     if dst.len() < 16 {
         return -1;

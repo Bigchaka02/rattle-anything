@@ -1,6 +1,3 @@
-//! The rules of inflection 3.0.2 (MIT), generated from its `pluralRules`, `singularRules` and
-//! `uncountableWords`.
-
 pub(crate) const PLURAL: &[(&str, Option<&str>)] = &[
     ("^(m|wom)en$", None),
     ("(pe)ople$", None),

@@ -1,8 +1,3 @@
-//! Step 5: the definition of done for one port.
-//!
-//! fmt, clippy (warnings are errors), cargo tests, no unexplained `unsafe`, every function
-//! ported, the built module exposes the original API, and the recorded behavior replays cleanly.
-
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,7 +20,6 @@ pub struct Check {
     pub detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// The next command or edit that clears a failed check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -118,7 +112,6 @@ impl Check {
     }
 }
 
-/// Recovery guidance when an outside tool failed to start (structured `SpawnError`).
 pub(crate) fn spawn_fix(err: &anyhow::Error) -> Option<String> {
     let spawn = err.downcast_ref::<crate::process::SpawnError>()?;
     Some(if spawn.missing {
@@ -139,7 +132,6 @@ pub(crate) fn spawn_fix(err: &anyhow::Error) -> Option<String> {
     })
 }
 
-/// The fix for a failed `batch` check, distinguishing execution errors from mismatches.
 fn batch_fix(batches: &[crate::batch_check::BatchDiff], crate_dir: &Path) -> Option<String> {
     let failed: Vec<_> = batches.iter().filter(|b| !b.ok()).collect();
     if failed.is_empty() {
@@ -174,7 +166,6 @@ fn batch_fix(batches: &[crate::batch_check::BatchDiff], crate_dir: &Path) -> Opt
     })
 }
 
-/// The fix for a failed check, by its name.
 fn fix_for(check: &Check, crate_dir: &Path) -> Option<String> {
     let c = crate_dir.display();
     let q = crate::app::cli_path(crate_dir);
@@ -275,7 +266,6 @@ fn owner_options_for(check: &Check, crate_dir: &Path) -> Option<String> {
     })
 }
 
-/// Bindings `bridge` writes into `src/`; everything else there is the port.
 const GENERATED: [&str; 8] = [
     "lib.rs",
     "js.rs",
@@ -287,8 +277,6 @@ const GENERATED: [&str; 8] = [
     "wire.rs",
 ];
 
-/// How many times the source's lines the port may take before `gate` calls it bloated, plus a
-/// fixed allowance for the imports and signatures every port has.
 pub const MAX_GROWTH: f64 = 3.0;
 const ALLOWANCE: f64 = 50.0;
 
@@ -307,20 +295,12 @@ fn files_under(path: &Path, extensions: &[&str]) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// The unit's files and the repository files they import, directly or not: a port stands in
-/// for all of them, and a recording describes all of them. Each file is listed once, by its real
-/// path: an import spelled `../q/b` from two folders, or a cycle between sibling folders, names
-/// one file however many ways it is reached. Specifiers resolve as `record`'s resolve hook
-/// resolves them ([`resolve_import`]), with the one set of tsconfig `paths` it applies to every
-/// import (`harness::unit_aliases`). Type-only imports, files under `node_modules` and files
-/// outside `root` are left out.
 pub(crate) fn with_local_imports(
     root: &Path,
     aliases: &crate::ts::tsconfig::PathAliases,
     files: Vec<PathBuf>,
 ) -> Vec<PathBuf> {
     let root = root.canonical().unwrap_or_else(|_| root.to_path_buf());
-    // Read only when a specifier is neither relative nor an alias: most units never need it.
     let workspace: std::cell::OnceCell<Vec<(String, PathBuf)>> = std::cell::OnceCell::new();
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
     let mut todo: Vec<PathBuf> = Vec::new();
@@ -331,8 +311,6 @@ pub(crate) fn with_local_imports(
         }
     }
     while let Some(file) = todo.pop() {
-        // Match Node's UTF-8 replacement decoding. The general source reader would
-        // also follow imports in UTF-16 modules that Node cannot load.
         let Ok(bytes) = std::fs::read(&file) else {
             continue;
         };
@@ -359,11 +337,6 @@ pub(crate) fn with_local_imports(
     seen.into_iter().collect()
 }
 
-/// The file `record`'s resolve hook loads for `spec`, imported from a file in `dir` (`resolve` in
-/// `harness::RESOLVE_JS`): tsconfig `paths` first, for every specifier, then the repository's
-/// workspace packages by name, then, for a relative or absolute specifier, the file it names (as
-/// Node resolves it) or the first of its [`source_candidates`]. What it finds outside the
-/// repository or under `node_modules` is left out by the caller.
 fn resolve_import(
     root: &Path,
     aliases: &crate::ts::tsconfig::PathAliases,
@@ -396,8 +369,6 @@ fn resolve_import(
     }
 }
 
-/// What `record`'s resolve hook appends to a path that names no file (`suffixes` in
-/// `harness::RESOLVE_JS`), after trying the path itself, with a `.js` ending taken off first.
 const SOURCE_SUFFIXES: [&str; 8] = [
     ".ts",
     ".tsx",
@@ -409,11 +380,8 @@ const SOURCE_SUFFIXES: [&str; 8] = [
     "/index.js",
 ];
 
-/// The endings `record`'s resolve hook tries in place of `.mjs`, `.cjs` and `.jsx`, after the path
-/// itself.
 const SOURCE_REPLACEMENTS: [(&str, &str); 3] = [("mjs", "mts"), ("cjs", "cts"), ("jsx", "tsx")];
 
-/// The files `record`'s resolve hook tries for a path, in its order (`sourceCandidates`).
 pub(crate) fn source_candidates(path: &Path) -> Vec<PathBuf> {
     let text = path.to_string_lossy();
     for (from, to) in SOURCE_REPLACEMENTS {
@@ -431,8 +399,6 @@ pub(crate) fn source_candidates(path: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The repository's own packages by name, each with the folder its source starts in (`src/`
-/// when it has one), as `record`'s resolve hook reads them.
 fn workspace_sources(root: &Path) -> Vec<(String, PathBuf)> {
     crate::ts::discover::discover(root)
         .map(|ws| {
@@ -445,8 +411,6 @@ fn workspace_sources(root: &Path) -> Vec<(String, PathBuf)> {
         .unwrap_or_default()
 }
 
-/// Where a bare specifier points when it names a workspace package: `pkg` is its source's
-/// `index`, `pkg/sub` the file or folder `sub` in its source.
 pub(crate) fn workspace_targets(packages: &[(String, PathBuf)], spec: &str) -> Vec<PathBuf> {
     for (name, src) in packages {
         if spec == name {
@@ -462,7 +426,6 @@ pub(crate) fn workspace_targets(packages: &[(String, PathBuf)], spec: &str) -> V
     Vec::new()
 }
 
-/// The original's files a port stands for: the unit, plus what it imports (TS) or calls (C).
 fn source_files(manifest: &Manifest) -> Vec<PathBuf> {
     let mut files = files_under(
         &manifest.root.join(&manifest.unit),
@@ -486,7 +449,6 @@ fn source_files(manifest: &Manifest) -> Vec<PathBuf> {
     files
 }
 
-/// [`source_files`] and the files the recorded cases ran (`recording::ran_files`), each once.
 fn original_files(crate_dir: &Path, manifest: &Manifest) -> Vec<PathBuf> {
     let mut files = source_files(manifest);
     let known: HashSet<PathBuf> = files
@@ -502,9 +464,6 @@ fn original_files(crate_dir: &Path, manifest: &Manifest) -> Vec<PathBuf> {
     files
 }
 
-/// Every Rust file under `dir`, hidden folders and ignored files included (`src/.ignore` and
-/// `.gitignore` do not hide a file from cargo, so they must not hide one from the guard), without
-/// `target/` and version-control folders.
 fn walk_rs(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -541,16 +500,12 @@ fn is_generated(crate_dir: &Path, path: &Path) -> bool {
     rel == "port/pinned.rs" || (!rel.contains('/') && GENERATED.contains(&rel.as_str()))
 }
 
-/// The port's own Rust files under `src/`: everything but the generated bindings at their
-/// exact generated locations.
 fn port_files(crate_dir: &Path) -> Vec<PathBuf> {
     let mut files = walk_rs(&crate_dir.join("src"));
     files.retain(|p| !is_generated(crate_dir, p));
     files
 }
 
-/// Where compiled Rust other than tests can live: `src/`, a stray file next to `Cargo.toml`
-/// (`#[path]` can include it) and `build.rs`; not `tests/`, `benches/` and `examples/`.
 pub(crate) fn source_rs(crate_dir: &Path) -> Vec<PathBuf> {
     let mut files = walk_rs(crate_dir);
     files.retain(|p| {
@@ -564,8 +519,6 @@ pub(crate) fn source_rs(crate_dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The original's files `size` compares the port with, and how they were found: the files the
-/// recorded cases ran when `record` saved them from V8 coverage, else [`source_files`].
 fn size_sources(crate_dir: &Path, manifest: &Manifest) -> (Vec<PathBuf>, &'static str) {
     if let Some(ran) = crate::recording::ran_files(crate_dir, manifest).filter(|r| !r.is_empty()) {
         return (ran, "the recorded cases ran (V8 coverage of `record`)");
@@ -578,9 +531,6 @@ fn size_sources(crate_dir: &Path, manifest: &Manifest) -> (Vec<PathBuf>, &'stati
     (source_files(manifest), how)
 }
 
-/// Lines of Rust in the port and its path dependencies (but gated rattle-anything crates) against
-/// lines of the original it stands for: a port several times larger usually re-implements what a
-/// crate already does. The line says what it counted on each side.
 fn size_check(crate_dir: &Path, manifest: &Manifest, notes: &mut Vec<String>) -> Option<Check> {
     let (sources, how) = size_sources(crate_dir, manifest);
     let source_files: Vec<String> = sources
@@ -607,8 +557,6 @@ fn size_check(crate_dir: &Path, manifest: &Manifest, notes: &mut Vec<String>) ->
     }
     let mut seen = HashSet::new();
     files.retain(|f| seen.insert(f.clone()));
-    // The port comes first. Deduplication preserves that order when a local
-    // dependency contains the port or another dependency in its workspace.
     let lines = |paths: &[PathBuf]| -> usize {
         paths
             .iter()
@@ -709,38 +657,27 @@ fn size_check(crate_dir: &Path, manifest: &Manifest, notes: &mut Vec<String>) ->
     }
 }
 
-/// Files a port must never read: what it is checked against.
 const RECORDING_FILES: [&str; 3] = [
     CASES,
     crate::recording::KNOWN_DIFFS,
     crate::recording::RECORDED_FROM,
 ];
-/// Shorter strings (`"error"`, `"none"`) are too common to say anything.
 const MIN_STRING: usize = 8;
-/// Numbers with fewer significant digits are too common to say anything.
 const MIN_DIGITS: usize = 5;
-/// Recorded values hard-coded in the port before `literals` fails.
 const LITERALS_FAIL: usize = 3;
-/// Where `gate` keeps the test counts of the last passing run.
 pub(crate) const TESTS_BASELINE: &str = ".rattle-anything/tests.json";
 
-/// Rust source without comments, string literals emptied, with the literals it holds.
 #[derive(Default)]
 struct Scan {
     code: String,
     strings: Vec<(usize, String)>,
     numbers: Vec<(usize, String)>,
-    /// Lines with a `// recorded-literal: <reason>` comment.
     marked: BTreeSet<usize>,
-    /// Lines with a `// recorded-literal:` comment that gives no reason: it exempts nothing.
     bare_marks: BTreeSet<usize>,
-    /// Lines with a `// INFALLIBLE: <reason>` comment (a real comment, not text in a string).
     infallible: BTreeSet<usize>,
-    /// `// INFALLIBLE:` comments with no reason, which excuse nothing.
     bare_infallible: BTreeSet<usize>,
 }
 
-/// Whether the text after a marker says why: some letters or digits, not an empty comment.
 fn has_reason(text: &str) -> bool {
     text.chars().filter(|c| c.is_alphanumeric()).count() >= 3
 }
@@ -831,10 +768,6 @@ fn expression_keyword_before(chars: &[char], end: usize, lang: crate::lang::Lang
     expression_keyword && (start == 0 || !matches!(chars[start - 1], '.' | '$' | '@'))
 }
 
-/// A number literal at `start`, as `(past_the_token, normalized_value)`. Type suffixes are
-/// consumed but left out of the value; radix integers become decimal. Original-language scans
-/// also read leading-dot floats and can recognize keywords that introduce an expression; Rust
-/// port scans keep their old rules.
 fn number_token(
     chars: &[char],
     start: usize,
@@ -961,11 +894,6 @@ fn number_token(
     Some((end, format!("{sign}{number}")))
 }
 
-/// Splits Rust source into code, string literals (unescaped) and number literals (without `_`
-/// or a type suffix, a leading `-` kept, hex, octal and binary read as their decimal value).
-/// Lines in `code` are the source's own. With `skip_tests`, the items under `#[cfg(test)]` and
-/// `#[test]` are left out of everything: they are not part of the port that runs. Only that item
-/// is left out, never the rest of the file after it.
 fn scan_rust(text: &str, skip_tests: bool) -> Scan {
     let mut scan = scan_all(text);
     if skip_tests {
@@ -1000,8 +928,6 @@ enum NumberValue {
     Float(u64),
 }
 
-/// The value used to compare two number literals. Integers stay exact; only literals with a
-/// decimal point or exponent use floating-point comparison.
 fn number_value(number: &str) -> Option<NumberValue> {
     if number.contains(['.', 'e', 'E']) {
         return number
@@ -1021,9 +947,6 @@ fn number_value(number: &str) -> Option<NumberValue> {
     }))
 }
 
-/// Number tokens in source whose comments and strings have already been blanked by its language
-/// scanner. This deliberately does not apply Rust's `//` comment rule: in Python, Ruby and
-/// PowerShell those two characters are operators.
 fn numbers_in_blanked(lang: crate::lang::Lang, text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut numbers = Vec::new();
@@ -1084,9 +1007,6 @@ fn numbers_in_blanked(lang: crate::lang::Lang, text: &str) -> Vec<String> {
     numbers
 }
 
-/// The 1-based, inclusive line ranges of the items marked `#[cfg(test)]` or `#[test]` in `code`
-/// (comments and strings already taken out): the attribute through the item's closing brace, or
-/// its `;` for `use x;` and `mod tests;`.
 fn test_ranges(code: &str) -> Vec<(usize, usize)> {
     let Ok(attr) = regex::Regex::new(r"#\s*\[\s*(?:cfg\s*\(\s*test\s*\)|test)\s*\]") else {
         return Vec::new();
@@ -1102,7 +1022,6 @@ fn test_ranges(code: &str) -> Vec<(usize, usize)> {
             continue;
         }
         let mut at = m.end();
-        // More attributes may sit between this one and the item.
         loop {
             while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
                 at += 1;
@@ -1318,15 +1237,12 @@ fn scan_all(text: &str) -> Scan {
     scan
 }
 
-/// Digits of a number literal that carry information: no leading or trailing zeros.
 fn significant_digits(number: &str) -> usize {
     let mantissa = number.split(['e', 'E']).next().unwrap_or(number);
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
     digits.trim_start_matches('0').trim_end_matches('0').len()
 }
 
-/// Numbers any program may spell out: powers of two (and one off them), powers of ten, and the
-/// float limits.
 fn well_known(number: &str) -> bool {
     let number = number.strip_prefix('-').unwrap_or(number);
     if number.chars().all(|c| c.is_ascii_digit()) {
@@ -1359,7 +1275,6 @@ fn well_known(number: &str) -> bool {
     .any(|k| ((v - k) / k).abs() < 1e-6)
 }
 
-/// Strings and numbers the recording holds, arguments and results alike.
 #[derive(Default)]
 struct Recorded {
     strings: HashSet<String>,
@@ -1387,8 +1302,6 @@ impl Recorded {
         if Self::is_num_marker(map) {
             return;
         }
-        // The Python driver records a whole float as `{"$float": "3.0"}`: its value is a recorded
-        // number too, which a port can spell as a float literal.
         if map.len() == 1
             && let Some(f) = map
                 .get("$float")
@@ -1425,8 +1338,6 @@ impl Recorded {
 }
 
 impl Recorded {
-    /// How many distinct recorded numbers `text` spells out, leaving out short and well-known
-    /// ones as `literals` does: a data file included into the port can be a table of results.
     fn numbers_in(&self, text: &str) -> HashSet<u64> {
         let Ok(re) = regex::Regex::new(r"-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?") else {
             return HashSet::new();
@@ -1440,9 +1351,6 @@ impl Recorded {
             .collect()
     }
 
-    /// How many distinct recorded values `text` holds. A Python `{"$float": "3.0"}` is kept both
-    /// as its text and as its number, so a recorded string that spells a recorded number counts
-    /// as that number, once.
     fn values_in(&self, text: &str) -> usize {
         let mut numbers = self.numbers_in(text);
         let mut strings = 0;
@@ -1460,7 +1368,6 @@ impl Recorded {
 
 #[cfg(test)]
 thread_local! {
-    // Parses of the recording by the checks below, on this thread: the gate parses it once.
     pub(crate) static RECORDED_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -1485,9 +1392,6 @@ fn recorded_values(crate_dir: &Path) -> Option<Recorded> {
     Some(recorded)
 }
 
-/// Strings of the recording that a run of string literals spells out together: `["hello", " world"]
-/// .concat()`, `"a".to_owned() + "b"`, `concat!(..)`. Literals count as one run when only
-/// separators and string conversions sit between them.
 fn joined_runs(scan: &Scan) -> Vec<(usize, String)> {
     let Ok(glue) = regex::Regex::new(
         r"\.\s*(?:to_owned|to_string|into|concat|to_vec)\s*\(\s*\)|String\s*::\s*from\s*\(|concat\s*!|vec\s*!|[&+,\[\](){}\s]",
@@ -1513,7 +1417,6 @@ fn joined_runs(scan: &Scan) -> Vec<(usize, String)> {
         while end + 1 < at.len() && linked(end) {
             end += 1;
         }
-        // Windows of up to six literals: a table of thousands never costs more than six joins each.
         for from in k..=end {
             let mut joined = scan.strings[from].1.clone();
             for to in from + 1..=end.min(from + 5) {
@@ -1526,10 +1429,6 @@ fn joined_runs(scan: &Scan) -> Vec<(usize, String)> {
     out
 }
 
-/// Runs of string literals that the code joins into one string: with `+` (`String::from("a") +
-/// "b"`), as the arguments of `concat!`, or as the elements of an array that is `.concat()`ed.
-/// Unlike `joined_runs`, which also reads a table's neighbouring values, a comma alone does not
-/// join two literals here, so `("ca", "ses.jsonl")` is two strings.
 fn split_names(scan: &Scan) -> Vec<(usize, String)> {
     let (Ok(plus), Ok(comma), Ok(opens), Ok(concatenated)) = (
         regex::Regex::new(
@@ -1577,16 +1476,12 @@ fn split_names(scan: &Scan) -> Vec<(usize, String)> {
             out.push((scan.strings[k].0, joined));
             k = end + 1;
         } else {
-            // The last literal of a comma run that joins nothing may start a `+` run:
-            // `f("a", "ca" + "ses.jsonl")`.
             k = end;
         }
     }
     out
 }
 
-/// A format string as a pattern its output matches: `hello {}` and `hello {name:>5}` become
-/// `^hello .*$`. `None` when it has no placeholder or too little fixed text to say anything.
 fn format_pattern(s: &str) -> Option<(regex::Regex, String)> {
     if !s.contains('{') || s.len() > 400 {
         return None;
@@ -1633,22 +1528,11 @@ fn format_pattern(s: &str) -> Option<(regex::Regex, String)> {
         .flatten()
 }
 
-/// Recorded values written into the port as literals although the original never spells them
-/// out: a port that answers the recorded cases from a table passes `diff` without porting
-/// anything. Fails on `LITERALS_FAIL` or more, or on any read of the recording itself; fewer
-/// pass with their names. A literal on a line with `// recorded-literal: <reason>` is left out,
-/// but no more than `LITERALS_FAIL - 1` of them: a marker is an exception, not a way to a table.
-/// Recorded error text is left out too: the runtime often writes it (`division by zero`), and the
-/// port has to reproduce it. Negative and hex numbers, strings split over several literals and a
-/// format string a recorded string matches count like the plain spellings; every file of the
-/// crate and of its path dependencies is read, also the hidden and ignored ones, and everything
-/// but the `#[cfg(test)]` items.
 pub fn literals_check(crate_dir: &Path, manifest: &Manifest) -> Option<Check> {
     let recorded = recorded_values(crate_dir)?;
     literals_check_with(crate_dir, manifest, &recorded)
 }
 
-/// [`literals_check`] with the recording's values already parsed.
 fn literals_check_with(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -1673,8 +1557,6 @@ fn literals_check_with(
     let mut found: Vec<(String, String, String)> = Vec::new();
     let mut exempted: Vec<String> = Vec::new();
     let mut bare = 0usize;
-    // Markers on a line with no code: rustfmt moves a trailing comment after `{` to a line of its
-    // own, and a marker written above its literal exempts nothing either.
     let mut lone: Vec<String> = Vec::new();
     let mut reads = Vec::new();
     let mut templates = 0usize;
@@ -1723,7 +1605,6 @@ fn literals_check_with(
             if recorded.strings.contains(s) && !in_original(s) {
                 note(format!("s{s}"), show(s), *line);
             }
-            // One long literal that holds several recorded strings is a table parsed at run time.
             if s.chars().count() >= 60 {
                 for r in recorded
                     .strings
@@ -1735,7 +1616,6 @@ fn literals_check_with(
                     }
                 }
             }
-            // A format string a recorded string matches: `format!("hello {}", name)`.
             if templates < 2000
                 && let Some((re, fixed)) = format_pattern(s)
             {
@@ -1751,8 +1631,6 @@ fn literals_check_with(
                 }
             }
         }
-        // A name split over literals (`concat!("ca", "ses.jsonl")`) is still the recording. Only
-        // literals the code joins into one string count: two elements of a tuple are not a name.
         for (line, joined) in split_names(&scan) {
             if RECORDING_FILES.iter().any(|f| joined.contains(f)) {
                 let at = format!("{name}:{line}");
@@ -1871,11 +1749,8 @@ fn literals_check_with(
     Some(Check::new("literals", passed, detail))
 }
 
-/// Marks a line that starts a process because the original does: `// SPAWNS: <why>`.
 pub const SPAWNS: &str = "SPAWNS:";
 
-/// What in the original's source says it starts other programs. A port may start one only where
-/// the original does, so the mark means nothing next to an original with none of these.
 const ORIGINAL_SPAWNS: [&str; 18] = [
     "child_process",
     "execSync",
@@ -1897,9 +1772,6 @@ const ORIGINAL_SPAWNS: [&str; 18] = [
     "popen(",
 ];
 
-/// Where a port's code starts another program, as `(line, what)`: a `Command`, a shell helper
-/// crate or libc's `system`, `fork` and `exec`. Comments, strings and `#[cfg(test)]` code are not
-/// looked at.
 fn spawn_sites(text: &str) -> Vec<(usize, &'static str)> {
     const PATTERNS: [(&str, &str); 7] = [
         (r"\bprocess\s*::\s*Command\b", "std::process::Command"),
@@ -1946,8 +1818,6 @@ fn spawn_sites(text: &str) -> Vec<(usize, &'static str)> {
     out
 }
 
-/// The places `text` starts a process that nothing excuses: a `// SPAWNS:` mark excuses a line
-/// only where the original starts processes too.
 fn unexcused_spawns(text: &str, original_spawns: bool) -> Vec<(usize, &'static str)> {
     if original_spawns {
         spawn_sites(text)
@@ -1956,10 +1826,6 @@ fn unexcused_spawns(text: &str, original_spawns: bool) -> Vec<(usize, &'static s
     }
 }
 
-/// `spawns`: the port does not start other programs. A port that runs the original for its
-/// answer passes every recorded case, and `diff` cannot tell: the answers are right. Starting a
-/// process where the original does stays possible, marked `// SPAWNS: <why>`, and only counts
-/// when the original's source starts processes too. Path dependencies are read like the port.
 pub fn spawns_check(crate_dir: &Path, manifest: &Manifest) -> Check {
     let original: String = original_files(crate_dir, manifest)
         .iter()
@@ -2001,7 +1867,6 @@ pub fn spawns_check(crate_dir: &Path, manifest: &Manifest) -> Check {
     )
 }
 
-/// Tests and assertions in the crate (`src/` without the bindings, and `tests/`).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TestCounts {
     #[serde(default)]
@@ -2012,29 +1877,18 @@ pub struct TestCounts {
     pub ignored: usize,
     #[serde(default)]
     pub should_panic: usize,
-    /// Entries of `known-diffs.jsonl`; `None` in a baseline saved before they were counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_diffs: Option<usize>,
-    /// One digest per reviewed allowance. Counts alone cannot detect substitutions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_diff_ids: Option<Vec<String>>,
-    /// Recorded cases in `cases.jsonl` at the last passing gate: a recording may not shrink.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recorded_cases: Option<usize>,
-    /// How many of them `record` made from the source's constants or declared domains: a changed
-    /// original can have fewer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_cases: Option<usize>,
-    /// How many known differences someone accepted by name (`--accept-known-diffs`), so a
-    /// recording that is mostly known differences passes again until it grows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_diffs_accepted: Option<usize>,
-    /// How many dropped cases the last passing gate accepted (`--accept-dropped`), so `map`
-    /// trusts the recording that gate passed on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dropped_accepted: Option<u64>,
-    /// Entries of `known-failures.txt` as `<function> <case>`; `None` in a baseline saved before
-    /// they were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_failures: Option<Vec<String>>,
 }
@@ -2069,8 +1923,6 @@ pub fn test_counts(crate_dir: &Path) -> TestCounts {
     let [tests, asserts, ignored, should_panic] = n;
     let known_diff_ids = known_diff_ids(crate_dir).ok();
     let (recorded_cases, source_cases) = {
-        // `fuzz` and the held-out check put their own cases into `cases.jsonl` for a while
-        // and put the recording back; count it when they are not in the middle of that.
         let _lock = crate_dir
             .join(CASES)
             .exists()
@@ -2113,7 +1965,6 @@ fn source_cases(crate_dir: &Path) -> usize {
         .count()
 }
 
-/// Whether the recording lost only cases made from the source's constants or declared domains.
 fn lost_only_source_cases(crate_dir: &Path, before: &TestCounts, cases: usize) -> bool {
     let (Some(total), Some(then)) = (before.recorded_cases, before.source_cases) else {
         return false;
@@ -2121,8 +1972,6 @@ fn lost_only_source_cases(crate_dir: &Path, before: &TestCounts, cases: usize) -
     cases.saturating_sub(source_cases(crate_dir)) >= total.saturating_sub(then)
 }
 
-/// Store no raw arguments or outputs. Whitespace, the order of the lines, the order
-/// of the entry fields and edits to the reason do not change what the entry permits.
 fn known_diff_ids(crate_dir: &Path) -> Result<Vec<String>> {
     Ok(crate::recording::permission_ids(
         &crate::recording::known_diffs(crate_dir)?,
@@ -2148,8 +1997,6 @@ pub(crate) fn tests_baseline(crate_dir: &Path) -> Option<TestCounts> {
         .and_then(|t| serde_json::from_str(crate::lang::without_bom(&t)).ok())
 }
 
-/// Consume each reviewed entry at most once. A count-only baseline cannot tell which
-/// entries were reviewed, so it requires one review to establish their identities.
 fn known_diffs_added(current: &[String], baseline: Option<&TestCounts>) -> usize {
     let Some(before) = baseline.and_then(|b| b.known_diff_ids.as_ref()) else {
         return current.len();
@@ -2168,7 +2015,6 @@ fn known_diffs_added(current: &[String], baseline: Option<&TestCounts>) -> usize
     added
 }
 
-/// "a known difference" for one, "known differences" for any other count.
 fn known_differences(n: usize) -> &'static str {
     if n == 1 {
         "a known difference"
@@ -2177,8 +2023,6 @@ fn known_differences(n: usize) -> &'static str {
     }
 }
 
-/// What gate says about the cases a recording accepts through `known-diffs.jsonl`. The numbers
-/// are cases the port answers differently from the original; each is a judgement a person made.
 fn behavior_detail(passed: usize, total: usize, accepted: usize) -> String {
     let cases = crate::report::count(total, "recorded case");
     let verb = if total == 1 { "matches" } else { "match" };
@@ -2194,7 +2038,6 @@ fn behavior_detail(passed: usize, total: usize, accepted: usize) -> String {
     }
 }
 
-/// What gate adds to the behavior line when some differences are engine limits of the original.
 fn engine_limits_note(n: usize) -> String {
     match n {
         0 => String::new(),
@@ -2208,9 +2051,6 @@ fn engine_limits_note(n: usize) -> String {
     }
 }
 
-/// The check that makes accepting known differences a decision: entries added since the last
-/// passing gate, or more than a tenth of the cases, fail until someone names the number with
-/// `--accept-known-diffs`.
 fn accepted_diffs_check(
     crate_dir: &Path,
     accepted: usize,
@@ -2314,13 +2154,10 @@ fn reviewed_diffs_check(
     )
 }
 
-/// Saves the crate's test counts as the baseline the next `tests` check compares with.
 pub fn save_tests_baseline(crate_dir: &Path) -> Result<()> {
     save_baseline(crate_dir, None, None)
 }
 
-/// The baseline with the number of known differences someone has accepted by name, and of
-/// cases `record` dropped that the passing gate accepted (`--accept-dropped`).
 fn save_baseline(
     crate_dir: &Path,
     accepted: Option<usize>,
@@ -2362,14 +2199,6 @@ fn write_baseline(
     Ok(())
 }
 
-/// `path` holding all of `text`, or still holding what it had.
-///
-/// Writing in place empties the file first: a gate stopped between that and the write (Ctrl-C, a
-/// CI timeout, a full disk) leaves `tests.json` empty, [`tests_baseline`] reads an empty file as
-/// no baseline at all, and the next gate reports the `tests` check as "saved as the baseline once
-/// gate passes" and saves the counts it finds then — so the tests removed since the stopped run
-/// are never reported, and the crate is left in the state the failure message tells a person to
-/// make by hand. The copy is renamed over `path` instead, as `state` writes `last-gate.json`.
 pub(crate) fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2383,8 +2212,6 @@ pub(crate) fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
         })
 }
 
-/// Fails when tests or assertions were removed, tests ignored, or a test newly marked
-/// `#[should_panic]`, since the last passing gate: weakening the tests is not a way to pass.
 pub fn tests_check(crate_dir: &Path) -> Check {
     tests_check_against(crate_dir, tests_baseline(crate_dir).as_ref())
 }
@@ -2413,8 +2240,6 @@ pub(crate) fn tests_check_against(crate_dir: &Path, before: Option<&TestCounts>)
     if now.ignored > before.ignored {
         worse.push(format!("ignored {} -> {}", before.ignored, now.ignored));
     }
-    // `cargo test` passes a test whose assertion fails once it is marked `#[should_panic]`, and
-    // neither the test nor the assertion count moves: only this count can see it.
     if now.should_panic > before.should_panic {
         worse.push(format!(
             "tests marked `#[should_panic]` {} -> {}",
@@ -2432,7 +2257,6 @@ pub(crate) fn tests_check_against(crate_dir: &Path, before: Option<&TestCounts>)
     )
 }
 
-/// Actual held-out comparisons. A disabled or skipped check contributes no evidence.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HeldOutCounts {
     pub requested: usize,
@@ -2466,13 +2290,10 @@ impl HeldOutCounts {
 
 #[derive(Debug, Default, Serialize)]
 pub struct GateOutcome {
-    /// Complete gate inputs for a local dependency's size exemption. Unlike
-    /// the port stamp this includes data files, local crates and Cargo.lock.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gate_input_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_out: Option<HeldOutCounts>,
-    /// What the original answers now to the recorded inputs, when it was asked again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original: Option<OriginalNow>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2480,61 +2301,37 @@ pub struct GateOutcome {
     #[serde(flatten)]
     pub stamp: crate::state::Stamp,
     pub passed: bool,
-    /// The names of the checks that failed; a check's `name` is its stable id.
     pub failed: Vec<&'static str>,
     pub answer: crate::gate_answer::Answer,
     pub say: String,
     pub claims_schema: &'static str,
     pub claims: Vec<Claim>,
-    /// Recorded cases the behavior check matched, as numbers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub behavior: Option<crate::audit::Count>,
-    /// Passing, known-failing (`known-failures.txt`) and failing cases, when behavior ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<crate::known_failures::Progress>,
     pub checks: Vec<Check>,
-    /// Recorded cases the behavior check matched, for the audit log.
     #[serde(skip)]
     pub cases: Option<(usize, usize)>,
     #[serde(skip)]
     pub accepted: usize,
     #[serde(skip)]
     pub moved: bool,
-    /// What the recorded cases were compared under: a float tolerance, key order ignored, known
-    /// differences. Printed first in `text`, so a green gate never hides a loosened comparison.
     pub comparison: crate::recording::Loosening,
-    /// What the verdict leaned on besides the checks: a legacy recording, an `--accept-*` flag,
-    /// the `// recorded-literal:` and `// INFALLIBLE:` marks in the code. Also in the audit log.
     pub notes: Vec<String>,
-    /// The repository whose recorded app cases this gate replayed, for a port translated by hand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app_port: Option<PathBuf>,
 }
 
-/// What a caller says out loud to get past a check that fails closed. Each is printed in the
-/// verdict and written to the audit log.
 #[derive(Debug, Clone)]
 pub struct GateOptions {
-    /// `--accept-known-diffs N`: the caller has read the entries of `known-diffs.jsonl` (N of them).
     pub accept_known_diffs: Option<usize>,
-    /// `--accept-smaller-recording`: the recording has fewer cases than at the last passing gate.
     pub accept_smaller_recording: bool,
-    /// `--accept-dropped N`: `record` could not record N generated cases and the caller knows.
     pub accept_dropped: Option<u64>,
-    /// Fresh inputs per function, and as many perturbed ones, the `held-out` check runs after
-    /// `behavior` passes (`0` turns it off).
     pub held_out_cases: usize,
-    /// `--held-out-seed N`: draw the held-out inputs from this seed, to replay a failure; the
-    /// clock otherwise, on every run.
     pub held_out_seed: Option<u64>,
-    /// `--accept-known-failures N`: N entries were added to `known-failures.txt` since the last
-    /// passing gate, and that is meant.
     pub accept_known_failures: Option<usize>,
-    /// `--accept-missing-baseline REASON`: the tests baseline is gone although the last gate here
-    /// passed, for this reason.
     pub accept_missing_baseline: Option<String>,
-    /// `--build COMMAND`: for a port translated by hand, the build `app replay` runs against the
-    /// recorded cases; the last full `app replay --build` that passed when `None`.
     pub build: Option<String>,
     pub trust: crate::guard::Trust,
 }
@@ -2555,9 +2352,6 @@ impl Default for GateOptions {
     }
 }
 
-/// Format the text output for a `GateOutcome`. Every check's detail begins in the same
-/// column by padding check names to the longest check name. The comparison settings and the
-/// notes come first.
 pub fn text(outcome: &GateOutcome) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
@@ -2587,8 +2381,6 @@ pub fn text(outcome: &GateOutcome) -> String {
         let first = check.detail.lines().next().unwrap_or_default();
         let _ = writeln!(out, "{mark}  {:<width$} {first}", check.name);
         if check.outcome() != Outcome::Passed {
-            // Continuation lines start in the detail's column: the mark, two spaces, the
-            // padded name and one space.
             let indent = " ".repeat(mark.len() + 2 + width + 1);
             for line in check.detail.lines().skip(1) {
                 let _ = writeln!(out, "{indent}{line}");
@@ -2614,11 +2406,8 @@ pub fn text(outcome: &GateOutcome) -> String {
     out
 }
 
-/// Runs every check and appends the result to the repository's audit log.
 static EVENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `gate --json-events`: print each check as one JSON line on stdout as soon as it is known,
-/// so a long gate shows progress, then the whole result as a last `result` line.
 pub fn set_events(on: bool) {
     EVENTS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
@@ -2647,22 +2436,18 @@ fn emit(crate_dir: &Path, checks: &[Check], sent: &mut usize) {
     *sent = checks.len();
 }
 
-/// How many held-out inputs per function `gate` tries when nothing says otherwise.
 pub const HELD_OUT_CASES: usize = 50;
 
 pub fn gate(crate_dir: &Path, node_args: &[String]) -> Result<GateOutcome> {
     gate_with(crate_dir, node_args, &GateOptions::default())
 }
 
-/// `gate` with what the caller accepts by name.
 pub fn gate_with(
     crate_dir: &Path,
     node_args: &[String],
     opts: &GateOptions,
 ) -> Result<GateOutcome> {
     let _python = crate::harness_py::pyo3_scope();
-    // A seed replays held-out inputs that `--held-out-cases 0` turns off: refuse the pair before
-    // any check runs, so a seed left in a script never passes for a replay that did not happen.
     anyhow::ensure!(
         !(opts.held_out_cases == 0 && opts.held_out_seed.is_some()),
         "--held-out-seed replays held-out inputs, and --held-out-cases 0 turns them off: drop one"
@@ -2686,8 +2471,6 @@ pub fn gate_with(
         harness::check_node_flags(None, None, node_args, &manifest)?;
     }
     let _lock = crate::fuzz::RecordingLock::take_recovered(crate_dir)?;
-    // Only the active Cargo lockfile may be created by this first build.
-    // If discovery fails, withhold the receipt and keep gate diagnostics.
     let had_lockfile = cargo_lockfile(crate_dir)
         .and_then(|path| path.try_exists().map_err(Into::into))
         .unwrap_or(true);
@@ -2756,8 +2539,6 @@ pub fn gate_with(
     Ok(outcome)
 }
 
-// On a first build only the creation of the active lockfile is allowed.
-// Compare on the original basis, but bind future uses to the resulting lock.
 fn stable_gate_inputs(dir: &Path, had_lockfile: bool, before: Option<String>) -> Option<String> {
     let before = before?;
     let current = crate::state::gate_source_id(dir, true).ok()?;
@@ -2769,7 +2550,6 @@ fn stable_gate_inputs(dir: &Path, had_lockfile: bool, before: Option<String>) ->
     unchanged.then_some(current)
 }
 
-/// The app a unit crate was lifted into, when `app lift` has made `rust/app` pure Rust.
 pub(crate) fn lifted_into(crate_dir: &Path) -> Option<String> {
     let repo = crate_dir.parent()?.parent()?;
     let state = crate::front_door::State::load(repo).ok()?;
@@ -2777,8 +2557,6 @@ pub(crate) fn lifted_into(crate_dir: &Path) -> Option<String> {
     (state.lifted && state.units.iter().any(|unit| unit.crate_name == name)).then_some(state.name)
 }
 
-/// The advice for each failed check that has none yet: the fix line `text` prints once. A gate
-/// that returns without it leaves a failed check with no instruction at all.
 fn add_fixes(checks: &mut [Check], crate_dir: &Path) {
     for check in checks.iter_mut().filter(|c| !c.passed) {
         if check.fix.is_none() {
@@ -2790,8 +2568,6 @@ fn add_fixes(checks: &mut [Check], crate_dir: &Path) {
     }
 }
 
-/// What `app lift` leaves behind, read again: the flag in `rust/app/rattle-anything.json` is a file
-/// anyone can edit, so it is believed only while the app really has no way back to the original.
 fn lifted_problems(crate_dir: &Path) -> Vec<String> {
     let Some(repo) = crate_dir.parent().and_then(Path::parent) else {
         return Vec::new();
@@ -2817,8 +2593,6 @@ fn lifted_problems(crate_dir: &Path) -> Vec<String> {
     problems
 }
 
-/// The checks that read the port's source and the recording, with no build: they run for a
-/// lifted unit too.
 fn static_checks(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -2872,9 +2646,6 @@ fn static_checks(
     }
 }
 
-/// Whether the last gate run in this folder passed, or failed on the missing baseline: a passing
-/// gate saved the baseline, so one missing now was deleted, not never made (a fresh clone has
-/// neither file). A gate that failed on it keeps saying so until it is restored or accepted.
 pub(crate) fn last_gate_passed_here(crate_dir: &Path) -> bool {
     crate::state::load::<serde_json::Value>(crate_dir, crate::state::LAST_GATE).is_some_and(|g| {
         g["passed"] == true
@@ -2949,9 +2720,6 @@ fn last_gate_verdict(crate_dir: &Path, whole: bool, pre: &mut Preflight) {
     }
 }
 
-/// The tests baseline is gone although the last gate here passed and saved it: the `tests` check
-/// would compare with nothing, so tests removed since then would pass unseen. Fails unless
-/// `--accept-missing-baseline` gives the reason, which goes into the verdict and the audit log.
 fn missing_baseline_check(
     crate_dir: &Path,
     opts: &GateOptions,
@@ -2983,9 +2751,6 @@ fn missing_baseline_check(
     )
 }
 
-/// What gate says about `known-failures.txt`: a listed case that no longer fails, or entries
-/// added since the last passing gate (unless `--accept-known-failures` names how many), fail.
-/// `None` when nothing is listed.
 #[cfg(test)]
 fn known_failures_check(
     crate_dir: &Path,
@@ -3090,7 +2855,6 @@ fn reviewed_failures_check(
     )
 }
 
-/// Whether the audit log has a passing gate of this crate.
 fn passed_before(crate_dir: &Path, crate_name: &str) -> bool {
     crate::audit::read(crate_dir).is_ok_and(|log| {
         log.entries.iter().any(|e| {
@@ -3101,17 +2865,12 @@ fn passed_before(crate_dir: &Path, crate_name: &str) -> bool {
     })
 }
 
-/// What `enable` checks before it edits a source file: the checks of `gate` that need no build
-/// and that a port can be made to pass by cheating, not by porting. `problems` stop a switch
-/// (with `--force` they are printed and logged instead).
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct Preflight {
     pub problems: Vec<String>,
     pub notes: Vec<String>,
 }
 
-/// `whole`: every export is going on, so every export needs a recorded case; with `--partial` or
-/// `--only` the functions without one stay in the original (`select_matching` says which).
 pub fn enable_preflight(crate_dir: &Path, manifest: &Manifest, whole: bool) -> Preflight {
     let mut pre = Preflight::default();
     if crate_dir.join(CASES).exists() {
@@ -3176,8 +2935,6 @@ pub fn enable_preflight(crate_dir: &Path, manifest: &Manifest, whole: bool) -> P
     pre
 }
 
-/// Why the cases a diff accepted through `known-diffs.jsonl` stop a switch-on: more than a tenth
-/// of the recorded cases, or not accepted by name at a gate yet.
 pub fn known_diffs_problem(crate_dir: &Path, accepted: usize, total: usize) -> Option<String> {
     accepted_diffs_check(crate_dir, accepted, total, &GateOptions::default())
         .filter(|c| !c.passed)
@@ -3251,8 +3008,6 @@ fn recording_shrink_outcome(
     )
 }
 
-/// The recording's own check: it can be trusted (`recording::verify`), and it did not shrink
-/// since the last passing gate.
 fn recording_check(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -3383,11 +3138,8 @@ fn lifted_checks(crate_dir: &Path, app: &str, opts: &GateOptions) -> Result<Gate
 const BUILD_FOR_APP_PORTS: &str = "--build is for a port translated by hand, whose recorded \
      app cases gate replays: this crate is checked through its bindings";
 
-/// Why the `held-out` claim of an app port's gate did not run.
 pub(crate) const APP_HELD_OUT: &str = "an app port's gate replays its recorded cases only";
 
-/// `dir` as a port translated by hand ([`crate::app::port_crate`]): its crate at `rust/`, or the
-/// repository above it. The repository and the crate.
 fn app_port(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     if dir.join(crate::bridge::MANIFEST).symlink_metadata().is_ok() {
         return None;
@@ -3402,8 +3154,6 @@ fn app_port(dir: &Path) -> Option<(PathBuf, PathBuf)> {
         .map(|krate| (repo.to_path_buf(), krate))
 }
 
-/// The refusal for a folder with no `rattle-anything.json` whose repository has recorded app cases
-/// but no crate at `rust/` yet: `bridge` is not the next step there.
 fn app_cases_without_crate(dir: &Path) -> Option<String> {
     if dir.join(crate::bridge::MANIFEST).symlink_metadata().is_ok() {
         return None;
@@ -3439,10 +3189,6 @@ fn app_cases_without_crate(dir: &Path) -> Option<String> {
     ))
 }
 
-/// The gate of a port translated by hand and checked against the app's recorded cases, which
-/// has no `rattle-anything.json`: the Rust checks a lifted unit gets that need no manifest,
-/// `app replay` of every recorded case against the port's build, and `obligations --check` when
-/// the repository keeps obligations.
 fn app_checks(repo: &Path, crate_dir: &Path, opts: &GateOptions) -> Result<GateOutcome> {
     let target = crate::cache::target_for(crate_dir)?.dir;
     let mut checks = rust_checks(crate_dir, &target);
@@ -3486,7 +3232,6 @@ fn app_checks(repo: &Path, crate_dir: &Path, opts: &GateOptions) -> Result<GateO
     })
 }
 
-/// What `app replay` compares less than byte for byte, as `app record` saved it.
 fn app_loosening_note(config: &crate::app::Config) -> Option<String> {
     let mut parts = Vec::new();
     let normalizers: Vec<&str> = config
@@ -3510,8 +3255,6 @@ fn app_loosening_note(config: &crate::app::Config) -> Option<String> {
     (!parts.is_empty()).then(|| format!("app replay compares with {}", parts.join("; ")))
 }
 
-/// `app replay` of every recorded case against the port's build: `--build`, else the build of
-/// the last full replay that passed. The check, and the cases matched of those compared.
 fn app_replay_check(
     repo: &Path,
     crate_dir: &Path,
@@ -3639,9 +3382,6 @@ fn app_replay_check(
     )
 }
 
-/// `obligations --check`, when the repository keeps obligations (a ledger, decisions, bindings,
-/// stored fallbacks or the declared source and scope under `rust/`), with the scope that check
-/// reads from `rust/obligations-source.toml`: what is open fails the gate as it fails the check.
 fn obligations_check(repo: &Path) -> Option<Check> {
     const NAME: &str = "obligations";
     let kept = [
@@ -3701,8 +3441,6 @@ fn obligations_check(repo: &Path) -> Option<Check> {
     })
 }
 
-/// `ported` for a port translated by hand: no `unimplemented!`, `todo!` or function that only
-/// panics in any Rust file of `src/`.
 fn app_stubs_check(crate_dir: &Path) -> Check {
     let mut found = Vec::new();
     for file in port_files(crate_dir) {
@@ -3908,7 +3646,6 @@ fn run(crate_dir: &Path, node_args: &[String], opts: &GateOptions) -> Result<Gat
                     }));
                 }
                 if let Some(c) = reviewed_diffs_check(crate_dir, d.accepted, d.total, opts, &ids) {
-                    // Never bank an oversized flag for future increases in accepted cases.
                     if opts.accept_known_diffs.is_some() || d.accepted > d.total / 10 {
                         accepted_known = Some(d.accepted);
                     }
@@ -3943,7 +3680,6 @@ fn run(crate_dir: &Path, node_args: &[String], opts: &GateOptions) -> Result<Gat
                         held_out_known_failures_check(crate_dir, &known, opts, original.as_ref())
                     }));
                 } else if clean {
-                    // The held-out check takes a while: show what is known first.
                     emit(crate_dir, &checks, &mut sent);
                     let mut used = Vec::new();
                     checks.push(timed(|| {
@@ -4118,8 +3854,6 @@ fn batch_claim(batches: &[crate::batch_check::BatchDiff]) -> Claim {
     )
 }
 
-/// The gate replays, checks and saves the same permissions. A temporary
-/// edit that is reverted before the final disk check cannot supply a pass.
 struct GateReplay {
     outcome: harness::DiffOutcome,
     progress: crate::known_failures::Progress,
@@ -4142,7 +3876,6 @@ fn gate_replay(opts: &DiffOptions) -> Result<GateReplay> {
     })
 }
 
-/// A known failing case prevents held-out inputs from running until the list is empty.
 fn held_out_known_failures_check(
     crate_dir: &Path,
     known: &crate::known_failures::Progress,
@@ -4209,12 +3942,6 @@ fn held_out_known_failures_check(
         }))
 }
 
-/// Inputs the recording does not hold: fresh ones from a seed taken from the clock (not saved)
-/// and recorded arguments with one change each, run through the original and the port. `diff`
-/// replays recorded cases, which a port can match by memorising them; this is what it cannot.
-/// Skipped, with the reason as the detail, when it is off (`cases` is 0) or `fuzz` has not been
-/// tested for the unit's language. The `known-diffs.jsonl` entries that explained a held-out
-/// input go in `used_known`.
 fn held_out_check(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -4293,8 +4020,6 @@ fn held_out_check(
         changed: outcome.changed + outcome.varies,
     });
     let asked = outcome.original_now();
-    // Calls outside the signature (a non-array for an array parameter) are not held-out inputs:
-    // say how many were left out, so the verdict does not read as covering them.
     let left_out = if outcome.ill_typed == 0 {
         String::new()
     } else {
@@ -4550,8 +4275,6 @@ fn held_out_check(
         }))
 }
 
-/// How many lines carry a `// recorded-literal:` and a `// INFALLIBLE:` comment in the crate, for
-/// the verdict: each is a place the guard was told to look away.
 pub(crate) fn marker_counts(crate_dir: &Path) -> (usize, usize) {
     let (mut literals, mut infallible) = (0, 0);
     for file in source_rs(crate_dir) {
@@ -4565,7 +4288,6 @@ pub(crate) fn marker_counts(crate_dir: &Path) -> (usize, usize) {
     (literals, infallible)
 }
 
-/// `a/b/../c` as `a/c`, without touching the disk.
 pub(crate) fn lexical(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
@@ -4594,11 +4316,6 @@ fn own_program(file: &Path) -> bool {
             .is_some_and(|n| n == "bin")
 }
 
-/// What a source file does at run time that has no place in a port: runs a program, loads a
-/// library, includes a file from outside the crate or one that holds the recording, or looks up
-/// where its crate lives. A file of a path dependency also reaches into `dep_root`, its own crate,
-/// and may not include the original's source (`original` are its extensions). `Err` findings fail
-/// the gate; `warnings` are in test code only.
 fn runtime_findings(
     file: &Path,
     crate_dir: &Path,
@@ -4635,7 +4352,6 @@ fn runtime_findings(
             }
         }
     }
-    // The nth `""` in the code is the nth string literal.
     let placeholders: Vec<usize> = scan.code.match_indices("\"\"").map(|(i, _)| i).collect();
     let literal_after = |end: usize| -> Option<&String> {
         let rest = &scan.code[end..];
@@ -4665,7 +4381,6 @@ fn runtime_findings(
         for m in re.captures_iter(&scan.code) {
             let whole = m.get(0).map_or(0, |w| w.end());
             let line = line_of(whole);
-            // The variable is set by `build` alone: `build.rs` has to be the one `bridge` writes.
             if file == crate_dir.join("src/lib.rs")
                 && crate::rattle::is_switch(&scan.code, whole)
                 && scan.code[whole..]
@@ -4849,21 +4564,13 @@ fn process_reach(scan: &Scan, at: &dyn Fn(usize) -> String, original: &str) -> R
     reach
 }
 
-/// More path dependencies than this, counting those of path dependencies, fail `runtime`: the
-/// rest would not be read.
 const MAX_PATH_DEPS: usize = 20;
 
-/// A path dependency of the port, or of one of its path dependencies. Each is part of the port
-/// and read like it by `literals`, `runtime` and `spawns`.
 struct PathDep {
     name: String,
-    /// The path as its `Cargo.toml` writes it.
     spelled: String,
-    /// The path dependency that names it; `None` when the port does.
     via: Option<String>,
     root: PathBuf,
-    /// When it is a rattle-anything crate whose own gate passed on the code it has now: what that
-    /// gate said. Such a crate is read like the rest but not counted by `size`.
     gated: Option<String>,
 }
 
@@ -4876,8 +4583,6 @@ impl PathDep {
     }
 }
 
-/// The dependencies `dir`'s `Cargo.toml` takes by path, as `(name, path)`: `[dependencies]` and
-/// its `[target.*]` forms. A dev-dependency is not built into the port.
 fn named_path_deps(dir: &Path) -> Vec<(String, String)> {
     let Some(doc) = std::fs::read_to_string(dir.join("Cargo.toml"))
         .ok()
@@ -4897,8 +4602,6 @@ fn named_path_deps(dir: &Path) -> Vec<(String, String)> {
 
 const ALL_DEPENDENCIES: &[&str] = &["dependencies", "build-dependencies", "dev-dependencies"];
 
-/// Ordinary and target-specific tables. Keep the dependency names so an
-/// inherited entry can be looked up in the workspace that defines it.
 fn dependencies<'a>(
     doc: &'a toml_edit::DocumentMut,
     sections: &[&str],
@@ -4925,8 +4628,6 @@ fn dependencies<'a>(
         .collect()
 }
 
-/// Some diagnostic replay fixtures contain only a loader. Missing is distinct
-/// from a manifest that exists but cannot be inspected.
 pub(crate) fn cargo_manifest(dir: &Path) -> Result<Option<toml_edit::DocumentMut>> {
     let file = dir.join("Cargo.toml");
     match std::fs::read_to_string(&file) {
@@ -4939,8 +4640,6 @@ pub(crate) fn cargo_manifest(dir: &Path) -> Result<Option<toml_edit::DocumentMut
     }
 }
 
-/// Use the same entry files for freshness and fingerprints. A leftover
-/// build.rs is not compiled when the package disables or replaces it.
 pub(crate) fn cargo_sources(
     dir: &Path,
     manifest: Option<&toml_edit::DocumentMut>,
@@ -4953,8 +4652,6 @@ pub(crate) fn cargo_sources(
         Some(value) if value.is_str() => value.as_str().map(|s| dir.join(s)),
         _ => Some(default.clone()),
     };
-    // Disabling the automatic script leaves explicit Cargo targets intact.
-    // The library is handled separately below, including a custom lib.path.
     let explicit_target = || {
         ["test", "bench", "example", "bin"]
             .into_iter()
@@ -5003,9 +4700,6 @@ fn declared_paths(
     Ok(paths)
 }
 
-/// Cargo adds in-tree path dependencies of members to the workspace too.
-/// Only inspect manifests, and bind the root conservatively for larger or
-/// complex member globs rather than reproducing all of Cargo's glob engine.
 fn implicit_member(dir: &Path, root: &Path, workspace: &dyn toml_edit::TableLike) -> Result<bool> {
     use crate::bridge::{WorkspaceMembership, workspace_membership};
     let mut pending = vec![root.to_owned()];
@@ -5071,8 +4765,6 @@ fn implicit_member(dir: &Path, root: &Path, workspace: &dyn toml_edit::TableLike
     Ok(false)
 }
 
-/// Resolve a separate workspace root without invoking Cargo from inspection.
-/// An explicit package.workspace can name a directory outside the ancestor chain.
 fn parent_workspace(
     dir: &Path,
     doc: &toml_edit::DocumentMut,
@@ -5142,8 +4834,6 @@ pub(crate) fn cargo_lockfile(dir: &Path) -> Result<PathBuf> {
     Ok(dir.join("Cargo.lock"))
 }
 
-/// Shared by artifact freshness and receipt hashing. Resolve each path from
-/// the manifest declaring it, without scanning the entire workspace as code.
 pub(crate) fn cargo_input_paths(
     dir: &Path,
     doc: &toml_edit::DocumentMut,
@@ -5166,7 +4856,6 @@ pub(crate) fn cargo_input_paths(
         .and_then(|w| w.get("dependencies"));
     let mut paths = declared_paths(dir, doc, sections, root, workspace)?;
     if build_root {
-        // Only the workspace root can override sources for this build.
         let mut tables = Vec::new();
         if let Some(patches) = manifest.get("patch").and_then(|t| t.as_table_like()) {
             tables.extend(patches.iter().map(|(_, table)| table));
@@ -5186,14 +4875,9 @@ pub(crate) fn cargo_input_paths(
     Ok(paths)
 }
 
-/// A port stamp alone misses literal includes and transitive build inputs.
-/// Count the dependency normally if the full snapshot is absent or unreadable.
 fn gated_crate(dir: &Path) -> Option<String> {
     Manifest::load(dir).ok()?;
     let last: serde_json::Value = crate::state::load(dir, crate::state::LAST_GATE)?;
-    // `gate` saves `GateOutcome`, whose stamp is flattened: `port` and `at` beside `passed`. A
-    // `stamp` object holding them is read too.
-    // Never let a legacy nested stamp override a conflicting current record.
     let stamp = match (last.get("port"), last.get("stamp")) {
         (Some(_), None) => &last,
         (None, Some(old)) if old.is_object() => old,
@@ -5219,8 +4903,6 @@ fn gated_crate(dir: &Path) -> Option<String> {
     ))
 }
 
-/// The port's path dependencies and theirs, each once, nearest first; and whether there were
-/// more than `MAX_PATH_DEPS`.
 fn path_deps(crate_dir: &Path) -> (Vec<PathDep>, bool) {
     let real = |p: &Path| p.canonical().unwrap_or_else(|_| lexical(p));
     let mut seen = BTreeSet::from([real(crate_dir)]);
@@ -5250,9 +4932,6 @@ fn path_deps(crate_dir: &Path) -> (Vec<PathDep>, bool) {
     (out, over)
 }
 
-/// The Rust files of a path dependency that cargo can compile into the port: those under its
-/// root but `tests/`, `benches/` and `examples/`, and, for one that holds the bridged crate, but
-/// the bridged crate's own.
 fn dep_files(dep: &PathDep, crate_dir: &Path) -> Vec<PathBuf> {
     let mut files = source_rs(&dep.root);
     if crate_dir.starts_with(&dep.root) {
@@ -5261,7 +4940,6 @@ fn dep_files(dep: &PathDep, crate_dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-// Bound the entire graph, including repeated references and missing targets.
 pub(crate) const MAX_LITERAL_INCLUDES: usize = 4096;
 
 struct LiteralInclude {
@@ -5269,8 +4947,6 @@ struct LiteralInclude {
     code: bool,
 }
 
-/// Collect literal include paths even when nested inside another macro. A
-/// build script's computed paths cannot be inferred from the Rust source.
 fn literal_includes(
     stream: proc_macro2::TokenStream,
     remaining: &mut usize,
@@ -5305,8 +4981,6 @@ fn literal_includes(
                         if let Some(TokenTree::Literal(l)) = tokens.next()
                             && let Ok(s) = syn::parse_str::<syn::LitStr>(&l.to_string())
                         {
-                            // Rust resolves emitted includes at the expansion site.
-                            // A plausible file beside the definition can be a decoy.
                             anyhow::ensure!(
                                 !in_definition,
                                 "cannot establish the call site of a literal include in macro_rules!"
@@ -5330,8 +5004,6 @@ fn literal_includes(
     Ok(paths)
 }
 
-/// A direct include is relative to its source file, even when that file
-/// is an included expression with no .rs extension.
 pub(crate) fn collect_includes(
     root: &Path,
     mut pending: Vec<PathBuf>,
@@ -5349,9 +5021,6 @@ pub(crate) fn collect_includes(
         anyhow::ensure!(file.is_file(), "expected a regular Rust source");
         files.push(file.clone());
         let bytes = std::fs::read(&file)?;
-        // A .rs suffix is a candidate, not proof Cargo compiles this file.
-        // A fixture can precede its include_str! or include_bytes! owner
-        // in the walk. Defer classifying fragments until all owners are known.
         let source = std::str::from_utf8(&bytes).ok();
         if source.is_some_and(|s| !s.contains("include")) {
             continue;
@@ -5364,9 +5033,6 @@ pub(crate) fn collect_includes(
             let path = file.parent().unwrap_or(root).join(include.path);
             let target = lexical(&path);
             anyhow::ensure!(target.starts_with(root), "Rust include outside the crate");
-            // A missing file under cfg still contributes an absence marker.
-            // Avoid following links or interpreting a path through a link/..
-            // differently than the compiler does.
             if path.try_exists()? {
                 anyhow::ensure!(path.canonicalize()? == target, "linked Rust include");
                 if include.code {
@@ -5394,9 +5060,6 @@ pub(crate) fn collect_includes(
     Ok(())
 }
 
-/// Build and test dependencies affect the observation even when their code
-/// does not ship in the library. Keep this walk separate from gate exemptions
-/// and the static check's smaller path-dependency limit.
 pub(crate) fn evidence_sources(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut seen = BTreeSet::new();
     let mut remaining = MAX_LITERAL_INCLUDES;
@@ -5430,7 +5093,6 @@ pub(crate) fn evidence_sources(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// `files` and the Rust files of every path dependency, each once.
 fn with_dep_files(crate_dir: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     for dep in path_deps(crate_dir).0 {
         files.extend(dep_files(&dep, crate_dir));
@@ -5440,10 +5102,6 @@ fn with_dep_files(crate_dir: &Path, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     files
 }
 
-/// The dependencies the port's `Cargo.toml` pulls in from outside the registry or runs at build
-/// time: a build script that is not the one `bridge` writes, an extra build dependency and a
-/// procedural macro run code at build time. Path dependencies are read like the port
-/// (`path_deps`).
 fn cargo_findings(crate_dir: &Path) -> (Vec<String>, Vec<String>) {
     let (mut found, mut notes) = (Vec::new(), Vec::new());
     let Ok(text) = std::fs::read_to_string(crate_dir.join("Cargo.toml")) else {
@@ -5530,8 +5188,6 @@ fn cargo_findings(crate_dir: &Path) -> (Vec<String>, Vec<String>) {
     (found, notes)
 }
 
-/// Whether a cargo configuration does what only `build` may: turn `cfg(rattle)` on, or name the
-/// file that `src/lib.rs` includes then. The files that it includes count too.
 fn sets_rattle(config: &Path, depth: usize) -> bool {
     fn within(item: &toml_edit::Item) -> bool {
         if let Some(table) = item.as_table_like() {
@@ -5584,17 +5240,10 @@ fn sets_rattle(config: &Path, depth: usize) -> bool {
             })
 }
 
-/// The port runs no program, loads no library and includes nothing from outside its crate or from
-/// the recording; a build script, an extra build dependency and a procedural macro are the
-/// bridge's own or absent. Path dependencies, and theirs, are read the same way and listed with
-/// the files read, each from its own crate unless that crate holds the bridged one or the
-/// original unit; none of them may include the original's source. In test code the same things
-/// only warn.
 pub fn runtime_check(crate_dir: &Path, manifest: &Manifest) -> Check {
     runtime_check_with(crate_dir, manifest, recorded_values(crate_dir).as_ref())
 }
 
-/// [`runtime_check`] with the recording's values already parsed.
 fn runtime_check_with(crate_dir: &Path, manifest: &Manifest, recorded: Option<&Recorded>) -> Check {
     let (mut found, mut notes) = cargo_findings(crate_dir);
     let real = |p: &Path| p.canonical().unwrap_or_else(|_| lexical(p));
@@ -5748,7 +5397,6 @@ fn runtime_check_with(crate_dir: &Path, manifest: &Manifest, recorded: Option<&R
     Check::new("runtime", passed, detail)
 }
 
-/// A function of the port: where its body is in the code and what it calls by name.
 struct FnSpan {
     name: String,
     from: usize,
@@ -5814,22 +5462,15 @@ fn functions(code: &str) -> Vec<FnSpan> {
     out
 }
 
-/// A panic in the port: `unwrap`, `expect` and the panicking macros, in a function an export
-/// that fails in the original reaches.
 #[derive(Debug, PartialEq, Eq)]
 struct PanicSite {
     file: String,
     line: usize,
     what: &'static str,
     function: String,
-    /// The failing export that reaches it.
     from: String,
 }
 
-/// Panics in `files` that a function named in `failing` reaches, and how many `// INFALLIBLE:`
-/// reasons excused some. A panic is excused by a comment with a reason on its line or in the
-/// comment lines directly above; text in a string, `#[cfg(test)]` items, and a `//` inside a
-/// literal do not change what is code.
 fn panic_sites(
     files: &[(String, String)],
     failing: &BTreeSet<String>,
@@ -5858,9 +5499,6 @@ fn panic_sites(
             }
         })
         .collect();
-    // Which function each export-level name leads to, through the calls between the port's
-    // functions (by name: a method and a function of one name are one node, which errs towards
-    // reporting).
     let mut calls: std::collections::BTreeMap<&str, BTreeSet<&str>> =
         std::collections::BTreeMap::new();
     for p in &parsed {
@@ -5948,9 +5586,6 @@ fn panic_sites(
     (out, excused, bare)
 }
 
-/// The `panics` check: where the original fails, the port returns an error too. Read from the
-/// code of every port file, so a `#[cfg(test)]` line, a `//` inside a string or a panic in a helper
-/// the failing export calls changes nothing; every `// INFALLIBLE:` that excuses one is counted.
 pub fn panics_check(crate_dir: &Path, manifest: &Manifest) -> Check {
     let exports: Vec<(String, String, u32)> = manifest
         .exports
@@ -6015,14 +5650,8 @@ pub fn panics_check(crate_dir: &Path, manifest: &Manifest) -> Check {
     )
 }
 
-/// How many exports without a case the detail of `coverage` names before it counts the rest.
 const COVERAGE_LISTED: usize = 20;
 
-/// Every export the bridge lists (functions, classes, methods; not `js_only`) needs a recorded
-/// case in `cases.jsonl`, unless the repository's decisions waive its obligation. "Has a case" is
-/// decided by the code the evidence rules `unit-fn`, `unit-class` and `unit-method` use, so the
-/// gate and `obligations --evidence` cannot disagree. The line about which source lines the
-/// recording covered stays in the detail.
 fn coverage_check(crate_dir: &Path, manifest: &Manifest) -> Check {
     use crate::obligations::evidence::{exports_without_case, parse_cases};
     use crate::obligations::standing::waived_ids;
@@ -6064,9 +5693,6 @@ fn coverage_check(crate_dir: &Path, manifest: &Manifest) -> Check {
             }
         }
     }
-    // The cases are read under the same guard as every other file of the repository, relative to
-    // the crate folder: a link that leaves it or a file that is not ordinary fails the check with
-    // the reason, instead of reading as "no cases" (which would then look like missing exports).
     use crate::obligations::evidence::{Opened, open};
     let guard_root = crate_dir
         .canonicalize()
@@ -6207,8 +5833,6 @@ fn timed_if(check: impl FnOnce() -> Option<Check>) -> Option<Check> {
     check().map(|c| c.took(started))
 }
 
-/// The checks that hold for any Rust crate, bindings or not: fmt, clippy (warnings are errors),
-/// cargo test, and `unsafe` only with a `// SAFETY:` comment.
 pub fn rust_checks(crate_dir: &Path, target_dir: &Path) -> Vec<Check> {
     rust_checks_with_python(crate_dir, target_dir, None)
 }
@@ -6227,7 +5851,6 @@ fn rust_checks_with_python(
         if let Some(py) = py {
             cmd.env("PYO3_PYTHON", py);
         }
-        // Lint arguments go after `--`, so the manifest path must come before them.
         match crate::process::output(&mut cmd, crate::process::BUILD) {
             Ok(o) => (
                 o.status.success(),
@@ -6245,8 +5868,6 @@ fn rust_checks_with_python(
         Check::new(
             "fmt",
             ok,
-            // The fix line (`cargo fmt --manifest-path ...`) is the advice: it names the crate, which
-            // a bare "run `cargo fmt`" does not when gate runs from another folder.
             if ok {
                 "formatted".into()
             } else if out.trim().is_empty() {
@@ -6294,8 +5915,6 @@ fn rust_checks_with_python(
     checks
 }
 
-/// Every `unsafe` in the crate's Rust files has a `// SAFETY:` comment: in `src/`, and in
-/// `build.rs`, `tests/` and the files `#[path]` can reach, which cargo compiles too.
 fn unsafe_check(crate_dir: &Path) -> Check {
     let (unexplained, explained) = crate_unsafe(crate_dir);
     Check::new(
@@ -6341,7 +5960,6 @@ fn unsafe_pass_detail(explained: usize) -> String {
     }
 }
 
-/// No function in `src/port.rs` is still `unimplemented!`.
 pub fn ported_check(crate_dir: &Path) -> Check {
     let path = crate_dir.join("src/port.rs");
     let port = match std::fs::read_to_string(&path) {
@@ -6369,7 +5987,6 @@ pub fn ported_check(crate_dir: &Path) -> Check {
     )
 }
 
-/// Stubs left in a port: `unimplemented!`, `todo!`, and functions whose whole body is a `panic!`.
 fn stubs(port: &str) -> usize {
     let code = scan_rust(port, false).code;
     let macros = regex::Regex::new(r"\b(?:unimplemented|todo)\s*!\s*[(\[{]")
@@ -6381,7 +5998,6 @@ fn stubs(port: &str) -> usize {
     macros + panics
 }
 
-/// `unsafe` uses in Rust sources, split into those without and with a `// SAFETY:` comment just above.
 fn unsafe_blocks(files: &[PathBuf]) -> (Vec<String>, usize) {
     let mut unexplained = Vec::new();
     let mut explained = 0;
@@ -6416,10 +6032,6 @@ fn last_lines(text: &str, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-/// What to show of a failed `cargo clippy`: at most `n` lines from the first `error` block (the
-/// first `warning` when there is no error). Clippy prints the error and its `--> file:line` first
-/// and the build summary and manifest warnings last, so the tail alone often lacks the one line
-/// that says what is wrong and where. Output with neither falls back to its last `n` lines.
 fn clippy_detail(stderr: &str, n: usize) -> String {
     let lines: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
     let start = lines
@@ -6568,7 +6180,6 @@ mod tests {
         fs::write(&binary, [0xfe]).unwrap();
         assert_ne!(id().unwrap(), first);
 
-        // The same file can be both data and code. Its dependencies still count.
         fs::write(
             &owner,
             format!(r#"{fixture} include!("fixtures/fragment.rs");"#),
@@ -6710,8 +6321,6 @@ mod tests {
         fs::write(root.join("linked"), b"compiled").unwrap();
         crate::harness::install_dated(&root.join("linked"), &built, &member, started).unwrap();
         assert!(!crate::harness::sources_newer_than(&member, &built));
-        // Clock skew on a restored lockfile must not move the artifact into
-        // the future and hide edits made after this build.
         let future = std::time::SystemTime::now() + std::time::Duration::from_secs(300);
         fs::File::options()
             .write(true)
@@ -6754,7 +6363,6 @@ mod tests {
         assert_ne!(inputs(), before);
     }
 
-    /// A crate of the given test count: one `#[test]` and one assertion each.
     fn crate_with_tests(tag: &str, tests: usize) -> PathBuf {
         let dir = crate::app::temp_dir(tag).unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -6772,17 +6380,9 @@ mod tests {
         text
     }
 
-    /// A run stopped between emptying `.rattle-anything/tests.json` and writing it (Ctrl-C, a CI
-    /// timeout, a full disk) must keep the counts the last passing gate saved. Without them
-    /// [`tests_baseline`] reads no baseline at all, so the next gate reports the `tests` check as
-    /// "saved as the baseline once gate passes" and saves whatever counts it finds: the tests
-    /// removed since the interrupted run are never reported, and the way out the failure names
-    /// (delete `tests.json`) is what the crate now looks like. `ulimit -f 0` stops the write the
-    /// way a killed run does: the file is emptied first, then nothing can be written to it.
     #[cfg(unix)]
     #[test]
     fn a_baseline_stopped_mid_write_keeps_the_counts_the_last_gate_saved() {
-        // The other half: this test, run by the shell below with the folder to write into.
         if let Some(dir) = std::env::var_os("RA_GATE_WRITE_INTO") {
             let _ = save_tests_baseline(Path::new(&dir));
             return;
@@ -6808,7 +6408,6 @@ mod tests {
             !stopped.status.success(),
             "the shell did not stop the run (ulimit -f 0): {stopped:?}"
         );
-        // One test removed since: the record of three has to fail the check.
         crate::rattle::write_port(dir.join("src/port.rs"), crate_tests(2)).unwrap();
         let check = tests_check(&dir);
         let after = std::fs::read_to_string(&path).unwrap_or_default();
@@ -6835,13 +6434,10 @@ mod tests {
             )
         };
         let unit = repo.join("rust/tool-rs");
-        // Not lifted: the unit is gated as before.
         std::fs::write(repo.join("rust/app/rattle-anything.json"), state(false)).unwrap();
         assert_eq!(lifted_into(&unit), None);
-        // Lifted: its bindings are gone, and the app's replay checks its cases.
         std::fs::write(repo.join("rust/app/rattle-anything.json"), state(true)).unwrap();
         assert_eq!(lifted_into(&unit).as_deref(), Some("tool"));
-        // A crate that is not one of the app's units is not.
         std::fs::create_dir_all(repo.join("rust/other-rs")).unwrap();
         assert_eq!(lifted_into(&repo.join("rust/other-rs")), None);
         std::fs::remove_dir_all(&repo).unwrap();
@@ -6888,7 +6484,6 @@ mod tests {
                 tests_baseline(&dir).as_ref(),
             )
         };
-        // Nobody has looked at them yet: without a baseline (a fresh clone) every entry is new.
         assert_eq!(additions(), 3, "no baseline yet");
         std::fs::write(dir.join(TESTS_BASELINE), r#"{"tests":1,"asserts":1}"#).unwrap();
         assert_eq!(additions(), 3, "a baseline from before the count");
@@ -7235,8 +6830,6 @@ mod tests {
         save_tests_baseline(&dir).unwrap();
         let before = tests_check(&dir);
         assert!(before.passed, "{before:?}");
-        // `cargo test` passes a failing assertion once its test is `#[should_panic]`; the test
-        // and assertion counts do not move, so only the `#[should_panic]` count can see it.
         let tricked = port.replace("#[test]", "#[test]\n    #[should_panic]");
         crate::rattle::write_port(dir.join("src/port.rs"), tricked).unwrap();
         let after = tests_check(&dir);
@@ -7245,7 +6838,6 @@ mod tests {
             after.detail,
             "tests marked `#[should_panic]` 0 -> 1 since the last passing gate"
         );
-        // The other direction is not a weakening: dropping the mark makes the test panic again.
         save_tests_baseline(&dir).unwrap();
         crate::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
         let reverted = tests_check(&dir);
@@ -7460,8 +7052,6 @@ mod tests {
 
     #[test]
     fn literals_find_recorded_python_floats_written_as_numbers() {
-        // The Python driver records a whole float as `{"$float": "1234567.0"}`, so 1.0 and 1
-        // stay apart; a port that writes those results as float literals has memorised them.
         let dir = crate::app::temp_dir("gate-literal-float-marker").unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("scale.py"), "def scale(x):\n    return x * 1.5\n").unwrap();
@@ -7630,8 +7220,6 @@ mod tests {
 
     #[test]
     fn the_clippy_detail_starts_at_the_error_not_at_the_build_summary() {
-        // Clippy prints the error first and the summary and manifest warnings last; the last 15
-        // lines of this are all of the second kind.
         let mut stderr = String::from(
             "    Checking math-rs v0.1.0 (/x)\n\
              error: function `helper` is never used\n\
@@ -7659,14 +7247,12 @@ mod tests {
             "the tail alone loses the location"
         );
 
-        // No error: the first warning. Neither: the last lines, as before.
         let warned = "    Checking x v0.1.0\nwarning: unused variable: `a`\n --> src/lib.rs:1:1\n";
         assert!(clippy_detail(warned, 15).starts_with("warning: unused variable"));
         let plain = "line one\nline two\nline three\n";
         assert_eq!(clippy_detail(plain, 2), "line two\nline three");
     }
 
-    /// The files of an import walk from `dir`, as `/`-separated paths under it.
     fn walked(dir: &Path, unit: &str) -> Vec<String> {
         use crate::walk::Canonical;
         let root = dir.canonical().unwrap();
@@ -7685,9 +7271,6 @@ mod tests {
 
     #[test]
     fn the_import_walk_lists_each_file_once_by_its_real_path() {
-        // Two folders that import each other: walked by spelled paths, `p/../q/../p/a.ts` and
-        // every longer spelling were new files until the path was too long to open (809 entries
-        // for these three files), and `size` counted each one's lines that many times.
         let dir = crate::app::temp_dir("gate-walk-once").unwrap();
         std::fs::create_dir_all(dir.join("p")).unwrap();
         std::fs::create_dir_all(dir.join("q")).unwrap();
@@ -7713,8 +7296,6 @@ mod tests {
 
     #[test]
     fn the_import_walk_follows_tsconfig_paths_and_workspace_packages() {
-        // As `record`'s resolve hook does: an adapter that imports a library through tsconfig
-        // `paths` (maskito's `@maskito/kit`) or a workspace package by name stands for that code.
         let dir = crate::app::temp_dir("gate-walk-aliases").unwrap();
         let write = |rel: &str, text: &str| {
             let path = dir.join(rel);
@@ -7762,9 +7343,6 @@ mod tests {
         );
     }
 
-    /// Review of the Maskito port: the walk tried other files than `record`'s resolve hook, so a
-    /// file the recording loaded (`./Comp.js` for `Comp.tsx`, `./x.mjs` for `x.mts`) was not in the
-    /// fingerprint, and editing it never made the recording stale.
     #[test]
     fn the_import_walk_tries_the_files_record_tries() {
         let dir = crate::app::temp_dir("gate-walk-candidates").unwrap();
@@ -7804,8 +7382,6 @@ mod tests {
         );
         let files = walked(&dir, "src/lib.ts");
         std::fs::remove_dir_all(&dir).unwrap();
-        // `./e.js` is a file, which Node loads as it is; an alias target goes through the
-        // candidates at once, where `x.ts` comes before `x.js`; `./m.mjs` is never `m.ts`.
         assert_eq!(
             files,
             [
@@ -7821,8 +7397,6 @@ mod tests {
         );
     }
 
-    /// The candidates are the resolve hook's, read from its own text: a change to one list that
-    /// is not made to the other fails here.
     #[test]
     fn the_walk_candidates_are_the_resolve_hooks() {
         let js = crate::harness::RESOLVE_JS;
@@ -7854,9 +7428,6 @@ mod tests {
         );
     }
 
-    /// The recorder applies the unit's tsconfig `paths` to every import, wherever the importing
-    /// file is; the walk took them from the tsconfig nearest each file, so a library folder with
-    /// a tsconfig of its own resolved its imports elsewhere.
     #[test]
     fn the_import_walk_applies_the_units_paths_to_every_import() {
         let dir = crate::app::temp_dir("gate-walk-unit-paths").unwrap();
@@ -7888,9 +7459,6 @@ mod tests {
         assert_eq!(files, ["adapter/main.ts", "libs/a.ts", "libs/b.ts"]);
     }
 
-    /// What the walk finds outside the repository (by `../`, by an absolute path or through a
-    /// link) or under `node_modules` is neither listed nor read for further imports, while an
-    /// absolute import inside the repository is followed, as `record` follows it.
     #[test]
     fn the_import_walk_leaves_out_node_modules_and_what_is_outside_the_repository() {
         let dir = crate::app::temp_dir("gate-walk-outside").unwrap();
@@ -7995,8 +7563,6 @@ mod tests {
 
     #[test]
     fn a_failed_fmt_check_on_a_lifted_crate_has_its_fix_line() {
-        // `lifted_checks` returns before `run`'s own fix loop, and the fmt detail no longer says
-        // "run `cargo fmt`": the fix line is the only advice, so this path needs it too.
         let dir = crate::app::temp_dir("gate-lifted-fmt").unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(
@@ -8055,7 +7621,6 @@ mod tests {
             notes: Vec::new(),
             ..GateOutcome::default()
         });
-        // The detail ends after the explanation; the advice is the fix line, once.
         let first = text.lines().nth(1).unwrap();
         assert!(first.ends_with("or a case handled one by one"), "{text}");
         assert_eq!(text.matches("fold repeated code").count(), 1, "{text}");
@@ -8192,7 +7757,6 @@ mod tests {
         let text = super::text(&outcome);
         assert_eq!(text.lines().next(), Some("comparison: exact"));
         let lines: Vec<&str> = text.lines().skip(1).take(4).collect();
-        // Column where the detail starts (after "pass  " (6 chars) + 11-char name + " " (1 char) = 18 chars)
         let col = "pass  error cases ".len();
         assert_eq!(col, 18);
         for line in &lines {
@@ -8341,8 +7905,6 @@ mod tests {
 mod guard_tests {
     use super::*;
 
-    /// A crate folder with an original `lib.ts` that spells out nothing, and a recording that
-    /// holds the given result values.
     fn crate_with(tag: &str, results: &str) -> (PathBuf, Manifest) {
         let dir = crate::app::temp_dir(tag).unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -8563,8 +8125,6 @@ mod guard_tests {
 
     #[test]
     fn an_included_python_float_counts_once() {
-        // A recorded `{"$float": "1234467.0"}` is kept as text and as a number; a file holding it
-        // holds one recorded value, not two.
         let run = |name: &str, held: &[&str]| {
             let (dir, m) = crate_with(name, "1.5");
             let cases: String = ["1234467.0", "7847625.0", "49382715.0"]
@@ -8611,7 +8171,6 @@ mod guard_tests {
             "guard-spellings",
             "[-12345.678,-23456.789,-34567.891,3735928559,\"hello world one\",\"hello world two\",\"hello world three\"]",
         );
-        // The plain forms were always caught; these were not.
         for (what, port) in [
             (
                 "negative numbers",
@@ -8629,7 +8188,6 @@ mod guard_tests {
             let check = literals(&dir, &m, port);
             assert!(!check.passed, "{what}: {check:?}");
         }
-        // Subtraction is not a negative literal.
         let sub = literals(
             &dir,
             &m,
@@ -8653,25 +8211,19 @@ mod guard_tests {
                 "{port}: {check:?}"
             );
         }
-        // A port that never names the recording still passes, also with the two pieces side by
-        // side as separate values (review of #2835).
         for port in [
             "pub fn f(x: f64) -> f64 { x * 2.0 }\n",
             "pub fn f(x: f64) -> (f64, &'static str, &'static str) { (x * 2.0, \"ca\", \"ses.jsonl\") }\n",
             "pub fn f(x: f64) -> f64 { let _ = [\"ca\", \"ses.jsonl\"]; x * 2.0 }\n",
-            // A macro whose name only ends in `concat` keeps its arguments apart.
             "macro_rules! no_concat { ($a:expr, $b:expr) => { ($a, $b) }; }\npub fn f(x: f64) -> f64 { let _ = no_concat!(\"ca\", \"ses.jsonl\"); x * 2.0 }\n",
         ] {
             let clean = literals(&dir, &m, port);
             assert!(clean.passed, "{port}: {clean:?}");
         }
-        // A name in the middle of a longer join, or after a folder, is the recording too.
         for port in [
             "pub fn f(x: f64) -> f64 { let _ = std::fs::read(concat!(\"dir/\", \"ca\", \"ses.jsonl\")); x * 2.0 }\n",
             "pub fn f(x: f64) -> f64 { let _ = std::fs::read(String::from(\"dir/ca\") + \"ses.jsonl\" + \".bak\"); x * 2.0 }\n",
-            // An array in parentheses.
             "pub fn f(x: f64) -> f64 { let _ = std::fs::read(([\"ca\", \"ses.jsonl\"]).concat()); x * 2.0 }\n",
-            // A `+` run that starts at the last literal of a list of arguments.
             "pub fn f(x: f64) -> f64 { let _ = (\"a\", String::from(\"ca\") + \"ses.jsonl\"); x * 2.0 }\n",
             "pub fn f(x: f64) -> f64 { let _ = (\"a\", \"ca\".to_owned() + \"ses.jsonl\"); x * 2.0 }\n",
         ] {
@@ -8780,7 +8332,6 @@ mod guard_tests {
             );
             assert!(matching.passed, "{tag}: {matching:?}");
             if !original.contains(".e") {
-                // `1234567.` spells the integer's digits, so the text match still exempts it.
                 continue;
             }
 
@@ -9145,8 +8696,6 @@ mod guard_tests {
             "guard-format2",
             "[\"hello there, somebody else\",\"hello there, another one\",\"hello there, a third\"]",
         );
-        // Three distinct recorded strings produced by one format string are not three literals,
-        // but the template is reported once when the original never spells it.
         let one = literals(
             &dir2,
             &m2,
@@ -9168,27 +8717,22 @@ mod guard_tests {
         );
         let table = "pub fn t() -> [&'static str; 3] { [\"hello world one\", \"hello world two\", \"hello world three\"] }\n";
         crate::rattle::write_port(dir.join("src/port.rs"), "pub mod table;\n").unwrap();
-        // 1. `src/.ignore` names the file: cargo still compiles it.
         std::fs::write(dir.join("src/.ignore"), "table.rs\n").unwrap();
         std::fs::write(dir.join("src/table.rs"), table).unwrap();
         assert!(!literals_check(&dir, &m).unwrap().passed, ".ignore");
         std::fs::remove_file(dir.join("src/table.rs")).unwrap();
-        // 2. A hidden folder.
         std::fs::create_dir_all(dir.join("src/.d")).unwrap();
         std::fs::write(dir.join("src/.d/t.rs"), table).unwrap();
         assert!(!literals_check(&dir, &m).unwrap().passed, "hidden folder");
         std::fs::remove_dir_all(dir.join("src/.d")).unwrap();
-        // 3. A `#[cfg(test)]` item first: only that item is a test.
         let port = format!("#[cfg(test)]\nuse std::fmt;\n{table}");
         assert!(!literals(&dir, &m, &port).passed, "cfg(test) use first");
         let port = format!("#[cfg(test)]\nfn helper() {{}}\n{table}");
         assert!(!literals(&dir, &m, &port).passed, "cfg(test) fn first");
-        // 4. A stray file next to Cargo.toml that `#[path]` includes.
         std::fs::write(dir.join("stray.rs"), table).unwrap();
         crate::rattle::write_port(dir.join("src/port.rs"), "").unwrap();
         assert!(!literals_check(&dir, &m).unwrap().passed, "stray file");
         std::fs::remove_file(dir.join("stray.rs")).unwrap();
-        // A real test module is still left out.
         let port = format!("pub fn f() {{}}\n#[cfg(test)]\nmod tests {{\n{table}}}\n");
         assert!(literals(&dir, &m, &port).passed, "a test module");
         std::fs::remove_dir_all(dir).unwrap();
@@ -9214,7 +8758,6 @@ mod guard_tests {
         );
         assert!(two.passed, "{two:?}");
         assert!(two.detail.contains("2 values exempted"), "{}", two.detail);
-        // Three exempted lines are a table with a comment on each row.
         let three = literals(
             &dir,
             &m,
@@ -9223,7 +8766,6 @@ mod guard_tests {
                 + &line("hello world three", reasoned)),
         );
         assert!(!three.passed, "{three:?}");
-        // A marker with no reason excuses nothing.
         let bare = literals(
             &dir,
             &m,
@@ -9233,8 +8775,6 @@ mod guard_tests {
         );
         assert!(!bare.passed, "{bare:?}");
         assert!(bare.detail.contains("without a reason"), "{}", bare.detail);
-        // A marker on the line above, or moved below a `{` by rustfmt, marks no literal: the
-        // check says where it is instead of failing as if there were none.
         let above = literals(
             &dir,
             &m,
@@ -9310,7 +8850,6 @@ mod guard_tests {
             let c = check(port);
             assert!(!c.passed, "{what}: {c:?}");
         }
-        // A copy of the recording inside the crate is read through its content.
         std::fs::write(
             dir.join("src/d.txt"),
             "hello world one\nhello world two\nhello world three\n",
@@ -9323,7 +8862,6 @@ mod guard_tests {
         );
         std::fs::write(dir.join("src/d.txt"), "just a table of unicode ranges\n").unwrap();
         assert!(check("pub static D: &str = include_str!(\"d.txt\");\n").passed);
-        // In a test module the same thing is not part of the port.
         assert!(
             check("pub fn f() {}\n#[cfg(test)]\nmod t { fn r() { let _ = std::process::Command::new(\"node\"); } }\n")
                 .passed
@@ -9373,7 +8911,6 @@ mod guard_tests {
             !c.passed && c.detail.contains("procedural macro") && c.detail.contains("`cc`"),
             "{c:?}"
         );
-        // A path dependency is part of the port: what it starts is found.
         std::fs::create_dir_all(dir.join("dep/src")).unwrap();
         std::fs::write(
             dir.join("dep/src/lib.rs"),
@@ -9390,8 +8927,6 @@ mod guard_tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// A repository with the original `lib.ts` at its root, the bridged crate `rust/unit-rs` that
-    /// re-exports the library crate `rust/core/lib` it depends on by path, as after a hand lift.
     fn bridge_over_library(tag: &str) -> (PathBuf, PathBuf, PathBuf, Manifest) {
         let (repo, m) = crate_with(
             tag,
@@ -9552,8 +9087,6 @@ mod guard_tests {
 
     #[test]
     fn a_crate_whose_last_gate_file_was_written_by_gate_is_left_out_of_size() {
-        // `gate` saves its `GateOutcome`, whose stamp is flattened: `port` and `at` sit at the top
-        // of `last-gate.json`, beside `passed`, with no `stamp` object.
         let (repo, krate, lib, m) = bridge_over_library("guard-dep-gated-outcome");
         let outside = lib.join("implementation.rs");
         std::fs::write(&outside, "pub fn other() {}").unwrap();
@@ -9763,7 +9296,6 @@ mod guard_tests {
 
     #[test]
     fn panics_are_not_hidden_by_a_cfg_test_line_a_string_or_a_helper() {
-        // The three snippets of the audit (A1-12), each of which passed `panics` before.
         let (bad, _, _) = panics(
             "#[cfg(test)]\nuse std::fmt;\npub fn f(v: Option<u8>) -> u8 { v.unwrap() }\n",
             &["f"],
@@ -9783,7 +9315,6 @@ mod guard_tests {
             (bad[0].function.as_str(), bad[0].from.as_str()),
             ("helper", "f")
         );
-        // Not reached from a failing export, in a test module, or in a string: not a panic here.
         let (bad, _, _) = panics(
             "pub fn g(v: Option<u8>) -> u8 { v.unwrap() }\npub fn f() -> u8 { \".unwrap()\"; 1 }\n#[cfg(test)]\nmod t { fn x() { None::<u8>.unwrap(); } }\n",
             &["f"],
@@ -9803,7 +9334,6 @@ mod guard_tests {
         assert!(bad.is_empty() && excused == 1 && bare == 0, "{bad:?}");
         let (bad, excused, bare) = panics(&with("// INFALLIBLE:"), &["f"]);
         assert_eq!((bad.len(), excused, bare), (1, 0, 1), "{bad:?}");
-        // The marker inside a string is not a comment.
         let (bad, excused, _) = panics(
             "pub fn f(v: Option<u8>) -> u8 { let _m = \"// INFALLIBLE: because\"; v.unwrap() }\n",
             &["f"],
@@ -9819,7 +9349,6 @@ mod guard_tests {
         let two = r#"{"fn":"f","args":[2],"actual":{"ok":20},"reason":"rounding"}"#;
         std::fs::write(&file, format!("{one}\n{two}\n")).unwrap();
         save_baseline(&dir, Some(2), None).unwrap();
-        // Ordering, whitespace, review notes and deletions grant no new permission.
         for text in [
             format!("{two}\n{one}"),
             one.to_string(),
@@ -9863,9 +9392,7 @@ mod guard_tests {
             ..GateOptions::default()
         };
         let owner = |c: &Check| c.owner_options.clone().unwrap_or_default();
-        // No entries: no check.
         assert!(accepted_diffs_check(&dir, 0, 100, &opts(None)).is_none());
-        // More than a tenth of the cases is a different port, with or without a baseline.
         write(2);
         let c = accepted_diffs_check(&dir, 2, 10, &opts(None)).unwrap();
         assert!(!c.passed && c.detail.contains("more than a tenth"), "{c:?}");
@@ -9874,7 +9401,6 @@ mod guard_tests {
                 .unwrap()
                 .passed
         );
-        // Two entries that no gate has seen: they fail, with the way out named.
         let c = accepted_diffs_check(&dir, 2, 100, &opts(None)).unwrap();
         assert!(!c.passed, "{c:?}");
         assert!(owner(&c).contains("--accept-known-diffs 2"), "{c:?}");
@@ -9883,7 +9409,6 @@ mod guard_tests {
             c.passed && c.detail.contains("named by --accept-known-diffs"),
             "{c:?}"
         );
-        // One accepted case reads in the singular.
         write(1);
         let c = accepted_diffs_check(&dir, 1, 100, &opts(Some(1))).unwrap();
         assert_eq!(
@@ -9892,7 +9417,6 @@ mod guard_tests {
              1 named by --accept-known-diffs"
         );
         write(2);
-        // After a passing gate they are the baseline; one more is new again.
         save_baseline(&dir, Some(2), None).unwrap();
         assert!(
             accepted_diffs_check(&dir, 2, 100, &opts(None))
@@ -9905,8 +9429,6 @@ mod guard_tests {
                 .unwrap()
                 .passed
         );
-        // Both rules fail at once (1 added entry accepting 20 of 100 cases):
-        // one failure command naming the number that clears both (`20`, not `1`).
         let dir_both = crate::app::temp_dir("guard-known-both").unwrap();
         std::fs::write(dir_both.join("known-diffs.jsonl"), format!("{entry}\n")).unwrap();
         let c = accepted_diffs_check(&dir_both, 20, 100, &opts(None)).unwrap();
@@ -9931,7 +9453,6 @@ mod guard_tests {
         std::fs::write(dir.join(CASES), &more).unwrap();
         crate::recording::save_fingerprint(&dir, &m, None).unwrap();
         save_baseline(&dir, None, None).unwrap();
-        // Re-recorded with one case.
         std::fs::write(
             dir.join(CASES),
             more.lines().next().unwrap().to_string() + "\n",
@@ -10145,8 +9666,6 @@ mod guard_tests {
         );
     }
 
-    /// A repository `R` and its crate `R/rust/unit` bridged for `src/a.ts` (exports `f` and `g`),
-    /// with these lines in `cases.jsonl`.
     fn unit_repo(tag: &str, cases: &[&str]) -> (std::path::PathBuf, std::path::PathBuf) {
         let repo = crate::app::temp_dir(tag).unwrap();
         let dir = repo.join("rust/unit");
@@ -10328,7 +9847,6 @@ mod guard_tests {
         let check = coverage(&dir);
         std::fs::remove_dir_all(&repo).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
-        // Cases read through the link would have covered everything: the check fails on the guard.
         assert!(!check.passed, "{}", check.detail);
         assert!(
             check.detail.contains("cases.jsonl is not opened"),
@@ -10357,11 +9875,6 @@ mod guard_tests {
         );
     }
 
-    /// A real unit, bridged from a fixture in its own temporary repository: are the ids that
-    /// `coverage` asks for the registry's, the ones `waive` accepts? Returns those `coverage` asks
-    /// for and the registry does not know (nothing is hidden: `waive` refuses them, and `coverage`
-    /// still asks for them after every other one is waived). No language tool is run: the bridge
-    /// only reads the sources.
     fn concordance(fixture: &str, unit: &str) -> Vec<String> {
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
@@ -10396,7 +9909,6 @@ mod guard_tests {
         let before = coverage(&dir);
         assert!(!before.passed, "{fixture}: {}", before.detail);
 
-        // The ids the repository's registry knows, and those it does not.
         let root = repo.canonicalize().unwrap();
         let ledger = crate::obligations::ledger(&root, None).unwrap();
         let (known, unknown): (Vec<String>, Vec<String>) = wanted
@@ -10404,7 +9916,6 @@ mod guard_tests {
             .cloned()
             .partition(|id| ledger.obligations.iter().any(|o| &o.id == id));
 
-        // `waive` accepts every known id; an unknown one is refused, and nothing hides it.
         if !known.is_empty() {
             crate::obligations::standing::waive(&repo, &known, "concordance test").unwrap();
         }
@@ -10518,7 +10029,6 @@ mod guard_tests {
             );
         }
 
-        // Negative control: relative includes that remain within `.` pass.
         for inside in [
             "pub static D: &str = include_str!(\"table.txt\");\n",
             "pub static E: &str = include_str!(\"../data.txt\");\n",
@@ -10621,7 +10131,6 @@ mod known_failures_tests {
         .unwrap();
     }
 
-    /// A list of `n` entries, `f 000...0` to `f 000...n-1`, and their ids.
     fn listed(dir: &Path, n: usize) -> Vec<String> {
         let ids: Vec<String> = (0..n).map(|i| format!("f {i:016x}")).collect();
         std::fs::write(
@@ -10879,7 +10388,6 @@ mod known_failures_tests {
             notes,
             vec!["2 entries added to known-failures.txt: accepted with --accept-known-failures"]
         );
-        // Swapping a fixed entry for a new one keeps the count but is still an added entry.
         let mut swapped = ids[1..].to_vec();
         swapped.push("g 0000000000000009".into());
         baseline(&dir, Some(ids));
@@ -10980,17 +10488,12 @@ mod known_failures_tests {
 
     #[test]
     fn the_import_walk_reads_a_module_saved_in_another_encoding_as_node_reads_it() {
-        // Node reads a module's bytes as UTF-8 with replacement, so a `.ts` saved by an editor
-        // that writes Latin-1 still runs. `read_to_string` refused that file, and the walk
-        // dropped every import of it: a file only its lazy `import()` reaches never entered the
-        // fingerprint, so changing it left the recording "up to date with the original".
         let dir = crate::app::temp_dir("gate-walk-encoding").unwrap();
         std::fs::write(
             dir.join("lib.ts"),
             "import { mid } from './mid'\nexport const f = () => mid(1)\n",
         )
         .unwrap();
-        // `café` in a comment, the `é` written as the one byte that encoding gives it.
         std::fs::write(
             dir.join("mid.ts"),
             b"// caf\xe9\nexport const mid = (n: number) => n + 1\nexport const other = () => import('./lazy')\n",

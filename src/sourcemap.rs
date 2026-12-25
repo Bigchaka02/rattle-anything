@@ -1,57 +1,35 @@
-//! Source maps (version 3): where a position in generated JavaScript came from.
-//!
-//! `profile` runs what the project runs, often JavaScript compiled from TypeScript (`node
-//! dist/cli.js`). V8's profile names the compiled file; the map the compiler wrote for it names
-//! the TypeScript source and line, which is what `analyze`, `bridge` and `go` work on. Only the
-//! map a script names in its `sourceMappingURL` comment is read: a `.map` file beside a script
-//! that does not name it may be from another build.
-
 use std::iter::Peekable;
 use std::path::{Component, Path, PathBuf};
 use std::str::Bytes;
 
 use serde_json::Value;
 
-/// The largest script or map read, in bytes; a bigger one is left unmapped and the reason names
-/// this limit.
 pub const MAX_BYTES: u64 = 64 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Segment {
-    /// 0-based generated column.
     column: u32,
-    /// Source index, line and column (0-based); `None` for a segment that maps to no source.
     original: Option<(u32, u32, u32)>,
 }
 
 #[derive(Debug)]
 pub struct SourceMap {
-    /// Each source as a file, or `None` when it names none (a `webpack://` URL, a null entry).
     sources: Vec<Option<PathBuf>>,
-    /// The text each source had when the map was written, when the map embeds it.
     contents: Vec<Option<String>>,
-    /// Sources the map lists as third-party (`ignoreList`): a bundle's copy of a library.
     ignored: Vec<bool>,
-    /// Segments of each generated line, by column.
     lines: Vec<Vec<Segment>>,
 }
 
-/// Where a generated position came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Original {
     pub file: PathBuf,
-    /// 0-based, as V8 and the map count lines.
     pub line: u32,
     pub column: u32,
-    /// The source's index in the map, for [`SourceMap::changed`].
     pub source: usize,
-    /// The map lists the source as third-party (`ignoreList`).
     pub ignored: bool,
 }
 
 impl SourceMap {
-    /// The map `script` names in its `sourceMappingURL` comment. `Ok(None)` when it names none;
-    /// `Err` with the reason when it names one that cannot be read or is not a map this reads.
     pub fn for_script(script: &Path) -> Result<Option<SourceMap>, String> {
         let text = read_limited(script, "the script")?;
         let Some(url) = mapping_url(&text) else {
@@ -76,9 +54,7 @@ impl SourceMap {
         SourceMap::parse(&json, path.parent().unwrap_or(dir)).map(Some)
     }
 
-    /// Reads a map whose relative sources are relative to `base`, the folder the map is in.
     pub fn parse(text: &str, base: &Path) -> Result<SourceMap, String> {
-        // A map may start with `)]}'` on a line of its own, against cross-site script inclusion.
         let text = match text.strip_prefix(")]}") {
             Some(rest) => rest.split_once('\n').map_or("", |(_, json)| json),
             None => text,
@@ -128,9 +104,6 @@ impl SourceMap {
         })
     }
 
-    /// The original of a generated position (0-based line and column): the greatest mapped
-    /// position at or before it, across lines. `None` when there is none, or when it maps to no
-    /// source or to one that is not a file.
     pub fn original(&self, line: u32, column: u32) -> Option<Original> {
         let line = usize::try_from(line).ok()?;
         let last = self.lines.len().checked_sub(1)?;
@@ -160,8 +133,6 @@ impl SourceMap {
         None
     }
 
-    /// The map's only source, when it has exactly one that is a file: a compiler that writes one
-    /// script per source (tsc) gives the script's top level to it.
     pub fn only_source(&self) -> Option<(usize, &Path)> {
         match self.sources.as_slice() {
             [Some(file)] => Some((0, file.as_path())),
@@ -169,16 +140,9 @@ impl SourceMap {
         }
     }
 
-    /// Whether source `index` on disk differs from the text the map embeds for it: the script was
-    /// built from another version of it. `None` when the map does not embed the text or the file
-    /// cannot be read.
     pub fn changed(&self, index: usize) -> Option<bool> {
         let embedded = self.contents.get(index)?.as_deref()?;
         let file = self.sources.get(index)?.as_ref()?;
-        // Read as strict UTF-8, a source a Windows editor saved as UTF-16 gave `None` —
-        // "cannot tell" — so a file edited since the build was never named; and a UTF-8 source
-        // that carries a byte-order mark read as changed against text the compiler stored
-        // without it. `read_source` decodes the first and `without_bom` settles the second.
         let (now, lossy) = crate::analyze::read_source(file)?;
         if lossy {
             return None;
@@ -200,15 +164,12 @@ fn read_limited(path: &Path, what: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// `url` without `scheme` at its start, ignoring ASCII case (URL schemes are case-insensitive).
 fn strip_scheme<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
     url.get(..scheme.len())
         .filter(|prefix| prefix.eq_ignore_ascii_case(scheme))
         .map(|_| &url[scheme.len()..])
 }
 
-/// The URL in the script's last `//# sourceMappingURL=` comment (or the older `//@`), when a
-/// line starts with one.
 fn mapping_url(text: &str) -> Option<&str> {
     text.lines().rev().find_map(|line| {
         let line = line.trim_start();
@@ -220,7 +181,6 @@ fn mapping_url(text: &str) -> Option<&str> {
     })
 }
 
-/// The JSON of a `data:` URL, after `data:`.
 fn data_url(data: &str) -> Result<String, String> {
     let (meta, payload) = data
         .split_once(',')
@@ -266,15 +226,12 @@ fn base64(text: &str) -> Result<Vec<u8>, String> {
             acc &= (1 << bits) - 1;
         }
     }
-    // Unpadded encodings are valid too. One residual sextet is never a complete byte.
     if bits == 6 || acc != 0 || (padding != 0 && bits != padding * 2) {
         return Err("invalid final base64 group in inline map".into());
     }
     Ok(out)
 }
 
-/// Joins the map's `sourceRoot` and a source, and resolves it against the map's folder. `None`
-/// for a source that is not a file (`webpack://`, `http://`).
 fn source_path(root: &str, source: &str, base: &Path) -> Option<PathBuf> {
     if crate::walk::is_file_url(source) {
         return crate::walk::file_url_path(source, base).map(|p| normalize(Path::new(&p)));
@@ -296,8 +253,6 @@ fn source_path(root: &str, source: &str, base: &Path) -> Option<PathBuf> {
     Some(normalize(&existing_or_decoded(base, &joined)))
 }
 
-/// A relative URL as a path under `dir`: as written when that file exists (a compiler that does
-/// not percent-encode), else percent-decoded.
 fn existing_or_decoded(dir: &Path, url: &str) -> PathBuf {
     let raw = dir.join(url);
     if raw.exists() {
@@ -310,7 +265,6 @@ fn existing_or_decoded(dir: &Path, url: &str) -> PathBuf {
     )
 }
 
-/// `a/./b/../c` as `a/c`, without asking the file system.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
@@ -332,7 +286,6 @@ fn normalize(path: &Path) -> PathBuf {
 fn decode(mappings: &str, sources: usize) -> Result<Vec<Vec<Segment>>, String> {
     let bad = |what: &str| format!("its map's `mappings` {what}");
     let mut lines = Vec::new();
-    // Every field but the generated column runs on across lines.
     let (mut source, mut line, mut column) = (0i64, 0i64, 0i64);
     for text in mappings.split(';') {
         let mut segments: Vec<Segment> = Vec::new();
@@ -382,7 +335,6 @@ fn decode(mappings: &str, sources: usize) -> Result<Vec<Vec<Segment>>, String> {
     Ok(lines)
 }
 
-/// One base64 VLQ number.
 fn vlq(bytes: &mut Peekable<Bytes<'_>>) -> Result<i64, String> {
     let mut value: i64 = 0;
     let mut shift = 0;
@@ -442,8 +394,6 @@ mod tests {
 
     #[test]
     fn a_position_maps_to_the_greatest_segment_at_or_before_it() {
-        // Line 0: column 0 -> src/a.ts 0:0, column 9 -> 2:4. Line 1: nothing. Line 2: column 2
-        // maps to no source.
         let m =
             map(r#"{"version":3,"sources":["../src/a.ts"],"names":[],"mappings":"AAAA,SAEI;;E"}"#);
         let at = |line, column| m.original(line, column).map(|o| (o.line, o.column));
@@ -466,7 +416,6 @@ mod tests {
 
     #[test]
     fn fields_run_on_across_lines_and_the_column_starts_over() {
-        // Line 0 at column 4 -> 1:2; line 1 at column 0 -> 1+2=3 : 2+0=2.
         let m = map(r#"{"version":3,"sources":["a.ts"],"mappings":"IACE;AAEA"}"#);
         assert_eq!(m.original(0, 4).map(|o| (o.line, o.column)), Some((1, 2)));
         assert_eq!(m.original(1, 0).map(|o| (o.line, o.column)), Some((3, 2)));
@@ -530,15 +479,12 @@ mod tests {
 
     #[test]
     fn mappings_whose_generated_columns_go_backwards_are_refused() {
-        // `CAAA,DAAA` walks column 1 then column 0; the decoder used to sort
-        // the segments instead of refusing the malformed map.
         let err = SourceMap::parse(
             r#"{"version":3,"sources":["a.ts"],"mappings":"CAAA,DAAA"}"#,
             Path::new("/repo"),
         )
         .unwrap_err();
         assert!(err.contains("go backwards"), "{err}");
-        // A valid map still decodes, in its original order.
         let m = map(r#"{"version":3,"sources":["a.ts"],"mappings":"AAAA,SAEI;;E"}"#);
         assert_eq!(m.original(0, 9).map(|o| (o.line, o.column)), Some((2, 4)));
     }
@@ -728,9 +674,6 @@ mod tests {
         );
         assert_eq!(normalize(Path::new("/../a.ts")), PathBuf::from("/a.ts"));
     }
-    /// A source a Windows editor saved as UTF-16 with a byte-order mark, edited after the build.
-    /// Read as strict UTF-8 it gave `None` — no answer — so the file was never named as changed
-    /// and `profile` printed the lines of the version that ran as if they were the source's.
     #[test]
     fn an_edited_source_saved_as_utf16_is_reported_as_changed() {
         let dir = crate::app::temp_dir("sourcemap-utf16").unwrap();

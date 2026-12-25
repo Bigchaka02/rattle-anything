@@ -1,6 +1,3 @@
-//! An ESTree arena built from oxc's ESTree JSON, with espree's ranges (UTF-16 code units) and
-//! parent links. Traversal order follows eslint-visitor-keys 5.0.1.
-
 use serde::de::{self, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
@@ -295,7 +292,6 @@ fn prop_value(p: Prop) -> Value {
 }
 
 impl Ast {
-    /// Reads oxc's ESTree JSON straight into the arena.
     pub fn from_json(json: &str, utf16: &[u32]) -> Result<(Ast, NodeId), serde_json::Error> {
         let mut ast = Ast {
             nodes: Vec::with_capacity(json.len() / 64),
@@ -483,7 +479,6 @@ impl Ast {
         self.str(id, "name")
     }
 
-    /// Children in visitor-key order.
     pub fn children(&self, id: NodeId) -> Vec<NodeId> {
         let mut out = Vec::new();
         for key in visitor_keys(self.kind(id)) {

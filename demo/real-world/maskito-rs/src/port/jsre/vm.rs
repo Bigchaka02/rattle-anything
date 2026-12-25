@@ -1,19 +1,3 @@
-//! The backtracking matcher. All state lives on the heap or in fixed-size
-//! local arrays: a register file and a stack of frames that hold both choice
-//! points and the old values of registers written since (an undo log), so
-//! that backtracking restores captures, loop counters and positions exactly.
-//!
-//! Before any of that is set up, a search looks for where a match can start
-//! (only position 0 for a pattern anchored with `^`, only positions that
-//! hold one of the units a match can begin with, none where fewer units are
-//! left than any match needs), and a program without choices (a straight
-//! run of units, fixed repeats and assertions) is checked without the
-//! backtracking machine at all. A program whose choices the next unit
-//! decides ([`Program::one_pass`]) runs in one pass, without frames. The
-//! registers of a small program live on the Rust stack, and the frame stack
-//! is only taken (from a per-thread spare) when the first frame is pushed,
-//! so a match that never has to go back allocates nothing but its result.
-
 use std::cell::Cell;
 
 use super::compiler::{
@@ -22,19 +6,12 @@ use super::compiler::{
 use super::parser::{Assertion, INFINITY};
 use super::unicode::{canonicalize, is_line_terminator, is_word_char};
 
-/// The most frames the backtracking stack may hold. V8 throws
-/// "RangeError: Maximum call stack size exceeded" when its backtracking
-/// stack (64 MB) runs out; this limit is reached at a comparable depth.
 pub(super) const STACK_LIMIT: usize = 1 << 22;
 
-/// The longest input the matcher accepts (positions are 32-bit).
 pub(super) const MAX_INPUT: usize = (u32::MAX - 1) as usize;
 
-/// Programs with at most this many registers keep them on the Rust stack
-/// (every [`Program::one_pass`] program does).
 const LOCAL_REGS: usize = ONE_PASS_REGS as usize;
 
-/// Buffers larger than this (in elements) are not kept for the next match.
 const KEEP: usize = 1 << 16;
 
 #[derive(Clone, Copy)]
@@ -45,37 +22,23 @@ struct Frame {
     c: u32,
 }
 
-/// Resume at `a` with position `b`.
 const F_BRANCH: u32 = 0;
-/// `regs[a] = b`.
 const F_RESTORE: u32 = 1;
-/// A greedy forward run at `c` that can give back units down to `b`;
-/// continues at `a`.
 const F_GREEDY: u32 = 2;
-/// A greedy backward run at `c` that can give back units up to `b`.
 const F_GREEDY_BACK: u32 = 3;
-/// A lazy run (instruction `a`) at position `b` after `c` units.
 const F_LAZY: u32 = 4;
-/// The body of a negative lookaround failed: resume at `a` with position `b`.
 const F_NEG_LOOK: u32 = 5;
-/// `regs[a..b] = UNSET`.
 const F_CLEAR: u32 = 6;
 
-/// The stack overflowed (V8: RangeError).
 pub(super) struct Overflow;
 
-/// Capture positions of a successful match: index 0 is the whole match.
 pub(super) type Captures = Vec<Option<(usize, usize)>>;
 
 thread_local! {
-    /// An empty frame stack with room, kept between matches.
     static FRAMES: Cell<Vec<Frame>> = const { Cell::new(Vec::new()) };
-    /// Registers of programs too large for [`LOCAL_REGS`].
     static REGS: Cell<Vec<u32>> = const { Cell::new(Vec::new()) };
 }
 
-/// Searches for a match starting at `from` or later (only at `from` when
-/// `sticky`) and returns its start and end.
 #[inline(always)]
 pub(super) fn find(
     prog: &Program,
@@ -93,7 +56,6 @@ pub(super) fn find(
     }
 }
 
-/// [`find`], with the groups of the match.
 #[inline(always)]
 pub(super) fn exec(
     prog: &Program,
@@ -112,17 +74,11 @@ pub(super) fn exec(
     }
 }
 
-/// Whether no match can start at `from` or later, known from the length of
-/// the input alone: `from` is past the end, fewer units are left than any
-/// match needs, or the pattern is anchored and `from` is not 0. An input
-/// longer than [`MAX_INPUT`] is left to [`first_start`], which reports it.
 #[inline(always)]
 pub(super) fn cannot_start(prog: &Program, len: usize, from: usize) -> bool {
     from > len || (len <= MAX_INPUT && (len - from < prog.min_len || (prog.anchored && from > 0)))
 }
 
-/// The checks before a search, and the first position where a match can
-/// start (cheap enough to make before anything is set up).
 #[inline(always)]
 fn first_start(
     prog: &Program,
@@ -139,7 +95,6 @@ fn first_start(
     Ok(next_start(prog, input, from, sticky))
 }
 
-/// The groups of a match by a program that sets none.
 #[inline]
 fn no_groups(capture_count: usize, start: usize, end: usize) -> Captures {
     if capture_count == 0 {
@@ -182,7 +137,6 @@ fn exec_vm(
     })
 }
 
-/// Runs `f` with the registers of `prog`, the capture registers unset.
 #[inline(always)]
 fn with_regs<R>(prog: &Program, f: impl FnOnce(&mut [u32]) -> R) -> R {
     if prog.reg_count <= LOCAL_REGS {
@@ -205,7 +159,6 @@ fn with_heap_regs<R>(count: usize, f: impl FnOnce(&mut [u32]) -> R) -> R {
     result
 }
 
-/// Gives a frame stack that was used back for the next match.
 #[inline(always)]
 fn release(stack: Vec<Frame>) {
     if stack.capacity() != 0 {
@@ -221,7 +174,6 @@ fn keep_frames(mut stack: Vec<Frame>) {
     }
 }
 
-/// The groups of the match from `start` to `end`, read from the registers.
 #[inline]
 fn captures(capture_count: usize, regs: &[u32], start: usize, end: usize) -> Captures {
     let mut caps: Captures = vec![None; capture_count + 1];
@@ -259,8 +211,6 @@ fn exec_one_pass(prog: &Program, input: &[u16], start: usize, sticky: bool) -> O
     Some(captures(prog.capture_count, &regs, start, end))
 }
 
-/// The search for a program that never has to go back (see
-/// [`Program::one_pass`]), with the registers unset.
 fn search_one_pass(
     prog: &Program,
     input: &[u16],
@@ -280,14 +230,6 @@ fn search_one_pass(
     }
 }
 
-/// One attempt of a program that never has to go back (see
-/// [`Program::one_pass`]). At each choice the guards decide, or one way
-/// cannot fail. The one exception is a greedy loop whose exit cannot fail:
-/// [`attempt`] keeps a frame for that exit when it enters the body, and a
-/// failure in the body goes back to the latest such frame (every frame above
-/// it would only fail, and once the exit is taken nothing fails). So this
-/// keeps only the latest exit, with the registers as they were, and the
-/// first failure without one ends the attempt, as it would in [`attempt`].
 fn one_pass_at(
     prog: &Program,
     input: &[u16],
@@ -397,8 +339,6 @@ fn one_pass_at(
                 if pos_reg != NO_REG && count >= min && self::reg(regs, pos_reg) == pos as u32 {
                     false
                 } else {
-                    // The head's choice, made here rather than after one
-                    // more dispatch, with the count it would read.
                     let count = match regs.get_mut(reg as usize) {
                         Some(slot) => {
                             *slot = count.saturating_add(1);
@@ -438,8 +378,6 @@ fn one_pass_at(
     }
 }
 
-/// `*dst = *src` for the registers of a program with `reg_count` of them
-/// (most have at most 8).
 #[inline(always)]
 fn copy_regs(dst: &mut [u32; LOCAL_REGS], src: &[u32; LOCAL_REGS], reg_count: usize) {
     match (dst.first_chunk_mut::<8>(), src.first_chunk::<8>()) {
@@ -448,10 +386,6 @@ fn copy_regs(dst: &mut [u32; LOCAL_REGS], src: &[u32; LOCAL_REGS], reg_count: us
     }
 }
 
-/// The choice the [`Inst::LoopHead`] at `head` makes in [`one_pass_at`]
-/// after `count` iterations: where to go next, or `None` when neither way is
-/// allowed. Entering the body of a greedy loop whose exit is allowed too
-/// keeps that exit, with the registers, as the fallback.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 fn enter_loop(
@@ -485,15 +419,12 @@ fn enter_loop(
             copy_regs(saved, regs, prog.reg_count);
             Some(head + 1)
         }
-        // Lazy: the exit cannot fail, so the body is never needed.
         (true, true) | (false, true) => Some(exit as usize),
         (true, false) => Some(head + 1),
         (false, false) => None,
     }
 }
 
-/// The first position at or after `from` (only `from` when `sticky`) where
-/// a match can start; `from` is at most the length of the input.
 #[inline(always)]
 fn next_start(prog: &Program, input: &[u16], from: usize, sticky: bool) -> Option<usize> {
     if (prog.anchored && from > 0) || input.len().saturating_sub(from) < prog.min_len {
@@ -522,7 +453,6 @@ fn unit_matches(sets: &[CharSet], m: Unit, c: u16) -> bool {
     }
 }
 
-/// How many of the units of `units` from the start match `m`.
 #[inline(always)]
 fn count_matching(sets: &[CharSet], m: Unit, units: &[u16]) -> usize {
     match m {
@@ -536,7 +466,6 @@ fn count_matching(sets: &[CharSet], m: Unit, units: &[u16]) -> usize {
     }
 }
 
-/// How many of the units of `units` from the end match `m`.
 #[inline]
 fn count_matching_back(sets: &[CharSet], m: Unit, units: &[u16]) -> usize {
     match m {
@@ -554,14 +483,12 @@ fn count_matching_back(sets: &[CharSet], m: Unit, units: &[u16]) -> usize {
     }
 }
 
-/// The units `m` can take going forward from `pos`: at most `limit`.
 #[inline(always)]
 fn run_forward(sets: &[CharSet], m: Unit, input: &[u16], pos: usize, limit: usize) -> usize {
     let rest = input.get(pos..).unwrap_or_default();
     count_matching(sets, m, rest.get(..limit).unwrap_or(rest))
 }
 
-/// The units `m` can take going backward from `pos`: at most `limit`.
 #[inline]
 fn run_backward(sets: &[CharSet], m: Unit, input: &[u16], pos: usize, limit: usize) -> usize {
     let before = input.get(..pos).unwrap_or_default();
@@ -601,7 +528,6 @@ fn other_assertion_holds(a: Assertion, input: &[u16], pos: usize) -> bool {
     }
 }
 
-/// A program without choices, from `start`: the end of its match.
 #[inline(always)]
 fn simple_at(steps: &[Step], sets: &[CharSet], input: &[u16], start: usize) -> Option<usize> {
     let mut pos = start;
@@ -632,7 +558,6 @@ fn simple_at(steps: &[Step], sets: &[CharSet], input: &[u16], start: usize) -> O
     Some(pos)
 }
 
-/// The search for a program without choices, from a possible start.
 #[inline(always)]
 fn search_simple(
     prog: &Program,
@@ -652,9 +577,6 @@ fn search_simple(
     }
 }
 
-/// The search with the backtracking machine, from a possible start, with
-/// the capture registers unset. The registers then hold the groups of the
-/// match.
 fn search_vm(
     prog: &Program,
     input: &[u16],
@@ -664,9 +586,6 @@ fn search_vm(
     stack: &mut Vec<Frame>,
 ) -> Result<Option<(usize, usize)>, Overflow> {
     let len = input.len();
-    // Only the capture registers need a value before a match starts: every
-    // other register (loop counters, positions, lookaround state) is written
-    // before it is read.
     let cap_regs = (2 * (prog.capture_count + 1)).min(regs.len());
     #[cfg(debug_assertions)]
     for r in regs.iter_mut().skip(cap_regs) {
@@ -690,7 +609,6 @@ fn search_vm(
     }
 }
 
-/// Whether the way a guard watches can succeed at `pos`.
 #[inline(always)]
 fn allows(guards: &[Guard], guard: u32, input: &[u16], pos: usize) -> bool {
     guard == NO_GUARD
@@ -708,8 +626,6 @@ fn push(stack: &mut Vec<Frame>, kind: u32, a: u32, b: u32, c: u32) -> Result<(),
     Ok(())
 }
 
-/// Makes room for one more frame: the per-thread spare the first time, then
-/// twice the room, up to [`STACK_LIMIT`] frames.
 #[cold]
 #[inline(never)]
 fn grow(stack: &mut Vec<Frame>) -> Result<(), Overflow> {
@@ -734,8 +650,6 @@ fn reg(regs: &[u32], r: u32) -> u32 {
     regs.get(r as usize).copied().unwrap_or(UNSET)
 }
 
-/// Writes a register, remembering its old value while there is a frame to
-/// go back to (with none, nothing can read the old value again).
 #[inline(always)]
 fn set_reg(regs: &mut [u32], stack: &mut Vec<Frame>, r: u32, v: u32) -> Result<(), Overflow> {
     let Some(slot) = regs.get_mut(r as usize) else {
@@ -752,7 +666,6 @@ fn set_reg(regs: &mut [u32], stack: &mut Vec<Frame>, r: u32, v: u32) -> Result<(
     push(stack, F_RESTORE, r, old, 0)
 }
 
-/// [`set_reg`], keeping the old value even with no frame to go back to.
 fn keep_reg(regs: &mut [u32], stack: &mut Vec<Frame>, r: u32, v: u32) -> Result<(), Overflow> {
     let Some(slot) = regs.get_mut(r as usize) else {
         return Ok(());
@@ -772,7 +685,6 @@ fn clear_regs(regs: &mut [u32], from: u32, to: u32) {
     }
 }
 
-/// Runs the program from `start`; returns the end of the match.
 fn attempt(
     prog: &Program,
     input: &[u16],
@@ -810,7 +722,6 @@ fn attempt(
                 next_guard,
                 alt_guard,
             } => {
-                // A way its guard rules out would only fail: it is not tried.
                 let next_ok = allows(guards, next_guard, input, pos);
                 let alt_ok = allows(guards, alt_guard, input, pos);
                 if next_ok {
@@ -940,11 +851,6 @@ fn attempt(
                         if pos_reg == NO_REG {
                             set_reg(regs, stack, reg, count.saturating_add(1))?;
                         } else {
-                            // A body that can match empty repeats without
-                            // reading below its minimum (`\1{99999999999}`):
-                            // each such iteration keeps a frame, as each
-                            // keeps an entry in V8, so that it runs out of
-                            // stack as V8 does instead of running 2^31 times.
                             keep_reg(regs, stack, reg, count.saturating_add(1))?;
                         }
                     }
@@ -965,7 +871,6 @@ fn attempt(
         if ok {
             continue;
         }
-        // Backtrack: pop frames until one says where to resume.
         loop {
             let Some(top) = stack.last_mut() else {
                 return Ok(None);
@@ -1011,8 +916,6 @@ fn attempt(
     }
 }
 
-/// The instructions [`attempt`] leaves out of its loop: where to go on, or
-/// `None` to backtrack.
 #[inline(never)]
 fn rare_step(
     prog: &Program,
@@ -1046,7 +949,6 @@ fn rare_step(
                 input.len().saturating_sub(pos)
             };
             if greedy {
-                // Backward (forward greedy runs are in the main loop).
                 let limit = if max >= INFINITY {
                     avail
                 } else {
@@ -1135,13 +1037,10 @@ fn rare_step(
                 Some((pc + 1, np))
             }
         }
-        // The main loop handles the others.
         _ => None,
     })
 }
 
-/// The frames [`attempt`] leaves out of its loop (already popped): where to
-/// resume, or `None` to go on popping.
 #[inline(never)]
 fn rare_frame(
     prog: &Program,
@@ -1193,8 +1092,6 @@ fn rare_frame(
     }
 }
 
-/// Undoes frames down to `height` (a negative lookaround whose body
-/// matched).
 fn unwind_to(regs: &mut [u32], stack: &mut Vec<Frame>, height: usize) {
     while stack.len() > height {
         let Some(f) = stack.pop() else { break };

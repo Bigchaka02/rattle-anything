@@ -1,5 +1,3 @@
-//! Generated from ESLint 10.15.0 lib/rules/index.js and conf/replacements.json.
-
 pub const CORE_RULES: &[&str] = &[
     "accessor-pairs",
     "array-bracket-newline",

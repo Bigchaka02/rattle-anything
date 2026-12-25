@@ -1,5 +1,3 @@
-/// The parameters of `route` (`/users/{id}`, `/users/id{id}`, `/files/{*rest}`) in `path`, percent-decoded; one
-/// whose escapes are not UTF-8 stays as sent.
 #[allow(dead_code)]
 pub(crate) fn path_params(route: &str, path: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();

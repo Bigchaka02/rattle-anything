@@ -1,10 +1,3 @@
-//! Python scopes: a name is looked up in the function that binds it, then in the functions that
-//! enclose it, then in the module (`global` and `nonlocal` included). Tracked variables are
-//! filed under their scope, so two functions that reuse a name do not hide each other.
-//!
-//! Everything is read in a single walk, without recursion; a reference is then resolved by
-//! table lookups, without climbing the tree.
-
 use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
@@ -12,11 +5,8 @@ use tree_sitter::Node;
 use super::ast::parameter_names;
 use crate::lang::syntax::{named_children, text};
 
-/// How many enclosing scopes are crossed, at most, to resolve a name.
 const NESTING: usize = 256;
 
-/// What may run zero or several times: the order of a call relative to the others is not proven
-/// there.
 const BRANCHES: &[&str] = &[
     "if_statement",
     "for_statement",
@@ -35,15 +25,12 @@ const BRANCHES: &[&str] = &[
 struct Scope {
     parent: Option<usize>,
     class: bool,
-    /// The names bound here by an assignment, a parameter, a definition or a loop.
     bound: HashSet<String>,
-    /// The names bound here by an `import`.
     imported: HashSet<String>,
     globals: HashSet<String>,
     nonlocals: HashSet<String>,
 }
 
-/// Where a call runs: its scope, its position, and whether it is in a branch or a loop.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Pos {
     pub(super) scope: usize,
@@ -52,7 +39,6 @@ pub(super) struct Pos {
     pub(super) line: u32,
 }
 
-/// The order of two calls, when the source proves it.
 #[derive(PartialEq, Eq)]
 pub(super) enum Order {
     Before,
@@ -64,17 +50,10 @@ pub(super) enum Order {
 pub(super) struct Scopes {
     root: usize,
     scopes: HashMap<usize, Scope>,
-    /// The scope of each identifier of the file.
     of: HashMap<usize, usize>,
-    /// The scope of each call, and whether it is in a branch.
     calls: HashMap<usize, (usize, bool)>,
-    /// The names bound (other than by import) in a function or a class: the only ones that can
-    /// hide a module name.
     local_names: HashSet<String>,
-    /// `exec`, `globals()[...] = `...: names bound at run time, line of the first.
     pub(super) dynamic: Option<u32>,
-    /// The start of the first module call that can run a function of the file during loading
-    /// (`main()`, `register(handler)`): before it, the module code runs alone.
     first_load_call: Option<usize>,
 }
 
@@ -86,7 +65,6 @@ impl Scopes {
         };
         out.scopes.insert(root.id(), Scope::default());
         let mut cursor = root.walk();
-        // (node, scope, in a branch)
         let mut stack: Vec<(Node, usize, bool)> = vec![(root, root.id(), false)];
         let mut load_calls = Vec::new();
         let mut defs = HashSet::new();
@@ -169,7 +147,6 @@ impl Scopes {
             }
             let children: Vec<Node> = node.children(&mut cursor).collect();
             stack.extend(children.into_iter().rev().map(|c| {
-                // The name of a definition is bound in the scope that encloses it.
                 if Some(c.id()) == outer_name {
                     (c, scope, branch)
                 } else {
@@ -185,9 +162,6 @@ impl Scopes {
         out
     }
 
-    /// Does `added` run before `created`? Proven within one scope outside any branch or loop,
-    /// and for module code outside a branch that precedes every call able to run a function of
-    /// the file during loading: a function then runs only after it.
     pub(super) fn order(&self, added: &Pos, created: &Pos) -> Order {
         if added.branch || (created.branch && added.scope == created.scope) {
             return Order::Unknown;
@@ -200,7 +174,6 @@ impl Scopes {
             };
         }
         let early = self.first_load_call.is_none_or(|first| added.byte < first);
-        // A class body runs at load time, in place: only a function waits.
         let deferred = self.scopes.get(&created.scope).is_some_and(|s| !s.class);
         if added.scope == self.root && early && deferred {
             Order::Before
@@ -218,7 +191,6 @@ impl Scopes {
         }
     }
 
-    /// The names that an assignment target binds: `a`, `a, b`, `[a, *b]`; not `x.y` or `x[0]`.
     fn bind_targets(&mut self, scope: usize, target: Node, source: &str) {
         let mut stack = vec![target];
         while let Some(node) = stack.pop() {
@@ -239,8 +211,6 @@ impl Scopes {
         }
     }
 
-    /// `exec(...)`, `globals()[...] = ...`, `setattr(module, ...)`: a name can be bound there
-    /// without the source showing it.
     fn dynamic_call(&mut self, call: Node, source: &str) {
         let Some(function) = call.child_by_field_name("function") else {
             return;
@@ -263,8 +233,6 @@ impl Scopes {
         }
     }
 
-    /// The scope that binds `name` seen from `scope`: the scope itself, an enclosing function
-    /// (not a class), or the module.
     fn resolve(&self, scope: usize, name: &str) -> usize {
         let mut current = scope;
         let mut first = true;
@@ -294,14 +262,12 @@ impl Scopes {
         self.root
     }
 
-    /// The scope where the identifier `node` is bound; `None` for the module.
     pub(super) fn binding(&self, node: Node, source: &str) -> Option<usize> {
         let scope = *self.of.get(&node.id())?;
         let resolved = self.resolve(scope, text(node, source));
         (resolved != self.root).then_some(resolved)
     }
 
-    /// A module name (an import) hidden at this place by a local name of the same name.
     pub(super) fn shadows_import(&self, node: Node, source: &str) -> bool {
         let name = text(node, source);
         if !self.local_names.contains(name) {
@@ -314,7 +280,6 @@ impl Scopes {
         })
     }
 
-    /// Where the call runs.
     pub(super) fn position(&self, call: Node) -> Pos {
         let (scope, branch) = self
             .calls
@@ -330,8 +295,6 @@ impl Scopes {
     }
 }
 
-/// A call that can run a function of the file: it calls a function or a class of the file, or
-/// passes it one (or a lambda).
 fn runs_file_code(call: Node, defs: &HashSet<String>, source: &str) -> bool {
     let local = |node: Node| {
         node.kind() == "lambda"
@@ -349,7 +312,6 @@ fn runs_file_code(call: Node, defs: &HashSet<String>, source: &str) -> bool {
     })
 }
 
-/// The head identifier of a chain `a.b.c`.
 pub(super) fn base_identifier(node: Node) -> Option<Node> {
     let mut current = node;
     for _ in 0..super::ast::MAX_DEPTH {

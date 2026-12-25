@@ -1,13 +1,9 @@
-//! Go: the cgo wrapper package (the original API over the Rust library), and the driver that
-//! calls a package's functions by name for record, diff and bench.
-
 use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::bridge::Manifest;
 use crate::ts::exports::ExportedFn;
 
-/// The result types of a Go function, without the trailing `error`, and whether it has one.
 pub fn results(f: &ExportedFn) -> (Vec<String>, bool) {
     let text = f.native_return.as_deref().unwrap_or("()").trim();
     let inner = text
@@ -22,8 +18,6 @@ pub fn results(f: &ExportedFn) -> (Vec<String>, bool) {
     (parts, fallible)
 }
 
-/// The port type of a Go type whose range `i64` cannot hold (`uint64`, `uint`, `uintptr`), alone
-/// or as the items of a slice or a fixed-size array; `None` for every other type.
 pub fn unsigned_port_type(go: &str) -> Option<String> {
     match go.trim() {
         "uint64" | "uint" => Some("u64".into()),
@@ -36,15 +30,11 @@ pub fn unsigned_port_type(go: &str) -> Option<String> {
     }
 }
 
-/// The length and item type of a Go fixed-size array (`[4]int` is `(4, "int")`); `None` for a
-/// slice or any other type. The length has to be an integer literal, read as Go reads it.
 pub fn fixed_array(go: &str) -> Option<(usize, &str)> {
     let (len, item) = go.trim().strip_prefix('[')?.split_once(']')?;
     Some((go_int_literal(len.trim())?, item.trim()))
 }
 
-/// A Go integer literal: decimal, `0x`/`0o`/`0b`, or octal with a leading `0` (`010` is 8), with
-/// `_` between digits; `None` for anything else, a named constant included.
 fn go_int_literal(text: &str) -> Option<usize> {
     let lower = text.to_ascii_lowercase();
     let (digits, radix) = if let Some(rest) = lower.strip_prefix("0x") {
@@ -58,7 +48,6 @@ fn go_int_literal(text: &str) -> Option<usize> {
     } else {
         (lower.as_str(), 10)
     };
-    // One `_` may follow a base prefix (`0x_FF`, `0_17`); a decimal cannot start with one.
     let digits = match radix {
         10 => digits,
         _ => digits.strip_prefix('_').unwrap_or(digits),
@@ -100,7 +89,6 @@ fn split_top(text: &str) -> Vec<String> {
     out
 }
 
-/// Exported identifiers in a Go type: the package's own named types.
 fn local_types(t: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
@@ -121,7 +109,6 @@ fn local_types(t: &str) -> Vec<String> {
     out
 }
 
-/// `t` with the package's named types qualified as `pkg.Name`.
 fn qualify(t: &str) -> String {
     let mut out = String::new();
     let mut word = String::new();
@@ -146,7 +133,6 @@ fn qualify(t: &str) -> String {
     out
 }
 
-/// Every named type the exported signatures use.
 pub fn used_types(m: &Manifest) -> Vec<String> {
     let mut names: Vec<String> = m
         .exports
@@ -165,14 +151,11 @@ pub fn used_types(m: &Manifest) -> Vec<String> {
     names
 }
 
-/// The Go sources of the unit (not tests).
 pub fn unit_sources(m: &Manifest) -> Vec<String> {
     let unit = m.root.join(m.unit.trim_end_matches('/'));
     package_sources(&m.root, &unit, None)
 }
 
-/// Profiling passes the already-read hot file separately. Reuse the wrapper's
-/// target and declaration filters when looking up its sibling types.
 pub(crate) fn package_sources(root: &Path, unit: &Path, exclude: Option<&Path>) -> Vec<String> {
     let _target = crate::lang::go::target_scope();
     let dir = if unit.is_file() {
@@ -180,8 +163,6 @@ pub(crate) fn package_sources(root: &Path, unit: &Path, exclude: Option<&Path>) 
     } else {
         unit
     };
-    // Walk from the project root so its ignore rules also apply when a
-    // nested package is profiled without a surrounding Git checkout.
     let package = dir.to_path_buf();
     let mut files: Vec<_> = crate::walk::filtered(root, move |e| {
         if e.file_type().is_some_and(|t| t.is_dir()) {
@@ -223,10 +204,7 @@ pub(crate) fn sentinel_errors_for(m: &Manifest) -> Vec<crate::lang::go::Sentinel
     crate::lang::go::sentinel_errors(&unit_sources(m))
 }
 
-/// Re-declares exported sentinel errors and emits `rattleAnythingToErr` so `errors.Is` and `==`
-/// match the package's own error values.
 fn emit_sentinel_lookup(out: &mut String, sentinels: &[crate::lang::go::SentinelError]) {
-    // JSON allows U+FEFF in a string. Go only permits a literal BOM at file start.
     let quote = |text: &str| {
         serde_json::to_string(text)
             .expect("a string always serializes")
@@ -299,10 +277,8 @@ func rattleAnythingToErr(msg string) error {
     );
 }
 
-/// JSON helpers shared by the wrapper and the driver.
 pub(crate) const HELPERS_GO: &str = r#"
 // Defined floats share the built-in float kind. Look through named slices, arrays,
-// string-keyed maps and structs too, without changing []byte's base64 encoding.
 func rattleAnythingFloatType(t reflect.Type) bool {
 	seen := map[reflect.Type]bool{}
 	var contains func(reflect.Type) bool
@@ -343,9 +319,6 @@ func rattleAnythingTrimJSON(raw json.RawMessage) json.RawMessage {
 	return raw
 }
 
-// Report whether a value can contain a string-keyed map. Go structs that cross this bridge have
-// named exported JSON fields; the signature check rejects hidden, embedded and custom-coded
-// fields before this helper is generated.
 func rattleAnythingMapType(t reflect.Type) bool {
 	seen := map[reflect.Type]bool{}
 	var contains func(reflect.Type) bool
@@ -387,7 +360,6 @@ func rattleAnythingJSONField(field reflect.StructField) (string, bool) {
 	return name, omit
 }
 
-// rattleAnythingValidJSONTag is encoding/json's tag-name rule.
 func rattleAnythingValidJSONTag(name string) bool {
 	if name == "" {
 		return false
@@ -403,8 +375,6 @@ func rattleAnythingValidJSONTag(name string) bool {
 	return true
 }
 
-// rattleAnythingJSONEmpty is encoding/json's omitempty rule. In particular, a zero struct is not
-// empty, while an empty non-nil map or slice is.
 func rattleAnythingJSONEmpty(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
@@ -423,7 +393,6 @@ func rattleAnythingJSONEmpty(v reflect.Value) bool {
 	return false
 }
 
-// rattleAnythingDecode decodes JSON into target; floats may be {"$num": "NaN" | "Infinity" | ...}.
 func rattleAnythingDecode(raw json.RawMessage, target any) error {
 	rv := reflect.ValueOf(target).Elem()
 	trimmed := rattleAnythingTrimJSON(raw)
@@ -529,9 +498,6 @@ func rattleAnythingDecode(raw json.RawMessage, target any) error {
 			return nil
 		}
 	}
-	// A fixed-size array: encoding/json pads a short list with zero values and drops the items of
-	// a long one past the end, so a wrong length would reach the call as a different argument.
-	// Only a list of exactly its length decodes, item by item for the markers above.
 	if rv.Kind() == reflect.Array {
 		var items []json.RawMessage
 		if len(trimmed) == 0 || trimmed[0] != '[' {
@@ -556,14 +522,10 @@ func rattleAnythingDecode(raw json.RawMessage, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-// rattleAnythingEncode marks the floats JSON cannot carry and turns nil string-keyed maps into
-// empty maps, as the binary wire does for Rust's non-optional maps.
 func rattleAnythingEncode(v any) any {
 	return rattleAnythingEncodeWithNilMaps(v, true)
 }
 
-// rattleAnythingEncodeWithNilMaps keeps nil maps as null for recordings, but turns them into empty
-// objects on the Rust-bound path, where a Go map has a non-nullable object type.
 func rattleAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
 	rv := reflect.ValueOf(v)
 	if !rv.IsValid() || (rv.Kind() != reflect.Array && !rattleAnythingFloatType(rv.Type()) &&
@@ -629,7 +591,6 @@ func rattleAnythingEncodeWithNilMaps(v any, emptyNilMaps bool) any {
 }
 "#;
 
-/// The wrapper package: the original package's API, each function calling the Rust library.
 pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let lib = m.lib_name();
     let sources = unit_sources(m);
@@ -778,8 +739,6 @@ func rattleAnythingMust(err error) {
             .find(|p| p.js_name == f.name)
             .filter(|p| p.has_effects());
         if let Some(port) = effects {
-            // The dispatcher answers `{ret, after, error, stdout}`: the changed arguments go back
-            // into the caller's slice or map, the text to `os.Stdout`, then the result or error.
             let _ = writeln!(
                 out,
                 "\tanswer, err := rattleAnythingCall(\"{}\"{call_args})\n\trattleAnythingMust(err)\n\
@@ -854,15 +813,10 @@ func rattleAnythingMust(err error) {
             let _ = writeln!(out, "\treturn {}\n}}", r.join(", "));
         }
     }
-    // Validated with the Rust side in `ffi_bindings`.
     out.push_str(&crate::codegen_batch_native::go_wrapper(m, api).unwrap_or_default());
     out
 }
 
-// ---- typed calls: numbers, booleans and strings cross cgo without JSON ----------------------
-
-/// A Go type that crosses cgo directly: its C type, the port type it must match, the Rust
-/// parameter type, and how Go converts it back from C.
 pub(crate) struct Typed {
     pub c: &'static str,
     pub port: &'static str,
@@ -896,10 +850,7 @@ pub(crate) fn typed_type(go: &str) -> Option<Typed> {
     })
 }
 
-/// Whether a function crosses as a typed cgo call: typed parameters, and no result, one typed
-/// result, or one with a trailing `error`; the port kept the matching Rust types.
 fn typed<'m>(m: &'m Manifest, f: &crate::codegen::PortFn) -> Option<&'m ExportedFn> {
-    // A function that changes arguments or prints answers with more than a result.
     if f.has_effects() {
         return None;
     }
@@ -920,7 +871,6 @@ fn typed<'m>(m: &'m Manifest, f: &crate::codegen::PortFn) -> Option<&'m Exported
     }
 }
 
-/// C prototypes of the typed functions, for the cgo preamble.
 fn typed_prototypes(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let mut out = String::new();
     for f in &api.functions {
@@ -961,7 +911,6 @@ fn typed_prototypes(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     out
 }
 
-/// What the Go wrapper does with the answer of a function that changes arguments or prints.
 const EFFECTS_HELPERS_GO: &str = r#"
 type rattleAnythingEffects struct {
 	Ret    json.RawMessage   `json:"ret"`
@@ -974,8 +923,6 @@ type rattleAnythingEffects struct {
 
 const COPY_BACK_GO: &str = r#"
 // rattleAnythingCopyBack writes `source` into the caller's own slice or map: the elements a slice
-// holds, as the original changes them (a slice cannot change its length for its caller), and a
-// map's entries.
 func rattleAnythingCopyBack(target, source any) {
 	t, s := reflect.ValueOf(target), reflect.ValueOf(source)
 	switch t.Kind() {
@@ -1004,7 +951,6 @@ func rattleAnythingStr(s string) *C.uint8_t {
 	return (*C.uint8_t)(unsafe.Pointer(unsafe.StringData(s)))
 }
 
-// rattleAnythingErr takes the error message the Rust side allocated.
 func rattleAnythingErr(p *C.char) string {
 	msg := C.GoString(p)
 	C.rattle_anything_free(p)
@@ -1032,8 +978,6 @@ fn wrapper_params(export: &ExportedFn) -> String {
         .join(", ")
 }
 
-/// The Go wrapper function of a typed export: one cgo call, retried once with a bigger buffer
-/// when a string result does not fit.
 fn typed_go(e: &ExportedFn) -> String {
     let (results, fallible) = results(e);
     let result = results.first().cloned();
@@ -1156,8 +1100,6 @@ fn typed_go(e: &ExportedFn) -> String {
     )
 }
 
-/// The typed `extern "C"` functions for `lib.rs`. Status: 0 ok, 1 error (message in `err`,
-/// freed with `rattle_anything_free`), 2 the string result needs `*out_len` bytes.
 pub fn typed_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let mut out = String::from(
         r#"
@@ -1174,8 +1116,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     })
 }
 
-/// A Go string argument.
-///
 /// # Safety
 ///
 /// `ptr` points at `len` readable bytes, or `len` is 0.
@@ -1189,8 +1129,6 @@ unsafe fn go_str(ptr: *const u8, len: usize) -> String {
     String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len) }).into_owned()
 }
 
-/// Reports an error through `err`.
-///
 /// # Safety
 ///
 /// `err` is a valid pointer to write to.
@@ -1203,8 +1141,6 @@ unsafe fn fail(err: *mut *mut c_char, message: String) -> i32 {
     1
 }
 
-/// Copies `bytes` into Go's buffer, or keeps them for `rattle_anything_take` and answers 2.
-///
 /// # Safety
 ///
 /// `out` has `out_cap` writable bytes; `out_len` and `held` are valid to write.
@@ -1223,8 +1159,6 @@ unsafe fn give(bytes: Vec<u8>, out: *mut u8, out_cap: usize, out_len: *mut usize
     0
 }
 
-/// Copies the bytes a call kept with status 2 into Go's buffer, and frees them.
-///
 /// # Safety
 ///
 /// `held` is what that call wrote, taken once; `out` has room for the bytes.
@@ -1301,11 +1235,8 @@ pub unsafe extern "C" fn rattle_anything_take(held: *mut std::ffi::c_void, out: 
     out
 }
 
-// ---- the binary wire: lists, maps, structs and several results, without JSON ----------------
-
 use crate::wire::Ty;
 
-/// The wire type of a Go type; `None` for types the wire does not carry.
 fn go_ty(go: &str, sources: &[String], depth: usize) -> Option<Ty> {
     let go = go.trim();
     if depth > 8 {
@@ -1346,11 +1277,8 @@ fn go_ty(go: &str, sources: &[String], depth: usize) -> Option<Ty> {
     None
 }
 
-/// The parameter and result wire types of an export, when the wire carries all of them.
-/// A wire export: the export, its parameter and result wire types, and its Rust code.
 type WireFn<'m> = (&'m ExportedFn, Vec<(String, Ty)>, Option<Ty>, String);
 
-/// Wire types of an export's parameters, and of its result.
 type WireSig = (Vec<(String, Ty)>, Option<Ty>);
 
 fn wire_sig(e: &ExportedFn, sources: &[String]) -> Option<WireSig> {
@@ -1378,7 +1306,6 @@ fn wire_sig(e: &ExportedFn, sources: &[String]) -> Option<WireSig> {
     Some((params, result))
 }
 
-/// Go statements appending `expr` of type `t` to the byte slice `b`.
 fn go_enc(expr: &str, t: &Ty, depth: usize) -> String {
     let v = format!("v{depth}");
     match t {
@@ -1402,12 +1329,10 @@ fn go_enc(expr: &str, t: &Ty, depth: usize) -> String {
             out
         }
         Ty::Opt { inner, .. } => go_enc(expr, inner, depth),
-        // Tuples are handled by the caller; JS-only types never come from Go.
         _ => String::new(),
     }
 }
 
-/// Go statements decoding a value of type `t` from reader `r` into `target`.
 fn go_dec(target: &str, t: &Ty, depth: usize) -> String {
     match t {
         Ty::I64(native) => format!("{target} = {native}(cwr.i64())\n"),
@@ -1434,7 +1359,6 @@ fn go_dec(target: &str, t: &Ty, depth: usize) -> String {
             out
         }
         Ty::Opt { inner, .. } => go_dec(target, inner, depth),
-        // Tuples are handled by the caller; JS-only types never come from Go.
         _ => String::new(),
     }
 }
@@ -1498,7 +1422,6 @@ func cwPtr(b []byte) *C.uint8_t {
 }
 "#;
 
-/// The Go wrapper function of a wire export: encode the arguments, one cgo call, decode.
 fn wire_go(e: &ExportedFn, params: &[(String, Ty)], result: Option<&Ty>) -> String {
     let (results, fallible) = results(e);
     let sig_params = wrapper_params(e);
@@ -1572,7 +1495,6 @@ fn wire_go(e: &ExportedFn, params: &[(String, Ty)], result: Option<&Ty>) -> Stri
     )
 }
 
-/// The exports that cross the binary wire (not typed, but every type fits the wire and the port).
 fn wire_fns<'m>(m: &'m Manifest, api: &crate::codegen::PortApi) -> Vec<WireFn<'m>> {
     let sources = unit_sources(m);
     let mut out = Vec::new();
@@ -1596,7 +1518,6 @@ fn wire_fns<'m>(m: &'m Manifest, api: &crate::codegen::PortApi) -> Vec<WireFn<'m
     out
 }
 
-/// The Rust `extern "C"` function of a wire export, with its schema statics.
 fn wire_rs_fn(
     f: &crate::codegen::PortFn,
     e: &ExportedFn,
@@ -1604,8 +1525,6 @@ fn wire_rs_fn(
     result: Option<&Ty>,
 ) -> Option<String> {
     let mut statics = String::new();
-    // Use the port's unique snake_case name: uppercasing the Go name directly would make
-    // exports that differ only by case (`Foo` and `FOo`) share one schema static.
     let prefix = format!("S_{}", f.rust_name.trim_start_matches("r#").to_uppercase());
     let bindings: Vec<_> = f
         .params
@@ -1654,7 +1573,6 @@ fn wire_rs_fn(
     ))
 }
 
-/// Rust code of every wire export, for `lib.rs`.
 pub fn wire_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     wire_fns(m, api)
         .into_iter()
@@ -1662,9 +1580,6 @@ pub fn wire_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
         .collect()
 }
 
-/// Replay uses only names from the wrapper. The recording itself says when the
-/// original returned a computed sentinel directly, so replay never infers that
-/// permission from a placeholder string or from the formatting of generated Go.
 pub(crate) fn wrapper_driver(m: &Manifest, import_path: &str, wrapper: &Path) -> String {
     let mut generated = m.clone();
     generated.root = wrapper.to_owned();
@@ -1672,7 +1587,6 @@ pub(crate) fn wrapper_driver(m: &Manifest, import_path: &str, wrapper: &Path) ->
     driver(&generated, import_path)
 }
 
-/// A `main` package that calls `import_path`'s functions by name: record, diff and bench.
 pub fn driver(m: &Manifest, import_path: &str) -> String {
     let sentinels = sentinel_errors_for(m);
     let mut cases = String::new();
@@ -1747,7 +1661,6 @@ pub fn driver(m: &Manifest, import_path: &str) -> String {
             lhs.push("err".into());
         }
         let call = format!("pkg.{}({})", f.name, args.join(", "));
-        // Keep the decoded arguments in scope for the deferred snapshot, including after a panic.
         let _ = writeln!(
             cases,
             "\t\tstate := []any{{{}}}\n\t\tbefore = driverState(state)\n\t\tstartCapture()\n\t\tcapturedArgs = state",
@@ -1844,17 +1757,9 @@ import (
 
 var _ = errors.New
 
-// driverEncode is rattleAnythingEncode at any depth. encoding/json refuses NaN and infinities
-// wherever they sit, and rewrites a string that is not valid UTF-8 to U+FFFD: both would drop or
-// blur a recorded case. Floats become {"$num": ...} markers and such a string becomes
-// {"$bytes": [...]}. Values json.Marshal already carries are returned untouched, so their key
-// order and shape stay as before.
 func driverEncode(v any) any {
 	v = rattleAnythingEncodeWithNilMaps(v, false)
 	text, err := json.Marshal(v)
-	// An invalid byte is written as the six characters \ufffd by encoding/json, and as a literal
-	// U+FFFD by newer Go versions: look for both, or the string is carried as U+FFFD without a
-	// word. A real U+FFFD in a valid string only takes the slower path below, which keeps it.
 	if err == nil && !bytes.Contains(text, []byte(`\ufffd`)) && !bytes.Contains(text, []byte("\uFFFD")) {
 		return v
 	}
@@ -1866,7 +1771,6 @@ type orderedField struct {
 	value any
 }
 
-// orderedObject is a struct as JSON, its fields in declaration order.
 type orderedObject []orderedField
 
 func (o orderedObject) MarshalJSON() ([]byte, error) {
@@ -1949,9 +1853,6 @@ func deepEncode(v reflect.Value, depth int) any {
 	return v.Interface()
 }
 
-// jsonEmpty is encoding/json's omitempty rule: false, 0, a nil pointer or interface, and an empty
-// array, slice, map or string. A struct is never empty, a zero one included (reflect's IsZero
-// says otherwise), and an empty non-nil slice or map is.
 func jsonEmpty(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
@@ -1979,10 +1880,6 @@ func hasOption(options, want string) bool {
 	return false
 }
 
-// quotedScalar is what the `,string` option makes of a field: the value as JSON text, inside a
-// string. encoding/json applies it by the field's declared type (a bool, number or string, or a
-// pointer to one), so a scalar held in an `any` field is left as it is. NaN, infinities and a
-// string already carried as {"$bytes": ...} stay, and -0 is written "-0" as encoding/json does.
 func quotedScalar(declared reflect.Type, v reflect.Value, encoded any) any {
 	for declared.Kind() == reflect.Pointer {
 		declared = declared.Elem()
@@ -2019,7 +1916,6 @@ func quotedScalar(declared reflect.Type, v reflect.Value, encoded any) any {
 	return string(text)
 }
 
-// encodeStruct adds the exported fields of a struct as encoding/json names them.
 func encodeStruct(v reflect.Value, depth int, out orderedObject) orderedObject {
 	t := v.Type()
 	for i := 0; i < t.NumField(); i++ {
@@ -2046,7 +1942,6 @@ func encodeStruct(v reflect.Value, depth int, out orderedObject) orderedObject {
 			continue
 		}
 		value := deepEncode(v.Field(i), depth+1)
-		// `json:",string"` writes a number, bool or string field as a JSON string.
 		if hasOption(options, "string") {
 			value = quotedScalar(field.Type, v.Field(i), value)
 		}
@@ -2118,8 +2013,6 @@ func rattleAnythingCopyDiffCase(values map[string]any) map[string]any {
 	return out
 }
 
-// rattleAnythingNormalizeMapNulls applies the bridge's map representation while diffing. Go nil
-// maps record as null, but their Rust HashMap counterparts return {}.
 func rattleAnythingNormalizeMapNulls(value any, declared reflect.Type) any {
 	decoded, ok := rattleAnythingJSONValue(value)
 	if !ok {
@@ -2205,9 +2098,6 @@ func argAt(args []json.RawMessage, i int) json.RawMessage {
 	return nil
 }
 
-// What a call did besides returning: its arguments after it, and what it wrote to os.Stdout.
-// The arguments are compared as encoded JSON before and after; a slice or a map the call changed
-// changes under the caller, a struct passed by value does not.
 var capture struct {
 	r, w, saved *os.File
 	done        chan string
@@ -2255,7 +2145,6 @@ func driverEncodeAll(args []any) []any {
 	return out
 }
 
-// driverEffects is what changed (`args_after`, `stdout`) and the arguments as they are now.
 func driverEffects(before string, args []any, printed string) (map[string]any, any) {
 	fx := map[string]any{}
 	now := driverEncodeAll(args)
@@ -2268,8 +2157,6 @@ func driverEffects(before string, args []any, printed string) (map[string]any, a
 	return fx, now
 }
 
-// Snapshot the values while recovery is active. An argument's MarshalJSON can
-// itself panic, so store only encoded data and mark an unavailable snapshot.
 func driverPanicEffects(out map[string]any, before string, args []any, printed string) {
 	fx := map[string]any{}
 	if printed != "" {
@@ -2312,7 +2199,6 @@ func call(name string, args []json.RawMessage) (out map[string]any) {
 	return map[string]any{"missing": name}
 }
 
-// prepare decodes a case's arguments once and returns the bare call; nil if they do not fit.
 func prepare(name string, args []json.RawMessage) func() {
 	switch name {
 	// PREPARES
@@ -2325,7 +2211,6 @@ type input struct {
 	Args []json.RawMessage `json:"args"`
 }
 
-// canon re-encodes a JSON value with exact numbers, so equal values compare equal as text.
 func canon(v any) string {
 	text, err := json.Marshal(v)
 	if err != nil {
@@ -2367,7 +2252,6 @@ func record(inputs, out string) {
 		}
 		result := call(c.Fn, c.Args)
 		if result["invalid"] != nil {
-			// The arguments do not fit the parameter types: tell `record`, which lists it.
 			if progress != "" {
 				if p, err := os.OpenFile(progress, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 					fmt.Fprintln(p, index, "invalid")
@@ -2377,7 +2261,6 @@ func record(inputs, out string) {
 			continue
 		}
 		if result["effects_error"] != nil {
-			// An unobservable effect must count as a dropped case.
 			continue
 		}
 		line := map[string]any{"fn": c.Fn, "args": c.Args}
@@ -2387,7 +2270,6 @@ func record(inputs, out string) {
 		for k, v := range result {
 			line[k] = v
 		}
-		// `post`: this line holds what the call changed and printed, so the port is compared on both.
 		line["post"] = true
 		for k, v := range fx {
 			line[k] = v
@@ -2480,7 +2362,6 @@ func diff(cases, out string) {
 					got[k] = v
 				}
 			}
-			// A mismatch shows the arguments after the call, changed or not.
 			if _, ok := expected["args_after"]; ok {
 				if _, ok := got["args_after"]; !ok {
 					got["args_after"] = now
@@ -2495,7 +2376,6 @@ func diff(cases, out string) {
 			delete(got, "effects_error")
 			legacy++
 		}
-		// This is evidence from record, never a property the port can assert.
 		delete(got, "sentinel_placeholder")
 		if s, ok := got["sentinel"].(string); ok && got["error"] == s && string(c["sentinel_placeholder"]) == "true" {
 			var wantS string
@@ -2520,7 +2400,6 @@ func diff(cases, out string) {
 		same := false
 		if p, panicked := compGot["panic"]; panicked {
 			if want, ok := compExpected["panic"]; ok && !strings.Contains(fmt.Sprint(p), "Rust panic:") {
-				// Ignore panic text for comparison, while keeping it in mismatch reports.
 				compGot["panic"] = want
 				same = canon(compExpected) == canon(compGot)
 				compGot["panic"] = p
@@ -2563,7 +2442,6 @@ func bench(cases, out string, minMs int) {
 	}
 	result := map[string]any{}
 	for _, name := range order {
-		// Arguments are decoded once: only the calls are timed.
 		var calls []func()
 		for _, args := range groups[name] {
 			if f := prepare(name, args); f != nil {
@@ -2612,7 +2490,6 @@ func main() {
 
 const SHADOW_CONVERT_GO: &str = r#"
 // Copy between matching declarations in two packages. A JSON round trip
-// silently loses non-finite floats and changes nil/omitted fields.
 func convert[T any](v any) T {
 	var out T
 	copyValue(reflect.ValueOf(&out).Elem(), reflect.ValueOf(v))
@@ -2653,9 +2530,6 @@ func copyValue(dst, src reflect.Value) {
 }
 "#;
 
-/// A shadow package with the original's API: each call runs the original and the Rust port
-/// (through the wrapper), returns the original's results and logs mismatches.
-/// `RATTLE_ANYTHING_MODE=old` runs the original only, `new` the port only.
 pub fn shadow(m: &Manifest, original: &str) -> String {
     let wrapper = crate::harness_go::wrapper_module(m);
     let sentinels = crate::lang::go::sentinel_errors(&unit_sources(m));
@@ -2800,9 +2674,6 @@ pub fn shadow(m: &Manifest, original: &str) -> String {
             f.name,
             params.join(", ")
         );
-        // The port accepts its own package's named types. Copy a changed
-        // named value back through the original type so the caller observes
-        // the write, even when direct slice conversion is impossible.
         let mut new_args = port_args.clone();
         let mut copy_back = String::new();
         out.push_str("\tif mode == \"new\" {\n");
@@ -2830,9 +2701,6 @@ pub fn shadow(m: &Manifest, original: &str) -> String {
                 format!(" {}", back.join(", "))
             }
         );
-        // A function that changes arguments or prints: Rust runs on copies taken before the
-        // original runs, with its output held back, and the arguments after the call are compared
-        // too.
         let changed: Vec<usize> = f
             .params
             .iter()
@@ -3026,7 +2894,6 @@ mod tests {
         for not_one in ["[]int", "[N]int", "[]", "int", "map[string]int", "[Int]"] {
             assert_eq!(fixed_array(not_one), None, "{not_one}");
         }
-        // The length is a Go integer literal: `010` is octal, as Go reads it.
         for (literal, len) in [
             ("10", 10),
             ("010", 8),
@@ -3051,7 +2918,6 @@ mod tests {
                 "{not_a_literal}"
             );
         }
-        // A `[N]uint64` keeps the upper half of the range, as a `[]uint64` does.
         assert_eq!(unsigned_port_type("[2]uint64").as_deref(), Some("Vec<u64>"));
         assert_eq!(unsigned_port_type("[2]int"), None);
     }
@@ -3180,7 +3046,6 @@ func Lookup(id int) (string, error) {
 }
 "#;
         std::fs::write(dir.join("store/store.go"), src).unwrap();
-        // Platform-specific file for another OS must be excluded from sentinel discovery.
         let other_os = if crate::lang::go::host_applies("errors_windows.go", "package store") {
             "linux"
         } else {
@@ -3313,9 +3178,6 @@ func Lookup(id int) (string, error) {
         let drv = driver(&manifest, "example.com/app/store");
         std::fs::write(dir.join("drv/main.go"), drv).unwrap();
 
-        // 1) Legacy case (no "sentinel" key) passes even though Lookup(1) returns ErrNotFound.
-        // 2) Recorded sentinel case passes when Lookup(1) returns ErrNotFound.
-        // 3) Recorded sentinel case fails when Lookup(2) returns a plain error with the same text.
         let cases_path = dir.join("cases.jsonl");
         let out_path = dir.join("out.json");
         std::fs::write(
@@ -3715,8 +3577,6 @@ func TestPanicEffects(t *testing.T) {
         );
     }
 
-    /// Results `encoding/json` cannot carry used to drop the whole case from the recording: a NaN
-    /// inside a slice or a struct, and a string cut in the middle of a rune.
     #[test]
     fn record_keeps_nested_non_finite_floats_and_invalid_utf8() {
         if std::process::Command::new("go")
@@ -3850,7 +3710,6 @@ func Sum32(xs []float32) float64 {
             serde_json::json!({"A": nan, "b": "x"}),
             "{lines:?}"
         );
-        // A struct json.Marshal can carry is left as it was.
         assert_eq!(
             lines[2]["ok"],
             serde_json::json!({"A": 2, "b": "y"}),
@@ -3861,8 +3720,6 @@ func Sum32(xs []float32) float64 {
             serde_json::json!({"$bytes": [104, 195]}),
             "{lines:?}"
         );
-        // The fallback encoder follows encoding/json: `omitempty` drops an empty slice and map but
-        // keeps a zero struct, and `,string` quotes a number, a bool and a string.
         assert_eq!(
             lines[4]["ok"],
             serde_json::json!({
@@ -3870,8 +3727,6 @@ func Sum32(xs []float32) float64 {
                 "n": "42",
                 "on": "true",
                 "name": "\"ab\"",
-                // `,string` goes by the declared type: not for a scalar held in `any`, yes for a
-                // pointer to one.
                 "any": 42,
                 "ptr": "7",
                 "neg_zero": "-0",
@@ -3879,9 +3734,7 @@ func Sum32(xs []float32) float64 {
             }),
             "{lines:?}"
         );
-        // A NaN marker inside a list argument decodes, and the sum is NaN.
         assert_eq!(lines[5]["ok"], nan, "{lines:?}");
-        // The same markers for float32 and lists of float32.
         assert_eq!(lines[6]["ok"], inf, "{lines:?}");
         assert_eq!(
             lines[7]["ok"],

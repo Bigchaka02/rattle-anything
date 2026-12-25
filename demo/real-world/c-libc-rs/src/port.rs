@@ -1,10 +1,7 @@
-//! The Rust port of the glibc behavior behind `src/facade.c` ("C" locale).
-
 #![forbid(unsafe_code)]
 
 use std::ffi::{c_int, c_long};
 
-/// C's `isspace` in the "C" locale.
 fn space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
 }
@@ -13,8 +10,6 @@ fn digit_value(b: u8) -> Option<u32> {
     (b as char).to_digit(36)
 }
 
-/// `strtol(text, NULL, base)`: leading space, a sign, `0x` for base 16 or 0, a leading `0`
-/// meaning octal for base 0; clamps to `LONG_MIN`/`LONG_MAX`; 0 for a bad base.
 pub fn parse_long(text: Option<&[u8]>, base: c_int) -> c_long {
     let Some(s) = text else { return 0 };
     if base != 0 && !(2..=36).contains(&base) {
@@ -64,13 +59,10 @@ pub fn parse_long(text: Option<&[u8]>, base: c_int) -> c_long {
     signed as c_long
 }
 
-/// `atoi`: glibc's `(int) strtol(text, NULL, 10)`, truncating.
 pub fn parse_int(text: Option<&[u8]>) -> c_int {
     parse_long(text, 10) as c_int
 }
 
-/// `strtod(text, NULL)`: the longest prefix that is a decimal or hex float, `inf[inity]` or
-/// `nan[(...)]`, correctly rounded.
 pub fn parse_double(text: Option<&[u8]>) -> f64 {
     let Some(s) = text else { return 0.0 };
     let mut i = 0;
@@ -102,7 +94,6 @@ pub fn parse_double(text: Option<&[u8]>) -> f64 {
         }
         return sign * 0.0;
     }
-    // Decimal: digits, optional fraction, optional exponent with at least one digit.
     let mut j = 0;
     let mut digits = 0;
     while j < rest.len() && rest[j].is_ascii_digit() {
@@ -117,7 +108,6 @@ pub fn parse_double(text: Option<&[u8]>) -> f64 {
         }
     }
     if digits == 0 {
-        // Nothing converted: strtod returns +0.0 whatever sign came before.
         return 0.0;
     }
     if matches!(rest.get(j), Some(b'e' | b'E')) {
@@ -140,7 +130,6 @@ pub fn parse_double(text: Option<&[u8]>) -> f64 {
     sign * text.parse::<f64>().unwrap_or(0.0)
 }
 
-/// The value of hex float digits after `0x`: `h.hhhp±d`. `None` without a hex digit.
 fn hex_float(s: &[u8]) -> Option<f64> {
     let mut mantissa: u128 = 0;
     let mut exp: i64 = 0;
@@ -188,7 +177,6 @@ fn hex_float(s: &[u8]) -> Option<f64> {
     Some(mantissa as f64 * 2f64.powi(exp.clamp(-2000, 2000) as i32))
 }
 
-/// `strspn`: the length of the prefix made of bytes in `accept`.
 pub fn span(text: Option<&[u8]>, accept: Option<&[u8]>) -> usize {
     let (Some(s), Some(accept)) = (text, accept) else {
         return 0;
@@ -196,7 +184,6 @@ pub fn span(text: Option<&[u8]>, accept: Option<&[u8]>) -> usize {
     s.iter().take_while(|b| accept.contains(b)).count()
 }
 
-/// The sign of `strcmp`: bytes compare as unsigned char.
 pub fn compare(a: Option<&[u8]>, b: Option<&[u8]>) -> c_int {
     match a.unwrap_or_default().cmp(b.unwrap_or_default()) {
         std::cmp::Ordering::Less => -1,
@@ -205,7 +192,6 @@ pub fn compare(a: Option<&[u8]>, b: Option<&[u8]>) -> c_int {
     }
 }
 
-/// glibc's tables cover -128..=255; a negative `char` reads like its unsigned byte.
 fn byte(c: c_int) -> Option<u8> {
     match c {
         0..=255 => Some(c as u8),
@@ -214,22 +200,18 @@ fn byte(c: c_int) -> Option<u8> {
     }
 }
 
-/// `isalpha` in the "C" locale. Outside -128..=255 C's behavior is undefined.
 pub fn is_alpha(c: c_int) -> c_int {
     c_int::from(byte(c).is_some_and(|b| b.is_ascii_alphabetic()))
 }
 
-/// `isspace` in the "C" locale.
 pub fn is_space(c: c_int) -> c_int {
     c_int::from(byte(c).is_some_and(space))
 }
 
-/// `ispunct` in the "C" locale.
 pub fn is_punct(c: c_int) -> c_int {
     c_int::from(byte(c).is_some_and(|b| b.is_ascii_punctuation()))
 }
 
-/// `toupper` in the "C" locale: glibc maps a negative `char` to its unsigned byte.
 pub fn to_upper(c: c_int) -> c_int {
     match byte(c) {
         Some(b) if c != -1 => c_int::from(b.to_ascii_uppercase()),

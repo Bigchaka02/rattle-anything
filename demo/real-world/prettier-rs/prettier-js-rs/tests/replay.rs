@@ -1,20 +1,7 @@
-//! Replays recorded Prettier CLI cases (`rattle-anything app record` output) through the port.
-//! Used as the test suite for mutation testing (`equiv/mutants/`). Skipped unless
-//! `REPLAY_CASES` names the `app-cases` folder.
-//!
-//! A case fails when the port returns output that differs from Prettier's, or panics.
-//! With `REPLAY_CLAIMED=<file>` (the names of the cases the unmutated port formats, one per line),
-//! a case on that list that the port now refuses also fails: the front door would still give the
-//! right bytes through Prettier, so this is reported separately as a fallback shift.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Caps the live heap so a mutant that loops while allocating aborts within seconds instead of
-/// growing to tens of GB before `--timeout` fires (four such jobs at once froze a 96 GB machine).
-/// The abort is a crash, which cargo-mutants counts as the mutant caught.
-/// `REPLAY_HEAP_CAP_GB` overrides the default 8 GB.
 struct CappedAlloc;
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
@@ -23,7 +10,6 @@ static CAP: AtomicUsize = AtomicUsize::new(8 << 30);
 impl CappedAlloc {
     fn reserve(size: usize) {
         if LIVE.fetch_add(size, Ordering::Relaxed) + size > CAP.load(Ordering::Relaxed) {
-            // Stderr is unbuffered, so this write does not allocate.
             let _ = std::io::Write::write_all(
                 &mut std::io::stderr(),
                 b"replay: heap cap exceeded, aborting\n",
@@ -68,7 +54,6 @@ fn set_heap_cap() {
     }
 }
 
-/// Proves the cap trips: run with `--ignored heap_cap_aborts`; it should abort, not pass.
 #[test]
 #[ignore]
 fn heap_cap_aborts() {
@@ -93,7 +78,6 @@ fn replay_recorded_cases() {
             .map(String::from)
             .collect()
     });
-    // With REPLAY_ONLY_CLAIMED set, only the claimed cases run (coverage of the Rust-only runs).
     let only_claimed = std::env::var("REPLAY_ONLY_CLAIMED").is_ok();
     let mut entries: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()

@@ -1,7 +1,3 @@
-//! The Java side of record, build, diff and bench. A generated driver calls the unit's static
-//! methods by reflection: compiled with the original sources to record, and with the JNI
-//! wrapper classes over the Rust library to diff.
-
 use crate::walk::Canonical;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,7 +44,6 @@ fn java_files(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Compiles the driver with the original sources (`rust: false`) or the wrapper classes.
 fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
     let work = crate_dir.canonical()?.join(WORK_DIR);
     let support = work.join("java-support/rattle-anything");
@@ -74,7 +69,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
                 .filter(|p| !p.ends_with("rattleanything/RattleAnythingJson.java")),
         );
     } else {
-        // The whole source tree: the unit's classes may use others from the same module.
         let ws = crate::lang::java::discover(&m.root)?;
         sources.extend(
             ws.files
@@ -89,8 +83,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
     if !user.is_empty() {
         javac.arg("-cp").arg(std::env::join_paths(user)?);
     }
-    // The sources go in an argument file: a mid-size project's paths on the command line pass
-    // Windows' 32,767-character limit (os error 206).
     let argfile = classes.with_extension("javac-sources");
     std::fs::write(&argfile, javac_argfile(&sources))?;
     let mut at = std::ffi::OsString::from("@");
@@ -118,9 +110,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
     Ok(classes)
 }
 
-/// An argument file for javac naming `sources`, one per line. Each path is quoted, so a space
-/// in it stays part of it, and inside quotes javac reads `\` as an escape (`C:\src\tdir` would
-/// hold a tab), so a backslash and a quote are escaped.
 fn javac_argfile(sources: &[PathBuf]) -> String {
     let mut out = String::new();
     for p in sources {
@@ -132,8 +121,6 @@ fn javac_argfile(sources: &[PathBuf]) -> String {
     out
 }
 
-/// Whether javac failed on types it could not find, as a Gradle or Maven module compiled
-/// without its dependencies does.
 fn missing_classes(javac: &str) -> bool {
     javac.lines().any(|l| {
         l.contains(": error: cannot find symbol")
@@ -141,8 +128,6 @@ fn missing_classes(javac: &str) -> bool {
     })
 }
 
-/// The CLASSPATH variable's entries, which `-cp` would otherwise replace. Made absolute, since
-/// javac and java run in a scratch folder; a `lib/*` entry keeps its `*`.
 fn user_classpath() -> Vec<PathBuf> {
     std::env::var_os("CLASSPATH")
         .map(|v| {
@@ -167,8 +152,6 @@ fn driver(
     run(&mut cmd, &format!("java driver ({mode})"))
 }
 
-/// Java class files for a dexed on-device run: support driver plus either the original Java
-/// sources (`rust: false`) or the generated JNI wrappers (`rust: true`).
 pub(crate) fn android_classes(
     crate_dir: &Path,
     m: &Manifest,
@@ -305,8 +288,6 @@ mod tests {
         );
     }
 
-    /// javac reads the file back as the paths written, a space and (on Windows) backslashes
-    /// included: unescaped, `\t` in `tdir` would be a tab and the file not found.
     #[test]
     fn javac_compiles_the_sources_an_argfile_names() {
         if Command::new("javac").arg("-version").output().is_err() {

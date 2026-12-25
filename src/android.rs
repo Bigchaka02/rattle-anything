@@ -1,13 +1,3 @@
-//! Android NDK builds: the JNI `cdylib` for each ABI, installed into `jniLibs/`.
-//!
-//! The JVM records and diffs on the host; an Android app needs the same library built for
-//! its ABIs instead. This links with the NDK's clang directly, so `cargo-ndk` is not needed:
-//! the only moving parts are the linker path and the Rust target.
-//!
-//! `record` and `diff` run on a desktop JVM, or under ART on a connected device with `--profile
-//! android --device` (see `android_device`). What this adds is a library Gradle can package:
-//! `<crate>/jniLibs/<abi>/lib*.so`.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,15 +7,10 @@ use serde::Serialize;
 use crate::bridge::{Kind, Manifest};
 use crate::lang::Lang;
 
-/// The ABIs built when `--abi` is not given: phones (64 and 32 bit) and emulators.
 pub const DEFAULT_ABIS: &[Abi] = &[Abi::Arm64, Abi::Armv7, Abi::X86_64];
 
-/// The generated Java runtime uses `java.util.Optional` and `java.util.function` (API 24) and
-/// `ThreadLocal.withInitial` (API 26), so libraries built for a lower API would load but fail in
-/// the wrapper before the first call reaches Rust. API 26 is the honest floor.
 pub const MIN_API: u32 = 26;
 
-/// The API level the libraries target when `--api` is not given.
 pub const DEFAULT_API: u32 = MIN_API;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +34,6 @@ impl Abi {
         }
     }
 
-    /// The name Gradle uses for the ABI directory.
     pub fn name(self) -> &'static str {
         match self {
             Self::Arm64 => "arm64-v8a",
@@ -59,7 +43,6 @@ impl Abi {
         }
     }
 
-    /// The Rust target triple.
     pub fn triple(self) -> &'static str {
         match self {
             Self::Arm64 => "aarch64-linux-android",
@@ -69,12 +52,10 @@ impl Abi {
         }
     }
 
-    /// Android's 16 KB page-size requirement applies to 64-bit libraries.
     fn is_64_bit(self) -> bool {
         matches!(self, Self::Arm64 | Self::X86_64)
     }
 
-    /// The NDK clang driver's prefix; the API level is appended (`aarch64-linux-android26-clang`).
     fn clang_prefix(self) -> &'static str {
         match self {
             Self::Arm64 => "aarch64-linux-android",
@@ -89,7 +70,6 @@ impl Abi {
 pub struct Library {
     pub abi: &'static str,
     pub path: PathBuf,
-    /// JNI entry points checked against the library's dynamic symbols.
     pub entry_points: usize,
 }
 
@@ -101,12 +81,9 @@ pub struct Report {
 }
 
 pub struct Options {
-    /// ABIs to build; `DEFAULT_ABIS` when empty.
     pub abis: Vec<String>,
     pub api: u32,
-    /// NDK root; found from the environment and the SDK when `None`.
     pub ndk: Option<PathBuf>,
-    /// Where to install the libraries; `<crate>/jniLibs` when `None`.
     pub out: Option<PathBuf>,
 }
 
@@ -121,7 +98,6 @@ impl Default for Options {
     }
 }
 
-/// Builds the JNI library for each ABI and installs it under `<out>/<abi>/`.
 pub fn build(crate_dir: &Path, manifest: &Manifest, opts: &Options) -> Result<Report> {
     if !matches!(manifest.language, Lang::Java | Lang::Kotlin) {
         bail!(
@@ -180,18 +156,14 @@ pub fn build(crate_dir: &Path, manifest: &Manifest, opts: &Options) -> Result<Re
                 "--manifest-path",
             ])
             .arg(crate_dir.join("Cargo.toml"))
-            // Cargo config and rust-toolchain.toml belong to the crate, not to whoever called us.
             .current_dir(crate_dir)
             .env("CARGO_TARGET_DIR", &target_dir)
             .env(linker_var(abi.triple()), &linker)
-            // `cc`-based build scripts (none today, but crates bring them) read these.
             .env(format!("CC_{}", abi.triple().replace('-', "_")), &linker)
             .env(
                 format!("AR_{}", abi.triple().replace('-', "_")),
                 ndk_tool(&bin, "llvm-ar"),
             )
-            // Android requires 16 KB ELF alignment on 64-bit devices (Play enforces it for new
-            // apps since 2025). NDK r28+ does this by default; the flags are harmless on newer NDKs.
             .env(
                 rustflags_var(abi.triple()),
                 format!(
@@ -202,7 +174,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest, opts: &Options) -> Result<Re
                 ),
             );
             if let Some(target) = &target_arg {
-                // A build script invoking clang.exe also needs the Android API.
                 let key = format!("CFLAGS_{}", abi.triple().replace('-', "_"));
                 let mut flags = std::env::var_os(&key).unwrap_or_default();
                 if !flags.is_empty() {
@@ -251,7 +222,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest, opts: &Options) -> Result<Re
     })
 }
 
-/// The generated Java runtime needs API 26+ even though the NDK itself can link for API 21.
 pub fn check_api(api: u32) -> Result<()> {
     if api < MIN_API {
         bail!(
@@ -262,8 +232,6 @@ pub fn check_api(api: u32) -> Result<()> {
     Ok(())
 }
 
-/// The NDK root: `--ndk`, then `ANDROID_NDK_HOME`/`ANDROID_NDK_ROOT`, then the newest complete
-/// NDK under `ANDROID_HOME`/`ANDROID_SDK_ROOT`, then the usual SDK folders.
 pub fn ndk_root(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = explicit {
         return valid_ndk(path);
@@ -299,8 +267,6 @@ pub fn ndk_root(explicit: Option<&Path>) -> Result<PathBuf> {
     )
 }
 
-/// A usable NDK needs its clang toolchain for this host, not just a `source.properties` file:
-/// an interrupted `sdkmanager` download often leaves an empty newer directory behind.
 fn valid_ndk_reason(path: &Path) -> Result<(), String> {
     if path
         .join("toolchains/llvm/prebuilt")
@@ -321,8 +287,6 @@ fn valid_ndk(path: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Orders SDK and NDK directory names by version. A final release sorts above a release
-/// candidate of the same numeric version, while a newer numeric version still wins.
 pub(crate) fn version_key(name: &str) -> (Vec<u32>, bool) {
     let mut numbers: Vec<u32> = Vec::new();
     let mut prerelease = false;
@@ -380,14 +344,12 @@ pub fn sdk_folders() -> Vec<PathBuf> {
     out
 }
 
-/// NDK prebuilts are x86_64 even on Linux machines with an arm64 CPU; say so when they are absent.
 fn host_tag() -> &'static str {
     if cfg!(target_os = "macos") {
         "darwin-x86_64"
     } else if cfg!(windows) {
         "windows-x86_64"
     } else {
-        // NDK prebuilts are x86_64 even on Linux hosts with an arm64 CPU.
         "linux-x86_64"
     }
 }
@@ -399,15 +361,11 @@ fn linker_var(triple: &str) -> String {
     )
 }
 
-/// An NDK tool that CreateProcess can exec: the `.exe` when the NDK ships one (Windows),
-/// the bare name otherwise (a real binary on Linux and macOS).
 fn ndk_tool(bin: &Path, name: &str) -> PathBuf {
     let exe = bin.join(format!("{name}.exe"));
     if exe.is_file() { exe } else { bin.join(name) }
 }
 
-/// The per-API Windows NDK driver is usually a shell or cmd script.
-/// Check that this API exists before handing its target to clang.exe.
 fn ndk_linker(bin: &Path, abi: Abi, api: u32, windows: bool) -> Result<(PathBuf, Option<String>)> {
     let target = format!("{}{}", abi.clang_prefix(), api);
     let driver = bin.join(format!("{target}-clang"));
@@ -442,7 +400,6 @@ fn rustflags_var(triple: &str) -> String {
     )
 }
 
-/// Fails before cargo does, listing every target to install at once.
 fn check_targets(crate_dir: &Path, abis: &[Abi]) -> Result<()> {
     let Some(installed) = installed_targets(crate_dir) else {
         return Ok(());
@@ -478,8 +435,6 @@ fn installed_targets(crate_dir: &Path) -> Option<Vec<String>> {
     })
 }
 
-/// Ask the actual build which features Cargo enabled, including defaults and
-/// workspace feature unification. A dependency's features do not describe our cdylib.
 fn artifact_features(messages: &str, built: &Path) -> Result<Vec<String>> {
     let target = built.canonicalize()?;
     for line in messages.lines().rev() {
@@ -502,8 +457,6 @@ fn artifact_features(messages: &str, built: &Path) -> Result<Vec<String>> {
     bail!("Cargo did not report the built library {}", built.display())
 }
 
-/// Evaluate the Android target predicates known at verification time. An
-/// unknown build-script flag cannot excuse a missing entry point.
 fn android_cfg(meta: &syn::Meta, abi: Abi, features: &[String]) -> Option<bool> {
     match meta {
         syn::Meta::NameValue(pair) => {
@@ -565,7 +518,6 @@ fn android_cfg(meta: &syn::Meta, abi: Abi, features: &[String]) -> Option<bool> 
 }
 
 fn enabled_for(attrs: &[syn::Attribute], abi: Abi, features: &[String]) -> bool {
-    // Unknown cfg_attr conditions cannot justify ignoring an entry point.
     fn enabled(meta: &syn::Meta, abi: Abi, features: &[String]) -> bool {
         let syn::Meta::List(list) = meta else {
             return true;
@@ -593,8 +545,6 @@ fn enabled_for(attrs: &[syn::Attribute], abi: Abi, features: &[String]) -> bool 
     attrs.iter().all(|attr| enabled(&attr.meta, abi, features))
 }
 
-/// Local functions can have JNI-looking names but no exported symbol.
-/// Follow explicit symbol renames, including Rust 2024's unsafe attributes.
 fn jni_export(meta: &syn::Meta, name: &str, abi: Abi, features: &[String]) -> Option<String> {
     match meta {
         syn::Meta::Path(path) if path.is_ident("no_mangle") => Some(name.to_owned()),
@@ -627,12 +577,9 @@ fn jni_export(meta: &syn::Meta, name: &str, abi: Abi, features: &[String]) -> Op
     }
 }
 
-/// The JNI entry points `src/lib.rs` declares.
 fn expected_symbols(crate_dir: &Path, abi: Abi, features: &[String]) -> Result<Vec<String>> {
     let lib = std::fs::read_to_string(crate_dir.join("src/lib.rs"))
         .with_context(|| format!("reading {}/src/lib.rs", crate_dir.display()))?;
-    // Parse declarations instead of searching source text. The ABI is itself a string
-    // literal, and comments, examples and escaped quotes can all contain signatures.
     struct Entries<'a> {
         abi: Abi,
         features: &'a [String],
@@ -697,7 +644,6 @@ fn expected_symbols(crate_dir: &Path, abi: Abi, features: &[String]) -> Result<V
     Ok(symbols)
 }
 
-/// Runs a build tool with the same timeout and output cap as the rest of the tool.
 fn run(cmd: &mut Command, what: &str) -> Result<String> {
     let out = crate::process::output(cmd, crate::process::BUILD)
         .with_context(|| format!("running {what}"))?;
@@ -713,8 +659,6 @@ fn run(cmd: &mut Command, what: &str) -> Result<String> {
     )
 }
 
-/// Checks that the built library exports every declared JNI entry point, which catches a library
-/// that links but would fail `System.loadLibrary` with `UnsatisfiedLinkError`.
 fn check_symbols(
     crate_dir: &Path,
     abi: Abi,
@@ -755,7 +699,6 @@ fn check_symbols(
     Ok(expected.len())
 }
 
-/// Every `LOAD` segment of a 64-bit Android library must be 16 KB aligned.
 fn check_page_size(abi: Abi, readelf: &Path, library: &Path) -> Result<()> {
     if !abi.is_64_bit() {
         return Ok(());
@@ -871,7 +814,6 @@ mod tests {
             let root = dir.join(version);
             std::fs::create_dir_all(root.join("source.properties").parent().unwrap()).unwrap();
             std::fs::write(root.join("source.properties"), "").unwrap();
-            // 99.0.0 is an interrupted download: no clang toolchain.
             if version != "99.0.0" {
                 std::fs::create_dir_all(
                     root.join("toolchains/llvm/prebuilt")

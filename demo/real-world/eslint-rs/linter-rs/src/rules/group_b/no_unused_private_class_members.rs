@@ -1,5 +1,3 @@
-//! lib/rules/no-unused-private-class-members.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::report::{SugVal, merge_fixes};

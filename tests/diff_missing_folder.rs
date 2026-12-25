@@ -1,5 +1,3 @@
-//! `diff` must not suggest `record` when the crate folder has no manifest.
-
 mod common;
 
 fn run_diff(dir: &std::path::Path) -> String {
@@ -40,7 +38,6 @@ fn diff_on_a_crate_without_cases_still_says_to_record_first() {
     assert!(!err.contains("run `rattle-anything bridge` first"), "{err}");
 }
 
-/// The C driver forks a child per case; on Windows `diff` says so instead of starting it.
 #[cfg(windows)]
 #[test]
 fn diff_on_a_recorded_and_built_c_unit_says_windows_has_no_fork() {

@@ -104,7 +104,6 @@ fn a_new_app_is_done_only_when_every_approved_case_passes_unchanged() {
         asked.open_questions,
         ["Should a name with spaces be quoted?"]
     );
-    // Markdown's other task-item markers are the same open question (#1764).
     for marker in ["*", "+"] {
         write(
             &spec_md,
@@ -134,9 +133,6 @@ fn a_new_app_is_done_only_when_every_approved_case_passes_unchanged() {
     assert!(!removed.done, "an approved case cannot be deleted away");
     assert_eq!(removed.removed, ["no-name"]);
 
-    // Issue #1490: with every case gone, `spec/cases` is empty and `spec approve` refuses it, so
-    // the advice has to be to write cases instead.
-    // Every case file goes; `rattle-anything.json` in the same folder is the spec's own record.
     for entry in std::fs::read_dir(app.join(spec::CASES)).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "toml") {
@@ -592,7 +588,6 @@ fn a_changed_case_that_still_passes_is_not_reported_as_failing() {
     );
     spec::approve(&app, &[]).unwrap();
 
-    // A comment is an edit to the case, so the approval is stale, but the app still matches it.
     write(
         &app.join(spec::CASES).join("hello.toml"),
         "bin.name = \"greet\"\nargs = []\nstatus.code = 0\nfs.sandbox = true\n\n# edited\n",

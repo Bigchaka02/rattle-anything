@@ -1,5 +1,3 @@
-//! `src/language-js/print/function.js` and `function-parameters.js`.
-
 use crate::value::Value;
 
 use crate::call::ARG_EXPANSION_BAILOUT;

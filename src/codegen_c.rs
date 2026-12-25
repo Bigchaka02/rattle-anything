@@ -1,9 +1,3 @@
-//! C ABI bridge: drop-in `extern "C"` replacements with the original names and signatures.
-//!
-//! The port is safe Rust over C's ABI types (`c_int`, `usize`, `f64`, ...), with each
-//! `const char *` as `Option<&[u8]>` (`None` for `NULL`). `lib.rs` is the only place with
-//! `unsafe`: reading C strings, and exporting unmangled symbols.
-
 use crate::MIN_RUST;
 use std::fmt::Write as _;
 
@@ -11,37 +5,25 @@ use crate::bridge::Manifest;
 use crate::lang::c::scalar;
 use crate::ts::exports::{ExportedFn, Param};
 
-/// How a C parameter crosses the bridge.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CKind {
     Scalar,
-    /// `const char *`, NUL-terminated.
     Str,
-    /// A `const` byte pointer read for the length in another parameter.
     Bytes,
-    /// A byte pointer the function writes, sized by another parameter.
     Buffer,
-    /// The length of the buffer parameter at this index.
     Len(usize),
-    /// A pointer to one scalar the function may read and write.
     Out,
-    /// A struct of scalars, passed by value (`struct:<C name>:<fields>`).
     Struct,
-    /// A `char **` whose pointer points into the string or buffer parameter at this index.
     OutPtr(usize),
 }
 
-/// A struct of scalar fields that crosses the bridge by value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CStruct {
-    /// The type as C code names it (`AVRational`, `struct point`).
     pub c_name: String,
-    /// `(C scalar type, field name)` in declaration order.
     pub fields: Vec<(String, String)>,
 }
 
 impl CStruct {
-    /// The Rust type at the crate root (`AVRational`, `point`).
     pub fn rust_name(&self) -> &str {
         self.c_name
             .strip_prefix("struct ")
@@ -50,7 +32,6 @@ impl CStruct {
     }
 }
 
-/// The struct a dialect type stands for (`struct:AVRational:int num,int den`).
 pub fn c_struct(ts_type: &str) -> Option<CStruct> {
     let (c_name, fields) = ts_type.strip_prefix("struct:")?.split_once(':')?;
     let fields = fields
@@ -66,7 +47,6 @@ pub fn c_struct(ts_type: &str) -> Option<CStruct> {
     })
 }
 
-/// The structs `m`'s functions take or return by value, each once.
 pub fn structs(m: &Manifest) -> Vec<CStruct> {
     let mut out: Vec<CStruct> = Vec::new();
     for f in &m.exports {
@@ -86,7 +66,6 @@ pub fn structs(m: &Manifest) -> Vec<CStruct> {
     out
 }
 
-/// C definitions of `m`'s structs, for files that do not include the project's headers.
 pub fn c_struct_defs(m: &Manifest) -> String {
     let mut out = String::new();
     for s in structs(m) {
@@ -104,7 +83,6 @@ pub fn c_struct_defs(m: &Manifest) -> String {
     out
 }
 
-/// The Rust definition of a struct, at the crate root.
 fn rust_struct(s: &CStruct) -> String {
     let fields: String = s
         .fields
@@ -152,24 +130,20 @@ pub fn kind(p: &Param) -> CKind {
     }
 }
 
-/// The parameter a returned pointer points into (`returns` is `ptr:<index>`).
 pub fn returns_into(f: &ExportedFn) -> Option<usize> {
     f.returns.strip_prefix("ptr:").and_then(|i| i.parse().ok())
 }
 
-/// Whether recorded results carry what the function wrote through its pointers.
 pub fn writes(f: &ExportedFn) -> bool {
     f.params
         .iter()
         .any(|p| matches!(kind(p), CKind::Buffer | CKind::Out | CKind::OutPtr(_)))
 }
 
-/// The ABI type of a C scalar, as Rust spells it.
 fn abi(c_type: &str) -> String {
     scalar(c_type).map_or_else(|| "()".to_string(), |(_, _, abi, _)| abi.to_string())
 }
 
-/// What a pointer type points to, without `const`.
 pub fn pointee(c_type: &str) -> String {
     c_type
         .trim_end_matches(['*', ' '])
@@ -179,7 +153,6 @@ pub fn pointee(c_type: &str) -> String {
         .join(" ")
 }
 
-/// The Rust ABI type a C pointer points to (`u8`, `std::ffi::c_char`, `std::ffi::c_void`).
 fn pointee_abi(c_type: &str) -> String {
     match pointee(c_type).as_str() {
         "void" => "std::ffi::c_void".into(),
@@ -192,20 +165,14 @@ fn native(p: &Param) -> &str {
     p.native_type.as_deref().unwrap_or("int")
 }
 
-/// A parameter name as a Rust identifier (`in` becomes `r#in`).
 fn ident(name: &str) -> String {
     crate::bridge::rust_ident(name)
 }
 
-/// A C function's name as a Rust identifier: `r#mod` for a keyword, which still exports the symbol
-/// `mod`. The five names that cannot be raw identifiers (`self`, `Self`, `super`, `crate`, `_`)
-/// are renamed (`self_`), and [`export_attr`] keeps their C symbol.
 fn fn_ident(name: &str) -> String {
     ident(name)
 }
 
-/// The attribute that exports `f` under its C name: `no_mangle` when the Rust function carries the
-/// name, `export_name` when it had to be renamed.
 fn export_attr(name: &str) -> String {
     if fn_ident(name).trim_start_matches("r#") == name {
         "#[unsafe(no_mangle)]".to_string()
@@ -225,7 +192,6 @@ fn ret_type(f: &ExportedFn) -> Option<String> {
     (r != "void").then(|| abi(r))
 }
 
-/// What a `char **` points to (`const char *`).
 fn inner(c_type: &str) -> String {
     c_type
         .trim_end()
@@ -235,7 +201,6 @@ fn inner(c_type: &str) -> String {
         .to_string()
 }
 
-/// A C declaration of `name` with type `c_type` (`const uint8_t *in`).
 pub fn c_decl(c_type: &str, name: &str) -> String {
     let base = c_type.trim_end_matches(['*', ' ']);
     let stars = c_type
@@ -252,8 +217,6 @@ pub fn c_decl(c_type: &str, name: &str) -> String {
     }
 }
 
-/// The function's prototype with typedefs resolved to the scalars they stand for, so it
-/// compiles without the project's headers.
 pub fn c_prototype(f: &ExportedFn, name: &str) -> String {
     let params: Vec<String> = f
         .params
@@ -375,8 +338,6 @@ pub fn port_rs(m: &Manifest) -> String {
     out
 }
 
-/// Whether `port.rs` takes this `const char *` parameter of `f` as `CChars` (read up to its NUL
-/// as the port goes) instead of a measured slice.
 fn lazy(port: &crate::codegen::PortApi, f: &ExportedFn, p: &Param) -> bool {
     if kind(p) != CKind::Str {
         return false;
@@ -390,11 +351,8 @@ fn lazy(port: &crate::codegen::PortApi, f: &ExportedFn, p: &Param) -> bool {
         .is_some_and(|(_, ty)| ty.contains("CChars"))
 }
 
-/// `CChars`, emitted at the crate root when a port takes one.
 const C_CHARS: &str = r#"
 /// A `const char *` read one byte at a time up to its NUL, without measuring it first: for ports
-/// where `strlen` would cost more than the work (`av_strcasecmp` on short words). A port opts in
-/// by typing the parameter `Option<crate::CChars<'_>>`; `rattle-anything refresh` then passes it.
 #[derive(Clone, Debug)]
 pub struct CChars<'a> {
     ptr: std::ptr::NonNull<std::ffi::c_char>,
@@ -402,7 +360,6 @@ pub struct CChars<'a> {
 }
 
 impl<'a> CChars<'a> {
-    /// The bytes of `s`, for calling a port from Rust.
     pub fn new(s: &'a std::ffi::CStr) -> Self {
         Self {
             ptr: std::ptr::NonNull::from(s).cast(),
@@ -410,13 +367,11 @@ impl<'a> CChars<'a> {
         }
     }
 
-    /// The next byte without moving past it; `0` at the end.
     pub fn peek(&self) -> u8 {
         // SAFETY: `ptr` points into a NUL-terminated string valid for `'a`, at or before its NUL.
         unsafe { *self.ptr.as_ptr() as u8 }
     }
 
-    /// The rest of the string as a slice, without its NUL (this measures it).
     pub fn to_bytes(&self) -> &'a [u8] {
         // SAFETY: as in `peek`; the rest of the string is itself NUL-terminated.
         unsafe { std::ffi::CStr::from_ptr(self.ptr.as_ptr()) }.to_bytes()
@@ -497,7 +452,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
             out.push_str(
                 r#"    use std::ffi::{CStr, c_char};
 
-    /// A `const char *` argument as bytes; `None` for `NULL`.
     pub(super) fn c_str<'a>(ptr: *const c_char) -> Option<&'a [u8]> {
         if ptr.is_null() {
             return None;
@@ -574,7 +528,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
                 r#"
     /// Where the pointer behind `slot` points, as an offset from `base`, when it points into
     /// `base..base+len` (one past the last byte is allowed): only a `NULL` slot is absent.
-    /// A slot holding `NULL` or an unrelated pointer can still receive a new offset.
     pub(super) fn offset_in<T>(
         slot: *mut *const T,
         base: *const u8,
@@ -588,14 +541,10 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         }
         let from = base.addr();
         let at = target.addr();
-        // A real allocation cannot be usize::MAX bytes. Pass this slot
-        // through as an out-of-range offset. Leaving it alone is distinct
-        // from writing None, which explicitly clears the caller's pointer.
         let offset = at.checked_sub(from).filter(|&offset| offset <= len);
         Some(Some(offset.unwrap_or(usize::MAX)))
     }
 
-    /// Points the pointer behind `slot` at `offset` bytes into `base` (`NULL` for `None`); a
     /// `NULL` `slot`, and an offset past the string, leave the pointer alone.
     pub(super) fn set_offset<T>(
         slot: *mut *const T,
@@ -774,7 +723,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
     out
 }
 
-/// `include/<lib>.h`: the prototypes, and the `rattle_anything_` aliases.
 pub fn header(m: &Manifest) -> String {
     let guard = format!("{}_H", m.lib_name().to_uppercase());
     let mut out = format!(
@@ -801,7 +749,6 @@ pub fn header(m: &Manifest) -> String {
     out
 }
 
-/// A C expression for the byte length of buffer parameter `i` of `f`.
 fn c_len_of(f: &ExportedFn, i: usize) -> String {
     f.params
         .iter()
@@ -812,9 +759,6 @@ fn c_len_of(f: &ExportedFn, i: usize) -> String {
         )
 }
 
-/// A name for a local of the ABI or shadow wrapper: `want`, and then `_`s, until no parameter of `f` is
-/// spelled like it. The wrapper's locals share their scope with the parameters it takes, so a
-/// function with a parameter named `expected` would otherwise redeclare the wrapper's `expected`.
 fn shadow_local(f: &ExportedFn, want: String) -> String {
     let mut name = want;
     while f.params.iter().any(|p| p.name == name) {
@@ -823,9 +767,6 @@ fn shadow_local(f: &ExportedFn, want: String) -> String {
     name
 }
 
-/// A C shadow file: each function calls the original (compiled renamed) and the Rust port.
-/// The port gets copies of what the function writes, so the caller sees the original's writes
-/// once, and both are compared.
 pub fn shadow_c(m: &Manifest) -> String {
     let mut out = String::from(
         "/* Generated by rattle-anything: runs the C original and the Rust port side by side.\n\
@@ -994,7 +935,6 @@ pub fn shadow_c(m: &Manifest) -> String {
     out
 }
 
-/// `-D` flags that rename the originals for a shadow build.
 pub fn shadow_flags(m: &Manifest) -> String {
     m.exports
         .iter()
@@ -1102,9 +1042,6 @@ mod tests {
 
     #[test]
     fn the_shadow_keeps_its_locals_out_of_the_parameters_way() {
-        // A parameter may be spelled like one of the wrapper's own locals: `expected`, `actual`
-        // and `differ`, or `len_buf` for the length of `buf`. The wrapper's locals share their
-        // scope with the parameters it takes, so each takes a `_` until the signature frees it.
         let source = "int compare(const char *expected, const char *actual, int *differ) {\n    \
                       *differ = 0;\n    return (int)(expected[0] - actual[0]);\n}\n\n\
                       int encode(char *buf, int len_buf) {\n    for (int i = 0; i < len_buf; i++)\n        \
@@ -1256,7 +1193,6 @@ mod tests {
         assert!(port.contains("pub fn self_("), "{port}");
         assert!(!port.contains("pub fn self("), "{port}");
         let lib = lib_rs(&m, &port);
-        // The C symbol stays `self`, under a Rust name that compiles.
         assert!(
             lib.contains("#[unsafe(export_name = \"self\")]\npub extern \"C\" fn self_("),
             "{lib}"
@@ -1268,66 +1204,50 @@ mod tests {
 
     #[test]
     fn test_pointee() {
-        // Scalar
         assert_eq!(pointee("int"), "int");
         assert_eq!(pointee("uint32_t"), "uint32_t");
 
-        // One pointer
         assert_eq!(pointee("int *"), "int");
 
-        // Two pointers
         assert_eq!(pointee("char **"), "char");
 
-        // Const
         assert_eq!(pointee("const uint8_t *"), "uint8_t");
         assert_eq!(pointee("const char **"), "char");
 
-        // Void *
         assert_eq!(pointee("void *"), "void");
         assert_eq!(pointee("const void *"), "void");
     }
 
     #[test]
     fn test_inner() {
-        // Scalar
         assert_eq!(inner("int"), "int");
 
-        // One pointer
         assert_eq!(inner("int *"), "int");
 
-        // Two pointers
         assert_eq!(inner("char **"), "char *");
 
-        // Const
         assert_eq!(inner("const uint8_t *"), "const uint8_t");
         assert_eq!(inner("const char **"), "const char *");
 
-        // Void *
         assert_eq!(inner("void *"), "void");
         assert_eq!(inner("const void *"), "const void");
     }
 
     #[test]
     fn test_c_decl() {
-        // Scalar
         assert_eq!(c_decl("int", "count"), "int count");
         assert_eq!(c_decl("uint32_t", "len"), "uint32_t len");
 
-        // One pointer
         assert_eq!(c_decl("int *", "out"), "int *out");
 
-        // Two pointers
         assert_eq!(c_decl("char **", "argv"), "char **argv");
 
-        // Const
         assert_eq!(c_decl("const uint8_t *", "in"), "const uint8_t *in");
         assert_eq!(c_decl("const char **", "names"), "const char **names");
 
-        // Void *
         assert_eq!(c_decl("void *", "ptr"), "void *ptr");
         assert_eq!(c_decl("const void *", "data"), "const void *data");
 
-        // Const char *const *
         assert_eq!(
             c_decl("const char *const *", "argv"),
             "const char *const *argv"

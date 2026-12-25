@@ -1,31 +1,23 @@
-//! sirv 3.0.2 (MIT) in dev mode, as json-server's `createApp` mounts it: files under a folder, looked up on
-//! every request, with `Cache-Control: no-store` and byte ranges.
-
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::mime;
 
-/// A file's headers, as sirv computes them.
 pub type Headers = Vec<(String, String)>;
 
-/// What sirv answers: the status, the headers it sets, the body.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Served {
     pub status: u16,
     pub headers: Headers,
     pub body: Vec<u8>,
-    /// `res.writeHead` was called: Node adds no Content-Length of its own.
     pub head_written: bool,
 }
 
-/// A folder sirv serves, as an absolute path ending in `/`.
 #[derive(Debug, Clone)]
 pub struct Folder {
     root: String,
 }
 
-/// Node's `path.normalize` for POSIX paths.
 pub fn normalize(path: &str) -> String {
     if path.is_empty() {
         return ".".into();
@@ -60,7 +52,6 @@ pub fn normalize(path: &str) -> String {
 }
 
 impl Folder {
-    /// `sirv(dir)`: the folder resolved against the working directory.
     pub fn new(dir: &Path) -> Folder {
         let abs = if dir.is_absolute() {
             dir.to_path_buf()
@@ -90,7 +81,6 @@ impl Folder {
         out
     }
 
-    /// The file a pathname names, with its sirv headers.
     pub fn lookup(&self, pathname: &str) -> Option<(PathBuf, Headers, u64)> {
         for name in Self::candidates(pathname) {
             let abs = normalize(&format!("{}{}", self.root, name));
@@ -133,7 +123,6 @@ impl Folder {
     }
 }
 
-/// mrmime's `lookup`: the type of the text after the last dot (or of the whole name).
 pub fn content_type(name: &str) -> Option<&'static str> {
     let lower = crate::number::trim(name).to_lowercase();
     let ext = match lower.rfind('.') {
@@ -143,7 +132,6 @@ pub fn content_type(name: &str) -> Option<&'static str> {
     mime::lookup(ext)
 }
 
-/// `Date.prototype.toUTCString()`.
 pub fn http_date(t: SystemTime) -> String {
     let secs = match t.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(d) => d.as_secs() as i64,
@@ -171,7 +159,6 @@ pub fn http_date(t: SystemTime) -> String {
     )
 }
 
-/// sirv's `send`: the whole file, or the range a `Range` header asks for.
 pub fn send(
     file: &Path,
     mut headers: Headers,

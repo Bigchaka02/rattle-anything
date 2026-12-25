@@ -1,4 +1,3 @@
-// Embedded in the Node bench driver and importable by standalone experiments.
 import {hrtime as sweepClock} from 'node:process'
 import {setImmediate as yieldSweep} from 'node:timers/promises'
 
@@ -24,8 +23,6 @@ function sweepSizes(n, sizes) {
   return [...sizes].sort((a, b) => a - b)
 }
 
-// Keep the clock outside the per-item loops. Each repetition traverses every
-// case in recording order, including the final partial batch.
 function measureSweep(pass, cases, targetNs) {
   const start = sweepClock.bigint()
   let passes = 0
@@ -40,11 +37,7 @@ function measureSweep(pass, cases, targetNs) {
   }
 }
 
-// Pair each speedup with its own baseline, so background load in one trial
-// cannot turn an unrelated pair of measurements into a win.
 export function summarizeSweep(cases, observations) {
-  // Raw observations can also come from a saved experiment. A suffix of
-  // faster sizes is meaningful only in strictly increasing size order.
   if (!Number.isSafeInteger(cases) || cases < 1 || !Array.isArray(observations) ||
       !observations.length || observations.length > 16)
     throw new RangeError('expected a positive case count and 1 to 16 observations')
@@ -102,8 +95,6 @@ export async function sweep({rows, expected, original, batch, sizes = [], minMs 
     }
   }
 
-  // Both paths consume every result, including timed repetitions. Comparing
-  // directly avoids allocating a second output array or losing NaN and -0.
   const reference = Array.from(expected)
   function scalar() {
     for (let i = 0; i < n; i++) {
@@ -122,7 +113,6 @@ export async function sweep({rows, expected, original, batch, sizes = [], minMs 
           throw new Error(`batch size ${size} must return ${end - start} result${end - start === 1 ? "" : "s"} at case ${start + 1}`)
         for (let i = start; i < end; i++) {
           const value = output[i - start]
-          // N-API returns bool batches as Uint8Array. No other byte represents a boolean.
           const matches = booleanBytes
             ? (value === 0 || value === 1) && (value === 1) === reference[i]
             : Object.is(value, reference[i])
@@ -136,8 +126,6 @@ export async function sweep({rows, expected, original, batch, sizes = [], minMs 
     const warmupNs = Math.min(10000000, targetNs)
     measureSweep(scalar, n, warmupNs)
     measureSweep(packed, n, warmupNs)
-    // N-API finalizers can be deferred until control returns to Node.
-    // Yield between pairs, never inside either timing window.
     await yieldSweep()
     const samples = []
     for (let trial = 0; trial < sweepTrials; trial++) {

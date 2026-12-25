@@ -1,5 +1,3 @@
-//! lib/rules/no-unreachable.js
-
 use super::segs;
 use crate::ast::NodeId;
 use crate::code_path::{Event, Graph, SegId};

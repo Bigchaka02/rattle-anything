@@ -1,5 +1,3 @@
-//! The TypeScript/JavaScript language plugin: discovery, parsing and the npm crate table.
-
 pub mod deps;
 pub mod discover;
 pub mod engines;
@@ -12,11 +10,9 @@ pub mod tsconfig;
 
 #[cfg(test)]
 thread_local! {
-    // oxc parses run on this thread, for the test that a file is parsed once.
     pub(crate) static TS_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Count a parse run under `cfg(test)`, so callers can share one parse; no-op otherwise.
 pub(crate) fn note_parse() {
     #[cfg(test)]
     TS_PARSES.with(|c| c.set(c.get() + 1));
@@ -28,9 +24,6 @@ pub(crate) fn is_component(path: &str) -> bool {
         .any(|ext| path.ends_with(ext))
 }
 
-/// The code of a file as TS: the file itself, or only the `<script>` blocks of a
-/// `.vue`/`.svelte`/`.astro` component. Text outside scripts becomes blank lines so
-/// reported line numbers stay right.
 pub fn script_of(path: &str, text: &str) -> String {
     if !is_component(path) {
         return text.to_string();
@@ -47,9 +40,6 @@ pub fn script_of(path: &str, text: &str) -> String {
         let body = &after_open[tag_end + 1..];
         let close = body.find("</script>").unwrap_or(body.len());
         out.push_str(&body[..close]);
-        // Two blocks on one line (`<script>a</script><script>b</script>`) must not glue their
-        // bodies together, and a newline here would push every later block down a line: a space
-        // keeps them apart on the line they are already on.
         if !body[..close].ends_with('\n') {
             out.push(' ');
         }

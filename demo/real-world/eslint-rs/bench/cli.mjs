@@ -1,6 +1,3 @@
-// node cli.mjs <eslint bin> <front door bin> <inputs.jsonl> <names.txt> [runs]
-// One process per case, alternating ESLint's CLI and the front door, stdin piped, from an
-// empty folder. Prints the median and fastest wall time per side and the total.
 import { spawnSync } from "node:child_process";
 import { readFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

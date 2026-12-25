@@ -1,5 +1,3 @@
-//! What a check found, and how strong that evidence is.
-
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: &str = "rattle-anything/claims@1";

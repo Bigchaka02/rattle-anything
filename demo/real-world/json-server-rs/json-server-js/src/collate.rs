@@ -1,6 +1,3 @@
-//! `String.prototype.localeCompare` as Node runs it (ICU, `en-US`, default options), through
-//! ICU4X's collator.
-
 use std::cmp::Ordering;
 use std::sync::OnceLock;
 
@@ -15,7 +12,6 @@ fn collator() -> &'static CollatorBorrowed<'static> {
     })
 }
 
-/// `a.localeCompare(b)`: -1, 0 or 1.
 pub fn locale_compare(a: &str, b: &str) -> f64 {
     match collator().compare(a, b) {
         Ordering::Less => -1.0,

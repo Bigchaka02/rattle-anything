@@ -1,5 +1,3 @@
-//! lib/rules/prefer-template.js
-
 use crate::ast::{Ast, NodeId};
 use crate::linter::Cx;
 use crate::rule::{Report, fixer};
@@ -132,7 +130,6 @@ fn text_between(sc: &SourceCode, a: (u32, u32), b: (u32, u32)) -> String {
     out
 }
 
-/// `` raw.slice(1, -1).replace(/(?<!\\)\\*(\$\{|`)/gu, ...).replace(new RegExp(`\\\\${raw[0]}`, "gu"), raw[0]) ``
 fn escape_string_body(raw: &str) -> String {
     let mut chars = raw.chars();
     let quote = chars.next().unwrap_or('"');

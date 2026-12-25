@@ -210,8 +210,6 @@ fn normalize_offset(src: &[u8], offset: usize) -> usize {
     }
 }
 
-/// `Node.foldNewline`: the folded text, the offset of the last character read, and whether the
-/// next line is insufficiently indented.
 pub fn fold_newline(src: &[u8], mut offset: usize, indent: i64) -> (String, usize, bool) {
     let mut in_count: i64 = 0;
     let mut error = false;

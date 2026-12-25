@@ -1,6 +1,3 @@
-//! Common Rust, one function per idiom, for `scripts/rattle.sh check tests/fixtures/rattle-idioms.rs`.
-//! What Rattle's reference refuses here is in docs/rattle-compiler.md. rustc takes it all.
-
 fn add_all(items: impl IntoIterator<Item = i64>) -> i64 {
     items.into_iter().sum()
 }

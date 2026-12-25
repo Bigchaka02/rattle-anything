@@ -1,7 +1,3 @@
-//! Source languages. TypeScript/JavaScript lives in `crate::ts`; the others are plugins that
-//! produce the same workspace, facts and exports, with types mapped into the TS-like type
-//! dialect the planner, generators and port stubs use (`string`, `number`, `int`, `T[]`, ...).
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -42,7 +38,6 @@ pub(crate) fn strip_outer_parens(text: &str) -> Option<&str> {
     (depth == 0).then_some(inner)
 }
 
-/// Expands same-file type aliases wherever their names occur in a type.
 pub(super) fn resolve_type_aliases(
     ty: &str,
     aliases: &[TypeAlias],
@@ -50,8 +45,6 @@ pub(super) fn resolve_type_aliases(
     resolve_type_aliases_at_use(ty, aliases, aliases)
 }
 
-/// Expands aliases visible where `ty` is written, then expands their targets in the file scope
-/// where the aliases were declared.
 pub(super) fn resolve_type_aliases_at_use(
     ty: &str,
     visible_aliases: &[TypeAlias],
@@ -272,35 +265,24 @@ pub mod ruby;
 pub mod swift;
 pub mod syntax;
 
-/// Why an export of an overloaded name stays in the original: the bindings name each export by
-/// its name alone, so one name cannot carry several signatures.
 pub const OVERLOADED: &str = "overloaded: one name, several signatures";
 
-/// `text` without a leading byte-order mark. Windows editors save manifests with one and
-/// `npm` accepts it, but `serde_json` does not, so a manifest read for its JSON goes through here.
 pub fn without_bom(text: &str) -> &str {
     text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
-/// Why an export that takes or returns an object of a class stays in the original.
 pub fn uses_class(class: &str) -> String {
     format!("uses the class `{class}`")
 }
 
-/// Whether `reason` is [`uses_class`]: the export hands over an object, and state the original
-/// owns with it.
 pub fn is_uses_class(reason: &str) -> bool {
     reason.starts_with("uses the class `")
 }
 
-/// Why an export that reads state the running app owns stays in the original, `what` naming that
-/// state: a singleton's accessor, a static field.
 pub fn reads_app_state(what: &str) -> String {
     format!("reads app state ({what})")
 }
 
-/// The reason at the end of a chain of calls: "reads the environment (...)" for "calls `a`, which
-/// calls `b`, which reads the environment (...)".
 fn chain_end(mut reason: &str) -> &str {
     while let Some((_, rest)) = reason
         .strip_prefix("calls `")
@@ -311,8 +293,6 @@ fn chain_end(mut reason: &str) -> &str {
     reason
 }
 
-/// Whether `reason` says the export depends on state the original owns: an object of a class,
-/// app state, the environment, the clock or the default locale, itself or through a call.
 pub fn holds_state(reason: &str) -> bool {
     let reason = chain_end(reason);
     is_uses_class(reason)
@@ -326,8 +306,6 @@ pub fn holds_state(reason: &str) -> bool {
         .any(|p| reason.starts_with(p))
 }
 
-/// Whether `reason` keeps an export for something it reads that a caller could pass in instead
-/// (the environment, the clock or randomness, state outside its arguments), not for its shape.
 pub fn reads_outside_input(reason: &str) -> bool {
     let reason = chain_end(reason);
     holds_state(reason)
@@ -340,8 +318,6 @@ pub fn reads_outside_input(reason: &str) -> bool {
         .any(|p| reason.starts_with(p))
 }
 
-/// Whether `call`, as a plugin names it in `ExportedFn::calls`, reaches a singleton through a
-/// static accessor: `LocaleManager.instance`, `AppService.getInstance`, a bare `getInstance`.
 pub fn is_singleton_call(call: &str) -> bool {
     let (owner, name) = call.rsplit_once('.').unwrap_or(("", call));
     let accessor = matches!(name, "instance" | "getInstance");
@@ -360,7 +336,6 @@ fn ends_with_call(call: &str, name: &str) -> bool {
             .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
-/// Why a Java or Kotlin export that reads the clock stays in the original.
 pub fn reads_clock(calls: &[String]) -> Option<String> {
     const CLOCK: [&str; 18] = [
         "System.currentTimeMillis",
@@ -388,7 +363,6 @@ pub fn reads_clock(calls: &[String]) -> Option<String> {
         .map(|call| format!("reads the clock (`{call}`)"))
 }
 
-/// The JVM calls that read the machine's default locale, time zone or charset.
 const DEFAULT_LOCALE: [&str; 4] = [
     "Locale.getDefault",
     "TimeZone.getDefault",
@@ -396,10 +370,6 @@ const DEFAULT_LOCALE: [&str; 4] = [
     "Charset.defaultCharset",
 ];
 
-/// Why a Java or Kotlin export that reads the machine's default locale, time zone or charset
-/// stays in the original: case folding, number formatting and the first day of the week follow
-/// the machine the port runs on, not the one the original ran on. `calls` are named as in
-/// `ExportedFn::calls`, so `java.util.Locale.getDefault` matches too.
 pub fn reads_default_locale(calls: &[String]) -> Option<String> {
     calls
         .iter()
@@ -407,7 +377,6 @@ pub fn reads_default_locale(calls: &[String]) -> Option<String> {
         .map(|call| format!("reads the default locale (`{call}`)"))
 }
 
-/// Why a function that calls a singleton's static accessor stays in the original.
 pub fn reads_singleton(calls: &[String]) -> Option<String> {
     calls
         .iter()
@@ -457,8 +426,6 @@ impl Lang {
         }
     }
 
-    /// Where third-party dependencies come from in this language: used when a dependency
-    /// is not in the crate table, so a Python stdlib omission is not reported as `npm`.
     pub fn registry(self) -> &'static str {
         match self {
             Self::Ts => "npm",
@@ -475,13 +442,10 @@ impl Lang {
         }
     }
 
-    /// The language of a repository: from its manifest files, else its most common source files.
     pub fn detect(root: &Path) -> Self {
         Self::detect_optional(root).unwrap_or(Self::Ts)
     }
 
-    /// The language a workload command runs, from its program (`python3.12 app.py`, `npx tsx`,
-    /// `./gradlew run`); `None` for a program that names no language (`sh`, `make`).
     pub fn of_workload(command: &[String]) -> Option<Self> {
         let program = command.first()?;
         let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
@@ -511,8 +475,6 @@ impl Lang {
         })
     }
 
-    /// The language of a workload in `root`: from the program it runs, else the repository's. A
-    /// JVM build tool runs Kotlin as well as Java, so a Kotlin module stays Kotlin.
     pub fn for_workload(root: &Path, command: &[String]) -> Self {
         match Self::of_workload(command) {
             Some(Self::Java) if Self::detect_optional(root) == Some(Self::Kotlin) => Self::Kotlin,
@@ -540,8 +502,6 @@ impl Lang {
             )
     }
 
-    /// Like `detect`, but returns `None` when there are no manifest files and no source files
-    /// of any supported language.
     pub fn detect_optional(root: &Path) -> Option<Self> {
         use crate::walk::Entries;
         let has = |name: &str| root.join(name).exists();
@@ -549,9 +509,6 @@ impl Lang {
             return Some(Self::Go);
         }
         if has("pom.xml") || has("build.gradle") || has("build.gradle.kts") {
-            // A Gradle Kotlin DSL module can hold Kotlin, Java or both. Kotlin owns only a
-            // module with Kotlin sources and no Java sources; mixed modules stay Java in
-            // phase 1. `pom.xml` modules are Java unless `--lang kotlin` overrides.
             if !has("pom.xml") && (has("build.gradle.kts") || has("build.gradle")) {
                 let mut kt = 0usize;
                 let mut java = 0usize;
@@ -573,7 +530,6 @@ impl Lang {
                     {
                         return true;
                     }
-                    // `src/main/java/com/acme/build/` is a package, not build output.
                     e.path()
                         .strip_prefix(&module)
                         .unwrap_or(e.path())
@@ -589,7 +545,6 @@ impl Lang {
                         continue;
                     }
                     match entry.path().extension().and_then(|e| e.to_str()) {
-                        // `kts` is the Gradle Kotlin DSL build script, not Kotlin source.
                         Some("kt") => kt += 1,
                         Some("java") => java += 1,
                         _ => {}
@@ -666,8 +621,6 @@ impl Lang {
         Self::Swift,
     ];
 
-    /// Starts of a line that is a comment, not code, for counting lines of code. `* ` and `*/`
-    /// rather than `*`, so a C or Go line that starts with a dereference stays code.
     pub fn comment_prefixes(self) -> &'static [&'static str] {
         match self {
             Lang::Python => &["#"],
@@ -678,7 +631,6 @@ impl Lang {
         }
     }
 
-    /// File extensions of the language's source files.
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Ts => &[
@@ -698,7 +650,6 @@ impl Lang {
     }
 }
 
-/// Where an import points, for languages other than TS.
 pub enum Resolution {
     File(usize),
     External(String),
@@ -722,10 +673,6 @@ pub fn discover(lang: Lang, root: &Path) -> anyhow::Result<crate::ts::discover::
     }
 }
 
-/// Whether `lang`'s discovery skips the folder `dir` of the repository `root` (a path relative to
-/// the root, with `/`) because of its name. TypeScript's answer is discovery's own
-/// (`ts::discover::skips`), which also looks at where the folder sits: a build-output name is
-/// skipped only at the root or beside a `package.json`.
 pub fn skips_dir(lang: Lang, root: &Path, dir: &str) -> bool {
     let (parent, name) = dir.rsplit_once('/').unwrap_or(("", dir));
     let named: &[&str] = match lang {
@@ -799,8 +746,6 @@ pub fn resolve(
     resolve_cached(lang, from, spec, index, ws, &ResolveCache::default())
 }
 
-/// Lookup tables for [`resolve_cached`] that a run builds once, on first use by the language
-/// that needs them, instead of once per import.
 #[derive(Default)]
 pub struct ResolveCache<'a> {
     python: std::cell::OnceCell<python::PathIndex<'a>>,
@@ -808,8 +753,6 @@ pub struct ResolveCache<'a> {
     csharp: std::cell::OnceCell<csharp::FolderIndex<'a>>,
 }
 
-/// [`resolve`] sharing the tables of `cache` with every other call that uses it. Keep one cache
-/// per run over one `index` and `ws`: it does not notice either changing.
 pub fn resolve_cached<'a>(
     lang: Lang,
     from: &str,
@@ -898,7 +841,6 @@ pub fn exports(
     }
 }
 
-/// Dependency tables of the languages without their own module entry yet.
 pub fn lookup(lang: Lang, name: &str) -> Option<crate::ts::deps::CrateMatch> {
     match lang {
         Lang::C => c::lookup(name),
@@ -942,8 +884,6 @@ fn parse_radix_int(sign: &str, digits: &str, base: u32, is_digit: fn(u8) -> bool
     i64::from_str_radix(&format!("{sign}{cleaned}"), base).ok()
 }
 
-/// Parses an integer literal written with optional leading `-`/`+`, `_` digit separators, and
-/// `0x`/`0b`/`0o` radix prefixes.
 pub(crate) fn parse_int_literal(value: &str) -> Option<i64> {
     let v = value.trim();
     let (sign, rest) = if let Some(rest) = v.strip_prefix('-') {
@@ -969,8 +909,6 @@ pub(crate) fn parse_int_literal(value: &str) -> Option<i64> {
     format!("{sign}{cleaned}").parse::<i64>().ok()
 }
 
-/// The dialect type (`"int"` or `"number"`) of a Ruby or PHP numeric literal default, allowing
-/// `_` digit separators and `0x`/`0b`/`0o` prefixes with an optional leading `-` or `+`.
 pub(crate) fn numeric_literal_type(value: &str) -> Option<&'static str> {
     if parse_int_literal(value).is_some() {
         return Some("int");

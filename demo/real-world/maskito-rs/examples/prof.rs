@@ -1,4 +1,3 @@
-//! Times port functions without the JS crossing: `cargo run --release --example prof -- <name> <n>`.
 use maskito_rs::port;
 use serde_json::json;
 use std::time::Instant;

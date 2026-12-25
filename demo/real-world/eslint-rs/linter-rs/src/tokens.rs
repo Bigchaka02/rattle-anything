@@ -1,6 +1,3 @@
-//! The token store (lib/languages/js/source-code/token-store) as plain searches over the
-//! sorted token and comment lists.
-
 use crate::ast::NodeId;
 use crate::source::{SourceCode, Token};
 
@@ -28,7 +25,6 @@ impl SourceCode {
         }
     }
 
-    /// First index whose token starts at or after `offset`.
     fn first_from(&self, list: &[Token], offset: u32) -> usize {
         list.partition_point(|t| t.start < offset)
     }
@@ -140,7 +136,6 @@ impl SourceCode {
         self.comments_in(left_end, right_start).next().is_some()
     }
 
-    /// `getCommentsBefore(nodeOrToken)`: the comments directly before, with nothing else between.
     pub fn comments_before(&self, start: u32) -> Vec<&Token> {
         let list = self.tokens_and_comments();
         let mut i = list.partition_point(|t| t.end <= start);

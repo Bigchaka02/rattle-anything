@@ -1,5 +1,3 @@
-// Random larger docs (deep nesting, long fills, many groups/ids) for a fixed time budget.
-// Usage: node fuzz.mjs --seconds 600 --seed 1 [--max-size 300]
 import fs from "node:fs";
 import { here, rust } from "./lib.mjs";
 import { jsPrint } from "./compare.mjs";
@@ -31,7 +29,7 @@ function gen(budget, depth) {
       const id = rnd(3) === 0 ? `"id":"${pick(IDS)}",` : "";
       return `{"type":"group",${id}"contents":${gen(b, depth + 1)},"break":${rnd(6) === 0}}`;
     }
-    case 6: { // long fill: alternating content / separator
+    case 6: {
       const parts = []; const n = 1 + rnd(Math.min(40, b));
       for (let i = 0; i < n; i++) parts.push(i % 2 ? pick(['{"type":"line"}', '{"type":"line","soft":true}', '[{"type":"line","hard":true},{"type":"break-parent"}]', gen(2, depth + 1)]) : (rnd(4) ? J(pick(STR)) : gen(Math.max(1, b / n | 0), depth + 1)));
       return `{"type":"fill","parts":[${parts.join(",")}]}`;
@@ -41,7 +39,7 @@ function gen(budget, depth) {
     case 9: return `{"type":"line-suffix","contents":${gen(Math.min(b, 4), depth + 1)}}`;
     case 10: return `{"type":"label","label":"x","contents":${gen(b, depth + 1)}}`;
     case 11: { const states = split(2 + rnd(3)); const id = rnd(4) === 0 ? `"id":"${pick(IDS)}",` : ""; return `{"type":"group","cg":1,${id}"contents":${states[0]},"break":${rnd(8) === 0},"expandedStates":[${states.join(",")}]}`; }
-    case 12: { // deep chain of groups/indents
+    case 12: {
       let d = gen(Math.max(1, b - 20), depth + 20);
       for (let i = 0; i < Math.min(20, b); i++) d = rnd(2) ? `{"type":"group","contents":[${J(pick(STR))},{"type":"line","soft":true},${d}],"break":false}` : `{"type":"indent","contents":[{"type":"line"},${d}]}`;
       return d;

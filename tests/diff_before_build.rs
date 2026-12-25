@@ -1,6 +1,3 @@
-//! `diff`, `bench` and `fuzz` on an unbuilt crate stop before starting node, python or go,
-//! with `no built library in <dir> (run `rattle-anything build <crate>` first)`.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -233,8 +230,6 @@ fn diff_module(dir: &Path, module: &Path) -> anyhow::Result<harness::DiffOutcome
     })
 }
 
-/// A port that ends the process with status 0 before the driver writes its verdict must not
-/// be given the previous run's green result.
 #[test]
 fn a_port_that_exits_zero_does_not_reuse_the_previous_green_verdict() {
     if !common::have("node") {
@@ -318,8 +313,6 @@ fn port_throwing(dir: &Path, body: &str) -> harness::DiffOutcome {
     diff_module(dir, &module).unwrap()
 }
 
-/// The error class is part of the recording: a port that throws another class, or a panic, is
-/// not "also throwing".
 #[test]
 fn a_port_must_throw_the_recorded_error_class_and_never_panic() {
     if !common::have("node") {
@@ -338,16 +331,13 @@ fn a_port_must_throw_the_recorded_error_class_and_never_panic() {
     assert_eq!((good.passed, good.failed), (3, 0), "{good:?}");
     assert_eq!(good.untyped_errors, 0);
 
-    // Always a TypeError: right that it throws, wrong class for both recorded errors.
     let wrong = port_throwing(
         &dir,
         "if (n < 0 || n > 100) throw new TypeError('x'); return n",
     );
     assert_eq!((wrong.passed, wrong.failed), (1, 2), "{wrong:?}");
-    // A plain Error where a RangeError was recorded.
     let plain = port_throwing(&dir, "if (n < 0 || n > 100) throw new Error('x'); return n");
     assert_eq!((plain.passed, plain.failed), (2, 1), "{plain:?}");
-    // A wasm trap is how a Rust panic arrives under wasm32: never an agreeing error.
     let trap = port_throwing(
         &dir,
         "if (n < 0 || n > 100) throw new WebAssembly.RuntimeError('unreachable'); return n",
@@ -359,8 +349,6 @@ fn a_port_must_throw_the_recorded_error_class_and_never_panic() {
     );
     assert_eq!((panic.passed, panic.failed), (1, 2), "{panic:?}");
 
-    // A recording from before error classes were kept: any non-panic throw agrees, and the
-    // verdict says how many cases it did not hold to a class.
     let stripped = recorded
         .replace(",\"error_type\":\"RangeError\"", "")
         .replace(",\"error_type\":\"Error\"", "");
@@ -383,8 +371,6 @@ fn a_port_must_throw_the_recorded_error_class_and_never_panic() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A crate directory for `language`/`kind` whose built library (`library`, relative to it) is
-/// older than `src/port.rs` (or than `touch`, a path dependency's source).
 fn stale_crate(
     name: &str,
     language: &str,
@@ -437,7 +423,6 @@ fn stale_crate(
     let built = dir.join(library);
     std::fs::create_dir_all(built.parent().unwrap()).unwrap();
     std::fs::write(&built, "").unwrap();
-    // The library was built a minute ago; the port, or the crate it depends on, changed since.
     let now = std::time::SystemTime::now();
     let set = |path: &Path, at: std::time::SystemTime| {
         std::fs::OpenOptions::new()
@@ -463,8 +448,6 @@ fn stale_crate(
     dir
 }
 
-/// A forgotten `build` must be noticed for every kind of crate, not only napi and PyO3: the
-/// previous port would be tested and its verdict shown as this one's.
 #[test]
 fn diff_refuses_a_library_older_than_the_port_for_every_kind() {
     let ruby_library = if cfg!(target_os = "macos") {
@@ -485,7 +468,6 @@ fn diff_refuses_a_library_older_than_the_port_for_every_kind() {
             false,
         ),
         ("ruby", "ruby", "ffi", ruby_library, false),
-        // The port lives in a crate it depends on by path.
         ("split", "go", "ffi", "target/release/libtest_rs.so", true),
     ];
     for (name, language, kind, library, split) in shapes {
@@ -508,8 +490,6 @@ fn diff_refuses_a_library_older_than_the_port_for_every_kind() {
     }
 }
 
-/// A fuzz run whose inputs the original could not be recorded on tested nothing, and is an error;
-/// a run with nothing new to try says so instead (`main` prints "No fresh cases", exit 0).
 #[test]
 fn a_fuzz_run_that_compared_nothing_is_not_reported_as_a_pass() {
     if !common::have("node") {
@@ -543,11 +523,8 @@ fn a_fuzz_run_that_compared_nothing_is_not_reported_as_a_pass() {
             journal: None,
         })
     };
-    // Nothing is kept, so the same seed finds the same fresh cases, and they are all new.
     let first = fuzz(Some(fuzz::Keep::All)).unwrap();
     assert!(first.cases > 0 && first.failed == 0, "{first:?}");
-    // The cases it kept are now in the recording: nothing is left to try. That is an honest
-    // "no fresh cases" (cases == 0, nothing dropped), never a "0/0 match" pass.
     let again = fuzz(None).unwrap();
     assert_eq!(
         (again.cases, again.failed, again.dropped),
@@ -592,7 +569,6 @@ fn a_csharp_crate_missing_its_wrapper_names_the_file_and_the_crate() {
     )
     .unwrap();
     std::fs::remove_file(dir.join("cs").join("CalcRs.cs")).unwrap();
-    // The library is checked before the wrapper; any file with the library's name passes that check.
     std::fs::create_dir_all(dir.join("cs")).unwrap();
     std::fs::write(
         dir.join("cs").join(format!(

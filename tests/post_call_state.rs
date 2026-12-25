@@ -1,10 +1,3 @@
-//! `record` keeps what a call did besides returning: the arguments after it and what it printed.
-//! `diff` compares both with the port's, so a no-op port of an in-place mutator or a printer
-//! fails. A recording without them (made before) is compared by return value only, and says so.
-//!
-//! A hand-written JS or Python module stands in for the built Rust module, so these tests check
-//! the drivers without compiling a native crate.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -167,8 +160,6 @@ fn case_of(cases: &str, name: &str, nth: usize) -> serde_json::Value {
         .unwrap_or_else(|| panic!("no case {nth} of {name} in {cases}"))
 }
 
-// ---- TS/JS -----------------------------------------------------------------------------------
-
 fn ts_stand_in(dir: &Path, port: &str) {
     std::fs::write(dir.join("index.cjs"), port).unwrap();
 }
@@ -231,7 +222,6 @@ fn ts_a_no_op_port_of_a_mutator_and_a_printer_fails_diff() {
     );
     assert_eq!(failed_functions(&outcome), ["bump", "shout", "sortInPlace"]);
     let by = |name: &str| outcome.mismatches.iter().find(|m| m["fn"] == name).unwrap();
-    // The mismatch shows what the arguments were after the call, in the original and in the port.
     assert_eq!(
         by("sortInPlace")["expected"]["args_after"],
         serde_json::json!([[1, 2, 3]])
@@ -349,7 +339,6 @@ fn ts_a_recording_without_post_call_state_is_compared_by_return_value_and_says_s
     std::fs::write(p.crate_dir.join(harness::CASES), legacy).unwrap();
     ts_stand_in(&p.crate_dir, TS_NO_OP);
     let outcome = diff(&p);
-    // Return values only: `sortInPlace` returned nothing in both, and the rest agree.
     assert_eq!(outcome.failed, 0, "{:?}", outcome.mismatches);
     assert!(
         outcome
@@ -360,8 +349,6 @@ fn ts_a_recording_without_post_call_state_is_compared_by_return_value_and_says_s
         outcome.notes
     );
 }
-
-// ---- Python ----------------------------------------------------------------------------------
 
 fn py_stand_in(p: &Project, code: &str) {
     let lib = bridge::Manifest::load(&p.crate_dir).unwrap().lib_name();
@@ -526,9 +513,6 @@ fn python_an_empty_write_is_recorded_and_named_in_diff() {
     if common::python().is_none() {
         return;
     }
-    // The original writes only an empty string: the text alone would record like a call that
-    // never wrote, so the write itself is kept, and `diff` names it rather than passing it
-    // in silence. The port writes nothing, which a `stdout` string cannot tell apart.
     let source = PY_SOURCE.replace(
         "def shout(s: str) -> str:\n    print(s)\n    return s.upper()",
         "def shout(s: str) -> str:\n    print('', end='')\n    return s.upper()",
@@ -559,8 +543,6 @@ fn python_an_empty_write_beside_printed_text_is_recorded_too() {
     if common::python().is_none() {
         return;
     }
-    // The empty write comes before the printed text, so `stdout` holds the text alone: the
-    // write is kept beside it, and `diff` names it even though the text matches.
     let source = format!(
         "import sys\n{}",
         PY_SOURCE.replace(
@@ -790,10 +772,6 @@ fn python_a_recording_without_post_call_state_is_compared_by_return_value_and_sa
     );
 }
 
-// ---- shadow ----------------------------------------------------------------------------------
-
-/// Runs `sortInPlace`, `bump` and `shout` through the generated shadow module in `mode` and
-/// returns what the script printed and the shadow's own report.
 fn shadow_run(p: &Project, mode: &str) -> (String, serde_json::Value) {
     let out = shadow::shadow(&p.crate_dir, None).unwrap();
     let module = out
@@ -841,7 +819,6 @@ fn ts_shadow_runs_rust_on_copies_and_compares_arguments_and_output() {
     }
     let p = project("ts-shadow", "m.ts", TS_SOURCE, Some(Kind::Napi), Lang::Ts);
     ts_stand_in(&p.crate_dir, TS_FAITHFUL);
-    // The original's answers and effects reach the caller once, and Rust agrees.
     let (printed, report) = shadow_run(&p, "shadow");
     assert_eq!(
         printed, "hi\n",
@@ -852,7 +829,6 @@ fn ts_shadow_runs_rust_on_copies_and_compares_arguments_and_output() {
     assert_eq!(report["calls"], 3, "{report}");
     assert_eq!(report["seen"], serde_json::json!([]), "{report}");
     std::fs::remove_dir_all(p.crate_dir.join("shadow")).unwrap();
-    // A no-op port is reported, and callers still get the original's effects.
     ts_stand_in(&p.crate_dir, TS_NO_OP);
     let (printed, report) = shadow_run(&p, "shadow");
     assert_eq!(printed, "hi\n");
@@ -863,8 +839,6 @@ fn ts_shadow_runs_rust_on_copies_and_compares_arguments_and_output() {
         "{report}"
     );
 }
-
-// ---- Ruby ------------------------------------------------------------------------------------
 
 const RB_SOURCE: &str = "\
 module M
@@ -954,7 +928,6 @@ fn ruby_record_keeps_the_arguments_after_the_call_and_what_it_printed() {
         "{sorted}"
     );
     assert_eq!(sorted["post"], true, "{sorted}");
-    // The case keeps the arguments the call was given, not what it left behind.
     let marked = case_of(&cases, "mark", 0);
     assert_eq!(marked["args"], serde_json::json!(["ab"]), "{marked}");
     assert_eq!(marked["args_after"], serde_json::json!(["ab!"]), "{marked}");

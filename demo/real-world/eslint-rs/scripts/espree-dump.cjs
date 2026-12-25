@@ -1,5 +1,3 @@
-// node espree-dump.cjs <eslint clone> <inputs.jsonl> <out.txt>: espree's tree, tokens and comments for each input,
-// in the format `linter-rs/examples/dump.rs` prints (diff the two outputs).
 const espree = require(process.argv[2] + "/node_modules/espree");
 const vk = require(process.argv[2] + "/node_modules/eslint-visitor-keys");
 const fs = require("fs");

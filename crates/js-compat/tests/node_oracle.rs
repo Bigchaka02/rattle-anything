@@ -1,8 +1,3 @@
-//! The crate against the Node that runs the test: generated cases go through Node
-//! (`oracle/node_eval.js`, `oracle/semantics.js`) and through the crate, and every result must be
-//! the same. Skipped with a note when Node 24 is not found, unless `RATTLE_ANYTHING_REQUIRE` names
-//! `node`. The full regex run (657,180 cases) is `oracle/run-all.sh`; this is the part CI runs.
-
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -73,7 +68,6 @@ fn lines(text: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Asserts that Node's and the crate's results agree, `twin` aside (see `oracle/diff.js`).
 fn compare(what: &str, node: Vec<Value>, rust: Vec<Value>) {
     assert_eq!(
         node.len(),
@@ -120,7 +114,6 @@ fn regex_engine_matches_node() {
     }
 }
 
-/// xorshift64*: the same cases on every run.
 struct Rng(u64);
 
 impl Rng {
@@ -334,7 +327,6 @@ fn date_args(rng: &mut Rng) -> Vec<f64> {
     ]
 }
 
-/// Optional trailing arguments, as a JS call passes a prefix of them.
 fn prefix(rng: &mut Rng, all: Vec<f64>) -> Vec<Value> {
     let keep = rng.below(all.len() as u64 + 1) as usize;
     (0..all.len())

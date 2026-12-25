@@ -1,4 +1,3 @@
-//! Capture two synthetic responses for the same prompt, without a provider.
 use rattle_anything::shadow_replay::Capture;
 use std::{io::Write, sync::mpsc::sync_channel};
 

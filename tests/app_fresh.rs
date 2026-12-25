@@ -1,8 +1,3 @@
-//! `app record --fresh` for a CLI: every case starts from a snapshot of a project folder, written
-//! files are what differs from it, removed files are compared, and a case can remove a file of
-//! the snapshot before it runs. A front door built in a `rust/` that is a symlink still runs the
-//! original from the repository.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -220,7 +215,6 @@ fn a_publish_that_fails_after_the_case_files_leaves_the_previous_recording_intac
     let mut readonly = std::fs::metadata(&config).unwrap().permissions();
     readonly.set_readonly(true);
     std::fs::set_permissions(&config, readonly).unwrap();
-    // Run as root, a read-only file takes writes and the publish cannot fail.
     if std::fs::OpenOptions::new()
         .append(true)
         .open(&config)
@@ -252,8 +246,6 @@ fn a_publish_that_fails_after_the_case_files_leaves_the_previous_recording_intac
     assert_eq!((good.passed, good.total), (2, 2), "{good:?}");
 }
 
-/// A metadata write that fails is a failed publish too: the previous snapshot stays, and no
-/// second copy of it is left in the cases folder.
 #[test]
 fn a_failed_metadata_write_keeps_the_previous_snapshot_alone() {
     let repo = repo();
@@ -330,12 +322,9 @@ fn a_front_door_in_a_symlinked_rust_dir_finds_the_original() {
 #[cfg(unix)]
 #[test]
 fn a_case_that_reads_the_folder_keeps_the_snapshot_when_the_list_is_cleared() {
-    // Issue #749 review: `fs.base = "."` reaches `files/` through an ancestor, so removing the
-    // snapshot would break a case that stays. The cleanup used to look only inside the folder.
     let repo = repo();
     record(&repo);
     let cases = app::cases_dir(&repo);
-    // A case of its own, read through the case folder, that no recording wrote.
     std::fs::write(
         cases.join("by-hand.toml"),
         "fs.base = \".\"\nstdout = \"...\"\n",
@@ -430,8 +419,6 @@ fn concurrent_fresh_records_of_one_repo_succeed_and_leave_no_pending_folder() {
     let lock_dir = repo.join("rust/.app-record");
     std::fs::create_dir_all(&lock_dir).unwrap();
     let ignore = lock_dir.join(".gitignore");
-    // A previous recorder stopped halfway through the second rule. Keep custom rules,
-    // including bytes which need not be UTF-8, and recognize an existing CRLF rule.
     let partial = b"/cache-\xff\r\n/.gitignore\r\n/app-rec";
     std::fs::write(&ignore, partial).unwrap();
     std::fs::write(

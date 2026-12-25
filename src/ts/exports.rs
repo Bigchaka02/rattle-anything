@@ -1,5 +1,3 @@
-//! Exported functions of a TS/JS file, with their parameter and return types as written.
-
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     BindingPattern, Declaration, ExportDefaultDeclarationKind, Expression, FormalParameters,
@@ -14,22 +12,15 @@ use super::jsdoc::{self, JsDoc, ParamTag};
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Param {
     pub name: String,
-    /// The type in the TS-like dialect; `unknown` when there is no annotation.
     pub ts_type: String,
     pub optional: bool,
     pub rest: bool,
-    /// The default value as written in the source, when the language has defaults.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
-    /// Python keyword-only parameter (after `*`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keyword_only: bool,
-    /// Python: whether the parameter is positional-only (before `/`), which a call cannot name.
-    /// `None` where that is not known: another language, or a manifest written before Python
-    /// recorded it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub positional_only: Option<bool>,
-    /// The exact source type, for languages whose bridge must match it (C: `size_t`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_type: Option<String>,
 }
@@ -37,49 +28,35 @@ pub struct Param {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportedFn {
     pub name: String,
-    /// Source file, relative to the repository root.
     pub file: String,
     pub line: u32,
     pub params: Vec<Param>,
-    /// The TS return type as written; `unknown` when there is no annotation.
     pub returns: String,
     pub is_async: bool,
     #[serde(default)]
     pub is_generator: bool,
-    /// Names of the function's own type parameters (`T` in `f<T>(x: T)`).
     #[serde(default)]
     pub type_params: Vec<String>,
-    /// The body checks `instanceof`: class identity, which does not survive a bridge.
     #[serde(default)]
     pub uses_instanceof: bool,
-    /// Why the function must stay in its language, found by the language plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocker: Option<String>,
-    /// Functions the body calls, as the language plugin names them: `name`, or `Owner.name`
-    /// through a class (`Config.instance`). `bridge` follows them to the unit's other functions.
     #[serde(skip)]
     pub calls: Vec<String>,
-    /// Parameters the body changes in place (TS/JS and Python): the port takes them by `&mut`
-    /// and `record` keeps their value after the call.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mutates: Vec<String>,
-    /// The body writes to standard output: the port takes `stdout: &mut String` and `record`
-    /// keeps what was printed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub prints: bool,
     #[serde(skip)]
     pub warnings: Vec<String>,
-    /// The exact source return type (C: `unsigned long`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_return: Option<String>,
-    /// The declaration as written (C: `int word_count(const char *text)`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prototype: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub whole_module: bool,
 }
 
-/// An exported class: its constructor and public instance methods, or why it must stay in TS.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExportedClass {
     pub name: String,
@@ -87,13 +64,9 @@ pub struct ExportedClass {
     pub line: u32,
     pub constructor: Vec<Param>,
     pub methods: Vec<ExportedFn>,
-    /// Set when the class cannot cross a bridge as it is (inheritance, public fields, ...).
     pub blocker: Option<String>,
 }
 
-/// A JS constructor assigning `this.x = ...` exposes a field just like a class declaration
-/// `x = ...`. The generated bindings only expose methods. In TypeScript the field declarations
-/// say which assignments are private. In JavaScript private fields use `#x`.
 fn js_constructor_field(constructor: &oxc_ast::ast::Function) -> Option<String> {
     use oxc_ast::ast::{Class, Function, SimpleAssignmentTarget};
     use oxc_ast_visit::{Visit, walk};
@@ -101,12 +74,9 @@ fn js_constructor_field(constructor: &oxc_ast::ast::Function) -> Option<String> 
 
     struct Field(Option<String>);
     impl<'a> Visit<'a> for Field {
-        // Nested functions have their own `this`. Arrows share the constructor's.
         fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {}
 
         fn visit_class(&mut self, class: &Class<'a>) {
-            // A nested class evaluates its base and computed keys in the enclosing
-            // scope. Methods, field initializers and static blocks have their own `this`.
             if let Some(heritage) = &class.heritage {
                 self.visit_class_heritage(heritage);
             }
@@ -119,8 +89,6 @@ fn js_constructor_field(constructor: &oxc_ast::ast::Function) -> Option<String> 
             }
         }
 
-        // Oxc reaches these leaf targets through assignments, nested patterns, updates
-        // and loop heads. Looking only at the outer assignment misses `[this.x] = xs`.
         fn visit_simple_assignment_target(&mut self, it: &SimpleAssignmentTarget<'a>) {
             if self.0.is_some() {
                 return;
@@ -154,14 +122,12 @@ fn js_constructor_field(constructor: &oxc_ast::ast::Function) -> Option<String> 
     field.0
 }
 
-/// Module export names are more permissive than bindings declared in strict mode.
 pub(crate) fn valid_module_binding(name: &str) -> bool {
     oxc_syntax::identifier::is_identifier_name(name)
         && !oxc_syntax::keyword::is_reserved_keyword(name)
         && !matches!(name, "eval" | "arguments")
 }
 
-/// Runtime classes exported directly or by a local ESM export list.
 pub fn exported_classes(path: &str, source: &str) -> Vec<ExportedClass> {
     classes_with_stdout(path, source)
         .into_iter()
@@ -169,8 +135,6 @@ pub fn exported_classes(path: &str, source: &str) -> Vec<ExportedClass> {
         .collect()
 }
 
-/// A class recording observes calls, but never captures constructor stdout. Keep
-/// this observation in the plan and out of the bridge signature.
 pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClass, Option<u32>)> {
     use oxc_ast::ast::{ClassElement, MethodDefinitionKind, TSAccessibility};
     let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::ts());
@@ -180,8 +144,6 @@ pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClas
     let line = |offset: u32| {
         u32::try_from(source[..offset as usize].matches('\n').count() + 1).unwrap_or(u32::MAX)
     };
-    // Export lists can precede the declaration. Resolve only classes declared in this file:
-    // re-exports of imported names are followed separately by `reexports`.
     let mut local = std::collections::HashMap::new();
     let mut listed = Vec::new();
     for statement in &ret.program.body {
@@ -232,8 +194,6 @@ pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClas
             listed.push((id.name.to_string(), id.name.to_string()));
         }
     }
-    // Each generated class is a distinct constructor. Even one original alias alongside a
-    // wrapper would change equality and instanceof, so keep every name for the same class.
     let mut counts = std::collections::HashMap::new();
     for (binding, _) in &listed {
         *counts.entry(binding.as_str()).or_insert(0usize) += 1;
@@ -306,7 +266,6 @@ pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClas
                             if m.value.params.rest.is_some() {
                                 blockers.push("the constructor takes a rest parameter".into());
                             }
-                            // `constructor(public data)`: a parameter property is a public field.
                             if m.value.params.items.iter().any(|p| {
                                 matches!(p.accessibility, Some(TSAccessibility::Public))
                                     || (p.readonly && p.accessibility.is_none())
@@ -328,12 +287,9 @@ pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClas
                             };
                             let f = &m.value;
                             let params = params_of(source, &f.params, &doc);
-                            // A rest parameter is not part of the bridged signature: keep the class.
                             if f.params.rest.is_some() {
                                 blockers.push(format!("method `{name}` takes a rest parameter"));
                             }
-                            // Printing or changing an argument is not seen by the recording (a
-                            // method that returns nothing is seen through the calls after it).
                             let blocker = crate::lang::effects::reason(
                                 crate::lang::Lang::Ts,
                                 &effect_names(&params, &f.params),
@@ -396,7 +352,6 @@ pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClas
                 .any(|w| w == binding.as_str() || w == "this");
             if returns_self {
                 blockers.push(format!("method `{}` returns an instance", m.name));
-                // A fluent API may return the same instance from dozens of methods.
                 break;
             }
         }
@@ -415,7 +370,6 @@ pub(crate) fn classes_with_stdout(path: &str, source: &str) -> Vec<(ExportedClas
     out
 }
 
-/// Top-level `export function f()` and `export const f = () => ...` declarations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReExport {
     All(String),
@@ -504,7 +458,6 @@ fn annotation(source: &str, ann: Option<&TSTypeAnnotation>, doc: Option<&String>
     }
 }
 
-/// Class methods and free functions use the same types: explicit TS, then JSDoc, then defaults.
 fn params_of(source: &str, params: &FormalParameters, doc: &JsDoc) -> Vec<Param> {
     let mut out: Vec<Param> = params
         .items
@@ -518,7 +471,6 @@ fn params_of(source: &str, params: &FormalParameters, doc: &JsDoc) -> Vec<Param>
                 ts_type: match (&p.type_annotation, documented, p.initializer.as_deref()) {
                     (Some(a), _, _) => annotation(source, Some(a), None),
                     (None, Some(t), _) => t,
-                    // `namespaced = true`: the type comes from the default value.
                     (None, None, Some(Expression::BooleanLiteral(_))) => "boolean".into(),
                     (None, None, Some(Expression::NumericLiteral(_))) => "number".into(),
                     (None, None, Some(Expression::UnaryExpression(u)))
@@ -697,7 +649,6 @@ fn functions(path: &str, source: &str, declarations: bool) -> Vec<ExportedFn> {
         let doc = jsdoc::leading(source, statement.span().start as usize).unwrap_or_default();
         match statement {
             Statement::ExportDeclaration(export) => match &export.declaration {
-                // Overload signatures have no body: the implementation signature follows them.
                 Declaration::FunctionDeclaration(f) if f.body.is_some() != declarations => {
                     out.extend(function_entry(f, &doc, None));
                 }
@@ -802,7 +753,6 @@ fn functions(path: &str, source: &str, declarations: bool) -> Vec<ExportedFn> {
     out
 }
 
-/// The exported name and the local name of each CommonJS export that has one.
 pub(crate) fn commonjs_locals(path: &str, source: &str) -> Vec<(String, String)> {
     let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::ts());
     let allocator = Allocator::default();
@@ -816,7 +766,6 @@ pub(crate) fn commonjs_locals(path: &str, source: &str) -> Vec<(String, String)>
         .collect()
 }
 
-/// Each exported name and the local name it takes its value from.
 pub(crate) fn export_locals(path: &str, source: &str) -> Vec<(String, String)> {
     let mut out = commonjs_locals(path, source);
     let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::ts());
@@ -901,8 +850,6 @@ fn names_exports(value: &Expression) -> bool {
     find.0
 }
 
-/// What a CommonJS assignment targets: `Some(None)` for `module.exports = ...`,
-/// `Some(Some(name))` for `exports.name = ...`, `None` when it is not one.
 fn commonjs_target(left: &oxc_ast::ast::AssignmentTarget) -> Option<Option<String>> {
     use oxc_ast::ast::AssignmentTarget;
     match left {
@@ -1276,7 +1223,6 @@ enum Local<'b, 'a> {
     Declarator(&'b oxc_ast::ast::VariableDeclarator<'a>),
 }
 
-/// Type parameters as `T`, or `T extends <constraint>` when constrained.
 fn type_params_of(
     tp: Option<&oxc_ast::ast::TSTypeParameterDeclaration>,
     text: &dyn Fn(oxc_span::Span) -> String,
@@ -1293,8 +1239,6 @@ fn type_params_of(
     .unwrap_or_default()
 }
 
-/// The return type of a function with no annotation: `void` when its block body never returns a
-/// value, so `bridge` keeps it (the recording only compares return values).
 fn inferred_returns(returns: String, code: &str, generator: bool, block_body: bool) -> String {
     if returns == "unknown"
         && block_body
@@ -1307,8 +1251,6 @@ fn inferred_returns(returns: String, code: &str, generator: bool, block_body: bo
     }
 }
 
-/// The wire names a destructured parameter arg0. Its bound process still
-/// shadows the Node global, just as it does in the file scan.
 fn effect_names<'a>(params: &'a [Param], bindings: &FormalParameters) -> Vec<&'a str> {
     let mut names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
     for name in ["process", "os"] {
@@ -1319,9 +1261,6 @@ fn effect_names<'a>(params: &'a [Param], bindings: &FormalParameters) -> Vec<&'a
     names
 }
 
-/// Rest bindings own shallow copies. Distinguish writes to those copies
-/// from writes through the references shared with the wire argument.
-/// Report each wire name once, in parameter order, even for nested patterns.
 fn observed_ts_effects(
     params: &[Param],
     bindings: &FormalParameters,
@@ -1375,7 +1314,6 @@ fn observed_ts_effects(
 
 fn effect_blocker(params: &[Param], bindings: &FormalParameters, code: &str) -> Option<String> {
     let names = effect_names(params, bindings);
-    // An untyped parameter that the body calls is a function.
     let untyped: Vec<&str> = params
         .iter()
         .filter(|p| p.ts_type == "unknown" && !p.rest)
@@ -1385,8 +1323,6 @@ fn effect_blocker(params: &[Param], bindings: &FormalParameters, code: &str) -> 
         .or_else(|| crate::lang::effects::function_reason(crate::lang::Lang::Ts, &names, code))
 }
 
-/// The effects `record` sees in a top-level function: what it changes in place and whether it
-/// prints. Only parameters that can change in place count (a string or a number cannot).
 pub fn observed_effects(
     lang: crate::lang::Lang,
     params: &[Param],
@@ -1395,12 +1331,9 @@ pub fn observed_effects(
     let names: Vec<&str> = params
         .iter()
         .filter(|p| {
-            // A Ruby string changes in place (`s << "!"`); in the others it is a value.
             let value = if lang == crate::lang::Lang::Ruby {
                 matches!(p.ts_type.as_str(), "number" | "boolean")
             } else if lang == crate::lang::Lang::Csharp {
-                // Arrays and collections change under the caller; a string, a number and a struct
-                // do not.
                 !p.native_type.as_deref().is_some_and(|t| {
                     t.ends_with("[]")
                         || [
@@ -1422,8 +1355,6 @@ pub fn observed_effects(
                         .any(|c| t.split('<').next() == Some(*c))
                 })
             } else if matches!(lang, crate::lang::Lang::Java | crate::lang::Lang::Kotlin) {
-                // Arrays and collections change under the caller; a String, a boxed number and
-                // a primitive do not.
                 !p.native_type.as_deref().is_some_and(|t| {
                     let t = t.strip_prefix("java.util.").unwrap_or(t);
                     t.ends_with("[]")
@@ -1450,8 +1381,6 @@ pub fn observed_effects(
                         .any(|c| t.split('<').next() == Some(*c))
                 })
             } else if lang == crate::lang::Lang::Go {
-                // A slice's elements and a map change under the caller; an array, a struct and a
-                // scalar are copies.
                 !p.native_type.as_deref().is_some_and(|t| {
                     t.starts_with("[]")
                         || t.starts_with("map[")
@@ -1468,8 +1397,6 @@ pub fn observed_effects(
         })
         .map(|p| p.name.as_str())
         .collect();
-    // The Java and Kotlin exporters resolve visible JDK imports before this
-    // call. Bare names here can belong to a parameter or a project class.
     let seen = crate::lang::effects::observed_with_rest(lang, &names, code, &[], true);
     (seen.mutates, seen.prints)
 }
@@ -1479,18 +1406,13 @@ fn uses_instanceof(code: &str) -> bool {
         .any(|word| word == "instanceof")
 }
 
-/// A top-level interface or type alias.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalType {
     pub name: String,
-    /// The whole interface, or the right-hand side of a type alias.
     pub text: String,
-    /// A type alias without type parameters: its uses can be replaced by `text`.
     pub alias: bool,
 }
 
-/// Interfaces and type aliases declared at the top level of a parsed file: the caller can share
-/// one parse with its own walk of the AST.
 pub fn types_of_program(source: &str, program: &Program) -> Vec<LocalType> {
     let text = |span: oxc_span::Span| source[span.start as usize..span.end as usize].to_string();
     let mut out = Vec::new();
@@ -1522,7 +1444,6 @@ pub fn types_of_program(source: &str, program: &Program) -> Vec<LocalType> {
     out
 }
 
-/// Interfaces and type aliases declared at the top level of a file.
 pub fn local_types(path: &str, source: &str) -> Vec<LocalType> {
     let source_type = SourceType::from_path(path).unwrap_or_else(|_| SourceType::ts());
     let allocator = Allocator::default();
@@ -1531,11 +1452,6 @@ pub fn local_types(path: &str, source: &str) -> Vec<LocalType> {
     types_of_program(source, &ret.program)
 }
 
-/// The module's names for Node's `process` and its `emitWarning`: `import proc from 'process'`,
-/// `import * as proc from 'node:process'` and `const proc = require('process')` give
-/// `proc` -> `process`; `import { emitWarning } from 'node:process'`, `const { emitWarning } =
-/// process` and `const { emitWarning } = require('process')` give `emitWarning` ->
-/// `process.emitWarning`. Only module-level statements are read.
 fn process_aliases(body: &[Statement]) -> std::collections::HashMap<String, String> {
     use oxc_ast::ast::ImportDeclarationSpecifier;
     fn is_process(name: &str) -> bool {
@@ -1659,7 +1575,6 @@ mod tests {
             ),
             ("boolean", true)
         );
-        // No annotation and no `return x`: it returns nothing, which `bridge` keeps in JS.
         assert_eq!(found[2].returns, "void");
     }
 
@@ -1677,7 +1592,6 @@ mod tests {
         );
         let by = |n: &str| found.iter().find(|f| f.name == n).unwrap();
         assert_eq!(by("fill").returns, "void");
-        // Seen by `record` (the arguments after the call, standard output): not a blocker.
         assert_eq!(by("mutate").blocker, None);
         assert_eq!(by("mutate").mutates, ["a"]);
         assert_eq!(by("log").blocker, None);
@@ -2292,7 +2206,6 @@ mod tests {
             assert_eq!(get("old").warnings, [NODE_EMITS_WARNING], "{source}");
             assert!(get("plain").warnings.is_empty());
         }
-        // not from `process`, or not imported at all
         for source in [
             "import { emitWarning } from './mine';\nexport function f(n: number): number {\n  emitWarning('x');\n  return n;\n}\n",
             "const { emitWarning } = require('./mine');\nexport function f(n: number): number {\n  emitWarning('x');\n  return n;\n}\n",

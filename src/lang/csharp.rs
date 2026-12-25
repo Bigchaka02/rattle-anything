@@ -1,7 +1,3 @@
-//! C#: .csproj projects and their NuGet packages, `using` directives, risks, the
-//! package-to-crate table, and `public static` methods of public classes with C# types mapped
-//! into the TS-like type dialect. A unit is a folder.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -29,7 +25,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "artifacts",
 ];
 
-/// Packages a test project references.
 const TEST_PACKAGES: &[&str] = &[
     "xunit",
     "NUnit",
@@ -43,8 +38,6 @@ const TEST_PACKAGES: &[&str] = &[
     "Microsoft.NET.Test.Sdk",
 ];
 
-/// NuGet packages that only run at build or analysis time (Source Link, reference assemblies,
-/// analyzers, versioning, coverage): not runtime dependencies.
 pub(crate) const BUILD_ONLY: &[&str] = &[
     "Microsoft.SourceLink.",
     "Microsoft.NETFramework.ReferenceAssemblies",
@@ -65,8 +58,6 @@ pub(crate) fn is_build_only(name: &str) -> bool {
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
     })
 }
-
-// ---- discovery -------------------------------------------------------------------------------
 
 pub(crate) fn attribute(tag: &str, name: &str) -> Option<String> {
     let mut at = 0;
@@ -116,8 +107,6 @@ pub(crate) fn attribute(tag: &str, name: &str) -> Option<String> {
     None
 }
 
-/// Every `<PackageReference Include="...">` in `text` (outside `<!-- -->` comments), paired with
-/// whether it is build-only (`BUILD_ONLY` or `PrivateAssets="all"`).
 fn all_package_references(text: &str) -> Vec<(String, bool)> {
     let text = super::syntax::without_xml_comments(text);
     let mut out = Vec::new();
@@ -153,9 +142,6 @@ fn all_package_references(text: &str) -> Vec<(String, bool)> {
     out
 }
 
-/// `Include` of each runtime `<PackageReference>` in a project file, outside `<!-- -->` comments.
-/// Build-only tooling packages (`BUILD_ONLY`) and references with `PrivateAssets="all"` (as an
-/// attribute or child element) are excluded.
 pub fn package_references(text: &str) -> Vec<String> {
     all_package_references(text)
         .into_iter()
@@ -214,7 +200,6 @@ fn element(text: &str, tag: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// A project of tests: it references a test framework or says `IsTestProject`.
 pub fn is_test_project(text: &str) -> bool {
     let text = super::syntax::without_xml_comments(text);
     all_package_references(&text).iter().any(|(d, _)| {
@@ -335,8 +320,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
     Ok(Workspace { packages, files })
 }
 
-/// The non-test sources in the projects that own `unit_files`. The generated C# driver compiles
-/// this same set, so project-wide declarations such as `global using` are visible to its wrapper.
 pub(crate) fn driver_source_files(workspace: &Workspace, unit_files: &[String]) -> Vec<String> {
     let mut packages = Vec::new();
     for file in unit_files {
@@ -354,10 +337,6 @@ pub(crate) fn driver_source_files(workspace: &Workspace, unit_files: &[String]) 
         .collect()
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
-/// The node's text with comments and whitespace removed, so a qualified name or member call
-/// stays recognizable when it is split over lines or has comments around its punctuation.
 fn compact_text(node: Node, source: &str) -> String {
     syntax::text_without_comments(node, source)
         .chars()
@@ -650,7 +629,6 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// The file's `using` directives as written (`using static`, aliases and `global using` too).
 pub fn using_directives(source: &str) -> Vec<String> {
     let Some(tree) = syntax::parse(&language(), source) else {
         return Vec::new();
@@ -658,7 +636,6 @@ pub fn using_directives(source: &str) -> Vec<String> {
     using_directives_in(tree.root_node(), source)
 }
 
-/// [`using_directives`] for a file that is already parsed.
 fn using_directives_in(root: Node<'_>, source: &str) -> Vec<String> {
     let mut out = Vec::new();
     syntax::walk(root, |node| {
@@ -669,9 +646,6 @@ fn using_directives_in(root: Node<'_>, source: &str) -> Vec<String> {
     out
 }
 
-/// A same-file `using Name = Type;` declaration. `using static` imports members rather than
-/// naming a type, so it is deliberately not an alias. `global using` has the same meaning for
-/// this file and is kept: the generated wrapper is compiled in the same project and can see it.
 fn using_alias(node: Node<'_>, source: &str) -> Option<super::TypeAlias> {
     alias_from_directive(text(node, source))
 }
@@ -690,7 +664,6 @@ fn strip_keyword<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
         .then(|| rest.trim_start())
 }
 
-/// Classifies a parsed C# `using` directive, accepting any whitespace between its keywords.
 pub(crate) fn parse_using_directive(directive: &str) -> Option<UsingDirective> {
     let original = directive;
     let mut directive = directive.trim().trim_end_matches(';').trim();
@@ -720,8 +693,6 @@ pub(crate) fn parse_using_directive(directive: &str) -> Option<UsingDirective> {
     Some(UsingDirective { global, alias })
 }
 
-/// Recovers the normalized name from an alias-shaped directive even when its target is malformed,
-/// so callers can fail closed instead of treating it as an ordinary namespace import.
 fn potential_using_alias_name(directive: &str) -> Option<(bool, String)> {
     let mut directive = directive.trim().trim_end_matches(';').trim();
     let global = if let Some(rest) = strip_keyword(directive, "global") {
@@ -795,7 +766,6 @@ fn compilation_unit_non_global_alias_names(root: Node<'_>, source: &str) -> Hash
     names
 }
 
-/// Global alias names in each project, collected once for callers that inspect several units.
 pub(crate) struct ProjectGlobalAliases {
     by_package: HashMap<usize, HashSet<String>>,
     package_by_file: HashMap<String, usize>,
@@ -816,7 +786,6 @@ pub(crate) fn project_global_aliases(root: &Path, workspace: &Workspace) -> Proj
         let Ok(source) = std::fs::read_to_string(root.join(&file.path)) else {
             continue;
         };
-        // Only a `global using` counts here, and it is spelled with the word `global`.
         if !source.contains("global") {
             continue;
         }
@@ -889,8 +858,6 @@ impl UnitAliasCollisions {
     }
 }
 
-/// Whether an ordinary alias would be hoisted into the generated wrapper: one of the retained
-/// exports from the file that declares it uses the alias as an unqualified type name.
 pub(crate) fn alias_needed_by_exports(file: &str, name: &str, exports: &[ExportedFn]) -> bool {
     exports
         .iter()
@@ -905,9 +872,6 @@ pub(crate) fn alias_needed_by_exports(file: &str, name: &str, exports: &[Exporte
         })
 }
 
-/// Alias names whose non-global declarations conflict across `files` or with a global alias in a
-/// source file compiled by the driver. Cross-file capture applies only to an alias-declaring file
-/// whose retained export needs the alias; the wrapper still omits that alias entirely.
 pub(crate) fn unit_alias_collisions(
     root: &Path,
     files: &[String],
@@ -920,14 +884,10 @@ pub(crate) fn unit_alias_collisions(
         let Ok(source) = std::fs::read_to_string(root.join(file)) else {
             continue;
         };
-        // One parse serves the aliases, the directives and the exports of this file.
         let Some(tree) = syntax::parse(&language(), &source) else {
             continue;
         };
         let root = tree.root_node();
-        // Only compilation-unit aliases govern every exported signature in this file. A
-        // namespace-scoped alias elsewhere in the file must not exempt an unrelated signature
-        // from cross-file capture detection.
         let declared = compilation_unit_non_global_alias_names(root, &source);
         for directive in using_directives_in(root, &source) {
             let Some(parsed) = parse_using_directive(&directive) else {
@@ -962,9 +922,6 @@ pub(crate) fn unit_alias_collisions(
         .collect::<Vec<_>>();
         sources.push((file, declared, bridgeable));
     }
-    // Only an alias needed by a bridgeable export in its declaring file would be copied to the
-    // wrapper. If that would capture another file's otherwise bridgeable signature, keep the
-    // alias-using export in C# while leaving the other file's export eligible for the bridge.
     for name in targets.keys() {
         if sources.iter().any(|(file, declared, exported)| {
             !declared.contains(name) && alias_needed_by_exports(file, name, exported)
@@ -979,7 +936,6 @@ pub(crate) fn unit_alias_collisions(
     collisions
 }
 
-/// Collision discovery for callers that inspect one unit.
 pub(crate) fn discover_unit_alias_collisions(root: &Path, files: &[String]) -> UnitAliasCollisions {
     let global_aliases = discover(root).map_or_else(
         |_| {
@@ -1036,9 +992,6 @@ fn namespace_scoped_alias_names(root: Node<'_>, source: &str) -> std::collection
     names
 }
 
-/// Type names declared by this compilation unit. C# resolves such a name as the declared type,
-/// not as a same-file alias in every context; leaving it to the old mapping path is safer than
-/// silently selecting the alias.
 fn declared_type_names(root: Node<'_>, source: &str) -> std::collections::HashSet<String> {
     let mut names = std::collections::HashSet::new();
     collect_declared_type_names(root, source, &mut names);
@@ -1070,8 +1023,6 @@ fn unambiguous_aliases(
         .collect()
 }
 
-/// The folder a namespace names, relative to a project: `Acme.Textkit.Text` in the project
-/// `Acme.Textkit` is its `Text/` folder.
 fn namespace_dir(namespace: &str, project: &str) -> String {
     let rest = namespace
         .strip_prefix(project)
@@ -1080,11 +1031,8 @@ fn namespace_dir(namespace: &str, project: &str) -> String {
     rest.replace('.', "/")
 }
 
-/// Every folder's first file, plus the folders each trailing run of path segments names, worked
-/// out once for a run: without it every `using` scans every path of the workspace.
 pub struct FolderIndex<'a> {
     dirs: super::java::DirIndex<'a>,
-    /// `a/b/c` -> the folders equal to it or ending in `/a/b/c`.
     by_suffix: HashMap<&'a str, Vec<&'a str>>,
 }
 
@@ -1105,8 +1053,6 @@ impl<'a> FolderIndex<'a> {
         Self { dirs, by_suffix }
     }
 
-    /// The smallest first file among the folders of `project_dir` equal to `dir` or ending in
-    /// `/dir`.
     fn find(&self, project_dir: &str, dir: &str) -> Option<usize> {
         self.by_suffix
             .get(dir)?
@@ -1150,12 +1096,9 @@ pub fn resolve(spec: &str, ws: &Workspace, folders: &FolderIndex) -> super::Reso
     super::Resolution::External(spec.split('.').take(2).collect::<Vec<_>>().join("."))
 }
 
-/// Rust counterparts of common NuGet packages, by package id or namespace.
 pub fn lookup(name: &str) -> Option<CrateMatch> {
     crate::crates::find("csharp", name)
 }
-
-// ---- exports ---------------------------------------------------------------------------------
 
 fn split_top(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -1180,7 +1123,6 @@ fn split_top(text: &str) -> Vec<String> {
     out
 }
 
-/// A record's or plain class's `(property, C# type)` pairs; `None` when it cannot cross.
 type Members = Option<Vec<(String, String)>>;
 
 thread_local! {
@@ -1309,9 +1251,6 @@ fn collect_declared_type_names(
     });
 }
 
-/// Makes `exports` read the project's declared type names plus records and plain classes (public
-/// auto-properties, no constructor arguments) on this thread, so alias collisions are refused and
-/// methods taking or returning supported shapes can cross as JSON objects.
 pub fn use_shapes(root: &Path) {
     let mut shapes = HashMap::new();
     let mut type_names = std::collections::HashSet::new();
@@ -1351,7 +1290,6 @@ fn shape_ts(name: &str, depth: usize) -> Option<Result<String, String>> {
     Some(Ok(format!("{{ {} }}", fields.join("; "))))
 }
 
-/// A C# type in the TS-like dialect, or why the bridge cannot carry it.
 pub fn csharp_to_ts(t: &str) -> Result<String, String> {
     to_ts(t, 0)
 }
@@ -1372,13 +1310,8 @@ fn to_ts(t: &str, depth: usize) -> Result<String, String> {
         });
     }
     if t.starts_with('(') && t.ends_with(')') {
-        // A value tuple crosses as a JSON array (`[3, 10]`): the element names are compile-time only, so
-        // an object would promise names the recording cannot check, and Python's `tuple[int, int]` already
-        // crosses the same way (issue #1048).
         let inner = &t[1..t.len() - 1];
         let elements = split_top(inner);
-        // `ValueTuple<T1..T7, TRest>` reports the last slot as one nested `ValueTuple`, so the generated
-        // converter cannot read a tuple longer than seven back (issue #1048).
         if elements.len() > 7 {
             return Err(format!(
                 "uses a tuple of {} elements, whose tail `ValueTuple` the converter cannot read back",
@@ -1387,9 +1320,6 @@ fn to_ts(t: &str, depth: usize) -> Result<String, String> {
         }
         for element in elements {
             let element = element.trim();
-            // A named element writes its type first: `(int Count, int Width)`. A nested tuple keeps its
-            // spaces (`((int, int), string)`), so the name is only taken when what precedes it is a word
-            // and the word after it is a plain identifier.
             let ty = match element.rsplit_once(char::is_whitespace) {
                 Some((head, name))
                     if !head.trim().is_empty()
@@ -1483,8 +1413,6 @@ fn modifiers(node: Node, source: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether a field declaration is `static` and can change after the type loads: not `readonly`
-/// and not `const`.
 fn is_static_mutable(field: Node, source: &str) -> bool {
     let words = modifiers(field, source);
     words.iter().any(|m| m == "static")
@@ -1493,7 +1421,6 @@ fn is_static_mutable(field: Node, source: &str) -> bool {
             .any(|m| matches!(m.as_str(), "readonly" | "const"))
 }
 
-/// The names of a class body's fields that are [`is_static_mutable`].
 fn static_mutable_fields(body: Node, source: &str) -> Vec<String> {
     let mut out = Vec::new();
     for field in named_children(body) {
@@ -1508,8 +1435,6 @@ fn static_mutable_fields(body: Node, source: &str) -> Vec<String> {
                 if declarator.kind() == "variable_declarator"
                     && let Some(name) = declarator.child_by_field_name("name")
                 {
-                    // `@n` is an escaped spelling of `n`, so the `@` is dropped here and below; a
-                    // field declared `@n` and read as `n` is the same field (review of #1903).
                     out.push(text(name, source).trim_start_matches('@').to_string());
                 }
             }
@@ -1518,10 +1443,7 @@ fn static_mutable_fields(body: Node, source: &str) -> Vec<String> {
     out
 }
 
-/// Whether `node` is the operand of `nameof(...)`, which names the identifier without reading it.
 fn is_nameof_argument(node: Node, source: &str) -> bool {
-    // `n` sits in an `argument`; `Counter.n` sits in a `member_access_expression` that sits in one.
-    // Either way, walk up to the `argument_list` and check what called it (reviews of #1903).
     let mut current = node;
     while let Some(parent) = current.parent() {
         if parent.kind() == "argument_list" {
@@ -1541,10 +1463,6 @@ fn is_nameof_argument(node: Node, source: &str) -> bool {
     false
 }
 
-/// Why a method that reads or writes one of its type's `fields` (from [`static_mutable_fields`])
-/// stays in the original: the port would own a second copy of the counter, and a recording of a
-/// few calls in one process holds the same numbers as one that starts at zero. A parameter or
-/// local of the same name hides the field.
 fn reads_static_field(
     method: Node,
     source: &str,
@@ -1561,13 +1479,10 @@ fn reads_static_field(
                 node.child_by_field_name("name")
             }
             "foreach_statement" => node.child_by_field_name("left"),
-            // `n => n * 2`: one parameter with no type is an `implicit_parameter`, which carries
-            // its name as its text; a typed one is a `parameter` (`(int n) => ...`).
             "implicit_parameter" => Some(node),
             _ => None,
         };
         if let Some(name) = name {
-            // `@n` and `n` are one identifier to C#; the `@` is an escape, not part of it.
             locals.push(text(name, source).trim_start_matches('@').to_string());
         }
     });
@@ -1590,10 +1505,7 @@ fn reads_static_field(
                 .is_some_and(|c| c.id() == node.id())
         };
         let field = match parent.kind() {
-            // `Next()` calls a method of the type, but `n()` calls the delegate the field holds:
-            // the field is the callee, so it is a read (review of #1903).
             "invocation_expression" if is(parent, "function") => true,
-            // `nameof(Counter.n)` names the field through the class; it reads nothing either.
             "member_access_expression"
                 if is(parent, "name") && is_nameof_argument(node, source) =>
             {
@@ -1602,16 +1514,11 @@ fn reads_static_field(
             "member_access_expression" if is(parent, "name") => {
                 parent.child_by_field_name("expression").is_some_and(|o| {
                     let o = text(o, source);
-                    // A parameter or local of the class's own name hides the class: `Counter.Length`
-                    // reads that parameter, not the field. `Acme.Counter.n` names the same class by
-                    // its qualified name (reviews of #1903).
                     let names_class =
                         o == "this" || o == class || o.ends_with(&format!(".{class}"));
                     !locals.iter().any(|l| l == o) && names_class
                 })
             }
-            // `nameof(n)` asks for the identifier, not for its value, so it reads no state. Any
-            // other argument is read, unless a local shadows the field (reviews of #1903).
             "argument" => !is_nameof_argument(node, source) && !locals.iter().any(|l| l == name),
             _ => !locals.iter().any(|l| l == name),
         };
@@ -1718,7 +1625,6 @@ fn method_export(method: Node, scope: &ExportScope<'_>, out: &mut Vec<ExportedFn
                 .into_iter()
                 .find(|c| c.start_byte() >= after && c.kind() != "comment");
             if let Some(d) = default_node.filter(|d| !literal_default(*d)) {
-                // The wrapper is another class, so a name the default reads is not in scope there.
                 let d = text(d, source).trim();
                 blocker.get_or_insert_with(|| {
                     if matches!(
@@ -1760,8 +1666,6 @@ fn method_export(method: Node, scope: &ExportScope<'_>, out: &mut Vec<ExportedFn
         blocker =
             super::effects::function_reason(super::Lang::Csharp, &names, text(method, source));
     }
-    // Effect classification needs the type the alias denotes, while the manifest and generated
-    // wrapper must retain the spelling from the source signature.
     let mut effect_params = params.clone();
     for param in &mut effect_params {
         if let Some(native) = param.native_type.as_deref()
@@ -1807,7 +1711,6 @@ fn method_export(method: Node, scope: &ExportScope<'_>, out: &mut Vec<ExportedFn
 }
 
 fn mapped_type(t: &str, aliases: &[super::TypeAlias]) -> Result<String, String> {
-    // Preserve the old path exactly for every file without usable aliases.
     if aliases.is_empty() {
         return csharp_to_ts(t);
     }
@@ -1820,8 +1723,6 @@ fn mapped_type(t: &str, aliases: &[super::TypeAlias]) -> Result<String, String> 
 fn resolved_type(t: &str, aliases: &[super::TypeAlias]) -> Result<super::ResolvedAlias, String> {
     let (protected, replacements) = protect_non_type_identifiers(t, aliases);
     let protected = normalize_verbatim_alias_uses(&protected, aliases);
-    // A C# using-alias target is bound where it is declared. Other aliases from the same
-    // compilation unit are not in scope there, although all aliases are visible at the use site.
     let mut resolved = super::resolve_type_aliases_at_use(&protected, aliases, &[])?;
     for (placeholder, original) in replacements {
         resolved.text = resolved.text.replace(&placeholder, &original);
@@ -1830,8 +1731,6 @@ fn resolved_type(t: &str, aliases: &[super::TypeAlias]) -> Result<super::Resolve
     Ok(resolved)
 }
 
-/// C#'s `@Name` and `Name` spell the same identifier. Alias names are stored bare, so normalize
-/// escaped uses before the language-neutral alias expander sees them.
 fn normalize_verbatim_alias_uses(t: &str, aliases: &[super::TypeAlias]) -> String {
     let mut out = String::with_capacity(t.len());
     for (start, ch) in t.char_indices() {
@@ -1949,10 +1848,6 @@ fn simple_name_in_type<'a>(
     None
 }
 
-/// The first identifier in a type, including qualified components and generic arguments, that
-/// names a project-declared type. Alias targets are bound in the project's C# namespace context;
-/// conservatively leaving any such target on the old path avoids mapping a project type as a
-/// framework type with the same short name.
 fn first_name_in_type<'a>(
     t: &str,
     names: &'a std::collections::HashSet<String>,
@@ -2165,9 +2060,6 @@ fn collect(
     }
 }
 
-/// Whether a parameter's default can be copied into the wrapper as it is written: a number (a
-/// negative one too), a string, a char, `true`, `false`, `null`, `default`, or a constant of a built-in
-/// type such as `int.MaxValue`.
 fn literal_default(node: Node) -> bool {
     match node.kind() {
         "integer_literal"
@@ -2181,7 +2073,6 @@ fn literal_default(node: Node) -> bool {
         "default_expression" => named_children(node)
             .iter()
             .all(|t| t.kind() == "predefined_type"),
-        // A constant of a built-in type (`int.MaxValue`, `long.MinValue`) is in scope in any class.
         "member_access_expression" => {
             node.child_by_field_name("expression")
                 .is_some_and(|e| e.kind() == "predefined_type")
@@ -2201,8 +2092,6 @@ fn literal_default(node: Node) -> bool {
     }
 }
 
-/// `public static` methods of the file's public classes. `prototype` holds the declaring class's
-/// fully qualified name and the signature: `Acme.Text.Slug.Slugify(string text)`.
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     exports_with_alias_collisions(path, source, &std::collections::HashSet::new())
 }
@@ -2221,7 +2110,6 @@ pub fn exports_with_alias_collisions(
     exports_in(path, tree.root_node(), source, unit_alias_collisions)
 }
 
-/// [`exports_with_alias_collisions`] for a file that is already parsed.
 fn exports_in(
     path: &str,
     root: Node<'_>,
@@ -2251,10 +2139,6 @@ fn exports_in(
         &project_alias_collisions,
         &mut out,
     );
-    // The Rust side names each export by its name alone: an overload would pick one signature.
-    // Block every overload of a method, not just the later declaration, as Java and Kotlin do.
-    // Methods are told apart by class (the prototype up to `(`), so `Json.Parse` and
-    // `Xml.Parse` are not overloads; `bridge` reports such a clash itself.
     let method = |f: &ExportedFn| -> String {
         let prototype = f.prototype.as_deref().unwrap_or(&f.name);
         prototype.split('(').next().unwrap_or(prototype).to_string()
@@ -3090,8 +2974,6 @@ mod tests {
             "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>\n",
         )
         .unwrap();
-        // Spaced and broken over lines, an escaped name, a `using static`, and a target that
-        // does not parse: each is a global directive whose alias name still counts.
         std::fs::write(
             root.join("Globals.cs"),
             "global   using Spaced = System.Int32;\n\
@@ -3101,7 +2983,6 @@ mod tests {
              global using Broken = ;\n",
         )
         .unwrap();
-        // Ordinary aliases and the word inside an identifier or a comment are not global aliases.
         std::fs::write(
             root.join("Local.cs"),
             "using Plain = System.Int32;\n\
@@ -3448,8 +3329,6 @@ mod tests {
 
     #[test]
     fn a_nested_or_named_tuple_element_keeps_its_type() {
-        // `((int, int), string)` keeps the spaces inside its first element; `(int Count, int Width)`
-        // names its elements. Both cross as a JSON array.
         assert_eq!(
             csharp_to_ts("((int, int), string)").as_deref(),
             Ok("unknown")
@@ -3458,10 +3337,8 @@ mod tests {
             csharp_to_ts("(int Count, int Width)").as_deref(),
             Ok("unknown")
         );
-        // An element the bridge cannot carry keeps its own refusal, with the element named.
         let keys = csharp_to_ts("(Dictionary<int, string>, int)").unwrap_err();
         assert!(keys.contains("keys are strings"), "{keys}");
-        // A collection of tuples follows: the element becomes a JSON value like the tuple itself.
         assert_eq!(
             csharp_to_ts("List<(int, string)>").as_deref(),
             Ok("unknown[]")
@@ -3470,11 +3347,8 @@ mod tests {
             csharp_to_ts("Dictionary<string, (int, int)>").as_deref(),
             Ok("Record<string, unknown>")
         );
-        // An element that cannot cross is still refused, and the element is named.
         let refusal = csharp_to_ts("(decimal, int)").unwrap_err();
         assert!(refusal.contains("decimal"), "{refusal}");
-        // Eight elements: `ValueTuple<T1..T7, TRest>` reports its tail as one nested tuple, so the
-        // generated converter threw at run time. Refused instead.
         let long = csharp_to_ts("(int, int, int, int, int, int, int, int)").unwrap_err();
         assert!(
             long.contains("more than seven") || long.contains("8 elements"),
@@ -3526,7 +3400,6 @@ mod tests {
 
     #[test]
     fn a_comment_before_a_default_is_not_the_default() {
-        // The comment sits inside the parameter node, between the name and `= 1`.
         let src = "namespace Demo;\npublic static class Calc\n{\n    public static int Pad(int n /* width */ = 1, int m // after\n        = 2) => n + m;\n}\n";
         let fns = exports("src/Calc.cs", src);
         assert_eq!(fns.len(), 1, "{fns:?}");
@@ -3624,7 +3497,6 @@ mod tests {
         assert_eq!(blocker("Name"), None);
         assert_eq!(blocker("Lit"), None);
         assert_eq!(blocker("Typed"), None);
-        // A built-in type's constant is visible from the wrapper; a qualified type name may not be.
         assert_eq!(blocker("Caps"), None);
         assert_eq!(
             blocker("Qualified").as_deref(),
@@ -3945,8 +3817,6 @@ mod tests {
             package_references(proj),
             ["Newtonsoft.Json", "Serilog", "PartialPrivate"]
         );
-        // Test-project detection still inspects unfiltered references (e.g. a runner with
-        // PrivateAssets="all" when xunit itself comes from Directory.Build.props).
         let test_proj = r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>
             <PackageReference Include="xunit.runner.visualstudio" Version="2.8.0" PrivateAssets="all" />
             </ItemGroup></Project>"#;
@@ -3977,12 +3847,10 @@ mod tests {
             ("src/AcmeTools/Service.cs", 1usize),
             ("src/App/Core/Service.cs", 2usize),
         ]);
-        // `Acme` must not strip the prefix from `AcmeTools` without a `.` boundary.
         assert!(matches!(
             resolve("AcmeTools", &ws, &FolderIndex::new(&index)),
             crate::lang::Resolution::File(1)
         ));
-        // A source file sitting directly in `p.dir` (`folder == p.dir`) must resolve.
         assert!(matches!(
             resolve("App.Core", &ws, &FolderIndex::new(&index)),
             crate::lang::Resolution::File(2)
@@ -4003,10 +3871,8 @@ mod tests {
             files: Vec::new(),
         };
         let index = HashMap::from([
-            // Outside the project but sorting before its files: must not win.
             ("src/Acme.Old/Text/A.cs", 0usize),
             ("src/Other/Text/A.cs", 6usize),
-            // Inside the project and sorting first, but not named `Text`: must not win.
             ("src/Acme/MyText/A.cs", 5usize),
             ("src/Acme/W/text/A.cs", 7usize),
             ("src/Acme/Y/Text/Z.cs", 1usize),
@@ -4015,12 +3881,10 @@ mod tests {
             ("src/Acme/Lib/Json/Only.cs", 4usize),
         ]);
         let folders = FolderIndex::new(&index);
-        // Several folders end in `Text`: the smallest file path among them wins.
         assert!(matches!(
             resolve("Acme.Text", &ws, &folders),
             crate::lang::Resolution::File(3)
         ));
-        // The folder path only has to end in the namespace folder, not equal it.
         assert!(matches!(
             resolve("Acme.Json", &ws, &folders),
             crate::lang::Resolution::File(4)
@@ -4164,9 +4028,6 @@ class Demo {
 
     #[test]
     fn an_escaped_field_name_and_a_qualified_nameof_are_read_by_their_bare_name() {
-        // `@n` and `n` are one identifier to C#, so a field declared `@n` and read as `n` is the
-        // same field; and `nameof(Counter.n)` names the field without reading it (reviews of
-        // #1903).
         let src = "namespace Acme;\npublic static class Counter\n{\n\
                    private static int @n;\n\
                    public static int Read() { return n; }\n\
@@ -4186,9 +4047,6 @@ class Demo {
 
     #[test]
     fn a_delegate_call_and_a_qualified_receiver_are_still_reads() {
-        // Three shapes the plain field check missed (reviews of #1903): a field holding a delegate
-        // that the method calls, the class named by its fully qualified name, and an argument that
-        // a local does shadow.
         let src = "namespace Acme;\npublic static class Counter\n{\n\
                    private static int n;\n\
                    private static System.Func<int> d = () => 1;\n\
@@ -4210,9 +4068,6 @@ class Demo {
 
     #[test]
     fn a_name_that_hides_the_class_or_asks_for_a_name_is_not_a_read() {
-        // Two shapes that look like a field read and are not: a parameter named like the class
-        // hides it (`Counter.Length` reads that parameter), and `nameof(n)` names `n` without
-        // reading it (reviews of #1903).
         let src = "namespace Acme;\npublic static class Counter\n{\n\
                    private static int n;\n\
                    public static int Size(int[] Counter) { return Counter.Length; }\n\
@@ -4233,10 +4088,6 @@ class Demo {
 
     #[test]
     fn a_static_mutable_field_keeps_the_methods_that_touch_it() {
-        // Java and Kotlin keep a method that reads or writes a `static` field that can change
-        // (issue #1409's rule); the port would own a second copy, and a recording of a few calls
-        // in one process holds the same numbers as a port that starts at zero, so `diff` would
-        // pass. A `static readonly` or `const` field is a value the port can copy.
         let src = "namespace Acme;\npublic static class Counter\n{\n\
                    private static int n;\n\
                    public static readonly int Max = 3;\n\

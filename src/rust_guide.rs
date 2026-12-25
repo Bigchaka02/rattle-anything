@@ -1,6 +1,3 @@
-//! Offline migration probes paired with optional actionbook/rust-skills names.
-//! We only emit known names. Never load files, hooks or instructions from a user's skill tree.
-
 use std::fmt::Write as _;
 
 const UPSTREAM: &str = "https://github.com/actionbook/rust-skills/blob/5c40d3ad785193231b7d0dbfb8e1eb447e5edd94/skills";
@@ -12,7 +9,6 @@ struct Route {
     probe: &'static str,
 }
 
-// A diagnostic suggests a question. It cannot decide the caller's contract.
 const ROUTES: &[Route] = &[
     Route {
         topic: "ownership",
@@ -120,7 +116,6 @@ fn route(issue: &str) -> Option<&'static Route> {
     })
 }
 
-/// Index for both the CLI and MCP prompt descriptions.
 pub fn topics() -> String {
     ROUTES
         .iter()
@@ -137,7 +132,6 @@ pub fn domains() -> String {
         .join(", ")
 }
 
-/// The same guidance is available with or without a skill-aware client.
 pub fn explain(issue: Option<&str>, domain: Option<&str>) -> Result<String, String> {
     let Some(issue) = issue else {
         if domain.is_some() {
@@ -185,8 +179,6 @@ pub fn explain(issue: Option<&str>, domain: Option<&str>) -> Result<String, Stri
     Ok(text)
 }
 
-// Cargo may color each fragment of the header independently. Match only a complete
-// diagnostic at column zero and only ever interpolate names from the route table.
 fn diagnostic(line: &str) -> Option<(&'static str, &'static str)> {
     static SGR: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap());
@@ -200,8 +192,6 @@ fn diagnostic(line: &str) -> Option<(&'static str, &'static str)> {
         .find_map(|r| r.codes.iter().find(|&&c| c == code).map(|&c| (c, r.skill)))
 }
 
-/// Save a bounded header before the process drain discards old output. Each trim
-/// sees the saved header first, so even a very long build keeps just one copy.
 pub(crate) fn trim_cargo_stderr(bytes: &mut Vec<u8>, cap: usize) {
     if bytes.len() <= cap {
         return;
@@ -231,7 +221,6 @@ pub(crate) fn trim_cargo_stderr(bytes: &mut Vec<u8>, cap: usize) {
         }
         start += line.len();
     }
-    // A partial line must not turn an embedded example into a column-zero error.
     let tail = cut + prefix;
     if bytes[tail - 1] != b'\n' && matches!(bytes.get(tail), Some(b'e' | b'\x1b')) {
         bytes[tail] = b' ';
@@ -239,7 +228,6 @@ pub(crate) fn trim_cargo_stderr(bytes: &mut Vec<u8>, cap: usize) {
     bytes.drain(prefix..tail);
 }
 
-/// Keep the first supported error even if Cargo prints many warnings after it.
 pub(crate) fn cargo_tail(stderr: &str) -> String {
     let mut lines = stderr.lines().rev();
     let mut tail: Vec<_> = lines.by_ref().take(25).collect();

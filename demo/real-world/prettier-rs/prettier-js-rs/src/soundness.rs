@@ -1,9 +1,3 @@
-//! Input that oxc accepts but Prettier's own parser rejects (Babel for `.js`, typescript-estree
-//! for `.ts`), or that makes Prettier throw. Prettier reports an error for these, so the port
-//! returns [`Unsupported`](crate::Unsupported) and the caller hands the file to Prettier. Each
-//! check names the parser rule it mirrors. Runs on oxc's ESTree before `postprocess`, so
-//! `ParenthesizedExpression` nodes are still in the tree.
-
 use crate::comments::Comment;
 use crate::id_chars::*;
 use crate::node::NodeExt;
@@ -14,7 +8,6 @@ use crate::value::Value;
 pub struct Source<'a> {
     pub text: &'a str,
     pub comments: &'a [Comment],
-    /// typescript-estree (`.ts`/`.tsx`/...) instead of Babel.
     pub ts: bool,
     pub tsx: bool,
 }
@@ -31,8 +24,6 @@ pub fn check(ast: &Value, src: &Source<'_>) -> R<()> {
     c.visit(ast, "")
 }
 
-/// `@babel/parser` with the `flowComments` plugin, which Prettier enables when the file starts
-/// with an `@flow` pragma: `/*:`, `/*::` and `/*flow-include` comments are code to Babel.
 fn check_flow_comments(src: &Source<'_>) -> R<()> {
     if !is_flow_file(src.text) {
         return Ok(());
@@ -46,7 +37,6 @@ fn check_flow_comments(src: &Source<'_>) -> R<()> {
     Ok(())
 }
 
-/// `isFlowFile` in `parse/babel.js`: an `@flow`/`@noflow` pragma before the first token.
 fn is_flow_file(text: &str) -> bool {
     let text = match text.strip_prefix("#!") {
         Some(rest) => rest.find('\n').map_or("", |i| &rest[i..]),
@@ -59,8 +49,6 @@ fn is_flow_file(text: &str) -> bool {
         .is_match(head)
 }
 
-/// Skips whitespace and comments from `pos`; returns the next token's offset and whether a line
-/// break came first (a line comment counts as one).
 pub fn skip_trivia(text: &str, mut pos: usize) -> (usize, bool) {
     let bytes = text.as_bytes();
     let mut newline = false;
@@ -90,15 +78,12 @@ fn in_ranges(c: u32, ranges: &[(u32, u32)]) -> bool {
     ranges.get(i).is_some_and(|&(lo, _)| lo <= c)
 }
 
-/// Whether Babel (`ts == false`) or TypeScript accepts `name` as an identifier. Only non-ASCII
-/// characters are checked: oxc's Unicode tables are newer than either parser's.
 pub fn is_valid_identifier_name(name: &str, ts: bool, jsx: bool) -> bool {
     let (start, cont) = if ts {
         (TS_ID_START, TS_ID_CONTINUE)
     } else {
         (BABEL_ID_START, BABEL_ID_CONTINUE)
     };
-    // JSX names: Babel's `jsxReadWord` takes identifier chars (start or part) and `-`.
     name.chars().enumerate().all(|(i, ch)| {
         let c = ch as u32;
         c < 0x80
@@ -107,9 +92,6 @@ pub fn is_valid_identifier_name(name: &str, ts: bool, jsx: bool) -> bool {
     })
 }
 
-/// Babel's `checkProto`: two `__proto__: value` properties (a name or string key; not
-/// shorthand, computed, a method or an accessor) in one object expression. Object patterns,
-/// where the check is dropped, are `ObjectPattern` in oxc's tree.
 fn check_duplicate_proto(node: &Value) -> R<()> {
     let mut seen = false;
     for prop in node.list("properties") {
@@ -139,7 +121,6 @@ fn check_duplicate_proto(node: &Value) -> R<()> {
     Ok(())
 }
 
-/// Checks a JSON tree, which Prettier parses with Babel: identifier names and `__proto__`.
 pub fn check_json_identifiers(node: &Value) -> R<()> {
     match node {
         Value::Array(items) => items.iter().try_for_each(check_json_identifiers),
@@ -169,7 +150,6 @@ enum LabelKind {
 struct Checker<'a, 's> {
     src: &'s Source<'s>,
     stack: Vec<(&'a Value, &'static str)>,
-    /// Babel's `state.labels`: named labels and the unnamed entries loops and `switch` push.
     labels: Vec<(Option<&'a str>, LabelKind)>,
 }
 
@@ -204,7 +184,6 @@ impl<'a, 's> Checker<'a, 's> {
         self.stack.last().map(|(n, _)| *n)
     }
 
-    /// The class a member belongs to (its parent is the `ClassBody`).
     fn member_class(&self) -> Option<&'a Value> {
         self.stack.iter().rev().nth(1).map(|(n, _)| *n)
     }
@@ -282,8 +261,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "ClassDeclaration" => {
-                // Babel `parseClassId`, typescript-estree: "A class declaration without the
-                // 'default' modifier must have a name."
                 if node.field("id").is_none()
                     && !self
                         .parent()
@@ -302,7 +279,6 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
-    /// oxc drops a second expression inside `${}`, as in `` `${'' ''}` ``.
     fn check_template(&self, node: &Value) -> R<()> {
         let parts = if node.is("TSTemplateLiteralType") {
             node.list("types")
@@ -322,9 +298,6 @@ impl<'a, 's> Checker<'a, 's> {
         match node.ty() {
             "ObjectExpression" => check_duplicate_proto(node)?,
             "JSXElement" | "JSXFragment" => {
-                // Babel continues a JSX element into a call, member or tagged template on the
-                // next line (`<a />\n(1)` is `(<a />)(1)`); oxc inserts a semicolon there. Checked
-                // here rather than when printing, as an ignored node is never printed.
                 if !self.parent().is_some_and(|pa| {
                     matches!(pa.ty(), "JSXElement" | "JSXFragment" | "JSXAttribute")
                 }) && matches!(
@@ -341,7 +314,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "BreakStatement" | "ContinueStatement" => {
-                // Babel `verifyBreakContinue`.
                 let is_break = node.is("BreakStatement");
                 let label = node.field("label").and_then(|l| l.str_of("name"));
                 let ok = self.labels.iter().any(|(name, kind)| {
@@ -361,8 +333,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "MetaProperty" => {
-                // Babel puts a comment between `import` and `.meta` where Prettier never prints
-                // it.
                 if node.field("meta").and_then(|m| m.str_of("name")) == Some("import") {
                     let dot = self.text()[node.start()..node.end()]
                         .find('.')
@@ -388,8 +358,6 @@ impl<'a, 's> Checker<'a, 's> {
             "Literal" => {
                 let raw = node.str_of("raw").unwrap_or("");
                 let b = raw.as_bytes();
-                // Scanner: "Octal literals are not allowed." / "Decimals with leading zeros are
-                // not allowed."
                 if b.len() > 1 && b[0] == b'0' && b[1].is_ascii_digit() {
                     return bail("legacy octal literal");
                 }
@@ -404,13 +372,11 @@ impl<'a, 's> Checker<'a, 's> {
                     .is_some_and(|p| p.is("PrivateIdentifier"))
                     && optional_chain_below(node) =>
             {
-                // `parsePropertyAccessExpressionRest`.
                 return bail("private name in an optional chain");
             }
             "PropertyDefinition" | "VariableDeclarator" | "TSAbstractPropertyDefinition"
                 if node.flag("definite") =>
             {
-                // A definite `!` must be on the name's line.
                 let name = node.field("key").or_else(|| node.field("id"));
                 let name_end = name
                     .map(|n| n.field("typeAnnotation").map_or(n.end(), |t| t.start()))
@@ -421,8 +387,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "TSParenthesizedType" => {
-                // `parseFunctionOrConstructorTypeToError`: `|(a) => b` is a function type that
-                // must be parenthesized; oxc reads `|(a)` and an arrow.
                 let before = &text[..self.skip_trivia_back(node.start())];
                 let (after, _) = skip_trivia(text, node.end());
                 if before.ends_with(['|', '&']) && text[after..].starts_with("=>") {
@@ -433,7 +397,6 @@ impl<'a, 's> Checker<'a, 's> {
                 return bail("conditional type where TypeScript disallows one");
             }
             "TSTypeParameterInstantiation" if text[node.start()..].starts_with("<<") => {
-                // Heritage clauses and JSX tags take type arguments without rescanning `<<`.
                 if self.parent().is_some_and(|p| {
                     matches!(
                         p.ty(),
@@ -448,7 +411,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "TSTypeAliasDeclaration" | "TSInterfaceDeclaration" | "TSModuleDeclaration" => {
-                // `export type\nX = ...`: TypeScript wants the name on the keyword's line.
                 if let Some(id) = node.field("id") {
                     let head = &text[node.start().min(id.start())..id.start()];
                     let kw = ["type", "interface", "namespace", "module"]
@@ -463,8 +425,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "MemberExpression" if !node.flag("computed") => {
-                // `parseRightSideOfDot`: a name on the next line followed by another name on
-                // its line is read as a missing name.
                 if let Some(prop) = node.field("property") {
                     let dot_end = text[..prop.start()].rfind('.').map_or(0, |i| i + 1);
                     let (_, newline) = skip_trivia(text, dot_end);
@@ -480,7 +440,6 @@ impl<'a, 's> Checker<'a, 's> {
             "ClassDeclaration" | "ClassExpression" => self.check_ts_class(node)?,
             "MethodDefinition" | "TSAbstractMethodDefinition" => self.check_ts_method(node)?,
             "PropertyDefinition" | "TSAbstractPropertyDefinition" => {
-                // `nodeCanBeDecorated`: an abstract property only in a class declaration.
                 if !node.list("decorators").is_empty()
                     && (node.is("TSAbstractPropertyDefinition") || node.flag("abstract"))
                     && !self
@@ -491,7 +450,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "AssignmentExpression" => {
-                // `<T>x = 1`: a type assertion is not a left-hand side.
                 if node
                     .field("left")
                     .is_some_and(|l| l.is("TSTypeAssertion") && l.start() == node.start())
@@ -500,7 +458,6 @@ impl<'a, 's> Checker<'a, 's> {
                 }
             }
             "ArrowFunctionExpression" => {
-                // `parseArrowFunctionExpressionBody`: `@` starts a statement, not an expression.
                 if let Some(body) = node.field("body")
                     && !body.is("BlockStatement")
                     && text.as_bytes().get(body.start()) == Some(&b'@')
@@ -508,13 +465,10 @@ impl<'a, 's> Checker<'a, 's> {
                     return bail("arrow body starts with a decorator");
                 }
             }
-            // `extends (...)` is a left-hand side expression, where no arrow is tried.
             "ParenthesizedExpression" if key != "superClass" => {
                 self.check_ts_paren_then_brace(node)?
             }
             "BinaryExpression" => self.check_ts_type_arguments(node)?,
-            // TypeScript wants `</` as one token followed by the name; after `</` a `/` can
-            // only be oxc reading a comment (`</*`, `<//`) that TypeScript does not.
             "JSXClosingElement" | "JSXClosingFragment"
                 if !text[node.start()..].starts_with("</")
                     || text[node.start() + 2..].starts_with(['/', '*']) =>
@@ -529,7 +483,6 @@ impl<'a, 's> Checker<'a, 's> {
         Ok(())
     }
 
-    /// The end of the token before `pos`: skips whitespace and comments backwards.
     fn skip_trivia_back(&self, mut pos: usize) -> usize {
         let text = self.text();
         loop {
@@ -541,9 +494,6 @@ impl<'a, 's> Checker<'a, 's> {
         }
     }
 
-    /// `disallowConditionalTypesAnd`: a conditional type's `extends` type, and the parameter
-    /// types and type parameters of a function type there (`parseType` without a reset), cannot
-    /// themselves be conditional types. Every other type position resets the context.
     fn in_disallow_conditional_types(&self, mut key: &'static str) -> bool {
         let mut seen_function = false;
         for (parent, parent_key) in self.stack.iter().rev() {
@@ -571,8 +521,6 @@ impl<'a, 's> Checker<'a, 's> {
         false
     }
 
-    /// In `.tsx` the scanner reads `</` as one token wherever a `<` starts (not before `/*`;
-    /// in JSX children, before `/*` too), so `<//c`, `a</re/` and a child `</*c*/a>` fail.
     fn check_tsx_less_than_slash(&self, node: &Value) -> R<()> {
         let text = self.text();
         let lt = match node.ty() {
@@ -599,7 +547,6 @@ impl<'a, 's> Checker<'a, 's> {
         Ok(())
     }
 
-    /// typescript-estree `#checkModifiers` (`nodeCanBeDecorated`, parameter properties).
     fn check_ts_method(&self, node: &Value) -> R<()> {
         let Some(value) = node.field("value") else {
             return Ok(());
@@ -626,8 +573,6 @@ impl<'a, 's> Checker<'a, 's> {
     }
 
     fn check_ts_class(&self, node: &Value) -> R<()> {
-        // `isValidHeritageClauseObjectLiteral`: `extends {}` must be followed by `,`, `{`,
-        // `extends` or `implements`.
         let Some(sup) = node.field("superClass") else {
             return Ok(());
         };
@@ -650,11 +595,6 @@ impl<'a, 's> Checker<'a, 's> {
         bail("'extends' list cannot be empty")
     }
 
-    /// TypeScript reads `await` as an identifier where it is not in an await context, unless
-    /// an identifier, keyword or literal follows on the same line (`isAwaitExpression`). oxc
-    /// keeps the await context in enum initializers after `const`/`export`. At the top level
-    /// TypeScript reparses statements with `await`, and when the first parse ended a statement
-    /// elsewhere (`(await\nx)`) the reparse repeats the statements that follow.
     fn check_ts_await(&self, node: &Value) -> R<()> {
         let mut in_enum = false;
         for (n, _) in self.stack.iter().rev() {
@@ -678,15 +618,12 @@ impl<'a, 's> Checker<'a, 's> {
         if newline && operand_follows {
             return bail("top-level await before a line break");
         }
-        // `await {`: the first parse reads `await` as a name and ends the statement at `{`.
         if text.as_bytes().get(next) == Some(&b'{') {
             return bail("top-level await before an object literal");
         }
         Ok(())
     }
 
-    /// `isParenthesizedArrowFunctionExpression`: `(a)`, `(a, b)`, `(a = 1)`, `({...})` or
-    /// `([...])` followed by `{` is read as an arrow function missing its `=>`.
     fn check_ts_paren_then_brace(&self, node: &Value) -> R<()> {
         let text = self.text();
         let (after, _) = skip_trivia(text, node.end());
@@ -720,12 +657,6 @@ impl<'a, 's> Checker<'a, 's> {
         Ok(())
     }
 
-    /// `parseTypeArgumentsInExpression`: after `<` (or `<<`, rescanned), TypeScript tries type
-    /// arguments and keeps them, parse errors included, when the closing `>` is followed by a
-    /// token that `canFollowTypeArgumentsInExpression` allows. Refused when only names, dots,
-    /// commas, `(` and `[` stand before a `>` followed by a line break, or when the right
-    /// operand starts with `(`, `<` or `[` (a type TypeScript parses with error recovery) and
-    /// the first `>` after the operator is followed by such a token.
     fn check_ts_type_arguments(&self, node: &Value) -> R<()> {
         let Some(operator @ ("<" | "<<")) = node.str_of("operator") else {
             return Ok(());
@@ -743,8 +674,6 @@ impl<'a, 's> Checker<'a, 's> {
         if first >= right.end() || !text[first..].starts_with(['(', '<', '[']) {
             return Ok(());
         }
-        // `reScanLessThanToken` turns `<<` into `<` and scans on from its second character:
-        // `<<<` yields `<<`, which cannot start a type, and the attempt fails.
         if operator == "<<" && text[op + 2..].starts_with('<') {
             return Ok(());
         }
@@ -758,8 +687,6 @@ impl<'a, 's> Checker<'a, 's> {
     }
 }
 
-/// Whether only names, dots, commas, `(` and `[` stand from `pos` to a lone `>` (before `end`)
-/// that a line break follows.
 fn names_then_closing_angle_at_line_end(text: &str, mut pos: usize, end: usize) -> bool {
     loop {
         let (next, _) = skip_trivia(text, pos);
@@ -779,7 +706,6 @@ fn names_then_closing_angle_at_line_end(text: &str, mut pos: usize, end: usize) 
     }
 }
 
-/// Whether an optional link (`?.`) comes before `node` in its own chain.
 fn optional_chain_below(node: &Value) -> bool {
     let mut n = node;
     loop {
@@ -789,8 +715,6 @@ fn optional_chain_below(node: &Value) -> bool {
         let inner = match n.ty() {
             "MemberExpression" => n.field("object"),
             "CallExpression" => n.field("callee"),
-            // `a?.b!.#c`: a non-null assertion stays inside the chain, and oxc wraps its operand
-            // in a `ChainExpression` of its own. Parentheses (kept until `postprocess`) end it.
             "TSNonNullExpression" | "ChainExpression" => n.field("expression"),
             _ => None,
         };
@@ -801,8 +725,6 @@ fn optional_chain_below(node: &Value) -> bool {
     }
 }
 
-/// The first lone `>` token from `pos` (not `>>`, `>=` or the end of `=>`), skipping strings,
-/// templates and comments; `None` at a `;` or at a bracket that closes before `pos`.
 fn first_closing_angle(text: &str, mut pos: usize) -> Option<usize> {
     let b = text.as_bytes();
     let mut depth = 0i32;
@@ -846,7 +768,6 @@ fn first_closing_angle(text: &str, mut pos: usize) -> Option<usize> {
     }
 }
 
-/// `canFollowTypeArgumentsInExpression`.
 fn can_follow_type_arguments(text: &str, pos: usize) -> bool {
     let (next, newline) = skip_trivia(text, pos);
     let Some(c) = text[next..].chars().next() else {
@@ -856,7 +777,6 @@ fn can_follow_type_arguments(text: &str, pos: usize) -> bool {
         '(' | '`' => true,
         '<' | '>' | '+' | '-' => false,
         _ if newline => true,
-        // Binary operators and tokens that cannot start an expression.
         ')' | ']' | '}' | ';' | ',' | ':' | '?' | '.' | '=' | '|' | '&' | '*' | '%' | '^' | '/' => {
             true
         }
@@ -872,7 +792,6 @@ fn is_ident_part(c: char) -> bool {
     is_ident_start(c) || c.is_ascii_digit()
 }
 
-/// TypeScript's scanner rejects `\0` followed by a digit, `\1`-`\7` and `\8`/`\9` in strings.
 fn has_octal_escape(raw: &str) -> bool {
     let b = raw.as_bytes();
     let mut i = 0;
@@ -892,8 +811,6 @@ fn has_octal_escape(raw: &str) -> bool {
     false
 }
 
-/// Babel's `parseDecorator` with the `decorators` plugin: `@(expr)`, `@(expr)(args)`, or a
-/// dotted name with an optional single call.
 fn is_babel_decorator_expression(e: &Value) -> bool {
     if e.is("ParenthesizedExpression") {
         return true;

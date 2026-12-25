@@ -1,12 +1,3 @@
-//! On-device recording and diffing over adb.
-//!
-//! The cases are generated on the host (same generator as `record`), but the original Kotlin
-//! runs under ART and the result comes back as the same `cases.jsonl`. Both sides use the
-//! generated `RattleAnythingDriver`: it is compiled to Java classes, dexed with d8 together with
-//! the original Kotlin jar (record) or the generated JNI wrappers (diff), and started with
-//! `app_process`. This covers logic units; Android UI, lifecycle and SDK-only classes stay
-//! outside the profile.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -18,8 +9,6 @@ use crate::bridge::Manifest;
 use crate::harness::DiffOutcome;
 use crate::lang::Lang;
 
-/// A connected device and its scratch directory. The directory is removed on drop, including
-/// when a step fails, so a recording does not leave jars and libraries behind on the device.
 struct Device {
     serial: String,
     dir: String,
@@ -36,8 +25,6 @@ impl Drop for Device {
     }
 }
 
-/// A device folder no other run uses: the process id alone is shared by two hosts on one device
-/// and by a later run after a crash left its folder behind.
 fn scratch_dir() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
@@ -84,9 +71,6 @@ impl Device {
         Ok(())
     }
 
-    /// What the file at `remote` holds, when the driver wrote one: a run that reached no case
-    /// writes no progress, and `adb pull` then fails on a file that is not there. Only the count of
-    /// what the run left out is lost, not the recording.
     fn pull_if_written(&self, remote: &str, local: &Path) -> Result<Option<String>> {
         let pulled = self.pull(remote, local);
         anyhow::ensure!(!crate::mcp::cancelled(), "Android recording was cancelled");
@@ -110,8 +94,6 @@ impl Device {
         Ok(abi.to_string())
     }
 
-    /// Runs the dexed driver under ART. `RA_EXIT` lets us tell a driver failure (stack trace on
-    /// the device) apart from an adb transport failure.
     fn driver(
         &self,
         jar: &str,
@@ -121,13 +103,8 @@ impl Device {
         progress: Option<&str>,
     ) -> Result<()> {
         let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
-        // The env assignments must come first: `CLASSPATH=x RATTLE_ANYTHING_PROGRESS=y app_process
-        // -D... /system/bin ...`.
         let mut parts = vec![format!("CLASSPATH={}", q(jar))];
         if let Some(progress) = progress {
-            // Where the driver writes `N` as it starts input N, and `N invalid` when the arguments
-            // do not fit the parameter types the original declares. `record` pulls it back to tell
-            // a short recording from a whole one, as the drivers on the host report it.
             parts.push(format!("RATTLE_ANYTHING_PROGRESS={}", q(progress)));
         }
         parts.extend([
@@ -210,7 +187,6 @@ fn select(explicit: Option<&str>) -> Result<String> {
     }
 }
 
-/// d8 from the newest installed build-tools and the newest platform's `android.jar`.
 pub fn sdk_tools() -> Result<(PathBuf, PathBuf)> {
     let mut candidates: Vec<PathBuf> = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
         .iter()
@@ -218,7 +194,6 @@ pub fn sdk_tools() -> Result<(PathBuf, PathBuf)> {
         .map(PathBuf::from)
         .collect();
     candidates.extend(crate::android::sdk_folders());
-    // ANDROID_HOME often points at an old or deleted SDK: pick the first real one.
     let sdk = candidates
         .into_iter()
         .find(|p| p.join("build-tools").is_dir() && p.join("platforms").is_dir())
@@ -240,7 +215,6 @@ pub fn sdk_tools() -> Result<(PathBuf, PathBuf)> {
         versions.sort_by(|a, b| a.0.cmp(&b.0));
         versions.pop().map(|(_, p)| p)
     };
-    // Windows build-tools ship `d8.bat`, not an executable `d8`.
     let d8_name = if cfg!(windows) { "d8.bat" } else { "d8" };
     let d8_dir = newest(sdk.join("build-tools"), d8_name)
         .or_else(|| newest(sdk.join("build-tools"), "d8"))
@@ -256,8 +230,6 @@ pub fn sdk_tools() -> Result<(PathBuf, PathBuf)> {
     Ok((d8, jar))
 }
 
-/// Compiles Java classes (and optionally the original Kotlin fat jar) into one dexed jar ART can
-/// put on its classpath.
 fn package(classes_dir: &Path, input_jars: &[PathBuf], work: &Path) -> Result<PathBuf> {
     let (d8, android_jar) = sdk_tools()?;
     let dex = work.join("dex");
@@ -265,8 +237,6 @@ fn package(classes_dir: &Path, input_jars: &[PathBuf], work: &Path) -> Result<Pa
         std::fs::remove_dir_all(&dex)?;
     }
     std::fs::create_dir_all(&dex)?;
-    // Bundle the compiled class tree into one input JAR. Passing every .class path to
-    // d8 can exceed cmd.exe's command-line limit on large Windows projects.
     let input_jar = work.join("driver-classes.jar");
     let mut jar = Command::new("jar");
     jar.arg("cf")
@@ -276,8 +246,6 @@ fn package(classes_dir: &Path, input_jars: &[PathBuf], work: &Path) -> Result<Pa
         .arg(".");
     tool(&mut jar, "jar (bundle driver classes)")?;
 
-    // Rust's batch-aware command encoding handles .bat paths on Windows, including
-    // paths containing spaces and shell metacharacters.
     let mut cmd = Command::new(&d8);
     cmd.arg("--min-api")
         .arg(crate::android::DEFAULT_API.to_string())
@@ -344,7 +312,6 @@ fn targets(m: &Manifest, work: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Records the original JVM unit on the device; returns the host's `cases.jsonl`.
 pub fn record(
     crate_dir: &Path,
     m: &Manifest,
@@ -375,7 +342,6 @@ pub(crate) fn record_allowing(
     };
     let targets = targets(m, &work)?;
     let inputs = work.join("cases.json");
-    // The driver's record mode takes one JSON array, as it does on the host.
     std::fs::write(&inputs, serde_json::to_string(cases)?)?;
     let remote_jar = device.push(&jar, "driver.jar")?;
     let remote_targets = device.push(&targets, "targets.json")?;
@@ -393,9 +359,6 @@ pub(crate) fn record_allowing(
     device.pull(&remote_out, &local)?;
     let progress = device.pull_if_written(&remote_progress, &work.join("progress"))?;
     let out = crate_dir.join(crate::harness::CASES);
-    // The driver exits 0 having written fewer lines than it was given, so the file it wrote is
-    // installed only once it accounts for every input: otherwise `cases.jsonl` would come back
-    // shorter with no word about it, and the recording that was there would be gone.
     let counted = crate::harness::install_android_recording(
         crate_dir,
         &local,
@@ -407,7 +370,6 @@ pub(crate) fn record_allowing(
     Ok((out, counted))
 }
 
-/// Diffs the Android `.so` built for the connected device's ABI against the recording.
 pub fn diff(
     crate_dir: &Path,
     m: &Manifest,
@@ -634,8 +596,6 @@ mod tests {
         );
     }
 
-    /// A crate folder holding what came off the device (`out.jsonl`) and the `cases.jsonl` a
-    /// previous record left.
     fn fixture(name: &str, written: &[&str], previous: &[&str]) -> (PathBuf, PathBuf, PathBuf) {
         let crate_dir =
             std::env::temp_dir().join(format!("ra-android-record-{name}-{}", std::process::id()));
@@ -657,9 +617,6 @@ mod tests {
             .collect()
     }
 
-    /// The driver of `codegen_java.rs` exits 0 after writing a line for only the inputs it could
-    /// call, so what comes back is installed only when it accounts for every input the run was
-    /// given: a shorter recording is refused and the one on disk stays, as on the host.
     #[test]
     fn installs_a_device_recording_only_when_it_accounts_for_every_input() {
         let cases: Vec<Value> = serde_json::from_str(
@@ -669,8 +626,6 @@ mod tests {
         let first = r#"{"fn":"add","args":[1,2],"ok":3,"post":true}"#;
         let old = r#"{"fn":"add","args":[9,9],"ok":18}"#;
 
-        // One input recorded, one whose arguments did not fit, one not reached: the two that are
-        // missing without a word keep the previous recording.
         let (crate_dir, pulled, dest) = fixture("short", &[first], &[old]);
         let error = crate::harness::install_android_recording(
             &crate_dir,
@@ -693,8 +648,6 @@ mod tests {
             "the previous recording was kept"
         );
 
-        // The same three inputs, all reached, with the one that does not fit listed rather than
-        // counted as lost: nothing is missing, so the recording is installed.
         let written = [
             r#"{"fn":"add","args":[1,2],"ok":3,"post":true}"#,
             r#"{"fn":"add","args":[3,4],"ok":7,"post":true}"#,
@@ -711,8 +664,6 @@ mod tests {
         .unwrap();
         assert_eq!(lines(&dest), written, "the whole recording was installed");
 
-        // No progress file to read back: the count of lines is all there is, and two inputs that
-        // wrote nothing are still a short recording.
         let (crate_dir, pulled, dest) = fixture("unread", &[first], &[old]);
         crate::harness::write_dropped(&crate_dir.join(crate::harness::WORK_DIR), 3, &[]).unwrap();
         assert!(

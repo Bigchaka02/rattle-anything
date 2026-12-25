@@ -1,6 +1,3 @@
-//! `equiv` compares a port with a reference port and `mutate --hunt` looks for an input that
-//! tells a surviving change from the port. Both build real libraries in private copies.
-
 mod common;
 
 use std::path::{Path, PathBuf};

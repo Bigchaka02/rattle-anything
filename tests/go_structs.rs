@@ -1,6 +1,3 @@
-//! A Go unit is a package: a struct in `types.go` is visible to `api.go`, and a file the host
-//! cannot build is not part of the package the go tool sees.
-
 use rattle_anything::process;
 use std::path::PathBuf;
 
@@ -17,10 +14,8 @@ fn a_two_file_package_bridges_a_function_that_uses_the_other_files_struct() {
         "package demo\n\nfunc Move(p Point, dx int) Point {\n    p.X += dx\n    return p\n}\n";
     let types =
         "package demo\n\ntype Point struct {\n    X int `json:\"x\"`\n    Y int `json:\"y\"`\n}\n";
-    // Alone, the file cannot see Point, so the export stays in Go.
     let alone = rattle_anything::lang::go::exports("api.go", api);
     assert!(alone[0].blocker.is_some(), "{:?}", alone[0].blocker);
-    // With the package's other file, the port carries the struct.
     let together = rattle_anything::lang::go::exports_with_sources("api.go", api, &[types]);
     let mv = together.iter().find(|f| f.name == "Move").expect("Move");
     assert_eq!(mv.blocker, None, "{:?}", mv.blocker);
@@ -31,10 +26,8 @@ fn a_two_file_package_bridges_a_function_that_uses_the_other_files_struct() {
 fn a_defined_type_in_another_file_crosses_as_its_underlying_type() {
     let api = "package demo\n\nfunc Lookup(id ID) ID {\n    return id\n}\n";
     let types = "package demo\n\ntype ID string\n";
-    // Alone, the name has no declaration and the export stays in Go.
     let alone = rattle_anything::lang::go::exports("api.go", api);
     assert!(alone[0].blocker.is_some(), "{:?}", alone[0].blocker);
-    // With `types.go`, the wire carries the underlying string, the wrapper keeps the name.
     let together = rattle_anything::lang::go::exports_with_sources("api.go", api, &[types]);
     let lookup = together
         .iter()
@@ -140,8 +133,6 @@ func PutFlat(m map[string]string) { m["x"] = "ok" }
     assert_eq!(out[1].returns, "Record<string, string[]>");
     assert_eq!(out[1].params[0].native_type.as_deref(), Some("M"));
     let put = out.iter().find(|f| f.name == "Put").unwrap();
-    // Go copy-back rebuilds the whole map. Replacing even one entry
-    // would detach caller-held aliases to slices at untouched keys.
     assert!(
         put.blocker
             .as_deref()
@@ -200,8 +191,6 @@ fn go_build_context_selects_architecture_and_cgo_files() {
         "x.go",
         "package p\n// import \"C\"\nconst s = `import \"C\"`"
     ));
-    // Compare against Go's compiled file list. Persistent GOENV settings
-    // and process environment overrides can produce different feature tags.
     let dir = scratch("build-context");
     std::fs::write(dir.join("go.mod"), "module example.org/demo\n\ngo 1.20\n").unwrap();
     let sources = [

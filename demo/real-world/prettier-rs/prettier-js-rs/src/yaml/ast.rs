@@ -318,11 +318,6 @@ impl Resolver<'_, '_> {
         match name.as_deref() {
             Some(MAP) if !is_map => None,
             Some(SEQ) if !is_seq => None,
-            // yaml 1.10 `resolveByTagName` resolves a collection tagged with a core-schema scalar
-            // tag through that tag (`resolveString` gives "" for a collection) and wraps the
-            // result in a `Scalar`; yaml-unist-parser's `transformSeq` / `transformMap` then read
-            // `items` of it and throw a TypeError. Tags outside the core schema (`!!binary`,
-            // `!foo`, ...) match no tag and fall back to the collection, which Prettier formats.
             Some(t)
                 if (is_map || is_seq)
                     && matches!(
@@ -1748,7 +1743,6 @@ fn remove_blank_lines(cst: &mut Cst<'_>) {
     }
 }
 
-/// yaml-unist-parser's `parse`: the tree, or `None` where yaml or the transform would throw.
 pub fn parse(text: &str) -> O<Tree> {
     if text.as_bytes().contains(&0) {
         return None;

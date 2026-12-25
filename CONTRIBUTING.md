@@ -298,8 +298,11 @@ container. While you work, and when a port you are making needs a fix in rattle-
   `/div/{a}/{b}`, `/now`), so keep a new one identical in behavior to the others.
 - **Generated code** (the bridges, drivers and front doors rattle-anything writes) has to pass
   `clippy -D warnings` too, since `gate` runs it on users' crates.
-- **Style:** match the code around you. Keep comments for what the code can't say on its own, and
-  put the reasoning for a change in the pull request instead.
+- **Style:** match the code around you. Write almost no comments: names and small functions carry the
+  meaning, and the reasoning for a change goes in the pull request, `DECISIONS.md` or
+  `docs/pitfalls.md`. The comments that stay do something: `///` on a command or flag is its
+  `--help` text, `gate` reads `// SAFETY:`, `// INFALLIBLE:`, `// SPAWNS:` and
+  `// recorded-literal:` in ports, linters read their directives, and licence notices are required.
 
 ## Add a crate mapping
 

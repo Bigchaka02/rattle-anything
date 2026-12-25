@@ -1,5 +1,3 @@
-//! lib/rules/no-async-promise-executor.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

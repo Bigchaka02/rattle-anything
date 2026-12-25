@@ -1,7 +1,3 @@
-//! Directory walks that read `.gitignore` the way git does: from the repository root down to the
-//! scanned folder and below it, never from folders above the repository (a `*` in a home-folder
-//! `.gitignore` would otherwise hide every file).
-
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,13 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ignore::gitignore::Gitignore;
 use ignore::{DirEntry, WalkBuilder, WalkState};
 
-/// `.gitignore` files in the folders between the repository root and the scanned folder.
 struct Outer {
     root: PathBuf,
     base: PathBuf,
     matchers: Vec<Gitignore>,
-    /// The `.gitignore` of each folder at or below `root`, each read once: one of them can
-    /// re-include what a `.gitignore` above the root ignores.
     inner: Mutex<HashMap<PathBuf, Option<Gitignore>>>,
 }
 
@@ -45,8 +38,6 @@ impl Outer {
         })
     }
 
-    /// Whether the walk drops `entry`: a `.gitignore` above the root ignores it, and no
-    /// `.gitignore` at or below the root re-includes it.
     fn ignores(&self, entry: &DirEntry) -> bool {
         if entry.depth() == 0 {
             return false;
@@ -60,8 +51,6 @@ impl Outer {
         self.outside_ignores(&path, is_dir) && !self.reincludes(rel, &path, is_dir)
     }
 
-    /// Whether a `.gitignore` in a folder above the root ignores `path`: the nearest of them with
-    /// a rule for it decides.
     fn outside_ignores(&self, path: &Path, is_dir: bool) -> bool {
         for m in self.matchers.iter().rev() {
             let found = m.matched(path, is_dir);
@@ -75,10 +64,6 @@ impl Outer {
         false
     }
 
-    /// Whether a `.gitignore` at or below the root re-includes `path`, which `rel` names under the
-    /// root: the nearest of them with a rule for it decides, as git reads the files of the folders
-    /// between the root and the file. A folder the walk itself prunes cannot re-include one, which
-    /// is git's rule too: nothing below a folder git ignores is re-included.
     fn reincludes(&self, rel: &Path, path: &Path, is_dir: bool) -> bool {
         for folder in rel.ancestors().skip(1) {
             let Some(gitignore) = self.gitignore(&self.base.join(folder)) else {
@@ -95,7 +80,6 @@ impl Outer {
         false
     }
 
-    /// The `.gitignore` in `folder`, read once per walk.
     fn gitignore(&self, folder: &Path) -> Option<Gitignore> {
         let mut inner = self
             .inner
@@ -111,8 +95,6 @@ impl Outer {
     }
 }
 
-/// `canonicalize` without Windows' `\\?\` verbatim prefix, which `java -cp`, `-D` library
-/// paths and other tools reject. Elsewhere it is `canonicalize` itself.
 pub trait Canonical {
     fn canonical(&self) -> std::io::Result<PathBuf>;
 }
@@ -127,8 +109,6 @@ impl Canonical for Path {
     }
 }
 
-/// `root` as [`Canonical::canonical`] resolves it, or `no folder <root>` when it does not exist,
-/// the words `analyze`, `log` and `rules` use, instead of the operating system's error.
 pub fn resolve_root(root: &Path) -> anyhow::Result<PathBuf> {
     use anyhow::Context;
     require_existing_path(root, "")?;
@@ -147,9 +127,6 @@ pub(crate) fn require_existing_path(path: &Path, hint: &str) -> anyhow::Result<(
     Ok(())
 }
 
-/// [`resolve_root`] for a command that runs a workload in the folder: a file as the root would
-/// become the workload's working directory, and the spawn would fail with an error that reads as
-/// if the interpreter were missing.
 pub fn resolve_workload_root(root: &Path, command: &str) -> anyhow::Result<PathBuf> {
     let resolved = resolve_root(root)?;
     anyhow::ensure!(
@@ -160,13 +137,11 @@ pub fn resolve_workload_root(root: &Path, command: &str) -> anyhow::Result<PathB
     Ok(resolved)
 }
 
-/// Whether a URL uses the case-insensitive `file://` scheme.
 pub fn is_file_url(url: &str) -> bool {
     url.get(..7)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file://"))
 }
 
-/// Local file URLs have an empty authority or an explicit localhost.
 pub fn is_local_file_url(url: &str) -> bool {
     if !is_file_url(url) {
         return false;
@@ -176,7 +151,6 @@ pub fn is_local_file_url(url: &str) -> bool {
     if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
         return true;
     }
-    // Some V8 coverage reports percent-encode the entire absolute path.
     if rest.contains('/') || !rest.contains('%') {
         return false;
     }
@@ -184,10 +158,6 @@ pub fn is_local_file_url(url: &str) -> bool {
     (decoded.starts_with('/') && !decoded.starts_with("//")) || has_drive(&decoded)
 }
 
-/// The path a local `file://` URL names, percent-decoded. An empty authority and `localhost` are
-/// local. On Windows the URL is `file:///C:/...`; when `root` is a drive path the slash before the
-/// drive letter is dropped so the path compares with it. Under a Unix root `/C:/repo` the slash is
-/// part of the path and stays.
 pub fn file_url_path(url: &str, root: &Path) -> Option<String> {
     if !is_local_file_url(url) {
         return None;
@@ -205,23 +175,17 @@ pub fn file_url_path(url: &str, root: &Path) -> Option<String> {
     })
 }
 
-/// Whether a path starts with a Windows drive: `C:/` or `C:\`.
 pub fn has_drive(path: &str) -> bool {
     let b = path.as_bytes();
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'/' | b'\\')
 }
 
-/// A crate `bridge` generated inside the project: its wrappers reuse the original's names, so a
-/// source walk that entered it would find every class or module twice.
 fn bridge_crate(entry: &DirEntry) -> bool {
     entry.depth() > 0
         && entry.file_type().is_some_and(|t| t.is_dir())
         && entry.path().join(crate::bridge::MANIFEST).is_file()
 }
 
-/// The repository's `rust/` folder once rattle-anything works in it (a recording in `app-cases/`
-/// or a front door in `app/`): everything a port writes lives there, and none of it is the
-/// original's source. A project's own `rust/` folder without that state is walked as usual.
 fn port_folder(entry: &DirEntry) -> bool {
     entry.depth() == 1
         && entry.file_name() == "rust"
@@ -231,18 +195,12 @@ fn port_folder(entry: &DirEntry) -> bool {
             .any(|d| entry.path().join(d).join(crate::app::CONFIG_FILE).is_file())
 }
 
-/// Folders that never hold source: dependencies, build output and version control. Language
-/// discovery leaves most of them to ignore rules, so a walk without those rules skips them itself.
 const NEVER: [&str; 6] = ["node_modules", "target", "vendor", ".git", "dist", "build"];
 
 pub(crate) fn never_holds_source(name: &str) -> bool {
     NEVER.contains(&name)
 }
 
-/// Whether `path`, an entry of a walk of `root`, is inside a folder that never holds source. Only
-/// the part below `root` counts: no walk filters its own root, so a repository in a folder called
-/// `build` is walked, and counting the root's own name would make every file under it look
-/// skipped.
 fn never_folder(path: &Path, root: &Path) -> bool {
     path.strip_prefix(root)
         .unwrap_or(path)
@@ -254,10 +212,6 @@ thread_local! {
     static RULES_OFF: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Runs `f` with every walk `filtered` builds on this thread reading no ignore rules
-/// (`.gitignore`, `.ignore`, git's excludes and an enclosing repository's), and skipping the
-/// folders that never hold source instead. A language's own discovery run inside `f` finds what it
-/// would find if those rules excluded nothing.
 pub fn without_ignore_rules<T>(f: impl FnOnce() -> T) -> T {
     struct Restore(bool);
     impl Drop for Restore {
@@ -269,7 +223,6 @@ pub fn without_ignore_rules<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-/// A walk of `root` that keeps an entry when `keep` says so and git would not ignore it.
 pub fn filtered<F>(root: &Path, keep: F) -> WalkBuilder
 where
     F: Fn(&DirEntry) -> bool + Send + Sync + 'static,
@@ -293,8 +246,6 @@ where
             && !bridge_crate(e)
             && !port_folder(e)
             && !outer.as_ref().is_some_and(|o| o.ignores(e))
-            // The walks never filter `root` itself: a repository in a folder called `build` is
-            // walked.
             && !(rules_off && never_folder(e.path(), &walk_root))
     });
     walk
@@ -368,15 +319,10 @@ fn parallel(walk: &WalkBuilder, threads: usize) -> Vec<Result<DirEntry, ignore::
     all
 }
 
-/// A walk of `root` that skips only what git would ignore.
 pub fn builder(root: &Path) -> WalkBuilder {
     filtered(root, |_| true)
 }
 
-/// Files with one of `extensions` under `root` that ignore rules exclude, outside folders that
-/// never hold source (dependencies, build output, version control). `analyze` counts ignored
-/// source with each language's own discovery inside `without_ignore_rules` instead, so a folder
-/// that discovery skips holds none; this count goes by extension only.
 pub fn ignored_files(root: &Path, extensions: &[&str]) -> usize {
     let has_ext = |p: &Path| {
         p.extension()
@@ -605,8 +551,6 @@ mod tests {
     fn a_root_inside_a_folder_that_never_holds_source_ignores_nothing_extra() {
         let tmp = std::env::temp_dir().join(format!("ra-walk-never-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
-        // The same folder twice: once under a name of its own, once under `build`, which is a
-        // folder the walks skip below their root. Its own name is not below its root.
         let plain = tmp.join("plain");
         let under_build = tmp.join("build/proj");
         for root in [&plain, &under_build] {
@@ -632,8 +576,6 @@ mod tests {
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         let src = repo.join("src");
         std::fs::create_dir_all(src.join("out")).unwrap();
-        // The repository ignores every `.log` and its own `out` folder; the scanned folder
-        // re-includes one log and one file of that folder.
         std::fs::write(repo.join(".gitignore"), "*.log\nout/\n").unwrap();
         std::fs::write(src.join(".gitignore"), "!keep.log\n!out/keep.ts\n").unwrap();
         for file in [
@@ -644,10 +586,7 @@ mod tests {
         ] {
             std::fs::write(repo.join(file), "").unwrap();
         }
-        // git reads both files, and the deeper one re-includes the log.
         assert_eq!(files(&src), ["a.ts", "keep.log"]);
-        // `out` is a folder git ignores, and a file in one stays ignored however a `.gitignore`
-        // below it reads: the walk prunes the folder at the root, so `keep.ts` is never reached.
         assert_eq!(files(&repo), ["src/a.ts", "src/keep.log"]);
         std::fs::remove_dir_all(&tmp).unwrap();
     }

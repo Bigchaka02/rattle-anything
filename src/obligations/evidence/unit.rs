@@ -1,21 +1,3 @@
-//! The exports and the error paths, bound to the cases of the unit crates.
-//!
-//! The link goes through the crate's manifest, not through the `module` field of a case (which
-//! the recording does not keep): a crate names the export `name` of the file `file`, and its
-//! cases `{"fn": "name"}` call it. `bridge` refuses a name defined twice in a unit, so within a
-//! crate a name designates a single file.
-//!
-//! An error path is bound only by `error-message`: the statement must have the form "an error
-//! built with a simple literal as its only argument" (`throw new T('msg')`, `throw T('msg')`,
-//! `raise T("msg")`), and the recorded failure must carry exactly that message (equality, never
-//! inclusion), with the same type when the case notes it (`{"name","message"}` or
-//! `"Type: message"`). A template literal is read as its fixed text: the failure must start with
-//! the first part, end with the last and hold the others in order, and any other error path of the
-//! registry that could have written the same failure keeps it from linking. A computed message, an
-//! escape, a second argument or a truncated statement cannot be read: the path stays without a
-//! case. There is no "the owner's
-//! only path" rule: a path without a readable message is never bound alone.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,36 +12,21 @@ use crate::ts::exports::{ExportedClass, ExportedFn};
 use super::sources::{UnitCase, UnitCrate};
 use super::{Verdict, cite, file_of};
 
-/// Maximum length, in characters, of the statement quoted in a candidate.
 const CANDIDATE_STATEMENT: usize = 80;
 
-/// Fewest characters other than spaces in a template's longest fixed part: `${a}: ${b}` would
-/// match any message that holds a colon. A template links only when its first or last part has
-/// as many: `${name} is not ${kind}` fits Node's own `cb is not a function`.
 const TEMPLATE_FIXED: usize = 3;
 
-/// The characters of a fixed part other than spaces.
 fn fixed_chars(part: &str) -> usize {
     part.chars().filter(|c| !c.is_whitespace()).count()
 }
 
-/// What is read from a statement that throws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Thrown {
-    /// An error of this type, built with this literal as its only argument.
     Simple { ty: String, message: String },
-    /// An error of this type, built with a template literal as its only argument: the fixed text
-    /// before, between and after its `${}`, one part for a template without `${}`.
     Template { ty: String, parts: Vec<String> },
-    /// A form the rule does not read, with the reason.
     Unreadable(&'static str),
 }
 
-/// The messages a template can write: its first part starts the message, its last ends it and the
-/// others come in order between, each `${}` standing for any text. The ledger keeps a statement
-/// with each run of whitespace made one space, so a space of a part stands for one whitespace
-/// character or more: a line break of the source, or two spaces around an empty `${}`. `None` only
-/// past the regex size limit.
 fn pattern(parts: &[String]) -> Option<Regex> {
     let part = |p: &String| {
         p.split(' ')
@@ -71,9 +38,6 @@ fn pattern(parts: &[String]) -> Option<Regex> {
     Regex::new(&format!("^(?:{body})$")).ok()
 }
 
-/// Reads `throw new T('msg')`, `throw T('msg')`, `raise T("msg")` or a template literal in their
-/// place, a final `;` allowed. Everything else is unreadable: an escape, an f-string, an unclosed quote, a
-/// concatenation, another argument (Python would make `str(e)` of a tuple), a `from`.
 pub(super) fn thrown(statement: &str) -> Thrown {
     let s = statement.trim();
     let Some(rest) = s.strip_prefix("throw").or_else(|| s.strip_prefix("raise")) else {
@@ -126,14 +90,11 @@ pub(super) fn thrown(statement: &str) -> Thrown {
     }
 }
 
-/// Is `tail`, what follows the message, only the call's `)` and a final `;`?
 fn closes_call(tail: &str) -> bool {
     let tail = tail.trim();
     tail.strip_suffix(';').map_or(tail, str::trim_end) == ")"
 }
 
-/// Reads the template literal whose text starts `body`, after its opening backtick. An expression
-/// in `${}` may hold braces and plain strings; an escape or a nested template is not read.
 fn template(ty: &str, body: &str) -> Thrown {
     let b = body.as_bytes();
     let (mut parts, mut start, mut i) = (Vec::new(), 0, 0);
@@ -167,9 +128,6 @@ fn template(ty: &str, body: &str) -> Thrown {
     }
 }
 
-/// The index of the `}` that closes the `${` whose `{` is at `open`, skipping the braces and the
-/// plain strings of the expression. `None` for a backtick, an escape, a `/` (a comment or a regex
-/// may hold a brace) or no end.
 fn hole_end(b: &[u8], open: usize) -> Option<usize> {
     let (mut depth, mut i) = (0usize, open);
     loop {
@@ -194,40 +152,28 @@ fn hole_end(b: &[u8], open: usize) -> Option<usize> {
     }
 }
 
-/// The last component of a type (`errors.Bad` gives `Bad`): the name the cases record.
 fn simple_name(ty: &str) -> &str {
     ty.rsplit('.').next().unwrap_or(ty)
 }
 
-/// An error of the original: the reference of the case that saw it, its type when the case notes
-/// it, and its message.
 struct Failure {
     reference: String,
     ty: Option<String>,
     message: String,
 }
 
-/// The failures that the cases of an owner recorded.
 #[derive(Default)]
 struct Seen {
     failures: Vec<Failure>,
-    /// The cases that failed without the message being readable (a panic, an unknown shape).
     opaque: BTreeSet<String>,
 }
 
-/// What a case, or the result of a call, recorded.
 enum Outcome {
     Passed,
-    Failed {
-        ty: Option<String>,
-        message: String,
-    },
-    /// It failed, but the text cannot be read.
+    Failed { ty: Option<String>, message: String },
     Opaque,
 }
 
-/// The recorded outcome. In Python, `error` is `"Type: message"`; in TypeScript, the message
-/// alone or `{"name","message"}`; elsewhere, the message and `error_type`.
 fn outcome(value: &Value, python: bool) -> Outcome {
     if value.get("panic").is_some() {
         return Outcome::Opaque;
@@ -269,16 +215,13 @@ fn outcome(value: &Value, python: bool) -> Outcome {
 struct Sibling {
     id: String,
     thrown: Thrown,
-    /// The messages its literal or template can write, read loosely: a rival competes broadly.
     writes: Option<Regex>,
     statement: String,
 }
 
 pub(super) struct Index<'a> {
     crates: &'a [UnitCrate],
-    /// The error paths of the registry by (file, owner).
     siblings: BTreeMap<(String, String), Vec<Sibling>>,
-    /// Python cases record the error in the form `Type: message`.
     python: bool,
     locals: RefCell<BTreeMap<String, Vec<(String, String)>>>,
 }
@@ -324,7 +267,6 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// The crates whose unit covers the file.
     fn covering<'s>(
         &'s self,
         file: &'s str,
@@ -357,7 +299,6 @@ impl<'a> Index<'a> {
             }
         }
 
-        // A function exported under this exact name.
         let mut bridged: Vec<(&UnitCrate, &ExportedFn)> = Vec::new();
         for c in &covering {
             for f in &c.manifest.exports {
@@ -434,7 +375,6 @@ impl<'a> Index<'a> {
         Verdict::uncovered(note, Some(class_candidate(head, method)))
     }
 
-    /// A name without a dot that is not a function: a class.
     fn class(&self, o: &Obligation, covering: &[&UnitCrate], file: &str) -> Verdict {
         let classes = classes_of(covering, file, &o.name);
         if classes.is_empty() {
@@ -456,7 +396,6 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// The export belongs to no crate.
     fn nowhere(&self, o: &Obligation) -> Verdict {
         let note = if self.crates.is_empty() {
             "no unit crate under rust/ lists it: bridge the unit and record its cases".to_string()
@@ -500,8 +439,6 @@ impl<'a> Index<'a> {
             .flatten()
             .any(|p| fixed_chars(p) >= TEMPLATE_FIXED);
         let holes = fixed.len() > 1;
-        // A thin template still competes as a rival (it can write nearly anything); it only
-        // cannot link itself.
         if holes && fixed.iter().map(|p| fixed_chars(p)).max().unwrap_or(0) < TEMPLATE_FIXED {
             return uncovered(
                 "the message is a template with too little fixed text: bind a case".to_string(),
@@ -514,8 +451,6 @@ impl<'a> Index<'a> {
                     .to_string(),
             );
         }
-        // A template with `${}` matches many messages, and the failure may come from a callee:
-        // every error path of the registry competes for it. Without `${}` it is a literal.
         let rivals: Vec<&Sibling> = if holes {
             self.siblings.values().flatten().collect()
         } else {
@@ -586,7 +521,6 @@ impl<'a> Index<'a> {
         uncovered(note)
     }
 
-    /// The names the bridge exports the function `owner` of `file` by.
     fn called_as(&self, covering: &[&UnitCrate], file: &str, owner: &str) -> Vec<String> {
         let exports = || {
             covering
@@ -636,7 +570,6 @@ impl<'a> Index<'a> {
             .unwrap_or_else(|| local.to_string())
     }
 
-    /// The recorded failures of the owner, or why they cannot be read.
     fn failures(&self, o: &Obligation, file: &str, owner: &str) -> Result<Seen, String> {
         let covering: Vec<&UnitCrate> = self.covering(file, o.unit.as_deref()).collect();
         let mut out = Seen::default();
@@ -792,7 +725,6 @@ const BUILT_IN_ERRORS: [&str; 18] = [
     "LookupError",
 ];
 
-/// Notes the failure of a case or a call in `seen`, if there is one.
 fn record(seen: &mut Seen, reference: String, value: &Value, python: bool) {
     match outcome(value, python) {
         Outcome::Passed => {}
@@ -807,8 +739,6 @@ fn record(seen: &mut Seen, reference: String, value: &Value, python: bool) {
     }
 }
 
-/// Could another path have produced this failure? `fixed` is the text this statement writes: its
-/// literal, or the fixed parts of its template.
 fn competes(rival: &Sibling, failure: &Failure, fixed: &[String], want: &str) -> bool {
     let typed = |ty: &str| failure.ty.is_none() || simple_name(ty) == want;
     let writes = rival
@@ -820,14 +750,10 @@ fn competes(rival: &Sibling, failure: &Failure, fixed: &[String], want: &str) ->
             (writes || fixed == std::slice::from_ref(message)) && typed(ty)
         }
         Thrown::Template { ty, .. } => writes && typed(ty),
-        // A message that is not read could be any message: it competes when its written text
-        // contains what this statement writes.
         Thrown::Unreadable(_) => fixed.iter().all(|p| rival.statement.contains(p.as_str())),
     }
 }
 
-/// The failures of the method `method` of `class` in a class case: `at` is the crate, the line
-/// and the case; `names` is the class, the method and its full name.
 fn class_failures(
     at: (&UnitCrate, usize, &Value),
     names: (&str, &str, &str),
@@ -854,8 +780,6 @@ fn class_failures(
     }
 }
 
-/// The lines of the cases that call the function `name`: the `unit-fn` rule, without a registry,
-/// so that `gate` and the evidence decide "has a case" with the same code.
 pub(crate) fn fn_case_lines(cases: &[UnitCase], name: &str) -> Vec<usize> {
     cases
         .iter()
@@ -864,7 +788,6 @@ pub(crate) fn fn_case_lines(cases: &[UnitCase], name: &str) -> Vec<usize> {
         .collect()
 }
 
-/// The lines of the cases that construct the class `name`: the `unit-class` rule.
 pub(crate) fn class_case_lines(cases: &[UnitCase], name: &str) -> Vec<usize> {
     cases
         .iter()
@@ -873,9 +796,6 @@ pub(crate) fn class_case_lines(cases: &[UnitCase], name: &str) -> Vec<usize> {
         .collect()
 }
 
-/// The lines of the cases of `class` that call `method` (or `entry_name`, its full name), with
-/// results lined up with the calls, then those that call it without knowing which result is
-/// which: the `unit-method` rule.
 pub(crate) fn method_case_lines(
     cases: &[UnitCase],
     class: &str,
@@ -897,17 +817,12 @@ pub(crate) fn method_case_lines(
     (lined_up, off)
 }
 
-/// An export of the manifest that no recorded case exercises.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Uncased {
-    /// The id of the obligation (`export:<file>#<name>`).
     pub id: String,
-    /// The name of the export, `Class.method` for a method.
     pub name: String,
 }
 
-/// The exports of the crate (functions, classes and methods the manifest lists, apart from
-/// `js_only`) without a case in `cases`, judged by the same rules as the evidence.
 pub(crate) fn exports_without_case(manifest: &Manifest, cases: &[UnitCase]) -> Vec<Uncased> {
     let mut out = Vec::new();
     let mut push = |file: &str, name: &str| {
@@ -941,13 +856,11 @@ pub(crate) fn exports_without_case(manifest: &Manifest, cases: &[UnitCase]) -> V
     out
 }
 
-/// The case `key` (`fn` or `class`) names `name` and has a recorded result.
 fn is_call(value: &Value, key: &str, name: &str) -> bool {
     value.get(key).and_then(Value::as_str) == Some(name)
         && crate::recording::outcome_problem(value).is_none()
 }
 
-/// The class case calls the method `method` (or `full`, its full name).
 fn calls(value: &Value, method: &str, full: &str) -> bool {
     value["calls"].as_array().is_some_and(|calls| {
         calls.iter().any(|c| {
@@ -958,13 +871,10 @@ fn calls(value: &Value, method: &str, full: &str) -> bool {
     })
 }
 
-/// The results follow the calls: the constructor's, then one per call. Otherwise (the
-/// constructor failed, the calls did not happen) it is not known which result is which.
 fn aligned(value: &Value) -> bool {
     crate::recording::outcome_problem(value).is_none() && value["results"][0].get("ok").is_some()
 }
 
-/// The classes of the file that the crates list under this name.
 fn classes_of<'a>(
     covering: &[&'a UnitCrate],
     file: &str,
@@ -991,8 +901,6 @@ fn same_file(manifest_file: &str, file: &str) -> bool {
     manifest_file.replace('\\', "/") == file
 }
 
-/// The manifest's unit covers the file: it is the file, a folder that contains it, or the unit
-/// of the obligation.
 fn covers(manifest_unit: &str, file: &str, unit: Option<&str>) -> bool {
     let m = manifest_unit.replace('\\', "/");
     if m.is_empty() {
@@ -1182,12 +1090,10 @@ mod tests {
             outcome(&py, true),
             Outcome::Failed { ty: Some(t), message } if t == "ValueError" && message == "bad: really"
         ));
-        // A string without `Type: ` is not readable in Python.
         assert!(matches!(
             outcome(&json!({"error":"no type here"}), true),
             Outcome::Opaque
         ));
-        // Java and others note the type separately.
         let java = json!({"error":"bad","error_type":"IllegalArgumentException"});
         assert!(matches!(
             outcome(&java, false),
@@ -1253,14 +1159,12 @@ mod tests {
 
     #[test]
     fn a_call_is_a_case_with_a_result_of_the_right_kind() {
-        // A function case without `ok`, `error` or `panic` recorded nothing.
         assert!(!is_call(&json!({"fn":"f","args":[]}), "fn", "f"));
         assert!(!is_call(&json!({"fn":"f","ok":null}), "fn", "f"));
         assert!(is_call(&json!({"fn":"f","args":[],"ok":null}), "fn", "f"));
         assert!(is_call(&json!({"fn":"f","args":[],"error":"x"}), "fn", "f"));
         assert!(is_call(&json!({"fn":"f","args":[],"panic":"x"}), "fn", "f"));
         assert!(!is_call(&json!({"fn":"g","ok":1}), "fn", "f"));
-        // Neither does a class case without `results`, or with empty results.
         assert!(!is_call(&json!({"class":"C","calls":[]}), "class", "C"));
         assert!(!is_call(&json!({"class":"C","results":[]}), "class", "C"));
         assert!(is_call(

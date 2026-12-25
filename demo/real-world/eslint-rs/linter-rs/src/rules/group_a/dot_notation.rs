@@ -1,5 +1,3 @@
-//! lib/rules/dot-notation.js
-
 use super::mini_regex::Regex;
 use crate::ast::{NodeId, Prop};
 use crate::linter::Cx;

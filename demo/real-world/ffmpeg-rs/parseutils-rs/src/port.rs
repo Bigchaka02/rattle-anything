@@ -1,14 +1,7 @@
-// A Rust port of FFmpeg n7.1 libavutil/parseutils.c, changed from the C original.
-// the FFmpeg developers
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `av_parse_video_size` and `av_find_info_tag` from `parseutils.c`; `lib.rs`
-//! exports each under its C name. `av_parse_time` stays in C: it reads the clock and the local
-//! time zone, which a recording cannot pin down.
 
 #![forbid(unsafe_code)]
 
@@ -16,7 +9,6 @@ use std::ffi::c_int;
 
 const EINVAL: c_int = -22;
 
-/// `video_size_abbrs` of `parseutils.c`.
 const VIDEO_SIZE_ABBRS: &[(&[u8], c_int, c_int)] = &[
     (b"ntsc", 720, 480),
     (b"pal", 720, 576),
@@ -79,8 +71,6 @@ fn at(s: &[u8], i: usize) -> u8 {
     s.get(i).copied().unwrap_or(0)
 }
 
-/// `strtol(s, &end, 10)` in the C locale: the value (clamped to `long` on overflow) and where
-/// parsing stopped (0 when no digits were read).
 fn strtol(s: &[u8]) -> (i64, usize) {
     let mut i = s
         .iter()
@@ -114,7 +104,6 @@ fn strtol(s: &[u8]) -> (i64, usize) {
     (value, i)
 }
 
-/// Port of `int av_parse_video_size(int *width_ptr, int *height_ptr, const char *str)` (`parseutils.c:150`).
 pub fn av_parse_video_size(
     width_ptr: Option<&mut c_int>,
     height_ptr: Option<&mut c_int>,
@@ -148,8 +137,6 @@ pub fn av_parse_video_size(
     0
 }
 
-/// Port of `int av_find_info_tag(char *arg, int arg_size, const char *tag1, const char *info)` (`parseutils.c:753`):
-/// copies the value of `tag1` in a `?tag=value&...` string into `arg`.
 pub fn av_find_info_tag(arg: &mut [u8], tag1: Option<&[u8]>, info: Option<&[u8]>) -> c_int {
     let (tag1, info) = (tag1.unwrap_or_default(), info.unwrap_or_default());
     let mut p = usize::from(at(info, 0) == b'?');

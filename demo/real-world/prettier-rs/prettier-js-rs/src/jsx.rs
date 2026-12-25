@@ -1,5 +1,3 @@
-//! `src/language-js/print/jsx.js`.
-
 use crate::value::Value;
 
 use crate::comments::Flags;
@@ -65,7 +63,6 @@ fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// A child of `printJsxChildren`, keeping the identity of the line docs JS compares with `===`.
 #[derive(Clone)]
 enum C {
     Str(String),
@@ -698,7 +695,6 @@ pub fn print_jsx(p: &mut Printer<'_>) -> R {
         )),
         "JSXSpreadAttribute" | "JSXSpreadChild" => print_jsx_spread(p),
         "JSXExpressionContainer" => print_jsx_expression_container(p),
-        // A JSX element continued on the next line is refused in `soundness.rs`.
         "JSXFragment" | "JSXElement" => print_jsx_element(p),
         "JSXOpeningElement" => print_jsx_opening_element(p),
         "JSXClosingElement" => print_jsx_closing_element(p),

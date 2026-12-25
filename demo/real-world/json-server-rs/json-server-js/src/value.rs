@@ -1,19 +1,14 @@
-//! JavaScript operators on JSON values. `None` stands for `undefined`.
-
 use std::cmp::Ordering;
 
 use serde_json::{Map, Value};
 
 use crate::number::{number_to_string, string_to_number};
 
-/// A JS number as a JSON value (non-finite numbers cannot be stored and become `null`, as
-/// `JSON.stringify` prints them; `-0` is stored as `0`, which no JSON output tells apart).
 pub fn num(n: f64) -> Value {
     let n = if n == 0.0 { 0.0 } else { n };
     serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number)
 }
 
-/// A key JS treats as an array index, enumerated first and in numeric order.
 pub fn is_array_index(key: &str) -> bool {
     if !key.as_bytes().first().is_some_and(u8::is_ascii_digit) {
         return false;
@@ -28,7 +23,6 @@ pub fn is_array_index(key: &str) -> bool {
         && key.parse::<u64>().is_ok_and(|n| n < u32::MAX as u64)
 }
 
-/// The order `Object.keys` gives: array-index keys ascending, then the others as inserted.
 pub fn ordered_keys(map: &Map<String, Value>) -> Vec<&String> {
     let mut index: Vec<&String> = map.keys().filter(|k| is_array_index(k)).collect();
     if index.is_empty() {
@@ -39,7 +33,6 @@ pub fn ordered_keys(map: &Map<String, Value>) -> Vec<&String> {
     index
 }
 
-/// JS truthiness.
 pub fn truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
@@ -50,8 +43,6 @@ pub fn truthy(v: Option<&Value>) -> bool {
     }
 }
 
-/// JS `===`. Two objects or arrays are never the same value here: they always come from
-/// different places.
 pub fn strict_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
     match (a, b) {
         (None, None) => true,
@@ -63,7 +54,6 @@ pub fn strict_eq(a: Option<&Value>, b: Option<&Value>) -> bool {
     }
 }
 
-/// JS `String(value)`.
 pub fn to_js_string(v: Option<&Value>) -> String {
     match v {
         None => "undefined".into(),
@@ -120,17 +110,14 @@ fn prim_number(p: &Prim) -> f64 {
     }
 }
 
-/// JS `Number(value)`.
 pub fn to_number(v: Option<&Value>) -> f64 {
     prim_number(&to_primitive(v))
 }
 
-/// Strings compare by UTF-16 code units in JS.
 pub fn utf16_cmp(a: &str, b: &str) -> Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
-/// JS abstract relational comparison `a < b`: `None` when the answer is `undefined` (a NaN).
 fn less_than(a: Option<&Value>, b: Option<&Value>) -> Option<bool> {
     let (pa, pb) = (to_primitive(a), to_primitive(b));
     if let (Prim::Str(x), Prim::Str(y)) = (&pa, &pb) {
@@ -143,32 +130,26 @@ fn less_than(a: Option<&Value>, b: Option<&Value>) -> Option<bool> {
     Some(x < y)
 }
 
-/// JS `a < b`.
 pub fn lt(a: Option<&Value>, b: Option<&Value>) -> bool {
     less_than(a, b) == Some(true)
 }
 
-/// JS `a > b`.
 pub fn gt(a: Option<&Value>, b: Option<&Value>) -> bool {
     less_than(b, a) == Some(true)
 }
 
-/// JS `a <= b`.
 pub fn le(a: Option<&Value>, b: Option<&Value>) -> bool {
     less_than(b, a) == Some(false)
 }
 
-/// JS `a >= b`.
 pub fn ge(a: Option<&Value>, b: Option<&Value>) -> bool {
     less_than(a, b) == Some(false)
 }
 
-/// JS `typeof v === 'object' && v !== null && !Array.isArray(v)`.
 pub fn is_plain_object(v: Option<&Value>) -> bool {
     matches!(v, Some(Value::Object(_)))
 }
 
-/// `map[key]`: a linear scan for the small objects records are, which beats hashing the key.
 pub fn own_key<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     if map.len() <= 16 {
         map.iter().find(|(k, _)| k.as_str() == key).map(|(_, v)| v)
@@ -177,8 +158,6 @@ pub fn own_key<'a>(map: &'a Map<String, Value>, key: &str) -> Option<&'a Value> 
     }
 }
 
-/// What `obj[key]` reads on a JSON value, for the properties JSON values have: object keys,
-/// array and string indexes, and `length`. Inherited methods read as `undefined`.
 pub fn get_key<'a>(v: &'a Value, key: &str) -> Option<std::borrow::Cow<'a, Value>> {
     use std::borrow::Cow;
     match v {

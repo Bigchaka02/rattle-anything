@@ -1,10 +1,3 @@
-//! Steps 3 and 5's runtime half: record what the original code does, build the Rust module, and
-//! replay the recorded cases against it.
-//!
-//! Both sides run in Node through small generated scripts, so the comparison sees exactly
-//! what a JS caller sees. Values are encoded so `undefined`, `NaN`, `-0`, `Map`, `Set`,
-//! `BigInt` and key order survive JSON.
-
 pub mod sweep;
 
 use crate::walk::Canonical;
@@ -25,7 +18,6 @@ pub const CASES: &str = "cases.jsonl";
 pub(crate) const WORK_DIR: &str = ".rattle-anything";
 pub(crate) const COVERAGE_DIR: &str = "coverage";
 
-/// Strings that break naive ports: empty, case, whitespace, non-ASCII, astral, combining.
 const STRINGS: &[&str] = &[
     "",
     "a",
@@ -68,42 +60,28 @@ pub struct RecordOutcome {
     pub path: PathBuf,
     pub cases: usize,
     pub errors: usize,
-    /// Cases from the semantic traps (added to the generated ones for every function).
     pub traps: usize,
     #[serde(skip_serializing_if = "is_zero")]
     pub nested: usize,
     pub per_function: BTreeMap<String, usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub functions: Vec<crate::cases::Summary>,
-    /// Functions in files that use regexes: their string parameters also got the regex traps.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub regex_functions: Vec<String>,
-    /// TS/JS functions that decode a parameter, listed by function and parameter name.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub decoded: Vec<String>,
-    /// Inputs left out because the original ran past the per-case time limit on them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub timed_out: Vec<Value>,
-    /// Recorded cases where the original hit an engine limit (stack depth, memory), by
-    /// `<function>: <what ran out>`: kept, and named so the port decides whether to match them.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub engine_limits: BTreeMap<String, usize>,
-    /// Lines of the original the cases ran (TS/JS from V8's coverage, Python from the driver's).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<Value>,
-    /// The clock and seed the original ran with (`--pin-clock`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pinned: Option<crate::pin::Pin>,
-    /// Inputs the generator asked for (recorded, timed out or dropped); 0 when not counted.
     #[serde(skip_serializing_if = "is_zero")]
     pub generated: usize,
-    /// Inputs that were generated but are not in the recording, other than by the time limit,
-    /// allowed with `--allow-dropped`: the driver could not encode or decode them, or the
-    /// original ended the run before them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dropped: Vec<DroppedCase>,
-    /// Generated inputs whose arguments do not fit the original's parameter types: not in the
-    /// recording, and no loss, since the original cannot be called with them.
     #[serde(skip_serializing_if = "is_zero")]
     pub inapplicable: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -114,7 +92,6 @@ pub struct RecordOutcome {
     pub boundary: Option<crate::inputs::Boundary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub personal_data: Option<crate::personal_data::Found>,
-    /// Which outcomes of the original's conditions the cases reached (TS/JS and Python).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reach: Option<crate::reach::Reach>,
 }
@@ -124,66 +101,40 @@ pub struct DiffOutcome {
     pub total: usize,
     pub passed: usize,
     pub failed: usize,
-    /// Exports the Rust module does not provide.
     pub missing: Vec<String>,
-    /// The first mismatches: `{ fn, args, expected, actual }`. Drivers can also
-    /// report `case_number`, the one-based position among nonblank cases.
     pub mismatches: Vec<Value>,
-    /// Mismatches `known-diffs.jsonl` explains, counted in `passed`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub accepted: usize,
-    /// `known-diffs.jsonl` entries no mismatch matched any more.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stale_known: Vec<Value>,
-    /// Matches across the last changes to `port.rs`, and whether they stopped going up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trend: Option<crate::recording::Trend>,
-    /// The distinct differences among all the mismatches (not only the first ones), most cases
-    /// first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<crate::mismatch::Group>,
-    /// Recorded errors that carry no error class (a recording from before classes were kept):
-    /// for these the port only has to throw, not to throw the same class.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub untyped_errors: usize,
-    /// Cases whose recording holds no post-call state (made before it was kept, or captured from
-    /// a project's tests): compared by return value only.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub legacy_cases: usize,
-    /// Python cases where the original wrote an empty string to standard output: the text
-    /// matches (there is none), but a port's `stdout` string cannot show the write itself.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub empty_writes: usize,
-    /// Recorded cases the original crashed on (C): counted in `passed` without running the port.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_rerun: usize,
-    /// What loosened this verdict, one sentence each: the float tolerance, ignored key order,
-    /// errors compared without their class, crash cases not re-run. Show them next to the count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
-    /// Version of this JSON ([`crate::state::schema`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
-    /// When the diff ran, UTC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
-    /// The port version it ran on ([`crate::state::port_version`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
-    /// Custom batch index checks (`port::<Fn>Index::run` and `rank`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub batches: Vec<crate::batch_check::BatchDiff>,
-    /// Mismatches where the original hit an engine limit (stack depth, memory), counted in
-    /// `failed` and grouped apart: the port meets the same input without the original's limits.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub engine_limits: usize,
-    /// Recorded cases this diff did not compare, each group with why (`diff --fn`): `total` is
-    /// what was compared, `total` plus these what the recording holds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
 }
 
-/// Recorded cases a verdict did not compare, and why.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LeftOut {
     pub cases: usize,
@@ -191,8 +142,6 @@ pub struct LeftOut {
 }
 
 impl DiffOutcome {
-    /// Direct replay is evidence for automatic decisions only if every call
-    /// ran and matched without a known-difference allowance.
     pub(crate) fn all_replayed(&self) -> bool {
         self.total > 0
             && self.passed == self.total
@@ -203,13 +152,10 @@ impl DiffOutcome {
             && self.not_rerun == 0
     }
 
-    /// The recorded cases there were to compare: those compared and those left out.
     pub fn available(&self) -> usize {
         self.total + self.left_out.iter().map(|l| l.cases).sum::<usize>()
     }
 
-    /// `229/229 cases match` (`1/1 case matches` for one case), and when cases were left out, how many of the recorded were
-    /// compared and each group left out with why.
     pub fn verdict(&self) -> String {
         let head = if self.accepted > 0 {
             crate::recording::accepted_line(self.passed, self.total, self.accepted)
@@ -228,8 +174,6 @@ impl DiffOutcome {
     }
 }
 
-/// Some drivers report absent exports by name, others also emit a synthetic
-/// result for each call. Neither is a response that an exception can approve.
 pub(crate) fn missing_result(m: &Value, missing: &[String]) -> bool {
     m["actual"].get("missing") == Some(&Value::Bool(true))
         || m["fn"]
@@ -238,7 +182,6 @@ pub(crate) fn missing_result(m: &Value, missing: &[String]) -> bool {
             .is_some_and(|name| missing.iter().any(|export| export == name))
 }
 
-/// `` (nothing left out), or ` (229 of 16256 recorded cases compared; 16027 left out: why)`.
 pub fn compared_of_available(compared: usize, left_out: &[LeftOut]) -> String {
     let skipped: usize = left_out.iter().map(|l| l.cases).sum();
     if skipped == 0 {
@@ -256,9 +199,6 @@ pub fn compared_of_available(compared: usize, left_out: &[LeftOut]) -> String {
     )
 }
 
-/// Stamps a diff of the crate's own port with `port`, the version taken before it ran, and saves
-/// it as `.rattle-anything/last-diff.json`, with the first mismatches, as `diff` prints them, and a
-/// few of every distinct difference, each marked with its group.
 fn keep_last(
     crate_dir: &Path,
     outcome: &mut DiffOutcome,
@@ -273,9 +213,6 @@ fn keep_last(
     outcome.port = Some(stamp.port);
     if let Ok(mut saved) = serde_json::to_value(&*outcome) {
         if custom {
-            // Keep LAST_DIFF as the most recent diagnostic for existing callers.
-            // Save the previous default verdict, without arguments or results,
-            // only when an override would otherwise displace it.
             use crate::state::{self, DEFAULT_DIFF, LAST_DIFF};
             let preserved = state::load::<Value>(crate_dir, LAST_DIFF).is_some_and(|mut last| {
                 if last["uses_default_receipt"] == true {
@@ -328,29 +265,20 @@ fn is_zero(n: &usize) -> bool {
 
 pub struct RecordOptions<'a> {
     pub crate_dir: &'a Path,
-    /// Generated cases per function.
     pub count: usize,
-    /// Extra cases, one `{"fn": name, "args": [...]}` JSON object per line, with `"kwargs": {...}`
-    /// for Python and Ruby arguments passed by keyword.
     pub inputs: Option<&'a Path>,
-    /// Import the original from this JS module instead of the TS source files.
     pub module: Option<&'a Path>,
-    /// Resolve npm packages the original imports from this folder's `node_modules`.
     pub resolve_from: Option<&'a Path>,
     pub node_args: &'a [String],
-    /// Run the original with no network, its repository read-only and a CPU limit and, on Linux only, a memory limit
-    /// ([`crate::process::Sandbox`]).
     pub sandbox: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct PythonTypeFile {
     types: Vec<LocalType>,
-    // Local spelling -> (sibling source, runtime module, original class).
     imports: BTreeMap<String, (PathBuf, String, String)>,
 }
 
-/// Match the driver's import_root for both a module and its package initializer.
 fn python_runtime_module(path: &Path) -> String {
     let mut parts = Vec::new();
     if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
@@ -371,8 +299,6 @@ fn python_runtime_module(path: &Path) -> String {
     parts.join(".")
 }
 
-/// Keep the existing two-key marker. Earlier recordings used a third
-/// top-level $module key for ordinary dictionaries.
 fn qualified_dataclass(ty: &LocalType, module: &str) -> LocalType {
     let mut instance = ty.clone();
     let name = &ty.name;
@@ -384,9 +310,6 @@ fn qualified_dataclass(ty: &LocalType, module: &str) -> LocalType {
     instance
 }
 
-/// Resolve explicit module-level imports against the sibling files already
-/// considered for discovery. A local function import or a string containing
-/// an import must not change the module's annotations.
 fn python_dataclass_imports(
     path: &Path,
     source: &str,
@@ -411,7 +334,6 @@ fn python_dataclass_imports(
         let sibling = match module.rsplit_once('.') {
             None => module,
             Some(("", name)) => name,
-            // An absolute package import must point at this same directory.
             Some((package, name))
                 if !package.starts_with('.')
                     && path
@@ -426,7 +348,6 @@ fn python_dataclass_imports(
             continue;
         }
         let sibling = path.with_file_name(format!("{sibling}.py"));
-        // Keep an absolute import exactly as written, even inside a package.
         let runtime = if module.starts_with('.') {
             python_runtime_module(&sibling)
         } else {
@@ -449,14 +370,11 @@ fn python_dataclass_imports(
     imports
 }
 
-/// The dataclasses a Python file can take: its own and its package's, so a type imported from
-/// a sibling module (`from .models import Limits`) is found too.
 pub(crate) fn python_types_cached(
     root: &Path,
     file: &str,
     cache: &mut BTreeMap<PathBuf, PythonTypeFile>,
 ) -> Result<Vec<LocalType>> {
-    /// The encoding a PEP 263 cookie names on one line, if it names one.
     fn cookie(line: &[u8]) -> Option<&str> {
         let mut start = 0;
         while matches!(line.get(start).copied(), Some(b' ' | b'\t' | b'\x0c')) {
@@ -490,8 +408,6 @@ pub(crate) fn python_types_cached(
         None
     }
 
-    /// Read Python source as its tokenizer does: UTF-8 unless a coding cookie on the
-    /// first two lines declares another encoding, and nothing for files Python rejects.
     fn source(bytes: &[u8]) -> Option<String> {
         let bom = bytes.starts_with(&[0xef, 0xbb, 0xbf]);
         if !bom && (bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff])) {
@@ -501,7 +417,6 @@ pub(crate) fn python_types_cached(
         if body.contains(&0) {
             return None;
         }
-        // Python's tokenizer ends a physical line at LF, CRLF or a bare CR.
         let mut lines: Vec<&[u8]> = Vec::new();
         let mut at = 0;
         while at <= body.len() && lines.len() < 2 {
@@ -536,8 +451,6 @@ pub(crate) fn python_types_cached(
             })
             .unwrap_or("utf-8");
         let lower = label.to_ascii_lowercase();
-        // Python's `get_normal_name`: the first 12 characters, `_` as `-`; `utf-8-*` is utf-8
-        // and `latin-1-*` / `iso-8859-1-*` / `iso-latin-1-*` is iso-8859-1.
         let short: String = lower.chars().take(12).collect::<String>().replace('_', "-");
         let lower = if short == "utf-8" || short.starts_with("utf-8-") {
             "utf-8".to_string()
@@ -553,8 +466,6 @@ pub(crate) fn python_types_cached(
         if bom && lower != "utf-8" {
             return None;
         }
-        // Python's `codecs.normalize_encoding`: collapse each run of non-alphanumeric
-        // characters (a dot stays) into one `_`, dropping characters outside ASCII.
         let mut folded = String::new();
         let mut punct = false;
         for c in lower.chars() {
@@ -570,8 +481,6 @@ pub(crate) fn python_types_cached(
                 punct = true;
             }
         }
-        // Python tries dotted labels as alias keys as well. Canonical module
-        // names do not get this second lookup: iso8859.1 works, latin.1 does not.
         let alias = folded.replace('.', "_");
         let text = match (folded.as_str(), alias.as_str()) {
             ("utf_8", _)
@@ -584,9 +493,6 @@ pub(crate) fn python_types_cached(
                 "latin1" | "latin" | "l1" | "8859" | "cp819" | "csisolatin1" | "ibm819" | "iso8859"
                 | "iso8859_1" | "iso_8859_1" | "iso_8859_1_1987" | "iso_ir_100",
             ) => body.iter().map(|&b| char::from(b)).collect(),
-            // Only the ASCII subset is unambiguous for these other encodings.
-            // WHATWG and Python decode some multibyte sequences differently.
-            // A sequence valid as UTF-8 can also name a different Python class.
             (
                 "ascii" | "ansi_x3.4_1986" | "iso_646.irv_1991" | "shift_jis" | "cp932" | "cp950"
                 | "big5" | "big5hkscs" | "gbk" | "gb18030" | "gb2312" | "euc_jp" | "euc_kr"
@@ -609,9 +515,6 @@ pub(crate) fn python_types_cached(
             ) if body.is_ascii() => String::from_utf8(body.to_vec()).ok()?,
             _ => return None,
         };
-        // tree-sitter's Python grammar ends a line at LF only: a CR-only source parses as one
-        // comment line after its first line. Python itself treats CR as a line end, so normalize
-        // before the dataclass parser sees the text.
         Some(if text.contains('\r') {
             text.replace("\r\n", "\n").replace('\r', "\n")
         } else {
@@ -631,8 +534,6 @@ pub(crate) fn python_types_cached(
         siblings.sort();
         files.extend(siblings);
     }
-    // Cache the declarations and bindings separately. A file first encountered
-    // as a sibling may itself be a later export's primary file.
     for (index, path) in files.iter().enumerate() {
         if cache.contains_key(path) {
             continue;
@@ -659,8 +560,6 @@ pub(crate) fn python_types_cached(
         cache.insert(path.clone(), parsed);
     }
 
-    // shape::resolve uses the first matching name. Prefer local declarations,
-    // then the precise imported class, then the existing sorted sibling fallback.
     let mut types = Vec::new();
     if let Some(primary) = cache.get(&files[0]) {
         if !primary.types.is_empty() {
@@ -676,8 +575,6 @@ pub(crate) fn python_types_cached(
             if let Some(module) = cache.get(path)
                 && let Some(ty) = module.types.iter().find(|ty| &ty.name == original)
             {
-                // An alias changes the hint. Preserve the declaring module as
-                // well as the original class name when constructing inputs.
                 let mut imported = qualified_dataclass(ty, runtime);
                 imported.name.clone_from(local);
                 types.push(imported);
@@ -697,7 +594,6 @@ fn python_types(root: &Path, file: &str) -> Vec<LocalType> {
     python_types_cached(root, file, &mut BTreeMap::new()).unwrap()
 }
 
-/// Generates the cases a recording runs, shared by the host and on-device drivers.
 fn generate_cases(opts: &RecordOptions, manifest: &Manifest) -> Result<Generated> {
     generate_cases_salted(opts, manifest, 0, &[])
 }
@@ -710,8 +606,6 @@ pub(crate) struct Generated {
     pub decoded: Vec<String>,
 }
 
-/// [`generate_cases`] with the generator's seeds mixed with `salt`. A non-zero salt gives fresh
-/// inputs (`fuzz`): no traps and no `--inputs`, which the recording already has.
 pub(crate) fn generate_cases_salted(
     opts: &RecordOptions,
     manifest: &Manifest,
@@ -725,8 +619,6 @@ pub(crate) fn generate_cases_salted(
     let mut regex_files: BTreeMap<String, bool> = BTreeMap::new();
     let mut regex_functions = Vec::new();
     let mut decoded = Vec::new();
-    // One parse per file for the whole run: a file's import closure is the same for every
-    // export and class that reaches it, and a class list can hold many classes per file.
     let mut type_cache = crate::bridge::TypeCache::default();
     let mut python_cache = BTreeMap::new();
     let mut traps = 0;
@@ -805,8 +697,6 @@ pub(crate) fn generate_cases_salted(
         let mut within = Rng::new(salt ^ 0xD0_4A1E);
         let mut emitted = std::collections::HashSet::new();
         for (i, mut args) in all.into_iter().enumerate() {
-            // Python callers pass ints where floats are expected, and int-ness can leak into
-            // results: every fourth case passes integral `number` arguments as ints.
             if manifest.language == crate::lang::Lang::Python && i % 4 == 3 {
                 intify(&f.params, &mut args);
             }
@@ -904,8 +794,6 @@ fn in_domain(
     }
 }
 
-/// The module a case of `file` is imported from: `--module` when given, else the file in the
-/// original's repository.
 pub(crate) fn module_path(opts: &RecordOptions, manifest: &Manifest, file: &str) -> Result<String> {
     let path = match opts.module {
         Some(m) => m
@@ -916,16 +804,8 @@ pub(crate) fn module_path(opts: &RecordOptions, manifest: &Manifest, file: &str)
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Fields an input line may hold besides the ones a recorded case has: what exploration and
-/// `fuzz --generator` pass through, the module `parse_inputs` adds, and what a shadow journal
-/// adds to each line it writes (`expected`, `actual`, `at`). A journal line is an input line, so
-/// `record --inputs` reads it and drops the journal's own fields; keeping them would make the
-/// new case carry an outcome and a timestamp no recorder wrote.
 const INPUT_FIELDS: [&str; 6] = ["snapshot", "ignore", "module", "expected", "actual", "at"];
 
-/// Cases from lines in the `record --inputs` format (`{"fn": .., "args": [..]}`, `kwargs`, and
-/// `class` lines), each checked against the unit and given its module. `at(n)` names line `n`
-/// (from 1) in errors. `fuzz --generator` reads its command's output with this too.
 pub(crate) fn parse_inputs(
     opts: &RecordOptions,
     manifest: &Manifest,
@@ -980,16 +860,12 @@ pub(crate) fn parse_inputs(
             for field in JOURNAL_FIELDS {
                 map.remove(field);
             }
-            // Re-record constructor inputs against the current source. Only
-            // the recording driver can supply initialized argument fields.
             map.remove("python_initialized");
         }
         if let Some(class) = case["class"].as_str() {
             let Some(c) = manifest.classes.iter().find(|c| c.name == class) else {
                 bail!("{}: {}", at(i + 1), unknown_class(manifest, class));
             };
-            // The drivers read `ctor` and `calls` as arrays; a line without them would record
-            // the driver's own error as if the original had thrown it.
             if !case["ctor"].is_array() {
                 bail!(
                     "{}: \"ctor\" must be an array of constructor arguments",
@@ -1057,8 +933,6 @@ pub(crate) fn parse_inputs(
     Ok(cases)
 }
 
-/// `--module`, `--node-arg` and `--resolve-from` only reach the Node drivers of a TS/JS crate;
-/// on any other language they would be misread by another driver or silently ignored.
 pub fn check_node_flags(
     module: Option<&Path>,
     resolve_from: Option<&Path>,
@@ -1083,8 +957,6 @@ pub fn check_node_flags(
     Ok(())
 }
 
-/// `--count 0` with no `--inputs` (or `--from-tests`) would record nothing and replace
-/// `cases.jsonl` with an empty file, so it is refused before anything is touched.
 fn check_count(opts: &RecordOptions) -> Result<()> {
     if opts.count == 0 && opts.inputs.is_none() {
         bail!(
@@ -1095,7 +967,6 @@ fn check_count(opts: &RecordOptions) -> Result<()> {
     Ok(())
 }
 
-/// Parts of an environment variable's name that say its value is a secret.
 const SECRET_NAME_PARTS: [&str; 8] = [
     "SECRET",
     "TOKEN",
@@ -1106,12 +977,8 @@ const SECRET_NAME_PARTS: [&str; 8] = [
     "API_KEY",
     "PRIVATE_KEY",
 ];
-/// A shorter value is too likely to be an ordinary word to say it was recorded by accident.
 const MIN_SECRET_CHARS: usize = 8;
 
-/// Whether `line` of the recording holds `value`: in one of its decoded strings (a driver may
-/// escape `<` as `\u003c`, and the escape differs between languages), or, for a line that is
-/// not JSON, as written.
 fn line_holds(line: &str, value: &str) -> bool {
     fn in_strings(json: &Value, value: &str) -> bool {
         match json {
@@ -1129,8 +996,6 @@ fn line_holds(line: &str, value: &str) -> bool {
     }
 }
 
-/// The environment variables with a secret-looking name whose value appears in the recorded
-/// `cases`, each with the functions whose cases hold it. Only names come back, never values.
 pub(crate) fn recorded_secrets(
     cases: &str,
     environment: impl IntoIterator<Item = (String, String)>,
@@ -1166,14 +1031,11 @@ pub(crate) fn recorded_secrets(
     found
 }
 
-/// Environment variables whose name and value are valid Unicode.
 pub(crate) fn unicode_env() -> impl Iterator<Item = (String, String)> {
     std::env::vars_os()
         .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
 }
 
-/// Takes the recording away: removed, or, when the folder does not let it be removed, emptied.
-/// Returns what was done.
 fn discard_recording(path: &Path) -> std::io::Result<&'static str> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok("removed"),
@@ -1181,10 +1043,6 @@ fn discard_recording(path: &Path) -> std::io::Result<&'static str> {
     }
 }
 
-/// Fails when `cases.jsonl` holds the value of a secret-looking environment variable: the file
-/// is meant to be committed. The recording that was there before (`previous`) is put back when it
-/// holds none; else the new one is removed. Variables whose name or value is not valid Unicode
-/// cannot be searched for as text and are skipped.
 fn refuse_recorded_secrets(
     cases_path: &Path,
     previous: Option<Vec<u8>>,
@@ -1230,9 +1088,6 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     record_allowing_dropped(opts, 0)
 }
 
-/// [`record`] that may leave out up to `allowed` generated inputs it could not record
-/// (`--allow-dropped N`); `RATTLE_ANYTHING_ALLOW_DROPPED` raises it. With 0 a recording that lost
-/// an input fails and the previous one is kept.
 pub fn record_allowing_dropped(opts: &RecordOptions, allowed: usize) -> Result<RecordOutcome> {
     record_exploring(opts, allowed, crate::explore::Bounds::default())
 }
@@ -1300,8 +1155,6 @@ pub fn record_exploring(
     let _ = std::fs::remove_dir_all(&coverage_dir);
     let dropped_path = opts.crate_dir.join(WORK_DIR).join(DROPPED);
     let _ = std::fs::remove_file(&dropped_path);
-    // The drivers write `cases.jsonl` as they go; the recording that was there is put back unless
-    // this run turns out complete.
     let previous = std::fs::read(opts.crate_dir.join(CASES)).ok();
     let out = record_with(opts, &manifest, &cases)?;
     let (generated, counted) = match drops(opts.crate_dir, &out, cases.len()) {
@@ -1387,7 +1240,6 @@ pub fn record_exploring(
         if let Some(reach) = &reach {
             counts["reach"] = serde_json::json!(reach);
         }
-        // What the original ran under, so a later `diff` on another version can say so.
         if let Some(runtime) = crate::recording::runtime_identity(manifest.language) {
             counts["runtime"] = runtime;
         }
@@ -1422,8 +1274,6 @@ pub fn record_exploring(
     Ok(outcome)
 }
 
-/// Refuses a recording with no original to run: the unit is not where the manifest says (a
-/// repository cloned or moved since `bridge`), and a driver would record its failure to load it.
 fn check_original(module: Option<&Path>, manifest: &Manifest) -> Result<()> {
     let unit = manifest.root.join(&manifest.unit);
     if module.is_none() && matches!(unit.try_exists(), Ok(false)) {
@@ -1445,8 +1295,6 @@ fn allow_dropped(allowed: usize) -> usize {
     allowed.max(env)
 }
 
-/// What the drivers left out of the recording: what they counted themselves, or, when a path
-/// counted nothing, the inputs that are missing from `cases.jsonl` without a timeout.
 fn drops(crate_dir: &Path, recorded: &Path, asked: usize) -> Result<(usize, Vec<DroppedCase>)> {
     let work = crate_dir.join(WORK_DIR);
     if let Some(counted) = read_dropped(&work) {
@@ -1468,9 +1316,6 @@ fn drops(crate_dir: &Path, recorded: &Path, asked: usize) -> Result<(usize, Vec<
     Ok((asked, vec![unknown; missing]))
 }
 
-/// Stamp each recorded line with the source of its input, and put the previous recording back when
-/// that fails: the drivers have already replaced it, and an error here skips the save of
-/// `recorded-from.json`, so the new cases would stand unstamped beside the old metadata.
 fn stamp_or_put_back(
     out: &Path,
     cases: &[Value],
@@ -1478,8 +1323,6 @@ fn stamp_or_put_back(
     previous: Option<Vec<u8>>,
 ) -> Result<()> {
     crate::recording::stamp_recording(out, cases, language).map_err(|error| {
-        // Through a temporary file where the folder takes one; in place where it does not, which
-        // is the case that made the stamp fail.
         let put_back = match previous {
             Some(bytes) => crate::setup::write_bytes(out, &bytes)
                 .or_else(|_| std::fs::write(out, &bytes).map_err(anyhow::Error::from)),
@@ -1516,7 +1359,6 @@ fn dropped_message(generated: usize, dropped: &[DroppedCase]) -> String {
     text
 }
 
-/// The message for refusing a recording that leaves inputs out, with the command that accepts it.
 fn dropped_refusal(
     generated: usize,
     dropped: &[DroppedCase],
@@ -1540,7 +1382,6 @@ fn dropped_refusal(
     text
 }
 
-/// Runs `cases` through the original with the language's driver and writes `cases.jsonl`.
 pub(crate) fn record_with(
     opts: &RecordOptions,
     manifest: &Manifest,
@@ -1549,8 +1390,6 @@ pub(crate) fn record_with(
     record_reaching(opts, manifest, cases, None)
 }
 
-/// [`record_with`], with the copies of [`crate::reach`] in place of the original's files when
-/// given (TS/JS and Python): each line then also has `reach`, what the call's conditions did.
 pub(crate) fn record_reaching(
     opts: &RecordOptions,
     manifest: &Manifest,
@@ -1583,13 +1422,10 @@ pub(crate) fn record_reaching(
     })
 }
 
-/// Records on a connected Android device: the cases are generated here, the original Kotlin
-/// runs under ART, and the results come back as the same `cases.jsonl`.
 pub fn record_android(opts: &RecordOptions, device: Option<&str>) -> Result<RecordOutcome> {
     record_android_allowing(opts, device, 0)
 }
 
-/// Record on Android with the same explicit drop allowance as the host.
 pub fn record_android_allowing(
     opts: &RecordOptions,
     device: Option<&str>,
@@ -1711,7 +1547,6 @@ fn summarize(
     })
 }
 
-/// Runs the recorded inputs through Node: the original TS/JS, with the resolve hook.
 fn record_node(
     opts: &RecordOptions,
     manifest: &Manifest,
@@ -1731,8 +1566,6 @@ fn record_node(
         ),
     )?;
     let out = opts.crate_dir.join(CASES);
-    // TS sources often import the way bundlers resolve (`./errors`, `./types`): a resolve hook
-    // lets Node follow them, so the original runs as it is.
     let load = reach.map_or("", |_| crate::reach::LOAD_JS);
     std::fs::write(work.join("resolve.mjs"), format!("{RESOLVE_JS}{load}"))?;
     std::fs::write(work.join("register.mjs"), REGISTER_JS)?;
@@ -1752,7 +1585,6 @@ fn record_node(
         record_cases(cases, &work, &out, "node", sandbox, |inputs, part| {
             let mut cmd = Command::new("node");
             if transform {
-                // Enums and parameter properties need Node to transform TS, not only strip types.
                 cmd.args(transform_flag())
                     .arg("--no-warnings=ExperimentalWarning");
             }
@@ -1784,8 +1616,6 @@ fn record_node(
     Ok(out)
 }
 
-/// The flags Node needs to load `.ts` sources: none from 22.18 and 23.6, which strip types by
-/// default, but `--experimental-strip-types` on 22.6 to 22.17 and 23.0 to 23.5.
 fn strip_types_args() -> &'static [&'static str] {
     static NEEDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let needed = *NEEDED.get_or_init(|| {
@@ -1823,20 +1653,10 @@ fn transform_flag() -> Option<&'static str> {
     supported.then_some("--experimental-transform-types")
 }
 
-/// Copies a freshly built library into place by renaming, so a process that has the old one
-/// loaded keeps a valid file.
-///
-/// The installed file is dated now, whatever the file it came from was: a copy that keeps its
-/// source's time (a clone on macOS) would look older than a port written after the library it
-/// came from was built, and `stale_build` would refuse a build that is current.
 pub(crate) fn install(built: &Path, dest: &Path) -> Result<()> {
     copy_dated(built, dest, std::time::SystemTime::now())
 }
 
-/// [`install`] dated when the build of `crate_dir` that made `built` began (`started`), or when
-/// cargo wrote its `Cargo.lock` if that came later: a source saved while cargo compiled is then
-/// newer than the library, and `stale_build` refuses the library instead of testing the version
-/// before the edit.
 pub(crate) fn install_dated(
     built: &Path,
     dest: &Path,
@@ -1862,8 +1682,6 @@ fn copy_dated(built: &Path, dest: &Path, at: std::time::SystemTime) -> Result<()
     std::fs::rename(&tmp, dest).with_context(|| format!("installing {}", dest.display()))
 }
 
-/// Only this run's device output and progress are evidence. The host's previous
-/// `dropped.json` and timeouts may belong to a different set of inputs.
 pub(crate) fn install_android_recording(
     crate_dir: &Path,
     written: &Path,
@@ -1927,7 +1745,6 @@ pub(crate) fn install_android_recording(
     Ok(counted)
 }
 
-/// Confirms the port's native library exists before running diff, bench or fuzz against it.
 pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> {
     match manifest.kind {
         Kind::Napi => {
@@ -2023,8 +1840,6 @@ pub(crate) fn ensure_built(crate_dir: &Path, manifest: &Manifest) -> Result<()> 
     crate::built_from::require_current(crate_dir, manifest)
 }
 
-/// The library `diff` loads, when it is older than the crate's sources: a forgotten `build`
-/// would otherwise test the previous port.
 fn stale_build(crate_dir: &Path, manifest: &Manifest) -> Result<Option<PathBuf>> {
     let Some(built) = replay_artifact(crate_dir, manifest) else {
         return Ok(None);
@@ -2034,7 +1849,6 @@ fn stale_build(crate_dir: &Path, manifest: &Manifest) -> Result<Option<PathBuf>>
     Ok(stale.then_some(built))
 }
 
-/// The native library the driver loads, even when build returned a package directory.
 pub(crate) fn replay_artifact(crate_dir: &Path, manifest: &Manifest) -> Option<PathBuf> {
     Some(match manifest.kind {
         Kind::Napi => crate_dir.join(format!("{}.node", manifest.lib_name())),
@@ -2051,8 +1865,6 @@ pub(crate) fn replay_artifact(crate_dir: &Path, manifest: &Manifest) -> Option<P
         Kind::Ffi if manifest.language == crate::lang::Lang::Swift => {
             crate::harness_swift::built_file(crate_dir, manifest)?
         }
-        // The libraries Go, Java, Kotlin and C load from `target/release`, the Ruby extension
-        // beside its wrapper, and the wasm module in `pkg/`.
         Kind::CAbi => crate::harness_c::built_library(crate_dir, manifest).ok()?,
         Kind::Ffi
             if matches!(
@@ -2078,18 +1890,10 @@ pub(crate) fn replay_artifact(crate_dir: &Path, manifest: &Manifest) -> Option<P
     })
 }
 
-/// True when a Cargo file, build script, Rust source under `src/` or nested
-/// literal include in this crate or a local dependency is newer than `built`.
-///
-/// A library dated on a whole second, as a file system that keeps only seconds dates it (drvfs
-/// under WSL), is compared by whole seconds: the `Cargo.lock` its own build wrote a moment before
-/// the link can carry a fraction of the same second and would otherwise always look newer.
 pub(crate) fn sources_newer_than(crate_dir: &Path, built: &Path) -> bool {
     check_freshness(crate_dir, built).unwrap_or(true)
 }
 
-/// Preserve the reason for an incomplete scan in diagnostic commands. Package
-/// and device checks with a boolean interface must also reject unknown builds.
 pub(crate) fn check_freshness(crate_dir: &Path, built: &Path) -> Result<bool> {
     let built_at = match std::fs::metadata(built) {
         Ok(meta) => meta.modified()?,
@@ -2127,8 +1931,6 @@ pub(crate) fn build_inputs(crate_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(sources)
 }
 
-/// The files a crate is built from: its manifest, lockfile, build script and sources, then those
-/// of each path dependency.
 fn crate_sources(
     dir: &Path,
     seen: &mut std::collections::BTreeSet<PathBuf>,
@@ -2195,7 +1997,6 @@ fn walkdir_rs(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// Builds a JNI crate for Android: one library per ABI, installed into `jniLibs/`.
 pub fn build_android(
     crate_dir: &Path,
     opts: &crate::android::Options,
@@ -2205,10 +2006,6 @@ pub fn build_android(
 }
 
 pub fn build(crate_dir: &Path) -> Result<PathBuf> {
-    // Host builds install the very library whose identity diff and gate record.
-    // The recording lock is reentrant for builds started by the gate itself.
-    // Build commands can run in a scratch directory. Resolve both the manifest and
-    // the crate-local target directory against the caller's cwd, even outside the CLI.
     let crate_dir = std::path::absolute(crate_dir)?;
     let _lock = crate::fuzz::RecordingLock::take(&crate_dir)?;
     let manifest = Manifest::load(&crate_dir)?;
@@ -2218,11 +2015,8 @@ pub fn build(crate_dir: &Path) -> Result<PathBuf> {
 
 const NO_LINKER: &str = "linker `cc` not found";
 
-/// A build that failed on the machine's set-up, not on the crate's code: a tool it needs is
-/// missing or is the wrong version. `fix` is the command that sets it up, when there is one.
 #[derive(Debug)]
 pub struct SetupError {
-    /// What to install or fix: `wasm-bindgen 0.2.100`, `the C linker cc`.
     pub tool: String,
     pub fix: Option<String>,
     message: String,
@@ -2268,8 +2062,6 @@ fn explain_linker(err: anyhow::Error, fix: Option<&str>) -> anyhow::Error {
     )
 }
 
-/// A wasm build whose standard library is missing: the `wasm32-unknown-unknown` target was never
-/// added to the toolchain.
 fn explain_wasm_target(err: anyhow::Error) -> anyhow::Error {
     let text = format!("{err:#}");
     if !(text.contains("target may not be installed")
@@ -2289,8 +2081,6 @@ fn explain_wasm_target(err: anyhow::Error) -> anyhow::Error {
     )
 }
 
-/// Why the `wasm-bindgen` CLI cannot build a crate that locks wasm-bindgen `wanted`: it is
-/// missing (`installed` is `None`) or another version. `None` when it matches.
 pub fn wasm_bindgen_mismatch(wanted: &str, installed: Option<&str>) -> Option<anyhow::Error> {
     if installed == Some(wanted) {
         return None;
@@ -2312,7 +2102,6 @@ pub fn wasm_bindgen_mismatch(wanted: &str, installed: Option<&str>) -> Option<an
     ))
 }
 
-/// The version the `wasm-bindgen` on PATH reports, `None` when it does not run.
 pub fn wasm_bindgen_version() -> Option<String> {
     Command::new("wasm-bindgen")
         .arg("--version")
@@ -2389,7 +2178,6 @@ fn build_unit(crate_dir: &Path) -> Result<PathBuf> {
                 "cargo build --target wasm32-unknown-unknown (needs `rustup target add wasm32-unknown-unknown`)",
             )
             .map_err(explain_wasm_target)?;
-            // wasm-bindgen's CLI must match the crate's wasm-bindgen version exactly.
             let wanted = wasm_bindgen_for_build(crate_dir)?;
             if let Some(mismatch) =
                 wasm_bindgen_mismatch(&wanted, wasm_bindgen_version().as_deref())
@@ -2420,22 +2208,16 @@ fn build_unit(crate_dir: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Per-function timing of the original against the Rust module.
-/// What `bench` concludes: the geometric-mean speedup and what to do.
 #[derive(Debug, Serialize)]
 pub struct Verdict {
     pub speedup: f64,
     pub faster: Vec<String>,
     pub slower: Vec<String>,
     pub advice: String,
-    /// Functions whose recorded cases do not all match: timed, but not counted (#341).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<String>,
 }
 
-/// Faster means at least 1.1x, slower below 0.9x; between is a tie (timing noise). Functions
-/// whose cases do not all match are left out: their time is the cost of failing (a panic caught
-/// at the bridge), not of the work.
 pub fn verdict(rows: &[BenchRow], lang: crate::lang::Lang, crate_dir: &std::path::Path) -> Verdict {
     let left_out: Vec<String> = rows
         .iter()
@@ -2486,7 +2268,6 @@ pub fn verdict(rows: &[BenchRow], lang: crate::lang::Lang, crate_dir: &std::path
     } else if slower.is_empty() {
         "Ship it: no function is slower in Rust; some only tie.".to_string()
     } else if lang == crate::lang::Lang::C && slower.len() == 1 {
-        // C links the port directly: there is no crossing to blame.
         format!(
             "No call overhead in C: {} is slower as Rust code. Profile and optimize it, or keep it in C.",
             slower[0]
@@ -2590,10 +2371,8 @@ pub fn port_is_slow(row: &BenchRow) -> Option<bool> {
     row.port_ns.map(|port| port * 1.1 > row.original_ns)
 }
 
-/// "Nx faster" at or above parity, "Nx slower" below it.
 pub fn speed_phrase(speedup: f64) -> String {
     if speedup >= 1.0 {
-        // Same rule on the faster side: `1.04x` is not `1.0x`, which reads as no change at all.
         if speedup < 1.05 {
             format!("{speedup:.2}x faster")
         } else {
@@ -2601,8 +2380,6 @@ pub fn speed_phrase(speedup: f64) -> String {
         }
     } else {
         let slower = 1.0 / speedup.max(1e-9);
-        // A port a few percent behind reads as "1.0x slower" at one decimal, which says it is not
-        // slower at all: below 1.05 the difference gets a second decimal, as `bench` prints it.
         if slower < 1.05 {
             format!("{slower:.2}x slower")
         } else {
@@ -2611,7 +2388,6 @@ pub fn speed_phrase(speedup: f64) -> String {
     }
 }
 
-/// Rows from two `{ name: { cases, ns } }` timing maps: the original's and the port's.
 pub fn bench_rows(
     m: &Manifest,
     original: &serde_json::Map<String, Value>,
@@ -2645,13 +2421,9 @@ pub struct BenchRow {
     #[serde(rename = "fn")]
     pub name: String,
     pub cases: usize,
-    /// Nanoseconds per call.
     pub original_ns: f64,
     pub rust_ns: f64,
-    /// `original_ns / rust_ns`: above 1 means Rust is faster, bridge included.
     pub speedup: f64,
-    /// Some recorded cases of this function do not match (or the port lacks it), so its time is
-    /// not the port's and `verdict` leaves it out (#341).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failing: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2678,14 +2450,11 @@ pub struct BaselineRow {
 
 pub struct BenchOptions<'a> {
     pub crate_dir: &'a Path,
-    /// Minimum measured time per function and side, in milliseconds.
     pub min_ms: u64,
     pub resolve_from: Option<&'a Path>,
     pub node_args: &'a [String],
 }
 
-/// Times the recorded cases against the original and the built Rust module, bridge included,
-/// and marks the functions whose recorded cases do not all match.
 pub fn bench(opts: &BenchOptions) -> Result<Vec<BenchRow>> {
     bench_with(opts, false)
 }
@@ -2694,7 +2463,6 @@ pub fn bench_with(opts: &BenchOptions, counts: bool) -> Result<Vec<BenchRow>> {
     bench_replay(opts, counts).map(|(rows, _)| rows)
 }
 
-/// `go` needs the full replay verdict even if a failing export has no timing row.
 pub(crate) fn bench_replay(
     opts: &BenchOptions,
     counts: bool,
@@ -2734,8 +2502,6 @@ pub(crate) fn bench_replay(
     let cases_path = crate_dir.join(CASES);
     let cases = std::fs::read_to_string(&cases_path)
         .with_context(|| format!("reading {}", cases_path.display()))?;
-    // `diff_exact` and `settle`, not `diff_full`: a bench is not a change to the port, so it adds
-    // nothing to the match trend.
     let outcome = settle(&diff, diff_exact(&diff)?)?;
     let counts = counts_from_cases_text(&cases_path, &cases, &outcome)?;
     for row in &mut rows {
@@ -2901,7 +2667,6 @@ fn run_bench_js(
         format!("{CODEC_JS}\n{EXPORTED_JS}\n{input}\n{driver}"),
     )?;
     let out = work.join(format!("{stem}.json"));
-    // A run that ends early must not leave the previous timings to be read as its own.
     clear_bench_timings(&out)?;
     let register = work.canonical()?.join("register.mjs");
     let key = result_key();
@@ -2969,11 +2734,6 @@ pub(crate) fn run_bench_driver(
     Ok(report.to_string())
 }
 
-/// Removes the timings a previous run left at `out`, or stops the bench: `bench.mjs` writes its
-/// rows in one `writeFileSync` at the end, so a timing that ends the process (`process.exit` in a
-/// measured function) exits 0 having written nothing, and the file an earlier run left would be
-/// read as this run's. A write that fails is loud instead (the driver throws, node exits non-zero);
-/// a file that stays after the driver runs is the case this has to catch.
 fn clear_bench_timings(out: &Path) -> Result<()> {
     match std::fs::remove_file(out) {
         Ok(()) => Ok(()),
@@ -2987,18 +2747,12 @@ fn clear_bench_timings(out: &Path) -> Result<()> {
 
 pub struct DiffOptions<'a> {
     pub crate_dir: &'a Path,
-    /// The module to test; defaults to the crate's `index.cjs`.
     pub module: Option<&'a Path>,
-    /// Compare objects regardless of key order.
     pub ignore_key_order: bool,
     pub node_args: &'a [String],
-    /// Floats match within this tolerance; the one saved by `record` when `None`.
     pub float_tolerance: Option<f64>,
 }
 
-/// Whether objects compare regardless of key order: the flag for this run, or the choice
-/// `record --ignore-key-order` saved with the crate, which `gate`, `enable`, `report` and `go` read
-/// because they have no flag of their own.
 fn ignores_key_order(opts: &DiffOptions) -> bool {
     opts.ignore_key_order || Manifest::load(opts.crate_dir).is_ok_and(|m| m.ignore_key_order)
 }
@@ -3011,8 +2765,6 @@ fn key_order_note_source(opts: &DiffOptions) -> &'static str {
     }
 }
 
-/// What a driver compares of a thrown error: `messages` when `record --messages` saved it, else
-/// `classes`.
 pub(crate) fn error_text(crate_dir: &Path) -> &'static str {
     if Manifest::load(crate_dir).is_ok_and(|m| m.messages) {
         "messages"
@@ -3021,8 +2773,6 @@ pub(crate) fn error_text(crate_dir: &Path) -> &'static str {
     }
 }
 
-/// Passes [`error_text`] to a compiled driver as `RATTLE_ANYTHING_MESSAGES=1`, and clears a value
-/// the caller's environment set.
 pub(crate) fn pass_error_text(cmd: &mut Command, m: &Manifest) {
     if m.messages {
         cmd.env("RATTLE_ANYTHING_MESSAGES", "1");
@@ -3041,9 +2791,7 @@ pub(crate) fn pass_error_text(cmd: &mut Command, m: &Manifest) {
     }
 }
 
-/// The first mismatches a diff reports.
 const SHOWN_MISMATCHES: usize = 20;
-/// Mismatches of each distinct difference `last-diff.json` keeps besides the first ones.
 const EXAMPLES_PER_GROUP: usize = 3;
 
 pub fn diff(opts: &DiffOptions) -> Result<DiffOutcome> {
@@ -3052,7 +2800,6 @@ pub fn diff(opts: &DiffOptions) -> Result<DiffOutcome> {
     Ok(outcome)
 }
 
-/// Keeps the first mismatches only, as `diff` prints them.
 pub fn shown_only(outcome: &mut DiffOutcome) {
     outcome.mismatches.truncate(SHOWN_MISMATCHES);
     for b in &mut outcome.batches {
@@ -3060,9 +2807,6 @@ pub fn shown_only(outcome: &mut DiffOutcome) {
     }
 }
 
-/// `diff` with every mismatch kept. With `functions`, only the recorded cases of those functions
-/// and classes are compared (the others are counted in `left_out`), and neither the trend nor
-/// `last-diff.json` is updated, since the verdict covers part of the port.
 pub fn diff_keeping_all(opts: &DiffOptions, functions: &[String]) -> Result<DiffOutcome> {
     let _lock = crate::fuzz::RecordingLock::take_recovered(&std::path::absolute(opts.crate_dir)?)?;
     if functions.is_empty() {
@@ -3101,7 +2845,6 @@ pub fn diff_keeping_all(opts: &DiffOptions, functions: &[String]) -> Result<Diff
     Ok(outcome)
 }
 
-/// The distinct difference `id` among a full diff's mismatches, with its first `n` mismatches.
 pub fn group_examples(
     outcome: &DiffOutcome,
     id: &str,
@@ -3128,7 +2871,6 @@ pub fn group_examples(
     Ok((group.clone(), examples))
 }
 
-/// What `diff` says about mismatches where the original hit an engine limit.
 pub fn engine_limits_line(n: usize) -> String {
     format!(
         "{n} {} where the original hit an engine limit (stack depth, memory; grouped as \
@@ -3143,7 +2885,6 @@ pub fn engine_limits_line(n: usize) -> String {
     )
 }
 
-/// Why the failing cases fail when some only differ in the error text, and the two ways out.
 pub fn wording_line(
     groups: &[crate::mismatch::Group],
     failed: usize,
@@ -3194,8 +2935,6 @@ pub fn wording_line(
     ))
 }
 
-/// What `diff` says when values differ only by a wire marker (`marker not revived`): the
-/// generated glue, not the port's logic, is the likely cause.
 pub fn marker_line(groups: &[crate::mismatch::Group]) -> Option<String> {
     let cases: usize = groups
         .iter()
@@ -3229,8 +2968,6 @@ fn case_named(case: &Value, functions: &[String]) -> bool {
         .is_some_and(|name| functions.iter().any(|f| f == name))
 }
 
-/// A driver's outcome narrowed to the recorded cases of `functions`: the counts are taken again
-/// from the recording, and the cases of every other function are counted as left out.
 fn only_functions(
     mut outcome: DiffOutcome,
     cases_text: &str,
@@ -3244,7 +2981,6 @@ fn only_functions(
     let mut others: BTreeMap<String, usize> = BTreeMap::new();
     for (_, line) in crate::recording::case_lines(cases_text) {
         let case: Value = parse_deep(line)?;
-        // Driver case numbers refer to the full replay, even for a filtered report.
         let mismatch = failures.take(&case)?;
         if case_named(&case, functions) {
             failed += usize::from(mismatch);
@@ -3284,7 +3020,6 @@ fn only_functions(
     Ok(outcome)
 }
 
-/// Like `diff`, without truncating `mismatches`, so callers can inspect per-function results.
 pub fn diff_full(opts: &DiffOptions) -> Result<DiffOutcome> {
     diff_reviewed(opts, &crate::recording::known_diffs(opts.crate_dir)?)
 }
@@ -3348,11 +3083,8 @@ pub(crate) fn diff_reviewed(opts: &DiffOptions, entries: &[Value]) -> Result<Dif
     Ok(outcome)
 }
 
-/// `(passed, total)` per function, excluding C inputs the driver never replays.
 pub type FunctionCounts = BTreeMap<String, (usize, usize)>;
 
-/// `(passed, total)` recorded cases for each function in `cases.jsonl`, using the full
-/// (untruncated) mismatches in `outcome`.
 pub fn per_function_counts(crate_dir: &Path, outcome: &DiffOutcome) -> Result<FunctionCounts> {
     let cases_path = crate_dir.join(CASES);
     let text = std::fs::read_to_string(&cases_path)
@@ -3360,8 +3092,6 @@ pub fn per_function_counts(crate_dir: &Path, outcome: &DiffOutcome) -> Result<Fu
     counts_from_cases_text(&cases_path, &text, outcome)
 }
 
-/// Runs `diff_full` and computes [`per_function_counts`] from the exact `cases.jsonl` snapshot
-/// that `diff_full` verified, failing if `cases.jsonl` was modified concurrently.
 pub fn diff_full_with_counts(opts: &DiffOptions) -> Result<(DiffOutcome, FunctionCounts)> {
     if (opts.module.is_some() || !opts.node_args.is_empty())
         && let Ok(manifest) = Manifest::load(opts.crate_dir)
@@ -3423,7 +3153,6 @@ fn counts_from_cases_text(
         .collect())
 }
 
-/// Diffs on a connected Android device, using the port built for the device's ABI.
 pub fn diff_android(
     opts: &DiffOptions,
     device: Option<&str>,
@@ -3450,12 +3179,10 @@ pub fn diff_android(
     if opts.module.is_none() {
         keep_last(opts.crate_dir, &mut outcome, port, None, None, true);
     }
-    // After `keep_last`, which picks its examples from all of them.
     outcome.mismatches.truncate(SHOWN_MISMATCHES);
     Ok(outcome)
 }
 
-/// Each mismatch with where it starts, and the distinct differences among them.
 fn located(mut outcome: DiffOutcome) -> DiffOutcome {
     crate::mismatch::annotate(&mut outcome);
     outcome.groups = crate::mismatch::group_mismatches(&outcome.mismatches);
@@ -3467,8 +3194,6 @@ fn located(mut outcome: DiffOutcome) -> DiffOutcome {
     outcome
 }
 
-/// Applies the float tolerance and `known-diffs.jsonl` to a driver's outcome, keeping every
-/// mismatch.
 pub(crate) fn settle(opts: &DiffOptions, exact: DiffOutcome) -> Result<DiffOutcome> {
     settle_replay(
         opts,
@@ -3478,8 +3203,6 @@ pub(crate) fn settle(opts: &DiffOptions, exact: DiffOutcome) -> Result<DiffOutco
     )
 }
 
-/// Only full replays contribute to a trend. Use the verified bytes and the
-/// permissions used here, even if the files change during later batch checks.
 pub(crate) fn settle_replay(
     opts: &DiffOptions,
     exact: DiffOutcome,
@@ -3570,8 +3293,6 @@ pub(crate) fn settle_replay(
             outcome.not_rerun
         ));
     }
-    // Only Python encodes oversized integers this way. In other languages
-    // {"$int":"..."} can be ordinary data, never a reason to forgive a failure.
     if entries.iter().any(|e| e.get("when").is_some())
         && !manifest
             .as_ref()
@@ -3622,8 +3343,6 @@ pub fn diff_text(opts: &DiffOptions, manifest: &Manifest, text: &str) -> Result<
     diff_text_within(opts, manifest, text, None)
 }
 
-/// [`diff_text`], with the Node driver that runs the port stopped after `limit` when there is
-/// one: a port that loops on an input it was not recorded with would otherwise never return.
 pub(crate) fn diff_text_within(
     opts: &DiffOptions,
     manifest: &Manifest,
@@ -3677,17 +3396,12 @@ pub(crate) fn with_recording(
     with_recording_text(crate_dir, |text| with_private_copy(crate_dir, text, run))
 }
 
-/// A driver must read the bytes we checked, even if the live file is
-/// temporarily replaced during module loading or an Android build. Give it
-/// a separate input and reconcile its verdict against our in-memory copy.
 pub(crate) fn with_recording_text(
     crate_dir: &Path,
     run: impl FnOnce(Option<&str>) -> Result<DiffOutcome>,
 ) -> Result<(DiffOutcome, String)> {
     let file = crate_dir.join(CASES);
     let (before, invalid) = check_recorded(&file)?;
-    // The BOM belongs to the file. Replay the JSONL payload while keeping
-    // the original snapshot for the change check and recording history.
     let outcome = run(before.as_deref().map(crate::lang::without_bom))?;
     if let Some(message) = invalid {
         bail!("{message}");
@@ -3727,7 +3441,6 @@ fn with_private_copy(
     if let Some(text) = text {
         std::fs::write(&input, text).context("saving replay input")?;
     }
-    // With no recording, leave the file absent for the driver's language-specific diagnostic.
     let outcome = run(input.clone())?;
     if let Some(text) = text {
         anyhow::ensure!(
@@ -3818,10 +3531,6 @@ fn run_diff_driver(
     crate::pin::apply(&mut cmd, opts.crate_dir)?;
     crate::enable::original_only(&mut cmd, manifest);
     if opts.module.is_some() {
-        // A package's loader falls back to the original JS when its native module will not load;
-        // `new` makes it throw instead, so a diff through a package never passes without Rust
-        // running. Set after `original_only`, which removes the variable, and harmless to the
-        // original's side: an enabled unit there is switched off by its own `UNIT` variable.
         cmd.env("RATTLE_ANYTHING_MODE", "new");
     }
     let output = match limit {
@@ -3844,9 +3553,6 @@ pub(crate) fn utf8(path: &Path) -> Result<&str> {
         .with_context(|| format!("{} is not valid UTF-8", path.display()))
 }
 
-/// The unit's files and the repository files they import, directly or not: what a recording
-/// depends on. A change to a helper the unit calls changes what the original does, so the
-/// recording's fingerprint covers these too (TS/JS imports, Python imports, Ruby `require_relative`).
 pub(crate) fn imported_closure(m: &Manifest, files: Vec<PathBuf>) -> Vec<PathBuf> {
     match m.language {
         crate::lang::Lang::Ts => crate::gate::with_local_imports(&m.root, &unit_aliases(m), files),
@@ -3931,7 +3637,6 @@ fn python_closure(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
             };
             for base in bases {
                 found.extend(module_files(&base, module));
-                // `from pkg import sub`: a name that is itself a module.
                 for name in c.get(3).map_or("", |n| n.as_str()).split(',') {
                     let name = name.split_whitespace().next().unwrap_or_default();
                     if !name.is_empty() {
@@ -3966,8 +3671,6 @@ fn ruby_closure(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
     })
 }
 
-/// Static fast path shared with doctor and preflight. A workspace pin alone
-/// says nothing about whether this member actually uses wasm-bindgen.
 pub(crate) fn locked_wasm_bindgen(crate_dir: &Path) -> Option<String> {
     let doc = crate::gate::cargo_manifest(crate_dir).ok()??;
     let dep = doc.get("dependencies")?.get("wasm-bindgen")?;
@@ -3995,9 +3698,6 @@ pub(crate) fn locked_wasm_bindgen(crate_dir: &Path) -> Option<String> {
     pins.next().is_none().then(|| version.to_owned())
 }
 
-/// Cargo.lock combines all members, targets and dependency kinds. Only the
-/// build needs to disambiguate these, using the same target without updating
-/// the lock or accessing the network.
 fn wasm_bindgen_for_build(crate_dir: &Path) -> Result<String> {
     if let Some(pin) = locked_wasm_bindgen(crate_dir) {
         return Ok(pin);
@@ -4021,8 +3721,6 @@ fn wasm_bindgen_for_build(crate_dir: &Path) -> Result<String> {
         ])
         .args(["--package", member, "--manifest-path"])
         .arg(std::path::absolute(crate_dir)?.join("Cargo.toml"));
-    // Match the build's Cargo config discovery even if the caller has a
-    // .cargo/config.toml with patches that change dependency resolution.
     let _scratch = scratch_cwd(&mut query)?;
     let out = crate::process::output(&mut query, crate::process::QUICK)?;
     anyhow::ensure!(
@@ -4031,7 +3729,6 @@ fn wasm_bindgen_for_build(crate_dir: &Path) -> Result<String> {
         out.stderr_text().trim()
     );
     let tree = out.stdout_text();
-    // The process runner bounds captured output. Never trust a truncated tree.
     anyhow::ensure!(
         tree.starts_with(&format!("{member} v")),
         "incomplete Cargo dependency tree for {member}"
@@ -4051,7 +3748,6 @@ fn wasm_bindgen_for_build(crate_dir: &Path) -> Result<String> {
     Ok(version.to_owned())
 }
 
-/// Deterministic inputs for one function: edge cases first, then seeded random mixes.
 pub fn generate(
     f: &crate::ts::exports::ExportedFn,
     count: usize,
@@ -4060,7 +3756,6 @@ pub fn generate(
     generate_salted(f, count, types, 0)
 }
 
-/// [`generate`] from another seed: `salt` 0 gives the recorded inputs, any other value fresh ones.
 pub fn generate_salted(
     f: &crate::ts::exports::ExportedFn,
     count: usize,
@@ -4086,9 +3781,6 @@ pub fn generate_salted(
     out
 }
 
-/// Paths for a `pathlib` parameter: relative and absolute, with no suffix, one and several, a
-/// dot file, a trailing slash, `..` and `.` segments, spaces and non-ASCII names, and the empty
-/// path (`Path("")` is `.`). None of them has to exist.
 const PATHS: &[&str] = &[
     "",
     ".",
@@ -4102,8 +3794,6 @@ const PATHS: &[&str] = &[
     "/",
 ];
 
-/// The semantic traps for a value of type `t`: what most often behaves differently once ported
-/// (string length and case, signed division and overflow, float printing, map and sort order).
 pub(crate) fn trap_values(t: &RType) -> Vec<Value> {
     match t {
         RType::Str => crate::app::STRING_TRAPS
@@ -4183,9 +3873,6 @@ pub(crate) fn trap_values(t: &RType) -> Vec<Value> {
     }
 }
 
-/// Python integers outside the range of a port's `i64` binding, one parameter at a time.
-/// The other arguments are those of the first drawn case that passes the parameter, since the
-/// first case leaves out a parameter with a default.
 fn python_wide_int_traps(params: &[crate::ts::exports::Param], drawn: &[Value]) -> Vec<Vec<Value>> {
     let mut out = Vec::new();
     let params = params.iter().filter(|p| !p.ts_type.starts_with("len:"));
@@ -4217,8 +3904,6 @@ fn python_wide_int_traps(params: &[crate::ts::exports::Param], drawn: &[Value]) 
     out
 }
 
-/// Values above `i64::MAX` for each Swift `UInt` or `UInt64` parameter, one at a time, then in all
-/// of them at once, the other arguments as in `base`: the generator draws only `i64` values.
 pub fn swift_unsigned_traps(
     params: &[crate::ts::exports::Param],
     base: &[Value],
@@ -4263,8 +3948,6 @@ pub fn swift_unsigned_traps(
     out
 }
 
-/// Every trap value in every parameter, one at a time, the other arguments as in `base`.
-/// Structured parameters (objects with a known shape) are left as generated.
 pub fn trap_args(
     params: &[crate::ts::exports::Param],
     base: &[Value],
@@ -4297,7 +3980,6 @@ pub fn trap_args(
             (fixed_array_param(p), &t, &base[i])
             && items.len() == n
         {
-            // Each trap of the item type in the first slot, the length kept...
             let mut values: Vec<Value> = if n == 0 || item.contains_json() {
                 Vec::new()
             } else {
@@ -4310,7 +3992,6 @@ pub fn trap_args(
                     })
                     .collect()
             };
-            // ...and one list an item too long, which the driver refuses rather than cut.
             let mut long = items.clone();
             long.push(items.first().cloned().unwrap_or(json!(0)));
             values.push(Value::Array(long));
@@ -4323,8 +4004,6 @@ pub fn trap_args(
             }
             continue;
         }
-        // A bare Ruby Hash is an open string-keyed map. Keep the object boundary
-        // cases (key order and wide integers) without passing it an array.
         if p.ts_type.trim() == "Record<string, unknown>" {
             for value in trap_values(&RType::Json)
                 .into_iter()
@@ -4358,8 +4037,6 @@ pub fn trap_args(
     out
 }
 
-/// The values a Go integer type holds, where they are fewer than an `i64`'s (`byte` is 0..=255).
-/// `uint64` and `uint` are capped at `i64::MAX`, the largest value the generator draws.
 fn go_int_range(go: &str) -> Option<(i64, i64)> {
     Some(match go.trim() {
         "int8" => (i64::from(i8::MIN), i64::from(i8::MAX)),
@@ -4373,7 +4050,6 @@ fn go_int_range(go: &str) -> Option<(i64, i64)> {
     })
 }
 
-/// `v` itself when `range` holds it, else `v` wrapped into `range`, so a draw keeps its spread.
 fn fold_into(v: i64, (lo, hi): (i64, i64)) -> i64 {
     if (lo..=hi).contains(&v) {
         return v;
@@ -4383,17 +4059,12 @@ fn fold_into(v: i64, (lo, hi): (i64, i64)) -> i64 {
     i64::try_from(folded).unwrap_or(lo)
 }
 
-/// The length and item type of a parameter whose native type is a Go fixed-size array (`[4]int`).
 fn fixed_array_param(p: &crate::ts::exports::Param) -> Option<(usize, &str)> {
     p.native_type
         .as_deref()
         .and_then(crate::codegen_go::fixed_array)
 }
 
-/// Edge cases for C pointer parameters: buffers as hex text (`bytes`, `buffer`) or a size of
-/// zeroed bytes (`buffer`), the starting value behind an `out` pointer, a `char **` that starts
-/// NULL, unwritten or at offset 0 (`outptr`), and structs of zeros, ones, minus ones, minimums
-/// and maximums, plus each field zero with the others one (a zero denominator).
 fn c_pointer_traps(ts_type: &str) -> Option<Vec<Value>> {
     Some(match ts_type {
         "bytes" => vec![
@@ -4437,8 +4108,6 @@ fn c_pointer_traps(ts_type: &str) -> Option<Vec<Value>> {
     })
 }
 
-/// Edge values for a C scalar struct field: zero, one, then minus one, the minimum and the
-/// maximum where the type has them (non-finite values for floating point).
 fn c_field_edges(ty: &str) -> Vec<Value> {
     let ty = ty.trim();
     if ty.contains("float") || ty.contains("double") {
@@ -4480,7 +4149,6 @@ fn c_field_edges(ty: &str) -> Vec<Value> {
     }
 }
 
-/// A random value for a C pointer parameter (see `c_pointer_traps`).
 fn c_pointer_value(ts_type: &str, rng: &mut Rng) -> Value {
     const SIZES: [usize; 12] = [0, 1, 2, 3, 4, 5, 8, 16, 17, 64, 100, 1024];
     match ts_type {
@@ -4528,14 +4196,12 @@ fn c_pointer_value(ts_type: &str, rng: &mut Rng) -> Value {
     }
 }
 
-/// One argument list for `params`: values that fit, edge cases, and sometimes omitted optionals.
 fn args_for(
     params: &[crate::ts::exports::Param],
     types: &[LocalType],
     rng: &mut Rng,
 ) -> Vec<Value> {
     let mut args: Vec<Value> = Vec::new();
-    // The arguments before this index belong to parameters a call cannot leave out.
     let mut required = 0;
     let mut literal = Vec::new();
     for p in params {
@@ -4552,7 +4218,6 @@ fn args_for(
             _ => {}
         }
         let t = param_type(p);
-        // A Go fixed-size array takes exactly its length of items; the wrong lengths are traps.
         if let (Some((n, native_item)), RType::Vec(item)) = (fixed_array_param(p), &t) {
             let item_ts = p.ts_type.strip_suffix("[]").unwrap_or(&p.ts_type);
             let item_ts = item_ts.trim_start_matches('(').trim_end_matches(')');
@@ -4563,8 +4228,6 @@ fn args_for(
                         if item.contains_json() {
                             shaped(&shape::parse(item_ts), types, rng, 0)
                         } else if let (Some(range), Some(v)) = (range, value(item, rng).as_i64()) {
-                            // One item out of a `byte`'s range would make Go refuse the whole
-                            // list, and with 32 of them nearly every list would be refused.
                             json!(fold_into(v, range))
                         } else {
                             value(item, rng)
@@ -4575,8 +4238,6 @@ fn args_for(
             required = args.len();
             continue;
         }
-        // Structured parameters: values that fit the TS type, and now and then a value
-        // that does not, so error paths get recorded too.
         let structured = |rng: &mut Rng| {
             let s = shape::parse(&p.ts_type);
             if integer_record(&s).is_some() {
@@ -4614,7 +4275,6 @@ fn args_for(
             .and_then(crate::lang::python::literal_ints)
             && rng.below(100) >= 15
         {
-            // A Python `Literal[1, 2, 3]` is `int`: draw its own values, as for string literals.
             literal.push(args.len());
             args.push(json!(ints[rng.below(ints.len())]));
         } else {
@@ -4624,7 +4284,6 @@ fn args_for(
             required = args.len();
         }
     }
-    // Search-like functions rarely hit on random text: often derive one string from another.
     let strings: Vec<usize> = (0..args.len()).filter(|&i| args[i].is_string()).collect();
     if strings.len() >= 2 && rng.below(10) < 5 {
         let from = strings[rng.below(strings.len())];
@@ -4642,9 +4301,6 @@ fn args_for(
             }
         }
     }
-    // Trailing optional arguments: sometimes omit them, the way JS callers do. A parameter with
-    // no default keeps its argument: `def find(start, stop: Path | None)` cannot be called
-    // without `stop`, so leaving it out records a `TypeError` no caller sees.
     while args.len() > required
         && args.last().is_some_and(|a| a.get("$undefined").is_some())
         && rng.below(2) == 0
@@ -4688,7 +4344,6 @@ fn string_literals(ts_type: &str) -> Option<Shape> {
     fits.then_some(s)
 }
 
-/// Class scenarios: construct, then call a random sequence of methods.
 pub fn scenarios(
     class: &crate::ts::exports::ExportedClass,
     count: usize,
@@ -4697,7 +4352,6 @@ pub fn scenarios(
     scenarios_salted(class, count, types, 0)
 }
 
-/// [`scenarios`] from another seed, as [`generate_salted`].
 pub fn scenarios_salted(
     class: &crate::ts::exports::ExportedClass,
     count: usize,
@@ -4717,8 +4371,6 @@ pub fn scenarios_salted(
             } else {
                 1 + rng.below(12)
             };
-            // Stateful classes need calls that meet again (`set(k)` then `get(k)`): string
-            // arguments often reuse a string seen earlier in the scenario.
             let mut seen: Vec<Value> = ctor.iter().filter(|v| v.is_string()).cloned().collect();
             let calls: Vec<Value> = (0..steps)
                 .map(|_| {
@@ -4741,8 +4393,6 @@ pub fn scenarios_salted(
         .collect()
 }
 
-/// Property names for generated objects: plain, nested-looking, integer-like (JS orders those
-/// first), non-ASCII.
 const KEYS: &[&str] = &[
     "a", "b", "nav", "home", "title", "2", "10", "ünï", "😀", "a.b",
 ];
@@ -4766,7 +4416,6 @@ const REGEXPS: &[(&str, &str)] = &[
     ("[\\s,]+", "y"),
 ];
 
-// A PHP array<int, T> uses JSON object keys, but its callers supply integers.
 fn integer_record(s: &Shape) -> Option<&Shape> {
     if let Shape::Ref(name, args) = s
         && name == "Record"
@@ -4779,7 +4428,6 @@ fn integer_record(s: &Shape) -> Option<&Shape> {
     None
 }
 
-/// A value that fits a TS shape. Named types resolve against `types`; recursion stops at a depth.
 pub(crate) fn shaped(s: &Shape, types: &[LocalType], rng: &mut Rng, depth: usize) -> Value {
     if depth < 6
         && let Some(item) = integer_record(s)
@@ -4885,7 +4533,6 @@ pub(crate) fn shaped(s: &Shape, types: &[LocalType], rng: &mut Rng, depth: usize
             shaped(&shape::resolve(name, args, types), types, rng, depth + 1)
         }
         Shape::Any => value(&RType::Json, rng),
-        // Too deep, or empty: a leaf ends the recursion.
         _ => Value::Null,
     }
 }
@@ -4906,7 +4553,6 @@ pub(crate) fn value(t: &RType, rng: &mut Rng) -> Value {
             }
         }
         RType::Int => {
-            // Small, signed, and the edges of 32 and 64 bits.
             let n: [i64; 12] = [
                 0,
                 1,
@@ -4975,7 +4621,6 @@ pub(crate) fn value(t: &RType, rng: &mut Rng) -> Value {
     }
 }
 
-/// xorshift64*: deterministic, so a recording is reproducible.
 pub(crate) struct Rng(u64);
 
 impl Rng {
@@ -5023,8 +4668,6 @@ impl Drop for Deadline {
     }
 }
 
-/// How long one recorded case may run before the original is stopped on it:
-/// `RATTLE_ANYTHING_CASE_TIMEOUT` seconds, 10 by default.
 pub(crate) fn case_timeout() -> std::time::Duration {
     std::env::var("RATTLE_ANYTHING_CASE_TIMEOUT")
         .ok()
@@ -5033,13 +4676,9 @@ pub(crate) fn case_timeout() -> std::time::Duration {
         .unwrap_or(std::time::Duration::from_secs(10))
 }
 
-/// Names the largest recorded line, in bytes, that a record driver writes for one input.
 pub const CASE_MAX_BYTES_ENV: &str = "RATTLE_ANYTHING_CASE_MAX_BYTES";
-/// A width or precision argument of `2147483647` makes a two-billion-character result, and a
-/// recording of it checks nothing a short one does not.
 const DEFAULT_CASE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-/// `RATTLE_ANYTHING_CASE_MAX_BYTES`, 64 MiB by default.
 fn case_max_bytes() -> u64 {
     std::env::var(CASE_MAX_BYTES_ENV)
         .ok()
@@ -5048,16 +4687,6 @@ fn case_max_bytes() -> u64 {
         .unwrap_or(DEFAULT_CASE_MAX_BYTES)
 }
 
-/// Runs a record driver over `cases` with a watchdog. The driver appends the index of each case
-/// it starts to `RATTLE_ANYTHING_PROGRESS` and flushes each recorded line. A case that runs past
-/// the time limit (an input that makes the original allocate or loop for ever) stops the driver;
-/// the lines recorded so far are kept, that input is left out, and the driver goes on with the
-/// rest. An input on which the original ends the process with an error status is left out the
-/// same way, and listed as dropped. A new driver first runs again the cases the stopped one ran,
-/// without recording them, so the original's state is what `diff` gives the port when it runs
-/// the recording in one process. Returns the inputs left out by the time limit. With `sandbox`,
-/// the repository kept read-only, the driver runs in a [`crate::process::Sandbox`] that may
-/// write only to `work` and its scratch folder.
 pub(crate) fn record_cases(
     cases: &[Value],
     work: &Path,
@@ -5171,9 +4800,6 @@ pub(crate) fn record_cases(
         let complete = written.rfind('\n').map_or("", |end| &written[..=end]);
         let own = after_lines(complete, replayed_lines);
         recorded.push_str(own);
-        // A driver writes `N` as it starts input N, `N invalid` when the arguments do not fit
-        // the parameter types the original declares (it cannot be called with them), and
-        // `N too-large` when the line it would record is over `RATTLE_ANYTHING_CASE_MAX_BYTES`.
         let progress_text = std::fs::read_to_string(&progress).unwrap_or_default();
         if let Some(d) = &run_dir {
             let _ = std::fs::remove_dir_all(d);
@@ -5211,8 +4837,6 @@ pub(crate) fn record_cases(
                 let i = i - skip;
                 let idx = start + i;
                 let lines = own.lines().filter(|l| !l.is_empty()).count();
-                // A driver that marks an input `too-large` ends right after, so the input it
-                // stopped on can be one it marked.
                 let skipped = invalid.keys().filter(|k| **k <= i).count();
                 let failure = stderr_tail();
                 if i == 0
@@ -5260,7 +4884,6 @@ pub(crate) fn record_cases(
     Ok(timed_out)
 }
 
-/// `text` after its first `n` lines.
 fn after_lines(text: &str, n: usize) -> &str {
     let mut rest = text;
     for _ in 0..n {
@@ -5272,11 +4895,6 @@ fn after_lines(text: &str, n: usize) -> &str {
     rest
 }
 
-/// What a driver's progress file says: `(last_started, reached, skipped)`. A driver writes `N` as
-/// it starts input N, `N invalid` when the arguments do not fit the parameter types the original
-/// declares, and `N too-large` when the line it would record is over the size limit; `skipped`
-/// maps each such input to why it has no line. `skip` is how many inputs were recorded before this
-/// attempt, so the counts are of this attempt's inputs.
 fn progress_counts(
     progress: &str,
     skip: usize,
@@ -5306,25 +4924,16 @@ fn progress_counts(
     (last_started, reached, invalid)
 }
 
-/// Inputs the last `record` could not record, other than by the time limit.
 pub(crate) const DROPPED: &str = "dropped.json";
 
-/// An input the generator asked for that the driver did not record: it is not in `cases.jsonl`,
-/// so no port is ever checked against it. Inputs are named by function and a hash, never by
-/// value, so a listing cannot carry a secret.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DroppedCase {
-    /// Why it is missing.
     pub kind: String,
     pub function: String,
-    /// FNV-1a of the case's JSON, to find it again in the inputs.
     pub input: String,
 }
 
 impl RecordOutcome {
-    /// Said when most of the recorded cases threw: the generated inputs probably do not fit the
-    /// function (an untyped parameter is given values of every type), so `diff` would mostly check
-    /// an error path and a port that gets the normal path wrong could still match.
     pub fn mostly_threw(&self) -> Option<String> {
         mostly_threw(self.cases, self.errors)
     }
@@ -5345,11 +4954,7 @@ pub(crate) const NOT_ENCODED: &str = "not recorded: the driver skipped it (its r
 const NOT_RUN: &str = "not run: the original ended the run early (exit, abort)";
 const ENDED: &str =
     "not recorded: the original ended the process with an error status on it (exit, abort)";
-/// Arguments that do not fit the parameter types the original declares (a value out of the range
-/// of its `int`, a non-finite float inside a slice): the original cannot be called with them, so
-/// no behavior is lost. Listed, but not a failure.
 pub(crate) const INAPPLICABLE: &str = "not recorded: the arguments do not fit the original's parameter types, so it cannot be called with them";
-/// A result whose recorded line is over the size limit (a width argument of `2147483647`).
 const TOO_LARGE: &str = "not recorded: its recorded line is over the size limit for one case (RATTLE_ANYTHING_CASE_MAX_BYTES, 64 MiB by default)";
 
 fn case_name(case: &Value) -> &str {
@@ -5372,8 +4977,6 @@ pub(crate) fn dropped_case(kind: &str, case: &Value) -> DroppedCase {
     }
 }
 
-/// Whether `line` (a recorded case) is the record of `case`: the same function or class with
-/// the same arguments.
 fn line_is(case: &Value, line: &Value) -> bool {
     if case_name(case) != case_name(line) {
         return false;
@@ -5384,8 +4987,6 @@ fn line_is(case: &Value, line: &Value) -> bool {
     case["args"] == line["args"] && case["kwargs"] == line["kwargs"]
 }
 
-/// Compares what a driver was given (`cases`, of which it started the first `reached`) with the
-/// lines it wrote, and adds each input it neither recorded nor was stopped on to `dropped`.
 fn account_for(
     cases: &[Value],
     written: &str,
@@ -5402,7 +5003,6 @@ fn account_for(
         dropped.push(dropped_case(why, &cases[*index]));
     }
     let skipped = invalid.range(..reached).count();
-    // A driver writes one line for each input it starts, except those it marked as skipped.
     if lines.len() + skipped >= reached {
         return;
     }
@@ -5427,7 +5027,6 @@ fn account_for(
             found.push(dropped_case(NOT_ENCODED, case));
         }
     }
-    // The alignment is exact only when the lines echo their inputs; the count is always right.
     let missing = reached - skipped - lines.len();
     found.truncate(missing);
     while found.len() < missing {
@@ -5448,15 +5047,12 @@ pub(crate) fn write_dropped(work: &Path, generated: usize, dropped: &[DroppedCas
     Ok(())
 }
 
-/// How many inputs the last driver run could not record (not counting arguments that do not fit
-/// the parameter types).
 pub(crate) fn last_dropped(crate_dir: &Path) -> usize {
     read_dropped(&crate_dir.join(WORK_DIR)).map_or(0, |(_, dropped)| {
         dropped.iter().filter(|d| d.kind != INAPPLICABLE).count()
     })
 }
 
-/// `(generated, dropped)` as the last record driver run wrote them; `None` when it wrote nothing.
 fn read_dropped(work: &Path) -> Option<(usize, Vec<DroppedCase>)> {
     let text = std::fs::read_to_string(work.join(DROPPED)).ok()?;
     let saved: Value = serde_json::from_str(crate::lang::without_bom(&text)).ok()?;
@@ -5466,13 +5062,8 @@ fn read_dropped(work: &Path) -> Option<(usize, Vec<DroppedCase>)> {
     ))
 }
 
-/// Inputs the last `record` left out because the original ran past the time limit on them.
 pub(crate) const TIMED_OUT: &str = "timed-out.json";
 
-/// Clears the timeout list an earlier `record` left, before this one writes its own: [`drops`] and
-/// [`summarize`] both read that file as this run's, so a list that stays stands in for this run's
-/// timeouts. The inputs this run lost would then go unreported (the recording is kept as complete),
-/// and cases this run did record would be reported as ones that did not answer.
 fn clear_timed_out(work: &Path) -> Result<()> {
     let path = work.join(TIMED_OUT);
     match std::fs::remove_file(&path) {
@@ -5489,10 +5080,6 @@ fn clear_timed_out(work: &Path) -> Result<()> {
     }
 }
 
-/// Where one driver run writes its result: a path no earlier run used (it carries a nonce), with
-/// every older result of that kind removed. A port or an original that ends the process with
-/// exit status 0 before the driver writes its verdict then leaves no file, instead of leaving the
-/// previous green one to be read as this run's.
 pub(crate) fn fresh_result(crate_dir: &Path, stem: &str) -> Result<PathBuf> {
     static RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let work = crate_dir.join(WORK_DIR);
@@ -5502,8 +5089,6 @@ pub(crate) fn fresh_result(crate_dir: &Path, stem: &str) -> Result<PathBuf> {
     if let Ok(entries) = std::fs::read_dir(&work) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            // Only results from earlier runs go: another diff may be running in this crate now,
-            // and its file is not ours to delete.
             let old = entry
                 .metadata()
                 .and_then(|m| m.modified())
@@ -5526,7 +5111,6 @@ pub(crate) fn fresh_result(crate_dir: &Path, stem: &str) -> Result<PathBuf> {
     )))
 }
 
-/// Read this run’s verdict. The common replay path checks its counts against the snapshot.
 pub(crate) fn read_result(crate_dir: &Path, out: &Path, what: &str) -> Result<DiffOutcome> {
     parse_result(&result_text(crate_dir, out, what)?, out, what)
 }
@@ -5581,10 +5165,6 @@ pub(crate) fn read_sealed_result(
     parse_result(report, out, what)
 }
 
-/// Consume one recorded input per reported failure. A one-based case number
-/// disambiguates inputs with identical display arguments, e.g. Python keyword
-/// calls and positional dictionaries. Older drivers still use the exact wire
-/// representation, including key order and integer precision.
 pub(crate) struct ReplayFailures<'a> {
     pending: std::collections::HashMap<Vec<u8>, Vec<usize>>,
     missing: BTreeMap<&'a str, bool>,
@@ -5652,9 +5232,6 @@ impl<'a> ReplayFailures<'a> {
             .or_else(|| case["class"].as_str())
             .context("replay case without a name")?;
         let mismatch = if let Some((i, m)) = self.by_number.remove(&self.position) {
-            // Position identifies the exact call, even when two calls have the
-            // same display arguments. Check the displayed input as well, allowing
-            // for JS re-encoding 1.0 as 1 and reordering numeric property names.
             let (_, args) = crate::fuzz::case_mismatch_input(case);
             anyhow::ensure!(
                 m["fn"].as_str().or_else(|| m["class"].as_str()) == Some(name)
@@ -5689,7 +5266,6 @@ fn check_counts(crate_dir: &Path, outcome: &DiffOutcome, what: &str) -> Result<(
     check_counts_against(crate_dir, outcome, what, &text)
 }
 
-/// The driver must have counted every recorded case, each once.
 fn check_counts_against(
     crate_dir: &Path,
     outcome: &DiffOutcome,
@@ -5709,9 +5285,6 @@ fn check_counts_against(
         outcome.total,
         crate::app::cli_path(crate_dir)
     );
-    // Each failure must be accounted for before tolerances, filters and allowances
-    // can move it to passed. Some drivers list a missing export once, others also
-    // emit a mismatch per call to it. Count those cases once in either format.
     if outcome.failed == 0
         && outcome.missing.is_empty()
         && outcome.mismatches.is_empty()
@@ -5781,11 +5354,8 @@ pub(crate) fn scratch_cwd(cmd: &mut Command) -> Result<Option<Scratch>> {
     Ok(Some(Scratch(dir)))
 }
 
-/// The words that tell `diff`'s watchdog stop from a command that ran out of time: the MCP server
-/// reads them (`mcp::FAILURES`), since retrying the same port on the same case loops again.
 pub(crate) const DIFF_STOPPED: &str = "and diff was stopped";
 
-/// What `diff` says when its watchdog stops a port on the case at `index` (from 0).
 pub(crate) fn case_stopped(
     index: usize,
     name: &str,
@@ -5801,9 +5371,6 @@ pub(crate) fn case_stopped(
     )
 }
 
-/// Runs the diff driver with a watchdog: a case still running after [`case_timeout`] (a port that
-/// loops on an input, or is far slower on it than the original) stops the run, and the error names
-/// the case instead of leaving `diff` waiting for ever.
 pub(crate) fn watched(
     cmd: &mut Command,
     work: &Path,
@@ -5835,7 +5402,6 @@ fn watched_run(
     let timeout = case_timeout();
     match crate::process::output_watched(cmd, input, &progress, timeout)? {
         crate::process::Watched::Done(mut output) => {
-            // Rattle can't unwind, so a panic in its code ends the driver's process.
             if output.status.code().is_none()
                 && let Some(index) = std::fs::read_to_string(&progress)
                     .ok()
@@ -5860,7 +5426,6 @@ fn watched_run(
     }
 }
 
-/// What a recorded case calls, and its line, shortened.
 fn nth_case(cases: &str, index: usize) -> (String, String) {
     let line = cases
         .lines()
@@ -5879,8 +5444,6 @@ fn nth_case(cases: &str, index: usize) -> (String, String) {
     (name.to_string(), shown)
 }
 
-/// A successful driver wrote bytes outside per-call capture. Keep the bytes
-/// out of the error so the self-test can identify this rejection without exposing data.
 #[derive(Debug)]
 pub struct UnexpectedDriverStdout(&'static str);
 
@@ -5898,11 +5461,6 @@ impl std::fmt::Display for UnexpectedDriverStdout {
 
 impl std::error::Error for UnexpectedDriverStdout {}
 
-/// The Node and Python drivers return results through files. They capture per-call output
-/// inside the runtime, so bytes on the process pipe bypassed the recording comparison.
-/// Recording imports the original in a separate process with stdout discarded. Replay
-/// loads the port, so startup output here is also an unverified effect of the candidate.
-/// Never echo those bytes here: they may contain private input.
 pub(crate) fn read_driver_result(
     crate_dir: &Path,
     out: &Path,
@@ -5924,8 +5482,6 @@ fn check_driver_exit(
     {
         return Ok(());
     }
-    // A driver can write its report and then time out or fail while exiting.
-    // Discard even a complete-looking report with unredacted mismatches.
     let _ = std::fs::remove_file(out);
     let output = output?;
     if !output.status.success() {
@@ -5961,19 +5517,12 @@ pub(crate) fn run(cmd: &mut Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// napi-rs's build script panics with this when a build for a `windows-gnu` target finds no
-/// `libnode.dll` to link (in `LIBNODE_PATH`, `LIBPATH` or `PATH`). Only MSYS2's Node ships one,
-/// not the Node.js installer, and builds for `windows-msvc` need none.
 const NO_LIBNODE: &str = "libnode.dll not found";
 
-/// A napi build that failed for want of `libnode.dll` gets the way out added, since napi-rs's
-/// panic names only the file.
 fn explain_libnode(err: anyhow::Error) -> anyhow::Error {
     explain_libnode_with(err, std::env::var("RUSTUP_TOOLCHAIN").ok().as_deref())
 }
 
-/// [`explain_libnode`] with the `RUSTUP_TOOLCHAIN` the build ran under: one that names a GNU
-/// toolchain overrides `rustup default`, so the fix says to change it too.
 fn explain_libnode_with(err: anyhow::Error, rustup_toolchain: Option<&str>) -> anyhow::Error {
     if !err.to_string().contains(NO_LIBNODE) {
         return err;
@@ -5998,7 +5547,6 @@ fn explain_libnode_with(err: anyhow::Error, rustup_toolchain: Option<&str>) -> a
     )
 }
 
-/// The names of a unit's exports, sorted and without repeats.
 fn export_names(manifest: &Manifest) -> Vec<&str> {
     let mut names: Vec<&str> = manifest.exports.iter().map(|f| f.name.as_str()).collect();
     names.sort_unstable();
@@ -6006,11 +5554,6 @@ fn export_names(manifest: &Manifest) -> Vec<&str> {
     names
 }
 
-/// Why an `--inputs` line names a function the unit cannot record: it stays in the original, or
-/// it is not there, with what the unit does have (exports, classes), and never an empty list.
-/// A function stays in the original when `bridge --keep` named it or when `bridge` found a
-/// blocker itself, and the manifest does not record which, so the message gives the reason and
-/// not the source.
 fn unknown_function(manifest: &Manifest, name: &str) -> String {
     if let Some(kept) = manifest.js_only.iter().find(|k| k.name == name) {
         let why = if kept.reason.is_empty() {
@@ -6042,7 +5585,6 @@ fn unknown_function(manifest: &Manifest, name: &str) -> String {
     }
 }
 
-/// Why an `--inputs` line names a class the unit has not ported, with the classes it has.
 fn unknown_class(manifest: &Manifest, class: &str) -> String {
     let mut known: Vec<&str> = manifest.classes.iter().map(|c| c.name.as_str()).collect();
     known.sort_unstable();
@@ -6057,7 +5599,6 @@ fn unknown_class(manifest: &Manifest, class: &str) -> String {
     }
 }
 
-/// Integral float arguments of `number` parameters, as ints.
 pub(crate) fn intify(params: &[crate::ts::exports::Param], args: &mut Value) {
     let Some(items) = args.as_array_mut() else {
         return;
@@ -6074,20 +5615,10 @@ pub(crate) fn intify(params: &[crate::ts::exports::Param], args: &mut Value) {
     }
 }
 
-/// Python keyword-only parameters (after `*`) are passed by name: they move from `args` into
-/// `kwargs`, and an omitted (`undefined`) one is left out.
 pub(crate) fn split_keyword_only(params: &[crate::ts::exports::Param], case: &mut Value) {
     split(params, case, None);
 }
 
-/// A generated call of a function as a caller in its language writes it: `split_keyword_only`,
-/// and in Python every argument after a positional parameter left out (`undefined`) that has a
-/// default is passed by name too. Python cannot leave out an argument before another one, and the
-/// driver passed `None` in its place, so `pformat(x, 2, <undefined>, 3)` tested `width=None`
-/// instead of `width`'s default. A positional-only parameter (before `/`) cannot be named, so an
-/// `undefined` one followed by another argument is still passed as `None`, as it is for a
-/// parameter whose kind a manifest from before `positional_only` does not say. Not for methods:
-/// the driver calls a method with positional arguments only.
 pub(crate) fn split_named(
     language: crate::lang::Lang,
     params: &[crate::ts::exports::Param],
@@ -6103,15 +5634,12 @@ pub(crate) fn split_named(
     split(params, case, named_from);
 }
 
-/// The Python driver reads only a one-key `{"$undefined": ...}` object as a left-out argument.
 fn omitted(value: &Value) -> bool {
     value
         .as_object()
         .is_some_and(|o| o.len() == 1 && o.contains_key("$undefined"))
 }
 
-/// The first positional parameter with a default that `args` leaves out while a later positional
-/// argument is given.
 fn first_omitted(params: &[crate::ts::exports::Param], args: &[Value]) -> Option<usize> {
     (0..args.len()).find(|&i| {
         params.get(i).is_some_and(|p| {
@@ -6123,7 +5651,6 @@ fn first_omitted(params: &[crate::ts::exports::Param], args: &[Value]) -> Option
     })
 }
 
-/// Moves keyword-only arguments, and every argument from `named_from` on, into `kwargs`.
 fn split(params: &[crate::ts::exports::Param], case: &mut Value, named_from: Option<usize>) {
     if named_from.is_none() && !params.iter().any(|p| p.keyword_only) {
         return;
@@ -6147,8 +5674,6 @@ fn split(params: &[crate::ts::exports::Param], case: &mut Value, named_from: Opt
     case["kwargs"] = Value::Object(kwargs);
 }
 
-/// Workspace packages as `{ name: absolute source folder }` for the resolve hook: a monorepo
-/// imports its own packages by name, and their build output may not exist.
 fn workspace_env(manifest: &Manifest) -> String {
     let packages: BTreeMap<String, String> = crate::ts::discover::discover(&manifest.root)
         .map(|ws| {
@@ -6170,10 +5695,6 @@ fn workspace_env(manifest: &Manifest) -> String {
     serde_json::to_string(&packages).unwrap_or_else(|_| "{}".into())
 }
 
-/// The tsconfig `paths` `record`'s resolve hook applies to every import of the unit, wherever the
-/// importing file is: those of the tsconfig nearest each export's file, the first one's entry
-/// winning for a pattern, as root-relative targets. The import walk (`gate::with_local_imports`)
-/// takes the same set.
 pub(crate) fn unit_aliases(manifest: &Manifest) -> crate::ts::tsconfig::PathAliases {
     let mut entries: Vec<(String, Vec<String>)> = Vec::new();
     let files = manifest
@@ -6194,7 +5715,6 @@ pub(crate) fn unit_aliases(manifest: &Manifest) -> crate::ts::tsconfig::PathAlia
     crate::ts::tsconfig::PathAliases { entries }
 }
 
-/// [`unit_aliases`] as JSON for the resolve hook: `[[pattern, [absolute targets]]]`.
 fn alias_env(manifest: &Manifest) -> String {
     let entries: Vec<(String, Vec<String>)> = unit_aliases(manifest)
         .entries
@@ -6234,18 +5754,14 @@ fn file_url(path: &Path) -> String {
 const REGISTER_JS: &str =
     "import { register } from 'node:module'\nregister('./resolve.mjs', import.meta.url)\n";
 
-/// Node resolve hook: bundler-style relative imports, and npm packages from
-/// `RATTLE_ANYTHING_RESOLVE_FROM` when the source tree has none installed.
 pub(crate) const RESOLVE_JS: &str = r#"
 import { existsSync, statSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const extra = process.env.RATTLE_ANYTHING_RESOLVE_FROM
-// tsconfig `paths`: exact keys first, then wildcard keys by longest prefix.
 const aliasPriority = pattern => pattern.includes('*') ? pattern.indexOf('*') : Number.POSITIVE_INFINITY
 const aliases = JSON.parse(process.env.RATTLE_ANYTHING_PATHS || '[]')
   .sort(([a], [b]) => aliasPriority(b) - aliasPriority(a))
-// Workspace packages by name: `@x18n/core` and `@x18n/core/sub` resolve to source.
 const workspace = JSON.parse(process.env.RATTLE_ANYTHING_WORKSPACE || '{}')
 const workspaceTargets = (specifier) => {
   for (const [name, src] of Object.entries(workspace)) {
@@ -6280,7 +5796,6 @@ const sourceCandidates = path => {
 const isFile = p => existsSync(p) && statSync(p).isFile()
 
 export async function resolve(specifier, context, next) {
-  // Aliases first: `@/x` is not even a valid package name for Node.
   for (const target of [...aliasTargets(specifier), ...workspaceTargets(specifier)]) {
     for (const candidate of sourceCandidates(target)) {
       if (isFile(candidate))
@@ -6309,8 +5824,6 @@ export async function resolve(specifier, context, next) {
 }
 "#;
 
-/// Encoding shared by the record, diff and shadow scripts. Lossless for what a JS caller
-/// can observe: `undefined`, `NaN`, `-0`, BigInt, Map/Set order, key order, lone surrogates.
 pub const CODEC_JS: &str = r#"
 const enc = (v, stack = []) => {
   if (v === undefined) return { $undefined: true }
@@ -6320,7 +5833,6 @@ const enc = (v, stack = []) => {
     if (Object.is(v, -0)) return { $num: '-0' }
     return v
   }
-  // Strings JS split inside a surrogate pair are not valid Unicode: keep their code units.
   if (typeof v === 'string' && !v.isWellFormed()) return { $utf16: Array.from({ length: v.length }, (_, i) => v.charCodeAt(i)) }
   if (typeof v === 'bigint') return { $bigint: String(v) }
   if (typeof v === 'function') return { $function: v.name }
@@ -6383,12 +5895,6 @@ const canon = (v, sort) => {
 const same = (a, b, sort = false) => JSON.stringify(canon(a, sort)) === JSON.stringify(canon(b, sort))
 "#;
 
-/// How a thrown error is named and told from a Rust panic, for the record and diff scripts.
-/// A recording keeps the class of each error the original threw (`error_type`); `diff` requires
-/// the port's error to be that class where the port can raise it (the built-in ones: the glue turns
-/// `Err("RangeError: ...")` into a `RangeError`), and a plain `Error` for a class of the original's
-/// own, which the port cannot create, or the built-in class that one extends (`error_base`, kept
-/// when it is not `Error`). A throw of anything but an `Error` counts as `Error`.
 const ERROR_JS: &str = r#"
 const errorType = (e) => {
   if (!(e instanceof Error)) return 'Error'
@@ -6396,12 +5902,7 @@ const errorType = (e) => {
   return name && name !== 'Error' ? name : (typeof e.name === 'string' && e.name ? e.name : 'Error')
 }
 const BUILT_IN_ERRORS = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'URIError', 'EvalError', 'AggregateError']
-// A WebAssembly trap is how a Rust panic reaches JS under wasm32 (panic=abort).
 const isPanic = (e) => e?.code === 'RUST_PANIC' || (typeof WebAssembly !== 'undefined' && e instanceof WebAssembly.RuntimeError) || String(e?.message ?? '').startsWith('Rust panic:')
-// What a throw says, as a recording can hold it: JSON has no room for a lone surrogate (serde_json
-// refuses one), and a port's message is a Rust String, which has none, so each becomes U+FFFD, as
-// the Java driver's `message` does. A V8 message quotes what it was given (a `RegExp` built from a
-// string split by code units), so an original's message can hold one.
 const thrownMessage = (e) => {
   const message = String(e?.message ?? e)
   return message.isWellFormed() ? message : message.toWellFormed()
@@ -6410,8 +5911,6 @@ const portThrown = (e) => {
   const message = thrownMessage(e)
   return { error: isPanic(e) && !message.startsWith('Rust panic:') ? `Rust panic: ${message}` : message, error_type: e instanceof Error && e.name ? e.name : 'Error' }
 }
-// The nearest built-in class a class of the original's own extends, when that is not `Error`
-// (`class ParseError extends SyntaxError` gives `SyntaxError`): a port can throw that one.
 const errorBase = (e) => {
   if (!(e instanceof Error) || BUILT_IN_ERRORS.includes(errorType(e))) return undefined
   for (let p = Object.getPrototypeOf(e); p; p = Object.getPrototypeOf(p)) {
@@ -6420,20 +5919,13 @@ const errorBase = (e) => {
   }
   return undefined
 }
-// What the original threw, as a recording keeps it.
 const thrownRecord = (e) => {
   const base = errorBase(e)
   return { error: thrownMessage(e), error_type: errorType(e), ...(base ? { error_base: base } : {}) }
 }
-// Whether the port's error class `got` agrees with the recorded `want` (absent in old recordings),
-// or with `base`, the built-in class `want` extends (absent in recordings from before it was kept).
 const errorTypeOk = (want, got, base) => want === undefined || (BUILT_IN_ERRORS.includes(want) ? got === want : got === 'Error' || got === want || (base !== undefined && got === base))
 "#;
 
-/// What a call did besides returning, for the record and diff scripts: its arguments after it
-/// (serialised with `enc`, compared with how they were serialised before) and what it wrote to
-/// `process.stdout`. A function that prints through `console.log` is caught here because the
-/// console writes to `process.stdout`; a write straight to file descriptor 1 is not.
 const POST_JS: &str = r#"
 const captureStdout = () => {
   const stream = process.stdout
@@ -6445,12 +5937,9 @@ const captureStdout = () => {
     if (typeof done === 'function') done()
     return true
   }
-  // Node prints a lone surrogate as U+FFFD, and JSON has no room for one: the text is kept as the
-  // program prints it, as `thrownMessage` keeps a message.
   return () => { stream.write = original; return text.isWellFormed() ? text : text.toWellFormed() }
 }
 const encodeArgs = (args) => args.map(a => enc(a))
-// The encoded arguments after the call when they are not what they were before it.
 const changedArgs = (before, args) => {
   const after = encodeArgs(args)
   return JSON.stringify(after) === before ? undefined : after
@@ -6491,11 +5980,6 @@ const modules = new Map()
 const progress = process.env.RATTLE_ANYTHING_PROGRESS
 writeFileSync(outPath, '')
 const lines = { push: line => appendFileSync(outPath, `${line}\n`) }
-// What one call did, as a recorded step: `{ ok }` or `{ error }`. `undefined` means `enc` could not
-// encode the result: that is a limit of this recorder, not something the original did, so the case
-// is left out and `record` lists it as one it could not record (`NOT_ENCODED`), as the Go, Java,
-// Kotlin, PHP and C# drivers do. Recording the codec's own error would make the port throw where
-// the original returned a value.
 const callRecord = async (call) => {
   let value
   try {
@@ -6511,7 +5995,6 @@ const callRecord = async (call) => {
     return undefined
   }
 }
-// A class scenario: construct, then call each method in turn; every step's result is recorded.
 const fieldsOf = (instance, ignore = []) => {
   try {
     const fields = withoutAccessors(instance)
@@ -6581,7 +6064,6 @@ for (const [index, c] of inputs.entries()) {
   }
   const after = changedArgs(before, args)
   const conditions = seen()
-  // `post`: this line holds what the call changed and printed (`args_after` when an argument
   // changed, `stdout` when it printed), so the port is compared on both.
   lines.push(JSON.stringify({ fn: c.fn, args: c.args, ...result, post: true, ...(after ? { args_after: after } : {}), ...(printed ? { stdout: printed } : {}), ...conditions }))
 }
@@ -6651,7 +6133,6 @@ for (const c of cases.filter(c => !c.class)) {
   if (!byFn.has(c.fn)) byFn.set(c.fn, [])
   byFn.get(c.fn).push(c.args.map(dec))
 }
-// Time whole passes over the cases until `minMs` has passed; errors count as calls.
 const time = (fn, argsList) => {
   const pass = () => {
     for (const args of argsList) {
@@ -6692,7 +6173,6 @@ for (const [name, argsList] of byFn) {
   const rustNs = await timer(rust, argsList)
   rows.push({ fn: name, cases: argsList.length, original_ns: originalNs, rust_ns: rustNs, speedup: originalNs / rustNs, ...calls })
 }
-// Classes: time whole scenarios (construct, then every call).
 const play = (Class, list) => () => {
   for (const c of list) {
     try {
@@ -6753,7 +6233,6 @@ const readInput = () => {
   const lines = fill(Buffer.alloc(settings.size)).toString('utf8').split('\n')
   return { ...settings, cases: lines.filter(l => l.trim()).map(l => JSON.parse(l)) }
 }
-// Consume the checked input before any port initialization runs.
 const { result_key: resultKey, module: modulePath, out_path: outPath, key_order: keyOrder, error_text: errorText, cases } = readInput()
 const loaded = await import(pathToFileURL(modulePath).href)
 const mod = { ...(loaded.default ?? {}), ...loaded, default: exported(loaded, 'default') }
@@ -6779,16 +6258,12 @@ const scenario = async (Class, c) => {
   }
   return results
 }
-// A recorded error without a class (a recording from before classes were kept) agrees with any
-// non-panic error; those cases are counted, so the verdict can say so. With `record --messages`
-// the message must be the recorded one too.
 const errorsAgree = (want, got) => {
   if (want.error_type === undefined) summary.untyped_errors++
   return !got.error.startsWith('Rust panic:') && errorTypeOk(want.error_type, got.error_type, want.error_base) && (errorText !== 'messages' || got.error === want.error)
 }
 const stepsMatch = (want, got) => want.length === got.length && want.every((w, i) =>
   ('error' in w && 'error' in got[i] && errorsAgree(w, got[i])) || ('ok' in w && 'ok' in got[i] && same(w.ok, got[i].ok, keyOrder === 'sort')))
-// The index of each case as it starts, for the watchdog that stops a port looping on one.
 const progress = process.env.RATTLE_ANYTHING_PROGRESS ? openSync(process.env.RATTLE_ANYTHING_PROGRESS, 'a') : null
 for (const [index, c] of cases.entries()) {
   if (progress !== null) writeSync(progress, `${index}\n`)
@@ -6827,10 +6302,8 @@ for (const [index, c] of cases.entries()) {
       actual = portThrown(error)
     }
     const printed = stop()
-    // A recording from before post-call state was kept (no `post`) is compared by result only.
     if (c.post) {
       const after = changedArgs(before, args)
-      // A mismatch shows the arguments as they are after the call, changed or not.
       if (after || 'args_after' in c) actual.args_after = after ?? encodeArgs(args)
       if (printed || 'stdout' in c) actual.stdout = printed
     }
@@ -6843,9 +6316,6 @@ for (const [index, c] of cases.entries()) {
     if ('args_after' in c) expected.args_after = c.args_after
     if ('stdout' in c) expected.stdout = c.stdout
   }
-  // Both sides throwing counts as agreement when the error classes agree (and the messages, under
-  // `record --messages`); a Rust panic is never an agreeing error. A call must also leave its arguments
-  // and its output as the original did, whether it returned or threw.
   const sameEffects = !c.post || actual.missing || (same(expected.args_after ?? null, actual.args_after ?? null, keyOrder === 'sort') && (expected.stdout ?? '') === (actual.stdout ?? ''))
   const pass = sameEffects && (('error' in expected && 'error' in actual && errorsAgree(expected, actual)) || ('ok' in expected && 'ok' in actual && same(expected.ok, actual.ok, keyOrder === 'sort')))
   if (pass) {
@@ -6976,8 +6446,6 @@ mod tests {
         assert_eq!(report["passed"], 1, "{report}");
     }
 
-    /// The watchdog stops timing at the line the driver writes after its last case; a driver that
-    /// wrote another would have its summary timed as part of the last case.
     #[test]
     fn the_diff_driver_ends_its_progress_with_the_line_the_watchdog_reads() {
         let end = format!("writeSync(progress, '{}\\n')", crate::process::PROGRESS_END);
@@ -7131,7 +6599,6 @@ mod tests {
             .iter()
             .map(|args| args[0].as_array().map_or(0, Vec::len))
             .collect();
-        // Every integer trap in the first slot with the length kept, then one list too long.
         assert_eq!(
             lengths.iter().filter(|&&n| n == 5).count(),
             1,
@@ -7209,7 +6676,6 @@ mod tests {
             .collect();
         assert_eq!(items.len(), cases.len() * 32);
         assert!(items.iter().all(|n| (0..=255).contains(n)), "{items:?}");
-        // Spread over the range, not pinned to one value.
         assert!(items.contains(&0) && items.iter().any(|&n| n > 100));
     }
 
@@ -7229,7 +6695,6 @@ mod tests {
         let dir = crate::app::temp_dir("install-dated").unwrap();
         let built = dir.join("built.node");
         std::fs::write(&built, b"library").unwrap();
-        // A library from an earlier build, as a shared cache hands it out.
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
         std::fs::File::options()
             .write(true)
@@ -7255,7 +6720,6 @@ mod tests {
             "{warning}"
         );
         assert!(warning.contains("--inputs"), "{warning}");
-        // Half or fewer, or too few cases to say anything, stay quiet.
         assert_eq!(super::mostly_threw(12, 6), None);
         assert_eq!(super::mostly_threw(4, 4), None);
         assert_eq!(super::mostly_threw(0, 0), None);
@@ -7271,8 +6735,6 @@ mod tests {
                 serde_json::json!({ "fn": "f", "args": [n, "secret-value"], "ok": n })
             )
         };
-        // Inputs 2 and 4 got no line, input 3 was marked as not fitting the parameter types, and
-        // the driver stopped after starting 5 of the 6 it was given (the sixth was never run).
         let mut cases = cases;
         cases.push(case(6));
         let written = format!("{}{}", line(1), line(5));
@@ -7290,9 +6752,7 @@ mod tests {
             lost.iter()
                 .all(|d| d.function == "f" && d.input.len() == 16)
         );
-        // The listing carries no argument value.
         assert!(!format!("{dropped:?}").contains("secret-value"));
-        // Which inputs they were: 2 and 4 (the hash is of the case's JSON).
         let hashes: Vec<&str> = lost.iter().map(|d| d.input.as_str()).collect();
         assert_eq!(hashes[0], super::dropped_case("", &case(2)).input);
         assert_eq!(hashes[1], super::dropped_case("", &case(4)).input);
@@ -7331,20 +6791,17 @@ mod tests {
                 .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
                 .collect()
         };
-        // A secret-looking name whose value is in the recording is reported, value unnamed.
         let found = super::recorded_secrets(cases, vars(&[("MY_API_TOKEN", &canary)]));
         assert_eq!(
             found,
             [("MY_API_TOKEN".to_string(), vec!["setting".to_string()])]
         );
-        // The value as JSON escapes it is found too.
         let found =
             super::recorded_secrets(cases, vars(&[("DB_PASSWORD", "has \"quote\" and tab\t")]));
         assert_eq!(
             found,
             [("DB_PASSWORD".to_string(), vec!["quoted".to_string()])]
         );
-        // Not reported: a name that is not secret-looking, a short value, a value that is absent.
         let quiet = vars(&[
             ("EDITOR_NAME", &canary),
             ("API_TOKEN", "fine"),
@@ -7356,7 +6813,6 @@ mod tests {
 
     #[test]
     fn a_secret_is_found_whichever_way_the_driver_escaped_it() {
-        // Go's `json.Marshal` writes `<` as `\u003c`; the value is the same once decoded.
         let cases = "{\"fn\": \"setting\", \"args\": [], \"ok\": \"pre\\u003cfix-example\"}\n\
                      {\"fn\": \"nested\", \"args\": [], \"ok\": {\"k\": [\"x pre<fix-example y\"]}}\n\
                      not json pre<fix-example\n";
@@ -7371,9 +6827,6 @@ mod tests {
         );
     }
 
-    /// A driver in `sh` for `record_cases`: input `n` records `{"fn":"f","args":[n],"ok":c}`
-    /// where `c` counts the calls this process made (state the original keeps between calls),
-    /// and a negative `n` ends the process with status 3.
     #[cfg(unix)]
     fn counting_driver(
         inputs: &std::path::Path,
@@ -7579,8 +7032,6 @@ done"#;
         fs::write(dir.join("src/lib.rs"), "pub fn unit() {}").unwrap();
         fs::write(dir.join("Cargo.lock"), "version = 3\n").unwrap();
         fs::write(dir.join("build.rs"), "fn main() {}").unwrap();
-        // Cargo ignores patches in dependencies. Following this absent path
-        // would prevent a fingerprint even before the source edit.
         fs::write(
             helper.join("Cargo.toml"),
             "[package]\nname='helper'\nversion='0.1.0'\n[patch.crates-io]\nother={path='../ignored'}\n",
@@ -7723,8 +7174,6 @@ done"#;
             assert_eq!(inputs(), before, "{name}");
         }
 
-        // No workspace fields or explicit membership in this package. Cargo
-        // includes it through the listed sibling's path dependency.
         fs::write(
             root.join("Cargo.toml"),
             "[workspace]\nmembers=['crates/other']\n[patch.crates-io]\npatched={path='patched'}\n",
@@ -7808,9 +7257,6 @@ done"#;
         assert!(crate::gate::evidence_sources(&external).is_err());
     }
 
-    /// On a file system that keeps whole seconds, the library is dated on the second; a
-    /// `Cargo.lock` written earlier in that second, with a fraction, is not newer, while a source
-    /// saved in a later second is. A library with a fraction is compared exactly.
     #[test]
     fn a_library_dated_on_a_whole_second_is_compared_by_seconds() {
         let dir = crate::app::temp_dir("whole-second").unwrap();
@@ -7856,7 +7302,6 @@ name = \"x\"
         assert!(fraction, "a library with a fraction is compared exactly");
     }
 
-    /// A recording of one case read "1/1 cases match" in the line `diff` and `gate` print.
     #[test]
     fn a_one_case_verdict_is_singular() {
         let one = |passed| super::DiffOutcome {
@@ -8097,20 +7542,14 @@ name = \"x\"
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("cases.jsonl");
         std::fs::write(&file, "secret\n").unwrap();
-        // A folder that does not allow removing files, with a file that can be written.
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let done = super::discard_recording(&file);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Running as root removes it anyway; either way nothing readable is left.
         assert!(matches!(done, Ok("emptied" | "removed")));
         assert!(std::fs::read_to_string(&file).map_or(true, |text| text.is_empty()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// `bench.mjs` writes its rows in one `writeFileSync` at the end, so a timing that ends the
-    /// process (`process.exit` in a measured function) exits 0 having written nothing: the timings
-    /// an earlier run left would be read as this run's. Deleting them has to be checked, not hoped
-    /// for. A write that fails is loud instead: the driver throws and node exits non-zero.
     #[cfg(unix)]
     #[test]
     fn a_bench_that_cannot_clear_the_earlier_timings_stops() {
@@ -8124,7 +7563,6 @@ name = \"x\"
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("bench.json");
         let stale = r#"[{"fn":"f","cases":1,"original_ns":5.0}]"#;
-        // No timings from an earlier run is not a failure, and a timing that goes is gone.
         assert!(super::clear_bench_timings(&out).is_ok());
         std::fs::write(&out, stale).unwrap();
         assert!(super::clear_bench_timings(&out).is_ok());
@@ -8132,12 +7570,10 @@ name = \"x\"
             !out.exists(),
             "the timing of the earlier run is still there"
         );
-        // A folder that does not allow removing files, with a file that can be written.
         std::fs::write(&out, stale).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let kept = super::clear_bench_timings(&out);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Running as root removes it anyway; either way the bench goes on only when it is gone.
         assert!(
             kept.is_err() || !out.exists(),
             "a timing an earlier run wrote would be read as this run's: {kept:?}"
@@ -8162,8 +7598,6 @@ name = \"x\"
 
     #[test]
     fn a_saved_key_order_choice_is_read_by_diffs_without_the_flag() {
-        // `record --ignore-key-order` writes it; `gate`, `enable`, `report` and `go` have no flag of
-        // their own, so they inherit it from here.
         let dir = std::env::temp_dir().join(format!("ra-key-order-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -8178,10 +7612,8 @@ name = \"x\"
             let outcome = settle(&opts(flag), DiffOutcome::default()).unwrap();
             assert_eq!(outcome.notes, expected);
         };
-        // No crate at all: the flag alone decides, and nothing panics.
         assert!(!ignores_key_order(&opts(false)));
         assert!(ignores_key_order(&opts(true)));
-        // What `record` saves is what `gate`, `enable` and `report` read without the flag.
         let manifest: Manifest = serde_json::from_value(serde_json::json!({
             "schema": crate::bridge::SCHEMA,
             "root": ".",
@@ -8227,8 +7659,6 @@ name = \"x\"
                 "{major}.{minor}.{patch}"
             );
         }
-        // Before 22.6 the flag does not exist (doctor asks for 22.6); from 22.18 and 23.6 Node
-        // strips types by default.
         for (major, minor, patch) in [
             (22, 5, 9),
             (22, 18, 0),
@@ -8561,7 +7991,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
     fn a_build_cannot_replace_the_artifact_during_a_replay() {
         let dir = super::Scratch(crate::app::temp_dir("build-lock").unwrap());
         let path = dir.path().to_owned();
-        // Once unlocked, a malformed manifest exits without invoking Cargo.
         std::fs::write(path.join(crate::bridge::MANIFEST), "{").unwrap();
         let held = crate::fuzz::RecordingLock::take(&path).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -8801,7 +8230,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         assert_eq!(no_args, serde_json::json!({"name": "f"}));
     }
 
-    /// A positional parameter with a default, as the Python plugin reads `name=...`.
     fn defaulted(name: &str, positional_only: Option<bool>) -> crate::ts::exports::Param {
         crate::ts::exports::Param {
             optional: true,
@@ -8814,7 +8242,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
     #[test]
     fn split_named_names_the_arguments_after_an_omitted_default() {
         let undefined = serde_json::json!({"$undefined": true});
-        // `pformat(object, indent=1, width=80, depth=None, *, compact=False)`.
         let params = vec![
             param("object", "unknown", false),
             defaulted("indent", Some(false)),
@@ -8828,14 +8255,12 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
             case,
             serde_json::json!({"args": ["x", 2], "kwargs": {"depth": 3, "compact": true}})
         );
-        // Every argument from the first one left out is named, and those left out are dropped.
         let mut case = serde_json::json!({"args": ["x", undefined, undefined, 3, undefined]});
         super::split_named(crate::lang::Lang::Python, &params, &mut case);
         assert_eq!(
             case,
             serde_json::json!({"args": ["x"], "kwargs": {"depth": 3}})
         );
-        // An object that only holds an `$undefined` key among others is a value the driver passes.
         let marked = serde_json::json!({"$undefined": true, "payload": 1});
         let mut case = serde_json::json!({"args": ["x", marked.clone(), 80, 3]});
         super::split_named(crate::lang::Lang::Python, &params, &mut case);
@@ -8844,7 +8269,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
             serde_json::json!(["x", marked, 80, 3]),
             "{case}"
         );
-        // Only arguments left out at the end: nothing to name, the driver drops them.
         let params = &params[..4];
         let mut case = serde_json::json!({"args": ["x", 2, undefined, undefined]});
         super::split_named(crate::lang::Lang::Python, params, &mut case);
@@ -8857,7 +8281,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
     #[test]
     fn split_named_passes_none_where_a_parameter_cannot_be_left_out() {
         let undefined = serde_json::json!({"$undefined": true});
-        // `def f(a, b=1, /, c=1)`: `b` cannot be named, so `c` cannot be named past it.
         let params = vec![
             crate::ts::exports::Param {
                 positional_only: Some(true),
@@ -8869,7 +8292,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         let mut case = serde_json::json!({"args": [1, undefined, 5]});
         super::split_named(crate::lang::Lang::Python, &params, &mut case);
         assert_eq!(case, serde_json::json!({"args": [1, undefined, 5]}));
-        // A manifest written before `positional_only` does not say whether `b` can be named.
         let legacy = [
             param("a", "number", false),
             defaulted("b", None),
@@ -8878,7 +8300,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         let mut case = serde_json::json!({"args": [1, undefined, 5]});
         super::split_named(crate::lang::Lang::Python, &legacy, &mut case);
         assert_eq!(case, serde_json::json!({"args": [1, undefined, 5]}));
-        // `def f(a, stop: int | None, c=1)`: no default, so `undefined` is `None`, as written.
         let params = vec![
             param("a", "number", false),
             param("stop", "int | undefined", false),
@@ -8889,8 +8310,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         assert_eq!(case, serde_json::json!({"args": [1, undefined, 5]}));
     }
 
-    /// The inputs `record` reports it could not record out of the 10 asked for: everything that
-    /// is neither a line of `cases.jsonl` nor a timeout.
     fn missing_of_ten(dir: &std::path::Path, recorded: &std::path::Path) -> usize {
         super::drops(dir, recorded, 10).unwrap().1.len()
     }
@@ -8985,8 +8404,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         std::fs::create_dir_all(&work).unwrap();
         let stale = work.join(super::TIMED_OUT);
         std::fs::write(&stale, "[{\"fn\":\"f\",\"args\":[1]}]").unwrap();
-        // A folder that does not let the list be removed: it stays, and reading it says the
-        // timeouts are this run's.
         std::fs::set_permissions(&work, std::fs::Permissions::from_mode(0o555)).unwrap();
         let cleared = super::clear_timed_out(&work);
         std::fs::set_permissions(&work, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -9027,7 +8444,6 @@ assert(enc(o).count === 1 && reads === 4, 'answers still read getters')
         assert_eq!(a[1].name, "Second");
         assert_eq!(a.len(), 2);
 
-        // A skipped sibling stays skipped until the next run, then gets re-read.
         std::fs::write(root.join("z.py"), model("Last")).unwrap();
         let b = python_types_cached(root, "b.py", &mut cache).unwrap();
         assert_eq!(b[0].name, "Second");
@@ -9068,7 +8484,6 @@ def unrelated():
         )
         .unwrap();
         let mut cache = BTreeMap::new();
-        // Resolve counter.py after the cache was populated from a different file.
         python_types_cached(dir.path(), "pkg/a_other.py", &mut cache).unwrap();
         let types = python_types_cached(dir.path(), "pkg/counter.py", &mut cache).unwrap();
         let sample = |name| shaped(&shape::parse(name), &types, &mut Rng::new(7), 0);
@@ -9120,7 +8535,6 @@ def unrelated():
             "{cases:?}"
         );
 
-        // Python rejects non-UTF-8 source without a cookie, so there is no type to read.
         std::fs::write(
             &path,
             b"from dataclasses import dataclass\n\n@dataclass\nclass Caf\xe9:\n    name: str\n",
@@ -9128,7 +8542,6 @@ def unrelated():
         .unwrap();
         assert!(super::python_types(&dir, "model.py").is_empty());
 
-        // A UTF-8 BOM and a conflicting cookie are a SyntaxError in Python.
         std::fs::write(
             &path,
             b"\xef\xbb\xbf# coding: latin-1\nfrom dataclasses import dataclass\n\n@dataclass\nclass Caf\xe9:\n    name: str\n",
@@ -9136,7 +8549,6 @@ def unrelated():
         .unwrap();
         assert!(super::python_types(&dir, "model.py").is_empty());
 
-        // A bare CR ends the first physical line too, so the cookie on the next line counts.
         std::fs::write(
             &path,
             b"\r# coding: latin-1\nfrom dataclasses import dataclass\n\n@dataclass\nclass Caf\xe9:\n    name: str\n",
@@ -9144,7 +8556,6 @@ def unrelated():
         .unwrap();
         assert_eq!(super::python_types(&dir, "model.py")[0].name, "Café");
 
-        // Python normalizes `utf-8-*` and `iso-8859-1-*` to their base encoding.
         std::fs::write(
             &path,
             b"# coding: utf-8-unknown\nfrom dataclasses import dataclass\n\n@dataclass\nclass A:\n    x: int\n",
@@ -9152,7 +8563,6 @@ def unrelated():
         .unwrap();
         assert_eq!(super::python_types(&dir, "model.py").len(), 1);
 
-        // Python accepts a CR-only file; the parser needs LF line ends to see the class.
         std::fs::write(
             &path,
             b"# coding: latin-1\rfrom dataclasses import dataclass\r\r@dataclass\rclass Caf\xe9:\r    name: str\r",
@@ -9160,8 +8570,6 @@ def unrelated():
         .unwrap();
         assert_eq!(super::python_types(&dir, "model.py")[0].name, "Café");
 
-        // WHATWG Big5 is not Python's cp950/big5 (C6 BF is せ in Python and 丶 in encoding_rs),
-        // so those bytes are not read through encoding_rs's table.
         std::fs::write(
             &path,
             b"# coding: cp950\n# \xc6\xbf\nfrom dataclasses import dataclass\n\n@dataclass\nclass A:\n    x: int\n",
@@ -9169,7 +8577,6 @@ def unrelated():
         .unwrap();
         assert!(super::python_types(&dir, "model.py").is_empty());
 
-        // Python also checks alias keys with dots as underscores: `iso8859.1` is `iso8859_1`.
         std::fs::write(
             &path,
             b"# coding: iso8859.1\nfrom dataclasses import dataclass\n\n@dataclass\nclass Caf\xe9:\n    name: str\n",
@@ -9177,7 +8584,6 @@ def unrelated():
         .unwrap();
         assert_eq!(super::python_types(&dir, "model.py")[0].name, "Café");
 
-        // Python's codec lookup accepts repeated separators: `latin--1` collapses to `latin_1`.
         std::fs::write(
             &path,
             b"# coding: latin--1\nfrom dataclasses import dataclass\n\n@dataclass\nclass Caf\xe9:\n    name: str\n",
@@ -9185,7 +8591,6 @@ def unrelated():
         .unwrap();
         assert_eq!(super::python_types(&dir, "model.py")[0].name, "Café");
 
-        // Python's codec lookup rejects `latin.1`; the label must not be squeezed into `latin1`.
         std::fs::write(
             &path,
             b"# coding: latin.1\nfrom dataclasses import dataclass\n\n@dataclass\nclass Caf\xe9:\n    name: str\n",
@@ -9193,8 +8598,6 @@ def unrelated():
         .unwrap();
         assert!(super::python_types(&dir, "model.py").is_empty());
 
-        // A codec Python rejects the bytes of (`ED40` in shift_jis) is not read through
-        // encoding_rs's WHATWG table; an ASCII file with the same cookie still reads as before.
         std::fs::write(
             &path,
             b"# coding: shift_jis\n# \xed\x40\nfrom dataclasses import dataclass\n\n@dataclass\nclass A:\n    x: int\n",
@@ -9241,7 +8644,6 @@ def unrelated():
             );
         }
 
-        // No prefix matching or speculative UTF-8 fallback. 0x98 is undefined in cp1251.
         for label in ["cp1259", "cp-1251", "windows1251", "utf-7", "utf-16"] {
             std::fs::write(&path, format!("# coding: {label}\n{model}")).unwrap();
             assert!(python_types(dir.path(), "model.py").is_empty(), "{label}");
@@ -9263,8 +8665,6 @@ def unrelated():
     fn python_types_does_not_guess_utf8_for_an_explicit_codec() {
         let dir = Scratch(crate::app::temp_dir("python-types-wrong-codec").unwrap());
         let path = dir.path().join("model.py");
-        // The first two labels make even ASCII source invalid in CPython.
-        // In Shift-JIS the two bytes C3 AA spell テェ, not UTF-8 ê.
         for (label, identifier) in [
             ("unknown-codec", "A"),
             ("latin.1", "A"),
@@ -9280,8 +8680,6 @@ def unrelated():
 
     #[test]
     fn generating_cases_parses_each_class_file_once() {
-        // An exported function and three classes in one file: their import closure is the same, so the run should parse
-        // the file once between them, not once per class.
         let dir = crate::app::temp_dir("harness-class-types").unwrap();
         std::fs::write(
             dir.join("a.ts"),
@@ -9406,7 +8804,6 @@ mod unknown_name_tests {
 
     #[test]
     fn a_function_that_stays_in_the_original_is_said_to_stay_there_whoever_kept_it() {
-        // `--keep` and `bridge`'s own blockers both land in `js_only`; neither is blamed on a flag.
         let m = unit(&["shout"], &[], &[("whisper", "uses locale")]);
         let said = unknown_function(&m, "whisper");
         assert_eq!(
@@ -9414,7 +8811,6 @@ mod unknown_name_tests {
             "`whisper` stays in the original (uses locale), so it is not recorded"
         );
         assert!(!said.contains("--keep"), "{said}");
-        // Without a reason there is no empty `()`.
         let m = unit(&["shout"], &[], &[("whisper", "")]);
         assert_eq!(
             unknown_function(&m, "whisper"),
@@ -9485,20 +8881,16 @@ mod unknown_name_tests {
 
     #[test]
     fn an_unknown_function_names_what_the_unit_has_and_never_an_empty_list() {
-        // Exports only: the message is what it was.
         assert_eq!(
             unknown_function(&unit(&["scale", "add"], &[], &[]), "nope"),
             "`nope` is not an export of this unit (exports: add, scale)"
         );
-        // A class-only unit used to print `(exports: )`.
         let class_only = unknown_function(&unit(&[], &["Counter"], &[]), "inc");
         assert!(class_only.contains("classes: Counter"), "{class_only}");
         assert!(class_only.contains("\"class\": name"), "{class_only}");
         assert!(!class_only.contains("exports:"), "{class_only}");
-        // Both are named; neither list is empty.
         let both = unknown_function(&unit(&["add"], &["Counter"], &[]), "nope");
         assert!(both.contains("exports: add; classes: Counter"), "{both}");
-        // Nothing at all: a sentence, not `()`.
         assert_eq!(
             unknown_function(&unit(&[], &[], &[]), "nope"),
             "`nope` is not an export of this unit, which has no exports or ported classes"
@@ -9583,7 +8975,6 @@ mod libnode_tests {
                 .contains("no wasm-bindgen")
         );
 
-        // A unique direct pin is also suitable for doctor and preflight.
         let standalone = package(
             "standalone",
             "standalone",
@@ -9600,7 +8991,6 @@ mod libnode_tests {
 
     #[test]
     fn a_napi_build_without_libnode_gets_the_way_out() {
-        // What napi-rs 3's build script prints on `x86_64-pc-windows-gnu`, as `run` reports it.
         let failed = anyhow::anyhow!(
             "cargo build failed (exit code: 101):\n  thread 'main' panicked at napi-3.16.3\\build.rs:45:5:\n  \
              libnode.dll not found in any search path\nwarning: build failed, waiting for other jobs to finish..."
@@ -9614,7 +9004,6 @@ mod libnode_tests {
             explained.contains("--kind wasm --name <name>"),
             "{explained}"
         );
-        // The Build Tools first, then the switch: following the `fix:` lines in order works.
         let build_tools = crate::doctor::install_command("cc").unwrap();
         assert!(
             explained.ends_with(&format!("\nfix: {build_tools}\nrustup default stable-msvc")),
@@ -9813,7 +9202,6 @@ mod verdict_tests {
 
     #[test]
     fn functions_that_do_not_match_are_left_out_of_the_verdict() {
-        // The numbers in #341: `count` is ported, `rangeOf` and `words` still panic.
         let failing = |name, speedup| BenchRow {
             failing: true,
             ..row(name, speedup)
@@ -9913,7 +9301,6 @@ mod verdict_tests {
     fn advice_singular_for_one_slower_or_tied_function() {
         let ts = crate::lang::Lang::Ts;
         let cd = std::path::Path::new("rust/unit-rs");
-        // One slower function in C: names it, not "these"/"them".
         let c_one = verdict(&[row("add", 0.5)], crate::lang::Lang::C, cd);
         assert_eq!(
             c_one.advice,
@@ -9932,7 +9319,6 @@ mod verdict_tests {
             c_many.advice
         );
 
-        // One slower function mixed with a faster one: "the slower one" and "its callers".
         let mixed_one = verdict(&[row("a", 4.0), row("b", 0.5)], ts, cd);
         assert!(
             mixed_one.advice.contains("the slower one") && mixed_one.advice.contains("its callers"),
@@ -9940,7 +9326,6 @@ mod verdict_tests {
             mixed_one.advice
         );
 
-        // A single function that only ties (no slower, not all faster) does not say "some".
         let tie_one = verdict(&[row("twice", 1.0)], ts, cd);
         assert_eq!(
             tie_one.advice,
@@ -10014,8 +9399,6 @@ mod verdict_tests {
 
 const JOURNAL_FIELDS: [&str; 3] = ["expected", "actual", "at"];
 
-/// Preserve the exact number tokens until validation. Only rescan by field
-/// when a journal outcome could have triggered the warning.
 fn oversized_input_integer<'a>(line: &'a str, case: &Value) -> Result<Option<&'a str>> {
     let first = oversized_integer(line);
     if first.is_none() || !JOURNAL_FIELDS.iter().any(|key| case.get(*key).is_some()) {
@@ -10028,11 +9411,8 @@ fn oversized_input_integer<'a>(line: &'a str, case: &Value) -> Result<Option<&'a
         .find_map(|(_, v)| oversized_integer(v.get())))
 }
 
-/// The first integer on a JSON line that neither `i64` nor `u64` holds: serde_json reads one as
-/// the nearest `f64` without a word.
 fn oversized_integer(line: &str) -> Option<&str> {
     static TOKEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    // A whole string is one token, so the digits inside it are never taken for a number.
     let token =
         TOKEN.get_or_init(|| regex::Regex::new(r#""(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*"#).unwrap());
     token.find_iter(line).map(|m| m.as_str()).find(|t| {
@@ -10043,8 +9423,6 @@ fn oversized_integer(line: &str) -> Option<&str> {
     })
 }
 
-/// Parses one case line: recorded values (a pretty-printer's document trees) nest deeper than
-/// serde_json's default limit of 128.
 pub(crate) fn parse_deep(text: &str) -> serde_json::Result<Value> {
     let mut de = serde_json::Deserializer::from_str(text);
     de.disable_recursion_limit();
@@ -10071,12 +9449,9 @@ pub(crate) fn readable_recording(crate_dir: &Path) -> Result<String> {
     })
 }
 
-/// Keep a malformed outcome separate until the driver is ready, so an unbuilt
-/// port still gets its actionable build diagnostic before anything else.
 fn check_recorded(file: &Path) -> Result<(Option<String>, Option<String>)> {
     let text = match std::fs::read_to_string(file) {
         Ok(text) => text,
-        // The individual drivers supply the appropriate command for a missing recording.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((None, None)),
         Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
     };
@@ -10142,8 +9517,6 @@ fn recorded_owner(line: &str) -> Option<(&'static str, String)> {
 mod stamp_tests {
     use super::*;
 
-    /// A folder made for this test alone: `create_dir` refuses one that is already there, so an
-    /// earlier run's files are never removed.
     fn fresh_dir(tag: &str) -> PathBuf {
         (0..)
             .map(|n| std::env::temp_dir().join(format!("ra-{tag}-{}-{n}", std::process::id())))
@@ -10165,7 +9538,6 @@ mod stamp_tests {
         let out = dir.join(CASES);
         let old = "{\"fn\":\"f\",\"args\":[0],\"ok\":0}\n";
         std::fs::write(&out, "{\"fn\":\"f\",\"args\":[1],\"ok\":1}\n").unwrap();
-        // The recording can be rewritten, but no temporary file can be made beside it.
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let inputs =
             vec![json!({ "fn": "f", "args": [1], "from": { "source": "inputs", "line": 1 } })];

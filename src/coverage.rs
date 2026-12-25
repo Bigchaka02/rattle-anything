@@ -1,6 +1,3 @@
-//! Audit of the inputs seen by the original. No replay, source analysis,
-//! generator execution, or assumption that any particular input is valid.
-
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read};
@@ -20,13 +17,10 @@ use crate::recording;
 const LIMITATIONS: &str = "Recorded inputs only. Distinct inputs include positional and keyword arguments in wire order. Numeric intervals use binary64 and strict interiors. Marginal and pair counts cannot establish joint coverage, branch execution or parity.";
 const MAX_LINE: usize = 16 * 1024 * 1024;
 const MAX_DEPTH: usize = 1024;
-// Verification can retain evidence for recordings too deep to hash for coverage.
 const MAX_VERIFY_DEPTH: usize = 2 * MAX_DEPTH;
 const MAX_INTERVALS: usize = 16;
 const MAX_KEYS: usize = 1_000_000;
 
-/// The audit could not cover every row within its resource budget. This is
-/// distinct from malformed input, an invalid interval, or a missing recording.
 #[derive(Debug)]
 pub struct AuditLimit(String);
 
@@ -114,7 +108,6 @@ pub struct Function {
     pub name: String,
     pub cases: usize,
     pub threw: usize,
-    /// Original C outcomes for which the driver cannot rerun the port.
     pub not_rerun: usize,
     pub distinct_inputs: usize,
     pub parameters: Vec<Parameter>,
@@ -124,7 +117,6 @@ pub struct Function {
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Parameter {
-    /// Position in the recorded argument list, after removing derived C lengths.
     pub index: usize,
     pub name: String,
     pub omitted: usize,
@@ -149,18 +141,15 @@ pub struct Range {
     pub interior: usize,
     pub at_upper: usize,
     pub above: usize,
-    /// In ascending order, splitting the strict interior at its quartiles.
     pub quarters: [usize; 4],
     pub distinct_interior_values: usize,
     pub distinct_interior_inputs: usize,
     pub finite_returns_inside: usize,
     pub threw_inside: usize,
-    /// This argument strictly inside and all other selected arguments in closed ranges.
     pub interior_with_others_in_range: usize,
     pub finite_returns_with_others_in_range: usize,
 }
 
-/// Only rows where both arguments lie in their selected closed intervals.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Pair {
     pub left: usize,
@@ -170,7 +159,6 @@ pub struct Pair {
     pub greater: usize,
 }
 
-/// Keep a scenario intact. Never credit a scheduled method if the constructor failed.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Class {
     pub name: String,
@@ -180,8 +168,6 @@ pub struct Class {
     pub unrecognized_calls: usize,
 }
 
-// Bound the total number of retained hashes, without making the estimates depend
-// on the order of exports in the recording. Counters at the limit are lower bounds.
 #[derive(Hash, PartialEq, Eq)]
 enum Metric {
     Inputs,
@@ -220,12 +206,8 @@ fn number(v: &Value, lang: Lang) -> Option<f64> {
     if v.as_object()?.len() != 1 {
         return None;
     }
-    // The Python recorder preserves the type of an integral float with this
-    // marker, and writes an int outside ±2^53 as `$int`. An identically shaped
-    // object in a JS recording is ordinary data.
     if lang == Lang::Python {
         if let Some(text) = v["$float"].as_str() {
-            // The recorder writes `$float` only for whole-valued floats, such as `2.0`.
             return text
                 .parse::<f64>()
                 .ok()
@@ -244,23 +226,15 @@ fn number(v: &Value, lang: Lang) -> Option<f64> {
     }
 }
 
-/// The `f64` for an integer written as digits, when binary64 holds it exactly:
-/// 2^54 does, 2^54 + 1 does not, and 2^128 does although it is past `i128`. A
-/// rounded value would make the interval arithmetic wrong, and a count of it
-/// would say the input was covered when the port cannot see that number.
 fn exact_integer(text: &str) -> Option<f64> {
     let digits = text.strip_prefix('-').unwrap_or(text);
     if text == "-0" || digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     let n = text.parse::<f64>().ok().filter(|n| n.is_finite())?;
-    // Fixed precision formats the exact integer held by binary64, without
-    // exponent notation. Require the recorder's canonical decimal spelling.
     (format!("{n:.0}") == text).then_some(n)
 }
 
-// Use a fixed vocabulary. Even an unusual object key or a custom sentinel can
-// contain private data and must never become a histogram label.
 fn shape(v: &Value, lang: Lang) -> &'static str {
     if let Some(n) = number(v, lang) {
         return match n {
@@ -408,8 +382,6 @@ impl Function {
             values[i] = range.observe(argument(row, &self.parameters[range.argument]), lang);
             all &= values[i].is_some();
         }
-        // For a C call that writes through pointers, the driver wraps a
-        // non-void return alongside the final contents of the output slots.
         let export = &manifest.exports[id];
         let result = if manifest.kind == Kind::CAbi && crate::codegen_c::writes(export) {
             &row["ok"]["return"]
@@ -422,7 +394,6 @@ impl Function {
                 && r.lower < n
                 && n < r.upper
             {
-                // Range diversity counts numeric values, including either zero as one value.
                 let bits = if n == 0.0 { 0 } else { n.to_bits() };
                 counts.add(
                     id,
@@ -485,11 +456,7 @@ impl Class {
     }
 }
 
-/// Inspect the bridge manifest and stream the original JSONL. A malformed or oversized
-/// record stops the audit instead of silently removing evidence from the denominator.
 pub fn audit(dir: &Path, intervals: &[Interval]) -> Result<Report> {
-    // Like cases and contract, hold the snapshot until the final row is read.
-    // This restores the recording after an interrupted fuzz or held-out round.
     let _lock = crate::fuzz::RecordingLock::take_recovered(dir)?;
     let m = Manifest::load(dir)?;
     let path = dir.join(CASES);
@@ -505,8 +472,6 @@ fn scan(m: &Manifest, reader: impl BufRead + Send, intervals: &[Interval]) -> Re
     on_stack(MAX_DEPTH, move || scan_rows(m, reader, intervals))
 }
 
-// Parsing, hashing and dropping a Value all recurse. Keep them together on
-// one bounded stack even when the caller is a small MCP or test thread.
 fn on_stack<T: Send>(depth: usize, work: impl FnOnce() -> Result<T> + Send) -> Result<T> {
     let call = crate::mcp::this_call();
     std::thread::scope(|scope| {
@@ -521,8 +486,6 @@ fn on_stack<T: Send>(depth: usize, work: impl FnOnce() -> Result<T> + Send) -> R
     })
 }
 
-// parse_deep disables serde_json's limit. Check nesting before entering the
-// parser, ignoring brackets in strings, including escaped quotes.
 fn nesting(line: &str, limit: usize) -> usize {
     let mut bytes = line.bytes();
     let mut quoted = false;
@@ -548,8 +511,6 @@ fn nesting(line: &str, limit: usize) -> usize {
     peak
 }
 
-/// Check the exact snapshot that verify or Loosening is about to parse.
-/// Avoid reserving a worker for ordinary shallow JSONL recordings.
 pub(crate) fn inspect_rows<T: Send>(text: &str, work: impl FnOnce() -> T + Send) -> Result<T> {
     let mut peak = 0;
     for (i, line) in text.lines().enumerate() {
@@ -596,8 +557,6 @@ fn scan_rows(m: &Manifest, mut reader: impl BufRead, intervals: &[Interval]) -> 
             by_name.insert(f.name.as_str(), functions.len()).is_none(),
             "duplicate function in bridge manifest"
         );
-        // The C driver derives size parameters from recorded buffers. Keep
-        // one mapping for distributions, keyword arguments and interval checks.
         let parameters: Vec<_> = f
             .params
             .iter()
@@ -944,7 +903,6 @@ impl Report {
     }
 }
 
-/// Human summary. JSON also includes each parameter's complete shape histogram.
 pub fn render(report: &Report) -> String {
     let mut out = format!(
         "{} cases, {} functions, {} classes\n{}\n",

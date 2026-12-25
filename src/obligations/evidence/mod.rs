@@ -1,21 +1,3 @@
-//! The evidence: for each obligation of the registry, the recorded cases that exercise it.
-//!
-//! Everything is read from files, nothing is run. The dangerous direction is a false "covered":
-//! when in doubt, the obligation stays `uncovered`, with a note that says why and a candidate
-//! case to record. Nothing blocks yet (`lift` and `gate` are another step).
-//!
-//! Three states. `matched`: an automatic rule read the link in the files (its name is in
-//! `rule`). `declared`: a person bound cases in `rust/obligations-bindings.toml`. `uncovered`:
-//! neither.
-//!
-//! The automatic rules, one line each (the detail is at the top of each module):
-//! `cli-command` (the first words of `args`, starting at `args[0]`), `cli-flag` (written where it
-//! cannot be the value of an option), `cli-env` (non-empty value), `http-route` (2xx answer,
-//! only possible route), `http-port`, `unit-fn`, `unit-class`, `unit-method` and
-//! `error-message` (message and type equal, not included). A case that prints help or the
-//! version exercises nothing. Only the files a rule uses are opened, and only if they stay under
-//! the root once their links are resolved; what is refused is listed.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -41,24 +23,17 @@ pub(crate) use sources::{
 };
 pub(crate) use unit::{Reach, exports_without_case, reach};
 
-/// Version of the evidence format.
 pub const EVIDENCE_SCHEMA: &str = "rattle-anything/evidence@1";
-/// Where `--write` puts the evidence, from the repository root.
 pub const EVIDENCE_FILE: &str = "rust/OBLIGATIONS.evidence.json";
-/// The file of declared bindings, from the repository root.
 pub const BINDINGS_FILE: &str = "rust/obligations-bindings.toml";
 
-/// Maximum number of cases cited per obligation; `case_count` gives the total.
 const SHOWN_CASES: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Link {
-    /// An automatic rule bound cases.
     Matched,
-    /// A person bound cases.
     Declared,
-    /// No case bound.
     Uncovered,
 }
 
@@ -67,16 +42,12 @@ pub struct Entry {
     pub id: String,
     pub family: Family,
     pub state: Link,
-    /// The rule that bound the cases, or `binding`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
-    /// At most five references, sorted: `cli:<name>`, `http:<name>`, `unit:<crate>:<line>`.
     pub cases: Vec<String>,
     pub case_count: usize,
-    /// Why the obligation has no case, when a rule looked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// An `--inputs` line that would record a case for the obligation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<String>,
 }
@@ -97,14 +68,11 @@ pub struct UnitSource {
     pub cases: usize,
 }
 
-/// What was read to build the evidence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvidenceSources {
     pub cli_cases: usize,
     pub http_cases: usize,
     pub units: Vec<UnitSource>,
-    /// What was not opened (`path: reason`): a link that leaves the repository, a file that is
-    /// not a regular file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
 }
@@ -117,7 +85,6 @@ pub struct Evidence {
     pub entries: Vec<Entry>,
 }
 
-/// What a rule concludes about an obligation.
 pub(super) struct Verdict {
     pub rule: Option<&'static str>,
     pub cases: BTreeSet<String>,
@@ -126,7 +93,6 @@ pub(super) struct Verdict {
 }
 
 impl Verdict {
-    /// A rule bound these cases; there is at least one.
     pub fn matched(rule: &'static str, cases: BTreeSet<String>) -> Self {
         debug_assert!(!cases.is_empty());
         Self {
@@ -151,7 +117,6 @@ impl Verdict {
     }
 }
 
-/// The file of an obligation: what comes before the last `:` of its site.
 pub(super) fn file_of(o: &Obligation) -> String {
     o.site
         .rsplit_once(':')
@@ -159,7 +124,6 @@ pub(super) fn file_of(o: &Obligation) -> String {
         .to_string()
 }
 
-/// The first three cases of a set, for a note.
 pub(super) fn cite(cases: &BTreeSet<String>) -> String {
     let shown: Vec<&str> = cases.iter().take(3).map(String::as_str).collect();
     let more = cases.len().saturating_sub(shown.len());
@@ -171,8 +135,6 @@ pub(super) fn cite(cases: &BTreeSet<String>) -> String {
     }
 }
 
-/// The evidence for the obligations of `ledger` in the repository `root`. A missing cases folder
-/// gives zero cases, not an error; a faulty bindings file is an error.
 pub fn evidence(root: &Path, ledger: &Ledger) -> Result<Evidence> {
     let root = root
         .canonical()
@@ -234,7 +196,6 @@ pub fn evidence(root: &Path, ledger: &Ledger) -> Result<Evidence> {
     })
 }
 
-/// An environment variable is read in the CLI cases; `PORT` also in the server's.
 fn env(cli: &cli::Index, http: &routes::Index, o: &Obligation) -> Verdict {
     let from_cli = cli.env(o);
     if o.name != "PORT" {
@@ -323,8 +284,6 @@ fn totals(family: Family, entries: &[Entry]) -> FamilyTotals {
     }
 }
 
-/// Writes the evidence to `rust/OBLIGATIONS.evidence.json` of the repository `root` (indented
-/// JSON, final newline) and returns the path written.
 pub fn write_evidence(root: &Path, evidence: &Evidence) -> Result<PathBuf> {
     let root = root
         .canonical()
@@ -335,23 +294,17 @@ pub fn write_evidence(root: &Path, evidence: &Evidence) -> Result<PathBuf> {
 }
 
 impl Evidence {
-    /// The obligations without a case, in the registry's order.
     pub fn uncovered(&self) -> impl Iterator<Item = &Entry> {
         self.entries.iter().filter(|e| e.state == Link::Uncovered)
     }
 }
 
-/// The report for a human: one line per family, then the obligations without a case with their
-/// note and their candidate case. The command it suggests runs on the current directory.
 pub fn evidence_text(evidence: &Evidence) -> String {
     let mut out = String::new();
     let _ = render(&mut out, evidence, None, None);
     out
 }
 
-/// [`evidence_text`] for the repository `repo`, given as the caller supplied it, and for the
-/// language `lang` when the caller chose one: the command it suggests names that path and that
-/// language, so it shows the same ledger from the same working directory.
 pub fn evidence_text_for(
     evidence: &Evidence,
     repo: impl AsRef<Path>,
@@ -411,7 +364,6 @@ fn render(
             writeln!(out, "  ... and {more} more (see --json)")?;
         }
     }
-    // With no families listed, the header's blank line already separates this one.
     let gap = if out.ends_with("\n\n") { "" } else { "\n" };
     writeln!(
         out,
@@ -420,8 +372,6 @@ fn render(
     )
 }
 
-/// The line that says how many obligations have no case. "0 of 0" would read like a pass, while
-/// nothing was checked, so no obligations at all is said in words.
 fn summary(uncovered: usize, total: usize, repo: Option<&Path>, lang: Option<Lang>) -> String {
     if total == 0 {
         return none_listed(repo, lang);
@@ -430,9 +380,6 @@ fn summary(uncovered: usize, total: usize, repo: Option<&Path>, lang: Option<Lan
     format!("{uncovered} of {total} obligations {verb} no recorded case")
 }
 
-/// The line for a ledger with no obligations, with the command that shows the families it could
-/// not enumerate: on `repo` when there is one, on the current directory otherwise, and with
-/// `--lang` spelled as the CLI accepts it when the caller chose `lang`.
 fn none_listed(repo: Option<&Path>, lang: Option<Lang>) -> String {
     let target = repo.map_or_else(String::new, |repo| {
         let rendered = if repo.to_string_lossy().starts_with('-') {
@@ -451,9 +398,6 @@ fn none_listed(repo: Option<&Path>, lang: Option<Lang>) -> String {
     )
 }
 
-/// The block `app record` prints after a recording: how many obligations have no case, the
-/// first ones, and where to find the candidates. One note line when the registry or the
-/// bindings cannot be read: the recording is still a success.
 pub fn after_record(repo: &Path) -> String {
     const FIRST: usize = 10;
     let built = super::ledger(repo, None).and_then(|ledger| evidence(repo, &ledger));
@@ -492,7 +436,6 @@ pub fn after_record(repo: &Path) -> String {
     }
 }
 
-/// The families of a summary, for the tests.
 #[cfg(test)]
 fn by_family(
     evidence: &Evidence,

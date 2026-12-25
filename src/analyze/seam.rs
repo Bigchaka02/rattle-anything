@@ -112,7 +112,6 @@ pub(super) fn items(
         memo: BTreeMap::new(),
         visiting: BTreeSet::new(),
     };
-    // Count definitions, not barrel aliases. Different definitions can share a source line.
     let mut definitions = BTreeMap::<String, BTreeSet<_>>::new();
     let mut out: BTreeMap<(String, String), SeamItem> = BTreeMap::new();
     for (package, entries) in &input.entries {

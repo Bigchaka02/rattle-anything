@@ -1,5 +1,3 @@
-//! The obligation ledger: what the original offers, listed from its source.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -70,17 +68,14 @@ fn exports_are_listed_with_stable_ids_sites_and_units() {
     let load = of(&ledger, "export:packages/a/src/parse/index.ts#load");
     assert_eq!(load.unit.as_deref(), Some("packages/a/src/parse/"));
 
-    // Neither the test files nor the Vue component are part of the original's surface.
     assert!(
         ids(&ledger)
             .iter()
             .all(|id| !id.contains("App.vue") && !id.contains("/test/"))
     );
-    // The Vue component is not read, so the app may offer more than the 8 exports listed.
     let (completeness, count, reason) = family(&ledger, Family::Export);
     assert_eq!((completeness, count), (Completeness::Partial, 8));
     assert!(reason.unwrap().contains("App.vue"));
-    // Family order and the sort of obligations are fixed.
     let order: Vec<Family> = ledger.families.iter().map(|f| f.family).collect();
     assert_eq!(order, Family::ALL);
     let mut sorted = ledger.obligations.clone();
@@ -137,7 +132,6 @@ fn every_raise_site_of_an_export_is_an_error_path() {
         .map(|(i, s)| (i.to_string(), s.to_string()))
         .collect();
     assert_eq!(errors, want);
-    // The export that never throws has no error path; the family is never `complete`.
     assert!(!errors.iter().any(|(id, _)| id.contains("#double")));
     let (completeness, count, _) = family(&ledger, Family::ErrorPath);
     assert_eq!((completeness, count), (Completeness::Partial, 5));
@@ -167,7 +161,6 @@ fn python_error_paths_are_listed_with_the_class_method_name() {
         "error:src/textkit/stack.py#Stack.push:raise OverflowError(\"stack is full\")",
     );
     assert_eq!(push.site, "src/textkit/stack.py:15");
-    // Every `raise` of every file counts, the module-level one and the helper's included.
     assert_eq!(family(&ledger, Family::ErrorPath).1, 3);
 }
 
@@ -194,7 +187,6 @@ fn a_language_without_detectors_is_unknown_not_empty() {
             assert_eq!(count, 0);
             assert!(reason.unwrap().contains(lang.name()), "{name} {f:?}");
         }
-        // Only functions are listed for these languages: never `complete`, and the reason says why.
         let (completeness, _, reason) = family(&ledger, Family::Export);
         assert_eq!(completeness, Completeness::Partial, "{name}");
         assert!(reason.unwrap().contains(lang.name()), "{name}");
@@ -224,7 +216,6 @@ fn exports_the_helpers_cannot_list_are_reported_not_dropped() {
     std::fs::remove_dir_all(&dir).unwrap();
 
     let (completeness, count, reason) = family(&ledger, Family::Export);
-    // The value and the default export are named; only the star re-export cannot be.
     assert_eq!((completeness, count), (Completeness::Partial, 3));
     assert!(reason.unwrap().contains("1 site "));
     assert!(ledger.unresolved.iter().all(|u| u.site == "src/api.ts:3"));
@@ -235,8 +226,6 @@ fn exports_the_helpers_cannot_list_are_reported_not_dropped() {
         .map(|u| u.reason.as_str())
         .collect();
     assert_eq!(exports.len(), 1, "{exports:?}");
-    // `other-package` is not a package the detector can class: besides the names it re-exports,
-    // it may declare commands, flags or routes, or read the environment.
     let others: Vec<(Family, &str)> = ledger
         .unresolved
         .iter()
@@ -253,7 +242,6 @@ fn exports_the_helpers_cannot_list_are_reported_not_dropped() {
             (Family::Env, unknown),
         ]
     );
-    // Error paths are read from every file's tree, whatever the exports lose.
     assert_eq!(family(&ledger, Family::ErrorPath).0, Completeness::Partial);
 }
 
@@ -266,7 +254,6 @@ fn a_file_with_syntax_errors_makes_the_exports_partial() {
         .filter(|u| u.site.starts_with("src/broken.ts"))
         .map(|u| u.reason.as_str())
         .collect();
-    // A file that does not parse may hide any kind of surface: every family is lowered.
     assert_eq!(broken.len(), Family::ALL.len(), "{:#?}", ledger.unresolved);
     assert!(broken.iter().all(|r| r.contains("syntax error")));
     for f in Family::ALL {
@@ -287,7 +274,6 @@ fn write_stores_the_same_bytes_every_time_and_no_absolute_path() {
     );
     let first = std::fs::read_to_string(&path).unwrap();
 
-    // A second run, with the first one's file in the tree, gives the same bytes.
     let again = obligations::ledger(&repo, None).unwrap();
     obligations::write(&repo, &again).unwrap();
     let second = std::fs::read_to_string(&path).unwrap();
@@ -400,7 +386,6 @@ fn write_refuses_a_folder_with_nothing_to_list() {
         )
     };
 
-    // Only a README: the write is refused before `rust/` exists, with or without `--evidence`.
     let docs = folder("docs", &[("README.md", "# docs only\n")]);
     for args in [&["--write"][..], &["--evidence", "--write"]] {
         let (code, _, stderr) = run(&docs, args);
@@ -414,7 +399,6 @@ fn write_refuses_a_folder_with_nothing_to_list() {
         );
         assert!(!docs.join("rust").exists(), "{args:?}");
     }
-    // A ledger written before stays as it was.
     std::fs::create_dir_all(docs.join("rust")).unwrap();
     std::fs::write(docs.join(obligations::LEDGER_FILE), "old\n").unwrap();
     let (code, _, stderr) = run(&docs, &["--write"]);
@@ -427,8 +411,6 @@ fn write_refuses_a_folder_with_nothing_to_list() {
         std::fs::read_to_string(docs.join(obligations::LEDGER_FILE)).unwrap(),
         "old\n"
     );
-    // Plain listing still exits 0 but says there is nothing to list instead of an empty TS/JS ledger;
-    // a language given by hand is taken at its word.
     let (code, stdout, stderr) = run(&docs, &[]);
     assert_eq!(code, Some(0), "{stderr}");
     assert!(
@@ -452,10 +434,6 @@ fn write_refuses_a_folder_with_nothing_to_list() {
         "old\n"
     );
 
-    // No source either, but the language is declared, or something is listed: a command declared
-    // by hand (an obligation) or an entry with no extension (sites left open). Or the only source
-    // is ignored, in another language than the detected one: `analyze` names it as ignored, not
-    // missing. All are written.
     let lang = folder(
         "lang",
         &[

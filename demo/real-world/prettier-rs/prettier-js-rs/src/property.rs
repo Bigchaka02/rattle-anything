@@ -1,5 +1,3 @@
-//! `src/language-js/print/property.js`.
-
 use crate::value::Value;
 
 use crate::doc::*;

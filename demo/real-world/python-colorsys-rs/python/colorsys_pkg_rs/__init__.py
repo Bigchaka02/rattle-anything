@@ -6,8 +6,6 @@ from . import _native
 import json as _json
 import math as _math
 
-# Structured values cross as JSON text. JSON has no NaN, tuples, sets, bytes, big ints or
-# non-string keys: those travel as markers (see `js.rs`) and come back as Python values.
 _BIG = 2 ** 53
 
 

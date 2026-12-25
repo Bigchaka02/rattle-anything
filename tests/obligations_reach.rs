@@ -1,13 +1,7 @@
-//! What the obligation ledger reads: the import closure beyond the inventory, importable `testing`
-//! subpackages, directories and files no reader opens, explicit failures, Python module-level
-//! forms. (Inputs nested deeper than the readers follow are covered by unit tests of the file
-//! readers: `analyze`, which runs first, overflows its own stack on them.)
-
 use std::path::PathBuf;
 
 use rattle_anything::obligations::{self, Completeness, Family, Ledger};
 
-/// A throwaway repository holding `files`, removed when the test ends.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -89,7 +83,6 @@ fn a_config_file_a_read_file_imports_is_read_whole_and_one_nothing_imports_for_i
     assert_eq!(ids(&ledger, Family::Env), ["env:DB_URL", "env:UNUSED_URL"]);
     let exports = ids(&ledger, Family::Export);
     assert!(exports.contains(&"export:src/database.config.ts#url"));
-    // Nothing imports `unused.config.ts`: what it exports is not an obligation.
     assert!(
         !exports.iter().any(|id| id.contains("unused.config.ts")),
         "{exports:?}"

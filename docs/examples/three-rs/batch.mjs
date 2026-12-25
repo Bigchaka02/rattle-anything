@@ -1,6 +1,3 @@
-// Usage: node --expose-gc batch.mjs /path/to/target/verify-XXXXXXXX > timing.json
-// Needs a completed tools/verify/run.sh run from the three-rs fork.
-// Build only in a fresh temporary directory. No changes to the source fixture.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -23,8 +20,6 @@ const curves = recording.filter(r => r.fn === 'sampleCurve');
 const selected = curves.filter(r => r.args[0] >= 0 && r.args[0] <= 1);
 assert(selected.length > 0);
 assert(selected.every(r => r.args.length === 5 && r.args.every(x => typeof x === 'number') && typeof r.ok === 'number'));
-// Reset the JS storage layout after marker decoding. These ordinary arrays
-// are the shared starting point of all four end-to-end paths.
 const rows = selected.map(({args:a}) => [a[0],a[1],a[2],a[3],a[4]]);
 const expected = selected.map(r => r.ok);
 const n = rows.length;
@@ -57,8 +52,6 @@ function build() {
   const cargo = read('base.toml') + '\n[dependencies.three-rs]\npath = "../math-only"\n';
   fs.writeFileSync(path.join(unit,'Cargo.toml'),cargo);
   fs.appendFileSync(path.join(unit,'src/lib.rs'),nativeBatch);
-  // The generated scalar bridge has a secondary route for argument shapes
-  // other than five JS numbers. Make that route an explicit fatal error.
   const wire = read('bridge/index.cjs');
   const guarded = wire.replace('const json = module.exports.sampleCurve\n',
     'const json = () => { throw new Error("unexpected alternate path") }\n');
@@ -76,7 +69,6 @@ function build() {
   fs.copyFileSync(path.join(target,'release',filename),addon);
   const require = createRequire(import.meta.url);
   const native = require(addon);
-  // Keep the raw scalar before index.cjs decorates the module exports.
   const direct = native.sampleCurve;
   const batch = native.sampleCurves;
   const generated = require(path.join(unit,'index.cjs')).sampleCurve;
@@ -98,7 +90,6 @@ function scalarLoop(fn) {
 
 function packedLoop(batch) {
   return function () {
-    // Allocate and fill every input buffer inside the timed operation.
     const input = new Float64Array(5*n);
     for (let i=0, j=0; i<n; ++i) {
       const a=rows[i];
@@ -118,7 +109,6 @@ function check(fn, name) {
 }
 
 function consume(values) {
-  // Read all outputs, including NaNs, without one NaN poisoning the checksum.
   let sum=0;
   for (let i=0; i<n; ++i) sum += Number.isFinite(values[i]) ? values[i] : 0;
   return sum;

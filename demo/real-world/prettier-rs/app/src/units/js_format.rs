@@ -1,6 +1,3 @@
-//! Glue from the front door to `js-format-rs`: `prettier --stdin-filepath <file> [flags]` for a
-//! JavaScript or TypeScript file the Rust printer covers; anything else goes to Prettier.
-
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::process::ExitCode;

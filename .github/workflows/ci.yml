@@ -13,7 +13,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # rustc compiles every port here: no runner has a Rattle compiler.
   check:
     runs-on: ubuntu-latest
     env:

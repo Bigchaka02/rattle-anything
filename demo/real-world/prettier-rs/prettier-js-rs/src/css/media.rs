@@ -30,7 +30,6 @@ fn trim(s: &str) -> &str {
     s.trim_matches(js_ws)
 }
 
-/// `None` where postcss-media-query-parser throws: a `}` that leaves no mode to read.
 fn parse_feature(string: &str) -> Option<Vec<M>> {
     let chars: Vec<char> = string.chars().collect();
     let inner: Vec<char> =
@@ -185,9 +184,6 @@ fn parse_query(string: &str) -> Option<Vec<M>> {
     Some(result)
 }
 
-/// `parseMedia(params)` with Prettier's missing types and `media-` prefixes. `Ok(None)` where
-/// the parser throws (Prettier keeps the params as `selector-unknown`); `Err` where it never
-/// returns (an unclosed `url(`).
 pub fn parse(string: &str) -> Result<Option<M>, ()> {
     let mut result: Vec<M> = Vec::new();
     let mut interim = 0usize;

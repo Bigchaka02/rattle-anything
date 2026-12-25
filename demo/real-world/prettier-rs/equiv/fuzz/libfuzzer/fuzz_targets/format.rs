@@ -1,5 +1,3 @@
-//! Coverage-guided growth of a corpus for prettier-js-rs. Panics are caught (and recorded by the
-//! differential driver later) so that growth continues past them.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

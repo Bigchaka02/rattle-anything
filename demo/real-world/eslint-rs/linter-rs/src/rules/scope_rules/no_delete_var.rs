@@ -1,5 +1,3 @@
-//! lib/rules/no-delete-var.js
-
 use super::common::no_options;
 use crate::ast::NodeId;
 use crate::linter::Cx;

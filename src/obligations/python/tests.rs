@@ -1,5 +1,3 @@
-//! Rules of the Python detector, on small snippets of code.
-
 use super::surface;
 use crate::obligations::Family;
 use crate::obligations::surface::Surface;
@@ -8,7 +6,6 @@ fn run(source: &str) -> Surface {
     surface("app.py", source)
 }
 
-/// The items found for a family, `scope/name`, sorted.
 fn found(source: &str, family: Family) -> Vec<String> {
     let mut out: Vec<String> = run(source)
         .found
@@ -23,7 +20,6 @@ fn found(source: &str, family: Family) -> Vec<String> {
     out
 }
 
-/// The reasons of the unenumerated sites of a family, sorted.
 fn unresolved(source: &str, family: Family) -> Vec<String> {
     let mut out: Vec<String> = run(source)
         .unresolved
@@ -46,8 +42,6 @@ fn detail(source: &str, family: Family, name: &str) -> Option<String> {
 fn none() -> Vec<String> {
     Vec::new()
 }
-
-// ---- environment -------------------------------------------------------------------------------
 
 #[test]
 fn flask_config_from_envvar_names_its_variable() {
@@ -266,10 +260,8 @@ fn forwarding_the_environment_to_a_subprocess_is_not_a_read() {
         let source = format!("import os, subprocess\n{call}\n");
         assert_eq!(unresolved(&source, Family::Env), none(), "{call}");
     }
-    // Copied into a variable first, it is a read of the whole mapping.
     let copied = "import os\nenv = os.environ.copy()\nenv[\"X\"] = \"1\"\n";
     assert_eq!(unresolved(copied, Family::Env).len(), 1);
-    // A keyword other than `env` is not forwarding.
     let other = "import os\nf(environment=os.environ)\n";
     assert_eq!(unresolved(other, Family::Env).len(), 1);
 }
@@ -292,12 +284,9 @@ class Derived(Settings):
 class Plain(object):
     port: int = 1
 ";
-    // The fields of the classes that inherit from `BaseSettings`, even indirectly.
     assert_eq!(found(source, Family::Env), ["EXTRA", "HOST", "PORT"]);
     assert_eq!(unresolved(source, Family::Env), none());
 }
-
-// ---- argparse ----------------------------------------------------------------------------------
 
 const ARGPARSE: &str = "\
 import argparse
@@ -513,7 +502,6 @@ p.add_argument('--n', action=argparse.BooleanOptionalAction, nargs='...')
             "{name}"
         );
     }
-    // Aliases stay first, the segment comes after them.
     assert_eq!(
         marked("--bee").as_deref(),
         Some("-b; takes the rest of the line")
@@ -603,8 +591,6 @@ fn parse_args_of_sys_argv_in_an_argparse_file_is_not_unresolved() {
     assert_eq!(unresolved(source, Family::Flag), none());
 }
 
-// ---- other parsers and sys.argv ---------------------------------------------------------------
-
 #[test]
 fn parsers_without_a_detector_are_one_unresolved_site_each() {
     for package in [
@@ -618,7 +604,6 @@ fn parsers_without_a_detector_are_one_unresolved_site_each() {
         assert_eq!(unresolved(&source, Family::Command), expected);
     }
     let from = "from optparse import OptionParser\nimport sys\nx = sys.argv\n";
-    // The import and the by-hand read of `sys.argv` are two sites.
     assert_eq!(unresolved(from, Family::Flag).len(), 2);
     assert_eq!(unresolved(from, Family::Command).len(), 2);
 }
@@ -647,8 +632,6 @@ fn raw_sys_argv_is_unresolved_when_no_parser_is_imported() {
     assert_eq!(unresolved(quoted, Family::Flag), none());
     assert_eq!(unresolved(quoted, Family::Command), none());
 }
-
-// ---- click -------------------------------------------------------------------------------------
 
 const CLICK: &str = "\
 import click
@@ -759,7 +742,6 @@ def other():
         found(source, Family::Flag),
         ["first/--level", "second/--level"]
     );
-    // A call inside a function does not make the command the program.
     let inner = "\
 import click
 
@@ -790,7 +772,6 @@ main.add_command(imported_command)
 ";
     assert_eq!(found(source, Family::Command), none());
     assert_eq!(found(source, Family::Flag), ["extra/--level"]);
-    // `extra` is neither attached nor run here: a site says so, next to the `add_command` one.
     assert_eq!(
         unresolved(source, Family::Command),
         [
@@ -845,7 +826,6 @@ def deploy(ctx):
     pass
 ";
     assert_eq!(found(source, Family::Command), ["deploy"]);
-    // The group comes from elsewhere: the place of `deploy` under it is not known here.
     let reasons = unresolved(source, Family::Flag);
     assert_eq!(reasons.len(), 2, "{reasons:?}");
     assert!(reasons[0].starts_with("click group cli is not created in this file"));
@@ -865,7 +845,6 @@ def one():
 cmd = click.Command('built', callback=f)
 opt = click.Option(['--x'])
 ";
-    // The non-literal name, the constructor, and `one`, which is run nowhere here.
     assert_eq!(unresolved(source, Family::Command).len(), 3);
     assert_eq!(unresolved(source, Family::Flag).len(), 2);
 }
@@ -887,11 +866,8 @@ def run():
 ";
     assert_eq!(found(source, Family::Command), ["run"]);
     assert_eq!(found(source, Family::Flag), ["run/--verbose"]);
-    // `@option(*names)` and the `main` group, which is run nowhere here.
     assert_eq!(unresolved(source, Family::Flag).len(), 2);
 }
-
-// ---- typer -------------------------------------------------------------------------------------
 
 const TYPER: &str = "\
 import typer
@@ -1016,8 +992,6 @@ app()
     assert_eq!(unresolved(source, Family::Command).len(), 2);
 }
 
-// ---- routes ------------------------------------------------------------------------------------
-
 const FLASK: &str = "\
 from flask import Flask, Blueprint
 app = Flask(__name__)
@@ -1088,7 +1062,6 @@ def b(): pass
 def c(): pass
 ";
     assert_eq!(found(source, Family::Route), none());
-    // Both blueprints are mounted under literal prefixes: nothing is relative.
     assert_eq!(
         unresolved(source, Family::Route),
         [
@@ -1166,9 +1139,6 @@ def list_users(): ...
     );
 }
 
-// ---- mount prefixes --------------------------------------------------------------------------
-
-/// The routes found with their detail, `name | detail`, sorted.
 fn routes_with_detail(source: &str) -> Vec<String> {
     let mut out: Vec<String> = run(source)
         .found
@@ -1210,8 +1180,6 @@ app.register_blueprint(admin, url_prefix='/admin')
 
 #[test]
 fn flask_join_rule_slashes_empty_rules_and_nesting() {
-    // `BlueprintSetupState`: a single slash between prefix and rule, an empty rule gives the
-    // prefix, and a nested blueprint joins the prefixes of its parents.
     let source = "\
 from flask import Flask, Blueprint
 app = Flask(__name__)
@@ -1415,7 +1383,6 @@ app.mount('/sub', sub)
 @sub.get('/ping')
 def ping(): ...
 ";
-    // A mounted application is served only under its prefix.
     assert_eq!(found(source, Family::Route), ["GET /sub/ping"]);
     assert_eq!(unresolved(source, Family::Route), none());
 }
@@ -1454,7 +1421,6 @@ fn mount_cycles_and_deep_nesting_stop() {
             .iter()
             .any(|u| u.reason.contains("form a cycle or nest too deeply"))
     );
-    // A chain of 40 nested blueprints stops without a panic.
     for i in 0..40 {
         source.push_str(&format!(
             "n{i} = Blueprint('n{i}', __name__)\nn{i}.register_blueprint(n{}, url_prefix='/p')\n",
@@ -1635,8 +1601,6 @@ fn a_wsgi_callable_in_a_flask_file_is_not_reported() {
     assert_eq!(unresolved(source, Family::Route), none());
 }
 
-// ---- robustness --------------------------------------------------------------------------------
-
 #[test]
 fn a_file_with_syntax_errors_still_gives_what_can_be_read() {
     let source = "import os\nx = os.environ[\"A\"]\ndef broken(:\n    y = os.getenv(\"B\")\n";
@@ -1653,8 +1617,6 @@ fn deeply_nested_code_does_not_overflow_the_stack() {
     let long = format!("x = {}\n", vec!["a"; 20000].join(" + "));
     let _ = run(&long);
 }
-
-// ---- origin of a route receiver -----------------------------------------------------------------
 
 #[test]
 fn a_receiver_built_by_a_framework_gives_routes_and_unresolved_paths() {
@@ -1783,11 +1745,8 @@ for name in names:
         unresolved(looped, Family::Route),
         ["route path is not a string literal"]
     );
-    // Without Django imported, the name means nothing.
     assert_eq!(unresolved("urlpatterns = build()\n", Family::Route), none());
 }
-
-// ---- the whole environment or unknown names -----------------------------------------------------
 
 #[test]
 fn every_way_to_read_environment_names_not_known_gives_an_unresolved_site() {
@@ -1845,8 +1804,6 @@ fn the_same_environment_reads_count_through_names_imported_from_os() {
     assert_eq!(unresolved(aliased, Family::Env).len(), 3);
 }
 
-// ---- third pass --------------------------------------------------------------------------------
-
 const ARGV_SITE: &str = "sys.argv is read directly";
 
 fn argv_sites(source: &str) -> usize {
@@ -1877,7 +1834,6 @@ fn argv_given_to_a_parser_is_not_a_site() {
         );
         assert_eq!(argv_sites(&source), 0, "{call}");
     }
-    // A parser built elsewhere receives the arguments the same way.
     let built = "import sys\nbuild_parser().parse_args(sys.argv[1:])\n";
     assert_eq!(argv_sites(built), 0);
 }
@@ -1904,7 +1860,6 @@ if len(sys.argv) > 3:
 args = parser.parse_args()
 ";
     assert_eq!(argv_sites(source), 1);
-    // The parser's flags stay enumerated.
     assert_eq!(found(source, Family::Flag), ["--verbose"]);
     let click = "\
 import click, sys
@@ -2034,8 +1989,6 @@ fn typer_one_command_without_callback_is_the_program_and_otherwise_commands_are_
     assert_eq!(found(one, Family::Command), none());
     assert_eq!(found(one, Family::Flag), ["<path>"]);
     assert_eq!(unresolved(one, Family::Flag), none());
-    // Without `app()` in the file, the application is mounted or run elsewhere: its options
-    // carry the command name, and a site says so.
     let mounted = "import typer\napp = typer.Typer()\n@app.command()\ndef make(path: str): pass\n";
     assert_eq!(found(mounted, Family::Command), none());
     assert_eq!(found(mounted, Family::Flag), ["make/<path>"]);
@@ -2311,7 +2264,6 @@ DEBUG = env.bool('DEBUG', False)
 with env.prefixed('APP_'):
     NAME = env.str('NAME')
 ";
-    // `env.str('NAME')` under `with env.prefixed('APP_')` reads `APP_NAME`, not `NAME`.
     assert_eq!(found(environs, Family::Env), ["APP_NAME", "DEBUG", "PORT"]);
     assert_eq!(unresolved(environs, Family::Env), none());
     let nested = "\
@@ -2423,7 +2375,6 @@ class Settings(BaseSettings):
     assert_eq!(found(plain, Family::Env), none());
 }
 
-/// The depth of the chains in the robustness tests: well beyond the stack of a test thread.
 const DEEP: usize = 20_000;
 
 #[test]
@@ -2574,8 +2525,6 @@ def app(environ, start_response):
     );
 }
 
-// ---- leaks of tracked objects ------------------------------------------------------------------
-
 #[test]
 fn the_environment_given_to_something_other_than_a_process_is_read_whole() {
     let forwarded = "import os, subprocess\nsubprocess.run(['ls'], env=os.environ)\n";
@@ -2630,7 +2579,6 @@ p = argparse.ArgumentParser()
 add(p)
 p.parse_args()
 ";
-    // Help keeps the parser: only the usual site of a parser received as a parameter remains.
     assert_eq!(
         unresolved(kept, Family::Flag),
         ["flag is added to a parser passed as a parameter; its command is not known"]
@@ -2860,8 +2808,6 @@ fn many_references_to_a_tracked_parser_stay_linear() {
     let _ = run(&nested);
 }
 
-// ---- scopes, environment aliases, order of `parents=` -----------------------------------------
-
 #[test]
 fn a_name_reused_in_another_function_is_not_the_parser() {
     let source = "\
@@ -3001,7 +2947,6 @@ p.parse_args()
 ";
     assert_eq!(found(ordered, Family::Flag), ["--before"]);
     assert_eq!(unresolved(ordered, Family::Flag), none());
-    // The module's code comes before the functions it does not call yet.
     let module_first = "import argparse
 common = argparse.ArgumentParser(add_help=False)
 common.add_argument('--shared')
@@ -3064,8 +3009,6 @@ p.parse_args()
         assert_eq!(unresolved(source, Family::Flag), [reason], "{source}");
     }
 }
-
-// ---- unknown packages, call forms, dynamic loads ---------------------------------------------
 
 fn unknown(source: &str) -> Vec<(String, u32)> {
     run(source).unknown_packages
@@ -3233,9 +3176,6 @@ fn the_environment_given_to_a_loader_or_an_attribute_is_a_site() {
     }
 }
 
-// ---- included views, aliases, servers, expansions, star imports, dynamic code ----------------
-
-/// All the surface families of a snippet: the reasons of the sites, sorted, by family.
 fn sites(source: &str) -> Vec<(Family, String)> {
     let mut out: Vec<(Family, String)> = run(source)
         .unresolved
@@ -3272,7 +3212,6 @@ urlpatterns = [path('api/', (api_patterns, 'api', 'api'))]
 from django.urls import path
 urlpatterns = [path('api/', [path('a/', v), path('b/', w)])]
 ";
-    // A list in the file made of path(): tracked, no site, and nothing at the root.
     assert_eq!(found(list, Family::Route), ["ANY /api/a/", "ANY /api/b/"]);
     assert_eq!(unresolved(list, Family::Route), none());
     let unknown_call = "\
@@ -3291,7 +3230,6 @@ urlpatterns = [path('p/', make_urls()), re_path(r'^r/', other.urls)]
         reasons.iter().any(|r| r == "route is a regular expression"),
         "{reasons:?}"
     );
-    // Control: an ordinary view stays a route, with no site.
     let plain = "\
 from django.urls import path
 urlpatterns = [path('x/', views.x)]
@@ -3324,7 +3262,6 @@ def p(): pass
 ";
     assert_eq!(found(fastapi, Family::Route), ["GET /g", "POST /p"]);
     assert_eq!(unresolved(fastapi, Family::Route), none());
-    // A route method passed as a value: a site.
     let passed = "\
 from flask import Flask
 app = Flask(__name__)
@@ -3361,7 +3298,6 @@ server.serve_forever()
         assert!(!unresolved(source, Family::Route).is_empty(), "{source}");
         assert_eq!(found(source, Family::Route), none(), "{source}");
     }
-    // Control: an xmlrpc client does not open a server.
     let client = "import xmlrpc.client\np = xmlrpc.client.ServerProxy('http://x')\n";
     assert_eq!(unresolved(client, Family::Route), none());
 }
@@ -3401,7 +3337,6 @@ b = environ['B']
     for family in [Family::Command, Family::Flag, Family::Route, Family::Env] {
         assert!(families.contains(&family), "{family:?} {families:?}");
     }
-    // Control: a star import of an inert stdlib module leaves nothing.
     assert_eq!(sites("from math import *\n"), []);
 }
 
@@ -3434,7 +3369,6 @@ cli()
         unresolved(unknown, Family::Flag),
         ["decorator click.some_future_option may add options that are not enumerated"]
     );
-    // Control: pass_context adds nothing.
     let neutral = "\
 import click
 @click.command()
@@ -3464,7 +3398,6 @@ class S(BaseSettings):
 s = S(_cli_parse_args=True)
 ";
     assert_eq!(unresolved(at_call, Family::Flag), [reason]);
-    // Control: cli_parse_args=False says nothing.
     let off = source.replace("cli_parse_args=True", "cli_parse_args=False");
     assert_eq!(unresolved(&off, Family::Flag), none());
     assert_eq!(unresolved(&off, Family::Env), none());
@@ -3534,9 +3467,7 @@ runpy.run_path('tool.py')
             assert!(all.contains(&(family, reason)), "{family:?} {what} {all:?}");
         }
     }
-    // Control: an exec method of another object (SQL cursor) is not Python code.
     assert_eq!(sites("cursor.execute('x')\nq.exec('y')\n"), []);
-    // A local function named eval is not eval.
     assert_eq!(sites("def eval(x): return x\neval('1')\n"), []);
 }
 
@@ -3556,8 +3487,6 @@ app = Starlette(routes=[R('/b', h), Route('/a', h)])
     );
 }
 
-// ---- extended pattern lists, context_settings, argparse methods, PATH ------------------------
-
 #[test]
 fn a_mounted_pattern_list_extended_by_a_value_is_a_site() {
     let reason = |name: &str| format!("{name} is not built from a literal list of path() calls");
@@ -3567,7 +3496,6 @@ api = [path('a/', v)]
 EXTRA
 urlpatterns = [path('api/', (api, 'api', 'api'))]
 ";
-    // Control: the list alone is tracked, with no site.
     let plain = base.replace("EXTRA\n", "");
     assert_eq!(found(&plain, Family::Route), ["ANY /api/a/"]);
     assert_eq!(unresolved(&plain, Family::Route), none());
@@ -3585,14 +3513,12 @@ urlpatterns = [path('api/', (api, 'api', 'api'))]
             "{extra}"
         );
     }
-    // A literal pattern added stays a route, under the prefix.
     let literal = base.replace("EXTRA", "api.append(path('b/', w))");
     assert_eq!(
         found(&literal, Family::Route),
         ["ANY /api/a/", "ANY /api/b/"]
     );
     assert_eq!(unresolved(&literal, Family::Route), none());
-    // The other uses that can change the list.
     for (extra, why) in [
         (
             "api.remove(x)",
@@ -3610,7 +3536,6 @@ urlpatterns = [path('api/', (api, 'api', 'api'))]
         let source = base.replace("EXTRA", extra);
         assert_eq!(unresolved(&source, Family::Route), [why], "{extra}");
     }
-    // `urlpatterns` too.
     let root = "\
 from django.urls import path
 urlpatterns = [path('x/', v)]
@@ -3717,7 +3642,6 @@ p.parse_args()
             "argparse method custom_command() is not followed; it may add options that are not enumerated"
         ]
     );
-    // Control: the methods with no effect stay silent.
     let inert = "\
 import argparse
 p = argparse.ArgumentParser()
@@ -3745,7 +3669,6 @@ subprocess.run(['git', 'status'])
         detail(source, Family::Env, "PATHEXT").as_deref(),
         Some("read by shutil.which on Windows")
     );
-    // Controls: a given path, a program named by its path, a process started.
     let silent = "\
 import os, shutil, subprocess
 a = shutil.which('git', path='/opt/bin')
@@ -3768,16 +3691,13 @@ fn a_prefix_chars_other_than_the_default_is_a_flag_site_on_a_parser_and_on_a_sub
     };
     let other = "options may be written with other prefix characters than `-`; \
                  what an argument means on the command line is not known";
-    // The default written explicitly, or a parser without `prefix_chars`: no site.
     assert_eq!(sites("sub.add_parser('a', prefix_chars='-')"), none());
     assert_eq!(sites("sub.add_parser('a')"), none());
-    // Another set, on a subparser or on the parser: a flag site.
     assert_eq!(sites("sub.add_parser('a', prefix_chars='-+')"), [other]);
     assert_eq!(
         sites("q = argparse.ArgumentParser(prefix_chars='+')"),
         [other]
     );
-    // Unreadable: a site too.
     assert_eq!(
         sites("sub.add_parser('a', prefix_chars=CHARS)"),
         ["prefix_chars is not a string literal; options are not told from positionals"]
@@ -3786,8 +3706,6 @@ fn a_prefix_chars_other_than_the_default_is_a_flag_site_on_a_parser_and_on_a_sub
 
 #[test]
 fn keyword_arguments_unpacked_into_a_parser_are_a_flag_site() {
-    // A `prefix_chars` can hide in `**kwargs`, on `ArgumentParser(...)` as on
-    // `add_parser(...)`.
     let reason = "parser options are unpacked from a value; its parents and prefixes are not known";
     let one = |text: &str| {
         let source = format!(

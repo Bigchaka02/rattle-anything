@@ -59,7 +59,6 @@ export function docPages(locale = 'en') {
         if (h) {
           const explicit = /\s+\{#([^}]+)\}\s*$/.exec(h[2])
           const label = explicit ? h[2].slice(0, explicit.index) : h[2]
-          // Inline code can touch a word without a space (e.g. Korean suffixes).
           const text = plainText(label.replace(/`/g, ''))
           headings.push({ depth: h[1].length, text, slug: explicit?.[1] ?? anchorSlug(text) })
         }

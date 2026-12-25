@@ -1,9 +1,3 @@
-// Generator a (CSS/SCSS/Less): splicing at the rule, declaration and value level. Parses the
-// corpus style fixtures with the PostCSS parsers Prettier uses, then replaces a node with a
-// donor of the same kind from any fixture of the same language: whole rules/at-rules,
-// declarations, comments, declaration values, selectors, and at-rule params (same at-rule
-// name). PostCSS keeps raws, so untouched text is reproduced exactly. Mutants that no longer
-// parse are dropped. Usage: node splice-css.mjs [--n N] [--seed S] [--lang css|scss|less|all]
 import { rng, loadSeeds, requireP, argValue, emit, filepathOf } from "./common.mjs";
 
 const postcss = requireP("postcss");
@@ -45,7 +39,6 @@ for (const c of loadSeeds()) {
 }
 console.error("seeds", seeds.length, Object.fromEntries(Object.entries(pools).map(([l, p]) => [l, Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith("params:")).map(([k, v]) => [k, v.length]))])));
 
-// Parses a donor snippet into nodes (for node/decl/comment kinds), or null.
 function nodesOf(snippet, lang, kind) {
   try {
     const wrapped = kind === "decl" ? `a{${snippet}}` : snippet;
@@ -63,7 +56,6 @@ function mutateOnce(root, lang) {
   const pool = pools[lang];
   const op = R.int(4);
   if (op === 0 || n.type === "comment") {
-    // replace the node with a donor of its kind
     const kind = n.type === "decl" ? "decl" : n.type === "comment" ? "comment" : "node";
     const donors = pool[kind];
     if (!donors) return false;
@@ -74,7 +66,6 @@ function mutateOnce(root, lang) {
     return true;
   }
   if (op === 1) {
-    // insert a donor rule/decl/comment before this node
     const kind = n.parent?.type === "rule" ? R.pick(["decl", "decl", "comment", "node"]) : R.pick(["node", "comment"]);
     const donors = pool[kind];
     if (!donors) return false;

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Renders docs/assets/social-preview.png from docs/assets/social.html.
 set -eu
 cd "$(dirname "$0")/../docs/assets"
 chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"

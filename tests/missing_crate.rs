@@ -1,6 +1,3 @@
-//! `disable`, `report` and `shadow` on a crate folder that does not exist name the folder and
-//! say to run `bridge` first, like the commands that read the manifest straight away.
-
 mod common;
 
 use std::path::PathBuf;
@@ -28,8 +25,6 @@ fn disable_on_a_missing_folder_says_to_bridge_first() {
 
 #[test]
 fn report_takes_resolve_from_like_bench_and_fuzz() {
-    // A repo whose node_modules lives elsewhere: `bench` and `fuzz` take `--resolve-from`, and
-    // `report` runs bench internally, so it has to take it too.
     let dir = missing("report-resolve");
     let err = card::report(&card::Options {
         crate_dir: &dir,
@@ -39,8 +34,6 @@ fn report_takes_resolve_from_like_bench_and_fuzz() {
         resolve_from: Some(&dir),
     })
     .unwrap_err();
-    // The folder is missing, so the report stops before any npm lookup: the flag is accepted and
-    // carried, which is what this asserts.
     assert_hint(err, &dir);
 }
 
@@ -77,9 +70,6 @@ fn a_folder_without_a_manifest_still_names_the_manifest() {
 
 #[test]
 fn enable_partial_without_cases_says_to_record_first() {
-    // `enable --partial` and `enable --only` (without `--force`) count passes per function through
-    // `diff_full_with_counts`, which read `cases.jsonl` straight away and failed with a bare
-    // "No such file or directory" instead of the hint plain `enable` gives.
     let dir = missing("no-cases");
     std::fs::create_dir_all(&dir).unwrap();
     let err = harness::diff_full_with_counts(&harness::DiffOptions {
@@ -146,7 +136,6 @@ fn bench_on_missing_resolve_from_names_the_folder() {
 
 #[test]
 fn app_spec_map_and_obligations_name_a_missing_folder_once() {
-    // The words `analyze` uses (#948): `no folder <path>`, with no operating system error after.
     let dir = missing("no-folder");
     let path = dir.display().to_string();
     for args in [
@@ -166,13 +155,9 @@ fn app_spec_map_and_obligations_name_a_missing_folder_once() {
 
 #[test]
 fn app_wire_and_lift_name_a_folder_with_no_front_door_once() {
-    // The folder is there, `app front-door` has not run: say so with the folder in the command,
-    // no operating system error, and not the `not_found` code a missing folder gets.
     let dir = missing("no-front-door");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    // Recorded, so the front door is the step that comes next: with nothing recorded `app lift`
-    // names `app record` first (`a_lift_with_nothing_to_lift_names_the_step_that_comes_first`).
     let cases = rattle_anything::app::cases_dir(&dir);
     std::fs::create_dir_all(&cases).unwrap();
     std::fs::write(
@@ -181,7 +166,6 @@ fn app_wire_and_lift_name_a_folder_with_no_front_door_once() {
     )
     .unwrap();
     let path = dir.display().to_string();
-    // The commands canonicalize the folder (macOS's temp folder sits behind a symlink).
     let real = rattle_anything::walk::Canonical::canonical(dir.as_path()).unwrap();
     let hint = format!(
         "no front door in {}: run `rattle-anything app front-door {}` first",
@@ -269,8 +253,6 @@ fn map_names_a_missing_extra_crates_folder() {
 
 #[test]
 fn crate_commands_name_a_missing_or_empty_folder_once() {
-    // A folder that is not there, and one with no manifest: one line each, no operating system
-    // error, and the `bridge` hint that `--json` keys `not_bridged` on.
     let missing_dir = missing("crate-commands");
     let empty_dir = missing("crate-commands-empty");
     let _ = std::fs::remove_dir_all(&empty_dir);
@@ -298,7 +280,6 @@ fn crate_commands_name_a_missing_or_empty_folder_once() {
 fn a_manifest_that_cannot_be_read_keeps_its_os_error() {
     let dir = missing("unreadable-manifest");
     let _ = std::fs::remove_dir_all(&dir);
-    // A directory where the file should be: it exists, so it is not "missing".
     std::fs::create_dir_all(dir.join("rattle-anything.json")).unwrap();
     let out = common::cli()
         .args(["gate", &dir.display().to_string()])

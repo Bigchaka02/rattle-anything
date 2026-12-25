@@ -1,5 +1,3 @@
-//! regexpp index.js: `RegExpParser` and `visitRegExpAST`.
-
 use super::validator::{Flags, Handler, Options, Ref, Res, SyntaxError, Validator};
 
 pub type Nid = usize;

@@ -1,6 +1,3 @@
-//! `record` fingerprints the original, so a recording made before the original changed is
-//! reported as stale instead of passing against old behavior.
-
 mod common;
 
 use rattle_anything::bridge::Manifest;
@@ -54,7 +51,6 @@ fn diff_replays_minimized_cases_with_their_original_bom_and_line_endings() -> an
         let original = format!("{prefix}{generated}\r\n{kept}");
         fs::write(&path, &original)?;
         recording::save_fingerprint(&dir, &manifest, None)?;
-        // The later input takes precedence over its generated duplicate.
         let mut meta: serde_json::Value = serde_json::from_slice(&fs::read(&saved)?)?;
         meta[recording::SOURCES_KEPT] = true.into();
         fs::write(&saved, meta.to_string())?;
@@ -91,7 +87,6 @@ fn diff_replays_minimized_cases_with_their_original_bom_and_line_endings() -> an
     let report: serde_json::Value = serde_json::from_slice(&diff.stdout)?;
     assert_eq!(report["passed"], 2);
     assert_eq!(fs::read_to_string(&path)?, format!("\u{feff}{kept}"));
-    // Ignoring the BOM while parsing must not exclude it from the saved hash.
     fs::write(&path, &kept)?;
     assert!(recording::cases_tampered(&dir).is_some());
     Ok(())
@@ -130,7 +125,6 @@ fn a_changed_original_makes_the_recording_stale() {
     run(&["record".as_ref(), crate_dir.as_os_str()]);
     let manifest = Manifest::load(&crate_dir).unwrap();
     assert!(crate_dir.join(recording::RECORDED_FROM).is_file());
-    // The recording says what it ran under, so a later diff on another Python can say so.
     let saved: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(crate_dir.join(recording::RECORDED_FROM)).unwrap(),
     )
@@ -253,7 +247,6 @@ fn diff_names_the_time_zone_of_a_recording_made_in_another() {
     let from = crate_dir.join(recording::RECORDED_FROM);
     let mut saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&from).unwrap()).unwrap();
-    // A port that follows the zone, as the original does.
     common::mark_built(&crate_dir);
     let lib = Manifest::load(&crate_dir).unwrap().lib_name();
     std::fs::write(
@@ -263,7 +256,6 @@ fn diff_names_the_time_zone_of_a_recording_made_in_another() {
     .unwrap();
     let same = run("UTC", &["diff".as_ref(), crate_dir.as_os_str()]);
     let other = run("Asia/Kolkata", &["diff".as_ref(), crate_dir.as_os_str()]);
-    // A recording made before `record` saved the zone.
     let zone = saved.as_object_mut().unwrap().remove("time_zone");
     std::fs::write(&from, saved.to_string()).unwrap();
     let older = run("UTC", &["diff".as_ref(), crate_dir.as_os_str()]);
@@ -277,7 +269,6 @@ fn diff_names_the_time_zone_of_a_recording_made_in_another() {
     });
     assert_eq!(same.0, Some(0), "{}", same.1);
     assert!(!same.1.contains("time zone"), "{}", same.1);
-    // The port is right and fails: the cases hold UTC hours. The note says why.
     assert_eq!(other.0, Some(1), "{}", other.1);
     assert!(
         other.1.contains(
@@ -287,7 +278,6 @@ fn diff_names_the_time_zone_of_a_recording_made_in_another() {
         other.1
     );
     assert!(!other.1.contains("Recording problem:"), "{}", other.1);
-    // Neither stale nor changed: said, and passed.
     assert_eq!(older.0, Some(0), "{}", older.1);
     assert!(
         older
@@ -313,8 +303,6 @@ fn project(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
     root
 }
 
-/// Bridges `unit`, records with `--from-tests -- <test>`, and returns what `record` printed and
-/// the captured inputs.
 fn from_tests(root: &std::path::Path, unit: &str, test: &[&str]) -> (String, String) {
     let crate_dir = root.join("port");
     let bridged = common::cli()
@@ -550,7 +538,6 @@ fn records_python_test_calls_that_pass_arguments_by_keyword() {
     let (printed, inputs) = from_tests(&root, "shape.py", &["python3", "-m", "unittest"]);
     let cases = std::fs::read_to_string(root.join("port").join("cases.jsonl")).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
-    // The original ran with the keyword arguments when the cases were recorded.
     assert!(
         cases.contains(r#""args": [3], "kwargs": {"by": 10}, "ok": 30"#),
         "{cases}"
@@ -559,7 +546,6 @@ fn records_python_test_calls_that_pass_arguments_by_keyword() {
         cases.contains(r#""args": ["a"], "kwargs": {"fill": "*"}, "ok": "a***""#),
         "{cases}"
     );
-    // A keyword-only argument, and one passed by name after a skipped default.
     assert!(printed.contains("Captured 3 calls"), "{printed}");
     assert!(
         inputs.contains(r#"{"fn": "scale", "args": [3], "kwargs": {"by": 10}, "from""#),
@@ -601,14 +587,10 @@ fn diff_replays_python_keyword_arguments_by_their_binding_names() {
     assert!(printed.contains("Captured 3 calls"), "{printed}");
     let crate_dir = root.join("port");
     let lib = std::fs::read_to_string(crate_dir.join("src/lib.rs")).unwrap();
-    // The bindings name the parameter in snake_case.
     assert!(lib.contains("signature = (n, *, scale_by="), "{lib}");
-    // A pure-Python stand-in for the built package, with the bindings' parameter names: `scale`
-    // is right, and `pad` ignores a `fill` of `*`.
     let manifest = Manifest::load(&crate_dir).unwrap();
     let package = crate_dir.join("python").join(manifest.lib_name());
     std::fs::create_dir_all(&package).unwrap();
-    // An empty file marks the crate as built, which `diff` checks before it starts python.
     let native = if cfg!(windows) {
         "_native.pyd"
     } else {
@@ -630,16 +612,13 @@ fn diff_replays_python_keyword_arguments_by_their_binding_names() {
         node_args: &[],
     })
     .unwrap();
-    // A known difference for `pad('a')` does not explain `pad('a', fill='*')`.
     let known = [serde_json::json!({
         "fn": "pad", "args": ["a"], "actual": {"ok": "a   "}, "reason": "x"
     })];
     let (failed, mismatches) = (outcome.failed, outcome.mismatches.clone());
     let accepted = recording::apply_known(outcome, &known);
     std::fs::remove_dir_all(&root).unwrap();
-    // `scaleBy=10` reached the bindings as `scale_by=10`.
     assert_eq!(failed, 1, "{mismatches:?}");
-    // The mismatch shows the keyword argument, as Ruby's do.
     assert_eq!(mismatches[0]["fn"], "pad");
     assert_eq!(
         mismatches[0]["args"],
@@ -735,8 +714,6 @@ fn js_test_calls_are_captured_with_the_codec_record_uses() {
         ],
     );
     let (printed, inputs) = from_tests(&root, "src/bin.ts", &["node", "test.ts"]);
-    // What `record` adds besides the result (`post`: the call changed and printed nothing) is
-    // not what this test is about.
     let cases = std::fs::read_to_string(root.join("port").join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -745,13 +722,8 @@ fn js_test_calls_are_captured_with_the_codec_record_uses() {
         .replace_all(&cases, "")
         .into_owned();
     std::fs::remove_dir_all(&root).unwrap();
-    // Values `dec` cannot give back (a function, symbol, cycle, Error, URL, ArrayBuffer,
-    // boxed string, or anything with `toJSON`, also nested) leave their call out; functions of
-    // the unit named like the codec's `enc` and `looksLikeMarker` are still wrapped, and one
-    // named `Buffer` does not stop the codec from telling a `Buffer`.
     assert!(printed.contains("Captured 12 calls"), "{printed}\n{inputs}");
     assert_eq!(inputs.matches(r#"{"fn":"kind""#).count(), 3, "{inputs}");
-    // Replayed through `dec`, each captured input gives the original what the test passed.
     for line in [
         r#"{"fn":"hex","args":[{"$buffer":[104,105]}],"ok":"6869"}"#,
         r#"{"fn":"total","args":[{"$typed":{"kind":"Float64Array","values":[1.5,2]}}],"ok":3.5}"#,
@@ -820,9 +792,6 @@ fn record_reports_lines_of_a_python_original_no_case_reached() {
     if !common::have("python3") {
         return;
     }
-    // Docstrings, the comment and the blank lines are not counted. The class annotation and the
-    // annotations in `_is_magic`'s signature run on import before Python 3.14 (so they count, and
-    // are reached); from 3.14 they run only when something reads the annotations, and are left out.
     let deferred = Command::new("python3")
         .args(["-c", "import sys; print(sys.version_info >= (3, 14))"])
         .output()
@@ -908,8 +877,6 @@ fn record_prints_one_case_in_the_singular() {
 
 #[test]
 fn record_count_zero_without_inputs_is_refused_and_keeps_the_cases() {
-    // `--count 0` with nothing else to record used to replace cases.jsonl with an empty file and
-    // exit 0, losing the earlier recording.
     let dir =
         std::env::temp_dir().join(format!("rattle-anything-count-zero-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -1020,7 +987,6 @@ fn record_inputs_rejects_missing_or_non_array_args() {
     )
     .unwrap();
 
-    // 1. Missing args
     let in_file = dir.join("in_missing.jsonl");
     std::fs::write(&in_file, "{\"fn\":\"add\"}\n").unwrap();
     let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
@@ -1041,7 +1007,6 @@ fn record_inputs_rejects_missing_or_non_array_args() {
         )
     );
 
-    // 2. Non-array args (string)
     let in_file2 = dir.join("in_str.jsonl");
     std::fs::write(&in_file2, "{\"fn\":\"add\",\"args\":\"oops\"}\n").unwrap();
     let err = rattle_anything::harness::record(&rattle_anything::harness::RecordOptions {
@@ -1073,7 +1038,6 @@ fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    // A class `Counter`, no exports, and one function kept in the original (`bridge --keep`).
     let manifest_json = serde_json::json!({
         "schema": "rattle-anything/bridge@1",
         "root": ".",
@@ -1111,8 +1075,6 @@ fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
             .unwrap_or(&err)
             .to_string()
     };
-    // A function that stays in the original: it is not "not an export", and the message does not
-    // blame `--keep`, since `bridge` also keeps blocked functions out by itself.
     assert_eq!(
         refused(0, r#"{"fn":"whisper","args":["Hi"]}"#),
         "`whisper` stays in the original (uses locale), so it is not recorded"
@@ -1122,11 +1084,9 @@ fn record_inputs_says_what_a_kept_function_or_a_class_only_unit_does_have() {
         r#"{"class":"Counter","ctor":[],"calls":[{"method":"  ","args":[]}]}"#,
     );
     assert!(blank.contains("\"calls\"[0]"), "{blank}");
-    // A class-only unit used to print `(exports: )`.
     let unknown = refused(1, r#"{"fn":"inc","args":[1]}"#);
     assert!(unknown.contains("classes: Counter"), "{unknown}");
     assert!(!unknown.contains("exports:"), "{unknown}");
-    // A misspelled class names the ported ones.
     assert_eq!(
         refused(2, r#"{"class":"Cnt","ctor":[],"calls":[]}"#),
         "`Cnt` is not a ported class of this unit (classes: Counter)"
@@ -1299,7 +1259,6 @@ fn record_inputs_rejects_kwargs_on_a_typescript_unit() {
     )
     .unwrap();
 
-    // An object and a non-object `kwargs` are both refused: the second would otherwise be dropped.
     for (file, line) in [
         (
             "in_kwargs.jsonl",
@@ -1520,8 +1479,6 @@ fn record_inputs_rejects_non_object_kwargs_on_python_and_ruby() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// An original that ends the process with status 0 part-way through used to leave a shorter
-/// recording, say "Recorded 14 cases" and replace the good one.
 #[test]
 fn record_fails_and_keeps_the_old_recording_when_the_original_ends_the_run_early() {
     if !common::have("node") {
@@ -1585,7 +1542,6 @@ fn record_fails_and_keeps_the_old_recording_when_the_original_ends_the_run_early
     );
     assert_eq!(kept, good, "the previous recording must be kept");
 
-    // Accepted on purpose: recorded, counted in recorded-from.json.
     let allowed = record(Some("2"));
     assert!(allowed.status.success(), "{allowed:?}");
     let saved: serde_json::Value = serde_json::from_str(
@@ -1681,8 +1637,6 @@ fn a_failed_record_puts_its_comparison_settings_back_from_the_cli_and_mcp() {
     assert!(!pinned);
 }
 
-/// The fingerprint covers what the unit imports: a changed helper outside the unit file makes
-/// the recording stale too.
 #[test]
 fn a_changed_helper_makes_the_recording_stale() {
     for (name, language) in [("py", "python"), ("ts", "node")] {
@@ -1754,10 +1708,6 @@ fn a_changed_helper_makes_the_recording_stale() {
     }
 }
 
-/// Issue #1884 (I34): a file the original loads in a way the import walk does not follow (here a
-/// `package.json` subpath import) was neither
-/// fingerprinted nor counted by `size`. `record` now takes the files the cases ran from V8
-/// coverage, says which ones the walk missed, and a change to one makes the recording stale.
 #[test]
 fn a_file_only_the_coverage_finds_is_fingerprinted_and_named() {
     if !common::have("node") {
@@ -1826,9 +1776,6 @@ fn a_file_only_the_coverage_finds_is_fingerprinted_and_named() {
     );
 }
 
-/// Review of the Maskito port: the fingerprint's import walk tried other files than `record`'s
-/// resolve hook, so a `.mts` file the recording loaded through `./double.js` or `./inc.mjs` was
-/// not covered, and editing it left the recording fresh.
 #[test]
 fn a_changed_file_that_record_resolved_by_its_js_name_makes_the_recording_stale() {
     if !common::have("node") {
@@ -1894,7 +1841,6 @@ fn a_changed_file_that_record_resolved_by_its_js_name_makes_the_recording_stale(
     }
 }
 
-/// A bridged and recorded Python unit, for the checks `gate` makes on the recording itself.
 fn recorded_twice(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let root = project(
         name,
@@ -1938,7 +1884,6 @@ fn a_recording_without_recorded_from_cannot_be_verified() {
         why.contains("recorded-from.json is missing or unreadable"),
         "{why}"
     );
-    // No cases, nothing to verify.
     std::fs::remove_file(crate_dir.join(rattle_anything::harness::CASES)).unwrap();
     assert!(verify().ok(), "{:?}", verify().problems);
     std::fs::remove_dir_all(&root).unwrap();
@@ -1963,7 +1908,6 @@ fn a_float_tolerance_changed_after_recording_is_tampering() {
         why.contains("loosened after `record`: float tolerance none -> 0.5"),
         "{why}"
     );
-    // Recording under the tolerance makes it the recorded one; any later change is refused.
     let out = common::cli()
         .args([
             "record",
@@ -1983,7 +1927,6 @@ fn a_float_tolerance_changed_after_recording_is_tampering() {
         "{}",
         verify().refusal()
     );
-    // A recording made before the comparison settings were saved has nothing to compare with.
     let path = crate_dir.join(recording::RECORDED_FROM);
     let mut saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -2169,7 +2112,6 @@ fn record_from_tests_reports_capture_byte_cap_from_env() {
     );
 }
 
-// macOS refuses a file name that is not UTF-8 (`EILSEQ`), so there is no such file to pass.
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn record_with_an_argument_that_is_not_utf8_saves_no_invocation() {
@@ -2199,8 +2141,6 @@ fn record_with_an_argument_that_is_not_utf8_saves_no_invocation() {
         .output()
         .unwrap();
     assert!(bridged.status.success(), "{bridged:?}");
-    // `--inputs` is a path, so the parser keeps its bytes and the recording reads the file; the
-    // flags would be saved with U+FFFD in their place, and `--again` would read another file.
     let recorded = common::cli()
         .current_dir(&root)
         .args(["record", "port", "--count", "3", "--inputs"])
@@ -2237,7 +2177,6 @@ fn record_with_an_argument_that_is_not_utf8_saves_no_invocation() {
     );
 }
 
-// macOS refuses the name of the copy, as above.
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
 fn record_run_from_a_path_that_is_not_utf8_still_saves_its_invocation() {
@@ -2258,12 +2197,9 @@ fn record_run_from_a_path_that_is_not_utf8_still_saves_its_invocation() {
             ),
         ],
     );
-    // The program's own path is not one of its arguments: a copy of the binary under a name
-    // that is not UTF-8 still saves the flags it was given.
     let exe = root.join(std::ffi::OsStr::from_bytes(b"rattle-anything\xff"));
     std::fs::copy(env!("CARGO_BIN_EXE_rattle-anything"), &exe).unwrap();
     let run = |args: &[&str]| {
-        // The environment `common::cli` sets up, on the copy.
         let mut copy = std::process::Command::new(&exe);
         for (key, value) in common::cli().get_envs() {
             match value {

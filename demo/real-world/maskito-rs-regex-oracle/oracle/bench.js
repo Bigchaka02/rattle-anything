@@ -1,6 +1,3 @@
-// Times in Node what `oracle bench` (examples/oracle.rs) times in jsre.
-//
-//   node oracle/bench.js
 'use strict';
 
 const NUMBER_MASK = '^([−\\-\\–\\—\\ー]?\\$?|\\$?[−\\-\\–\\—\\ー]?)[\\d\\s]*([\\.,бю]\\d{0,2})?$';

@@ -1,5 +1,3 @@
-//! An argument that is not valid UTF-8 reaches the argument parser instead of panicking before it.
-
 #[cfg(unix)]
 #[test]
 fn a_path_that_is_not_utf8_is_an_error_not_a_panic() {
@@ -22,8 +20,6 @@ fn a_path_that_is_not_utf8_is_an_error_not_a_panic() {
         assert!(!stderr.contains("panicked"), "{stderr}");
         assert!(!output.status.success(), "the folder does not exist");
     }
-    // `record` reads its folder as text (`absolute` takes a `&str`), so the parser refuses it. A
-    // path flag such as `--inputs` is kept as bytes; `tests/recording.rs` covers that one.
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .current_dir(&dir)
         .arg("record")

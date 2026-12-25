@@ -1,5 +1,3 @@
-//! `maskitoNumber`, `maskitoParseNumber` and `maskitoStringifyNumber`.
-
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -19,7 +17,6 @@ pub enum NegativePattern {
     PrefixFirst,
 }
 
-/// `MaskitoNumberParams` as the adapter accepts them (a missing key and `undefined` are `None`).
 #[derive(Clone, Debug, Default)]
 pub struct NumRaw {
     pub min: Option<Numeric>,
@@ -36,7 +33,6 @@ pub struct NumRaw {
     pub negative_pattern: Option<NegativePattern>,
 }
 
-/// `Required<MaskitoNumberParams>`, with the regexes `toNumberParts` builds from them.
 pub struct NumParams {
     pub min: Numeric,
     pub max: Numeric,
@@ -53,7 +49,6 @@ pub struct NumParams {
     parts_rx: OnceCell<Rc<Result<PartsRx, JsError>>>,
 }
 
-/// A compiled [`PartsRx`] and the params it was built from.
 struct PartsEntry {
     inputs: [S; 4],
     minus_pseudo_signs: Vec<S>,
@@ -66,19 +61,14 @@ thread_local! {
     static PARTS: RefCell<HashMap<u64, Vec<PartsEntry>>> = RefCell::new(HashMap::new());
 }
 
-/// Entries kept before the cache starts over.
 const PARTS_LIMIT: usize = 1024;
 
-/// The regexes of `extractAffixes` and `toNumberParts`. Each call builds them in this order from
-/// the params alone, so the first one that does not compile is the error of every call.
 struct PartsRx {
     prefix: Option<Rx>,
     postfix: Option<Rx>,
-    /// `^[separators]` and `[separators]$`, when a decimal part is allowed.
     leading_decimal: Option<Rx>,
     trailing_decimal: Option<Rx>,
     minus: Rx,
-    /// The separator `toNumberParts` reports, when a decimal part is allowed.
     decimal: Option<Rx>,
 }
 
@@ -90,7 +80,6 @@ const DEFAULT_PSEUDO_MINUSES: [u16; 5] = [
     kutil::CHAR_MINUS,
 ];
 
-/// `Math.min(a, b)`.
 fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         f64::NAN
@@ -101,12 +90,10 @@ fn js_min(a: f64, b: f64) -> f64 {
     }
 }
 
-/// `x` in a boolean context.
 fn truthy(x: f64) -> bool {
     x != 0.0 && !x.is_nan()
 }
 
-/// `maskitoWithNumberDefaults(params)`.
 pub fn with_number_defaults(raw: &NumRaw) -> NumParams {
     let max = raw.max.clone().unwrap_or(Numeric::Num(f64::INFINITY));
     let min = raw.min.clone().unwrap_or(Numeric::Num(f64::NEG_INFINITY));
@@ -166,7 +153,6 @@ pub fn with_number_defaults(raw: &NumRaw) -> NumParams {
     }
 }
 
-/// The parts of a masked number.
 #[derive(Clone, Debug, Default)]
 pub struct NumberParts {
     pub prefix: S,
@@ -177,7 +163,6 @@ pub struct NumberParts {
     pub postfix: S,
 }
 
-/// `` `\\${x}` `` for each, joined: every character of every string escaped with a backslash.
 fn backslashed(items: &[&S]) -> S {
     let mut out = Vec::new();
     for x in items {
@@ -187,7 +172,6 @@ fn backslashed(items: &[&S]) -> S {
     out
 }
 
-/// `str.split('').map(escapeRegExp).join('?')` followed by `?`.
 fn optional_units(s: &[u16]) -> S {
     let mut out = Vec::new();
     for (i, &c) in s.iter().enumerate() {
@@ -201,8 +185,6 @@ fn optional_units(s: &[u16]) -> S {
 }
 
 impl NumParams {
-    /// The params as `maskitoWithNumberDefaults` gets them back when maskito passes the
-    /// already completed params to a function that completes them again.
     pub fn to_raw(&self) -> NumRaw {
         NumRaw {
             min: Some(self.min.clone()),
@@ -232,7 +214,6 @@ impl NumParams {
             .map_err(Clone::clone)
     }
 
-    /// The fields [`compile_parts_rx`](Self::compile_parts_rx) reads, in a fixed order.
     fn parts_inputs(&self) -> [&[u16]; 4] {
         [
             &self.prefix,
@@ -242,8 +223,6 @@ impl NumParams {
         ]
     }
 
-    /// `compile_parts_rx`, once per thread for each set of inputs. Its regexes have neither `g`
-    /// nor `y`, so they keep no `lastIndex` between uses and one copy serves every call.
     fn shared_parts_rx(&self) -> Rc<Result<PartsRx, JsError>> {
         let allowed = self.decimal_allowed();
         let mut h = rx::Fx::default();
@@ -353,7 +332,6 @@ impl NumParams {
         })
     }
 
-    /// `extractAffixes(value, params)`: the prefix, the postfix and what is between.
     fn extract_affixes(&self, value: &[u16]) -> JsResult<(S, S, S)> {
         let r = self.parts_rx()?;
         let (extracted_prefix, clean) = match &r.prefix {
@@ -386,7 +364,6 @@ impl NumParams {
                 None => Ok(None),
             }
         };
-        // `extractedPrefix.replace(trailingDecimalSeparatorRE, '').replace(trailingDigitsRE, '')`.
         let mut prefix_out = extracted_prefix.clone();
         if let Some((a, b)) = first_match(&r.trailing_decimal, &prefix_out)? {
             prefix_out.drain(a..b);
@@ -420,7 +397,6 @@ impl NumParams {
         Ok((prefix_out, postfix_out, clean_out))
     }
 
-    /// `toNumberParts(value, params)`.
     pub fn to_number_parts(&self, value: &[u16]) -> JsResult<NumberParts> {
         let (prefix, postfix, clean) = self.extract_affixes(value)?;
         let r = self.parts_rx()?;
@@ -457,7 +433,6 @@ impl NumParams {
         })
     }
 
-    /// `fromNumberParts(parts, params)`.
     pub fn join_parts(&self, p: &NumberParts) -> S {
         let separator: &[u16] = if p.decimal_part.is_empty() {
             &p.decimal_separator
@@ -479,21 +454,18 @@ impl NumParams {
     }
 }
 
-/// Where the run of digits that ends `s` starts (`s.length` when `s` does not end in a digit).
 fn digits_end_start(s: &[u16]) -> usize {
     s.iter()
         .rposition(|&c| !kutil::is_digit(c))
         .map_or(0, |i| i + 1)
 }
 
-/// The length of the run of digits that starts `s`.
 fn digits_run(s: &[u16]) -> usize {
     s.iter()
         .position(|&c| !kutil::is_digit(c))
         .unwrap_or(s.len())
 }
 
-/// `computeAllOptionalCharsRegExp(str)`.
 fn all_optional(s: &[u16]) -> S {
     let mut out = Vec::new();
     for &c in s {
@@ -503,7 +475,6 @@ fn all_optional(s: &[u16]) -> S {
     out
 }
 
-/// What `generateMaskExpression` reads.
 struct MaskSource<'a> {
     decimal_pseudo_separators: &'a [S],
     decimal_separator: &'a [u16],
@@ -516,7 +487,6 @@ struct MaskSource<'a> {
     thousand_separator: &'a [u16],
 }
 
-/// `generateMaskExpression(params)`.
 fn generate_mask_expression(m: &MaskSource) -> JsResult<Rx> {
     let negative = m.min.lt(&Numeric::Num(0.0));
     let computed_prefix = if negative
@@ -584,8 +554,6 @@ fn generate_mask_expression(m: &MaskSource) -> JsResult<Rx> {
     rx::new(&source, "")
 }
 
-/// `maskitoParseNumber(value, {...params, bigint})` for params that are already complete:
-/// `None` is `null`.
 pub fn parse_number(value: &[u16], p: &NumParams, bigint: bool) -> JsResult<Option<Numeric>> {
     let parts = p.to_number_parts(value)?;
     let mut unmasked = kutil::only_digits(&parts.integer_part);
@@ -612,14 +580,11 @@ pub fn parse_number(value: &[u16], p: &NumParams, bigint: bool) -> JsResult<Opti
     }))
 }
 
-/// What the number mask's options are made of, shared by its processors.
 struct Ctx {
     p: NumParams,
-    /// The params completed a second time, as `maskitoParseNumber(value, params)` gets them.
     again: NumParams,
 }
 
-/// `maskitoNumber(params)` for raw params.
 pub fn number_options(raw: &NumRaw) -> JsResult<Options> {
     number_options_for(with_number_defaults(raw))
 }
@@ -684,7 +649,6 @@ fn number_options_for(p: NumParams) -> JsResult<Options> {
     })
 }
 
-/// The parts of `value` without its prefix and postfix, put back together.
 fn only_number(p: &NumParams, parts: &NumberParts) -> S {
     p.join_parts(&NumberParts {
         prefix: Vec::new(),
@@ -693,7 +657,6 @@ fn only_number(p: &NumParams, parts: &NumberParts) -> S {
     })
 }
 
-/// `createInitializationOnlyPreprocessor(params)`: runs on the first call of its options only.
 fn initialization_only(ctx: Rc<Ctx>, clean_mask: Rx) -> Pre {
     let first = Cell::new(true);
     let clean_options = core::Options::with_mask(Mask::Expr(Expr::Re(clean_mask)));
@@ -741,7 +704,6 @@ fn initialization_only(ctx: Rc<Ctx>, clean_mask: Rx) -> Pre {
     })
 }
 
-/// `createPseudoCharactersPreprocessor({validCharacter, pseudoCharacters, ...params})`.
 fn pseudo_characters(ctx: Rc<Ctx>, valid: S, re: Rx) -> Pre {
     Box::new(move |mut pre: PreState, _| {
         let p = &ctx.p;
@@ -755,7 +717,6 @@ fn pseudo_characters(ctx: Rc<Ctx>, valid: S, re: Rx) -> Pre {
     })
 }
 
-/// `createZeroPrecisionPreprocessor(params)` when the precision is zero.
 fn zero_precision(ctx: Rc<Ctx>, re: Rx) -> Pre {
     Box::new(move |mut pre: PreState, _| {
         let p = &ctx.p;
@@ -775,7 +736,6 @@ fn zero_precision(ctx: Rc<Ctx>, re: Rx) -> Pre {
     })
 }
 
-/// `createMinMaxPostprocessor(params)`.
 fn min_max(ctx: Rc<Ctx>) -> Post {
     Box::new(move |state: State, _| {
         let p = &ctx.p;
@@ -801,7 +761,6 @@ fn min_max(ctx: Rc<Ctx>) -> Post {
     })
 }
 
-/// `createNumberPrefixPostprocessor(params)`.
 fn number_prefix(ctx: Rc<Ctx>) -> Post {
     Box::new(move |state: State, initial: &State| {
         let p = &ctx.p;
@@ -832,7 +791,6 @@ fn number_prefix(ctx: Rc<Ctx>) -> Post {
     })
 }
 
-/// `DEFAULT_THOUSAND_SEPARATOR_PATTERN(digits)`: `digits.match(/\d{1,3}(?=(?:\d{3})*$)/g)`.
 fn thousand_groups(digits: &[u16]) -> Vec<S> {
     let run = digits.len() - digits_end_start(digits).min(digits.len());
     let start = digits.len() - run;
@@ -850,7 +808,6 @@ fn thousand_groups(digits: &[u16]) -> Vec<S> {
     groups
 }
 
-/// `createThousandSeparatorPostprocessor(params)`.
 fn thousand_separator(ctx: Rc<Ctx>) -> Post {
     if ctx.p.thousand_separator.is_empty() {
         return core::identity_post();
@@ -956,7 +913,6 @@ fn thousand_separator(ctx: Rc<Ctx>) -> Post {
     })
 }
 
-/// `createDecimalZeroPaddingPostprocessor(params)`.
 fn decimal_zero_padding(ctx: Rc<Ctx>) -> Post {
     if !truthy(ctx.p.minimum_fraction_digits) {
         return core::identity_post();
@@ -977,7 +933,6 @@ fn decimal_zero_padding(ctx: Rc<Ctx>) -> Post {
     })
 }
 
-/// `emptyPostprocessor(params)`.
 fn empty(ctx: Rc<Ctx>) -> Post {
     Box::new(move |state: State, _| {
         let p = &ctx.p;
@@ -1005,7 +960,6 @@ fn empty(ctx: Rc<Ctx>) -> Post {
     })
 }
 
-/// The params `stringifyNumberWithoutExp` reads a number's parts with.
 fn exp_params() -> NumParams {
     NumParams {
         min: Numeric::Num(f64::NEG_INFINITY),
@@ -1024,7 +978,6 @@ fn exp_params() -> NumParams {
     }
 }
 
-/// `stringifyNumberWithoutExp(value)`.
 fn stringify_without_exp(value: &Numeric) -> JsResult<S> {
     let text = value.to_js_string();
     let mut pieces = jstr::split(&text, w!("e")).into_iter();
@@ -1056,7 +1009,6 @@ fn stringify_without_exp(value: &Numeric) -> JsResult<S> {
     Ok(jstr::cat(&[&parts.minus, &result]))
 }
 
-/// `maskitoStringifyNumber(number, params)`: `None` is `null`.
 pub fn stringify_number(number: Option<&Numeric>, raw: &NumRaw) -> JsResult<S> {
     let number = match number {
         None => return Ok(Vec::new()),
@@ -1074,7 +1026,6 @@ pub fn stringify_number(number: Option<&Numeric>, raw: &NumRaw) -> JsResult<S> {
     core::transform_value(&value, &options)
 }
 
-/// `maskitoParseNumber(value, {...params, bigint})` for the params the adapter passes.
 pub fn parse_number_raw(value: &[u16], raw: &NumRaw, bigint: bool) -> JsResult<Option<Numeric>> {
     parse_number(value, &with_number_defaults(raw), bigint)
 }

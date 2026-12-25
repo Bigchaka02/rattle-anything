@@ -1,5 +1,3 @@
-//! lib/rules/no-empty-static-block.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::report::SugVal;

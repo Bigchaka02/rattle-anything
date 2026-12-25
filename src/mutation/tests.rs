@@ -628,7 +628,6 @@ pub fn sum(a:f64,b:f64) -> Result<f64,String> {
     assert!(!helper.join("Cargo.lock").exists());
     assert!(!dir.join("target").exists());
 
-    // Stop at the baseline, even though one generated edit would correct it.
     crate::rattle::write_port(dir.join("src/port.rs"), src.replace("a+b", "a-b")).unwrap();
     let error = run(&dir, 8, &[], false).unwrap_err();
     assert!(error.to_string().contains("baseline differs"), "{error:#}");
@@ -703,8 +702,6 @@ fn cancellation_in_the_final_trial_does_not_return_partial_evidence() {
     );
     fs::write(&variant, src.replace("Ok(a+b)", &body)).unwrap();
 
-    // The marker is emitted by the replacement function itself. Cancel only
-    // when Node has loaded and called the single mutant, never its baseline.
     let call = crate::mcp::as_call();
     let cancel = call.canceller();
     let (done, closed) = std::sync::mpsc::channel::<()>();

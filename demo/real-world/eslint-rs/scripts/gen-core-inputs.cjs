@@ -1,8 +1,5 @@
 "use strict";
 
-// node gen-core-inputs.cjs <out.jsonl>
-// Linter-core cases: directive comments, inline config, unused directives, fixes, formats,
-// severities, parse errors and CLI options around them.
 
 const fs = require("node:fs");
 

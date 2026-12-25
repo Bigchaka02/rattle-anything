@@ -1,6 +1,3 @@
-//! JS bindings for `packages/core/src/contracts.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use wasm_bindgen::prelude::*;
 
 pub mod js;
@@ -10,7 +7,6 @@ pub mod wire;
 #[allow(unused_imports)]
 use serde_json::Value;
 
-/// `toWireRange`.
 fn to_wire_range_inner(text: Option<String>, start: f64, end: f64) -> Result<String, String> {
     let out = port::to_wire_range(text, start, end);
     crate::js::to_json(&out)
@@ -21,20 +17,16 @@ pub fn to_wire_range(text: Option<String>, start: f64, end: f64) -> Result<Strin
     to_wire_range_inner(text, start, end).map_err(|e| JsError::new(&e))
 }
 
-// ---- the binary wire ------------------------------------------------------------------------
-
 thread_local! {
     static WIRE_IN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     static WIRE_OUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// This module's memory, where `index.cjs` reads and writes the wire buffers.
 #[wasm_bindgen(js_name = "rattleAnythingWireMemory")]
 pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
-/// The address of an argument buffer of `len` bytes.
 #[wasm_bindgen(js_name = "rattleAnythingWireIn")]
 pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
@@ -44,13 +36,11 @@ pub fn rattle_anything_wire_in(len: u32) -> u32 {
     })
 }
 
-/// The address of the last result.
 #[wasm_bindgen(js_name = "rattleAnythingWireOut")]
 pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
-/// Reads `len` argument bytes, runs `f`, and keeps its result for `rattleAnythingWireOut`.
 fn wire_io(
     len: u32,
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
@@ -63,7 +53,6 @@ fn wire_io(
     );
     WIRE_IN.with(|b| *b.borrow_mut() = input);
     match result {
-        // A result of another shape than the TS type: JS runs the call through JSON.
         Err(e) if e.starts_with(wire::MISMATCH) => return Ok(u32::MAX),
         other => other.map_err(|e| JsError::new(&e))?,
     }
@@ -81,7 +70,6 @@ static S_TO_WIRE_RANGE_OUT: wire::Schema = wire::Schema::Obj(&[
     ("end", wire::Schema::Num),
 ]);
 
-/// `toWireRange` over the binary wire.
 #[wasm_bindgen(js_name = "toWireRangeWire")]
 pub fn to_wire_range_wire(len: u32) -> Result<u32, JsError> {
     wire_io(len, |r, w| {

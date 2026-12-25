@@ -1,5 +1,3 @@
-//! lib/rules/no-else-return.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::report::Fix;

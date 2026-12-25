@@ -249,8 +249,6 @@ export default defineMiddleware(async (c, next) => {
   if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return
   const res = c.res
   if (!(res.headers.get('content-type') ?? '').includes('text/html')) return
-  // Void emits focusable heading links hidden from assistive technology.
-  // Give each permalink the same accessible name as its visible heading.
   const html = (await res.text()).replace(
     /<a class="header-anchor" href="#([^"]+)" aria-hidden="true">/g,
     '<a class="header-anchor" href="#$1" aria-labelledby="$1">',

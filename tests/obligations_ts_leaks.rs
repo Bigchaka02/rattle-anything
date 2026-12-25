@@ -1,12 +1,7 @@
-//! The tracked objects that pass from one file to another, end to end: a commander program
-//! exported or passed as a parameter, an exported environment, a command built in one file and
-//! attached elsewhere, a client of another package that looks like a route.
-
 use std::path::PathBuf;
 
 use rattle_anything::obligations::{self, Completeness, Family, Ledger};
 
-/// A throwaway repository containing `files`, removed at the end of the test.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -55,7 +50,6 @@ fn completeness(ledger: &Ledger, family: Family) -> Completeness {
         .completeness
 }
 
-/// The files of the unenumerated sites of a family.
 fn site_files(ledger: &Ledger, family: Family) -> Vec<String> {
     let mut out: Vec<String> = ledger
         .unresolved
@@ -259,8 +253,6 @@ fn a_client_from_another_package_is_never_a_route() {
     let ledger = repo.ledger();
     assert!(ids(&ledger, Family::Route).is_empty());
     assert_eq!(site_files(&ledger, Family::Route), ["src/client.js"]);
-    // The computed path (`"/users/" + id`) may be a route: it stays a site, like the two literal
-    // paths. The fourth is the `memjs` package itself, which the detector cannot classify.
     let reasons = reasons(&ledger, Family::Route);
     assert_eq!(reasons.len(), 4, "{reasons:#?}");
     assert!(

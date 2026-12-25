@@ -1,6 +1,3 @@
-//! `record` names the outcomes of the original's conditions no recorded input reached, and
-//! searches for inputs that reach them. A port that is wrong only there must fail `diff`.
-
 mod common;
 
 use std::path::{Path, PathBuf};

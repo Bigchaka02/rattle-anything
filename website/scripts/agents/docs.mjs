@@ -257,7 +257,6 @@ writeFileSync("dist/ssr/wrangler.json", JSON.stringify(config, null, 2));
 
 async function markdown(path, assets, next) {
   if (path === "/pro" || path.includes("/docs/")) return (await assets(path + ".md")).text();
-  // Non-document pages are React. Extract their main content from the same response.
   const source = "https://rustanything.ai" + path;
   const original = await next(
     new Request(source, { headers: { Accept: "text/html" } }),

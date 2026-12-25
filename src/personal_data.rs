@@ -1,6 +1,3 @@
-//! Likely personal data and keys in the inputs a person supplied: which kinds, in how many cases,
-//! and never a value. Nothing here can say that a recording holds none.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;

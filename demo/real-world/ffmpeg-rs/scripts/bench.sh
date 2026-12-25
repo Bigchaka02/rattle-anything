@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ffmpeg's own libavutil.a (its configure and make, -O3) against the Rust ports, from one C
-# program. Run prepare.sh first. Prints the machine, then the table; run it twice on a quiet
-# machine and compare.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${WORK:-$HERE/work}

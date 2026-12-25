@@ -1,5 +1,3 @@
-//! lib/rules/utils/char-source.js, regular-expressions.js and unicode/*.
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::regexpp::validator::{Options, Validator};

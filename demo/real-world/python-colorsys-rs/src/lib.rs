@@ -1,6 +1,3 @@
-//! Python bindings for `src/colorsys_pkg/`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use pyo3::prelude::*;
 
 pub mod js;
@@ -44,7 +41,6 @@ fn rgb_to_yiq_inner(
     Ok(out)
 }
 
-/// `rgb_to_yiq`.
 #[pyfunction]
 #[pyo3(name = "rgb_to_yiq", signature = (r, g, b))]
 fn rgb_to_yiq(
@@ -70,7 +66,6 @@ fn yiq_to_rgb_inner(
     Ok(out)
 }
 
-/// `yiq_to_rgb`.
 #[pyfunction]
 #[pyo3(name = "yiq_to_rgb", signature = (y, i, q))]
 fn yiq_to_rgb(
@@ -96,7 +91,6 @@ fn rgb_to_hls_inner(
     Ok(out)
 }
 
-/// `rgb_to_hls`.
 #[pyfunction]
 #[pyo3(name = "rgb_to_hls", signature = (r, g, b))]
 fn rgb_to_hls(
@@ -122,7 +116,6 @@ fn hls_to_rgb_inner(
     Ok(out)
 }
 
-/// `hls_to_rgb`.
 #[pyfunction]
 #[pyo3(name = "hls_to_rgb", signature = (h, l, s))]
 fn hls_to_rgb(
@@ -148,7 +141,6 @@ fn rgb_to_hsv_inner(
     Ok(out)
 }
 
-/// `rgb_to_hsv`.
 #[pyfunction]
 #[pyo3(name = "rgb_to_hsv", signature = (r, g, b))]
 fn rgb_to_hsv(
@@ -174,7 +166,6 @@ fn hsv_to_rgb_inner(
     Ok(out)
 }
 
-/// `hsv_to_rgb`.
 #[pyfunction]
 #[pyo3(name = "hsv_to_rgb", signature = (h, s, v))]
 fn hsv_to_rgb(

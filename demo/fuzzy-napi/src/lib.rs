@@ -1,6 +1,3 @@
-//! JS bindings for `packages/core/src/fuzzy.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod port;
@@ -25,7 +22,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
     }
 }
 
-/// `fuzzyScore`.
 #[napi(js_name = "fuzzyScore")]
 pub fn fuzzy_score(query: String, text: String) -> napi::Result<f64> {
     run(move || {

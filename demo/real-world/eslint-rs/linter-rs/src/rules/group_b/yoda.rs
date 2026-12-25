@@ -1,5 +1,3 @@
-//! lib/rules/yoda.js
-
 use crate::ast::{Ast, NodeId, Prop};
 use crate::linter::Cx;
 use crate::rule::{Report, fixer};
@@ -107,7 +105,6 @@ fn normalized_literal(ast: &Ast, n: NodeId) -> Option<Lit> {
     None
 }
 
-/// `StringToNumber` for plain decimal strings; `None` for anything else that is not obviously `NaN`.
 fn string_to_number(s: &str) -> Option<f64> {
     let t = s.trim_matches(super::is_js_whitespace);
     if t.is_empty() {

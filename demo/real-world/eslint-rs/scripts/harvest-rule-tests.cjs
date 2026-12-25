@@ -1,6 +1,5 @@
 "use strict";
 
-// node harvest-rule-tests.cjs <eslint clone> <rules.txt> <out.jsonl> [globals module dir]
 
 const Module = require("node:module");
 const path = require("node:path");

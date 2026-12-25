@@ -1,6 +1,3 @@
-//! `record`, `app record` and `report` on inputs that hold likely personal data: the warning names
-//! kinds and counts, and no value reaches the output, a case's file name or the report.
-
 use std::path::Path;
 use std::process::{Command, Output};
 

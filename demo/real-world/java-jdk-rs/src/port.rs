@@ -1,10 +1,7 @@
-//! The Rust port of the JDK behavior behind `com.example.jdk.Jdk`.
-
 #![forbid(unsafe_code)]
 
 const NFE: &str = "NumberFormatException";
 
-/// Port of `Integer.toString(int, int)`: radix outside 2..=36 means 10.
 pub fn to_radix(value: i64, radix: i64) -> Result<String, String> {
     let value = value as i32;
     let radix = if (2..=36).contains(&radix) {
@@ -28,14 +25,12 @@ pub fn to_radix(value: i64, radix: i64) -> Result<String, String> {
     Ok(digits.iter().rev().collect())
 }
 
-/// Zero points of the Unicode decimal-digit runs (`Nd`) `Character.digit` reads.
 const DIGIT_ZEROS: &[u32] = &[
     0x30, 0x660, 0x6F0, 0x7C0, 0x966, 0x9E6, 0xA66, 0xAE6, 0xB66, 0xBE6, 0xC66, 0xCE6, 0xD66,
     0xDE6, 0xE50, 0xED0, 0xF20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90,
     0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10,
 ];
 
-/// `Character.digit(c, radix)`.
 fn java_digit(c: char, radix: u32) -> Option<u32> {
     let cp = c as u32;
     let value = if let Some(zero) = DIGIT_ZEROS.iter().find(|&&z| (z..z + 10).contains(&cp)) {
@@ -52,7 +47,6 @@ fn java_digit(c: char, radix: u32) -> Option<u32> {
     (value < radix).then_some(value)
 }
 
-/// Port of `Integer.parseInt(String, int)`.
 pub fn parse_radix(text: String, radix: i64) -> Result<i64, String> {
     if !(2..=36).contains(&radix) {
         return Err(format!("{NFE}: radix {radix} out of range"));
@@ -89,22 +83,18 @@ pub fn parse_radix(text: String, radix: i64) -> Result<i64, String> {
     i32::try_from(value).map(i64::from).map_err(|_| fail())
 }
 
-/// Port of `Integer.toBinaryString(int)`.
 pub fn to_binary(value: i64) -> Result<String, String> {
     Ok(format!("{:b}", value as i32 as u32))
 }
 
-/// Port of `Long.toHexString(long)`.
 pub fn to_hex(value: i64) -> Result<String, String> {
     Ok(format!("{:x}", value as u64))
 }
 
-/// Port of `Integer.reverse(int)`.
 pub fn reverse_bits(value: i64) -> Result<i64, String> {
     Ok(i64::from((value as i32).reverse_bits()))
 }
 
-/// Port of `Math.floorMod(int, int)`: the result has the divisor's sign.
 pub fn floor_mod(a: i64, b: i64) -> Result<i64, String> {
     let (a, b) = (a as i32, b as i32);
     if b == 0 {
@@ -114,7 +104,6 @@ pub fn floor_mod(a: i64, b: i64) -> Result<i64, String> {
     Ok(i64::from(if r != 0 && (r ^ b) < 0 { r + b } else { r }))
 }
 
-/// Port of `Math.addExact(int, int)`.
 pub fn add_exact(a: i64, b: i64) -> Result<i64, String> {
     (a as i32)
         .checked_add(b as i32)
@@ -122,8 +111,6 @@ pub fn add_exact(a: i64, b: i64) -> Result<i64, String> {
         .ok_or_else(|| "ArithmeticException: integer overflow".into())
 }
 
-/// Port of `Double.toString(double)` (JDK 19+): the shortest decimal that rounds to the value,
-/// but never fewer than two digits; plain notation for 1e-3 <= |v| < 1e7, else `d.dddE±n`.
 pub fn format_double(value: f64) -> Result<String, String> {
     if value.is_nan() {
         return Ok("NaN".into());
@@ -150,7 +137,6 @@ pub fn format_double(value: f64) -> Result<String, String> {
     };
     let (mut digits, mut exp) = split(&format!("{x:e}"));
     if digits.len() == 1 {
-        // A one-digit shortest form: Java prints the closest two-digit decimal instead.
         (digits, exp) = split(&format!("{x:.1e}"));
     }
     let digits = digits.trim_end_matches('0');
@@ -175,7 +161,6 @@ pub fn format_double(value: f64) -> Result<String, String> {
     Ok(format!("{sign}{first}.{rest}E{exp}"))
 }
 
-/// Port of `URLEncoder.encode(String, UTF_8)`.
 pub fn url_encode(text: String) -> Result<String, String> {
     let mut out = String::new();
     for b in text.bytes() {
@@ -190,7 +175,6 @@ pub fn url_encode(text: String) -> Result<String, String> {
     Ok(out)
 }
 
-/// Port of `Base64.getEncoder().encodeToString(text.getBytes(UTF_8))`.
 pub fn base64(text: String) -> Result<String, String> {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let bytes = text.as_bytes();
@@ -210,7 +194,6 @@ pub fn base64(text: String) -> Result<String, String> {
     Ok(out)
 }
 
-/// Port of `String.toUpperCase(Locale.ROOT)`.
 pub fn upper(text: String) -> Result<String, String> {
     Ok(text.to_uppercase())
 }

@@ -1,15 +1,3 @@
-//! What the registry and the recorded cases say about a line of the fallback journal
-//! (`obligations fallbacks`).
-//!
-//! Nothing is rewritten here: `explains` of the two indexes calls the rules that bind a case
-//! (`read_case`, `place`), and the candidates are computed with those same indexes, to which the
-//! explained lines are added as in-memory cases. The files that are opened (the `.stdin` of a
-//! case) go through `open_bytes`, the guard of the other reads, and only when the arguments are
-//! already equal.
-//!
-//! Everything is written refusal first: a refused file, a stdin that cannot be read or a line
-//! that the journal marks `lossy` records nothing and explains nothing.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -23,7 +11,6 @@ use crate::walk::Canonical;
 
 use super::{OpenedBytes, Sources, cli, env, open_bytes, routes};
 
-/// The length and the FNV-1a digest of a stdin or a body, as the journal writes them.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Digest {
     pub bytes: u64,
@@ -39,9 +26,6 @@ impl Digest {
     }
 }
 
-/// Is the body of a recorded case that of a fallback (`None`: the fallback had none)? An empty
-/// body counts as no body; a body that the case's header does not give (`Unread`) is the body
-/// of no fallback, neither "no body" nor anything else.
 fn same_body(sent: &RecordedBody, want: Option<&Digest>) -> bool {
     match (sent, want) {
         (RecordedBody::None, None) => true,
@@ -51,13 +35,11 @@ fn same_body(sent: &RecordedBody, want: Option<&Digest>) -> bool {
     }
 }
 
-/// A command line explained by the registry: its in-memory name and its arguments.
 pub(crate) struct CliProbe {
     pub name: String,
     pub args: Vec<String>,
 }
 
-/// A request explained by the registry: its in-memory name, its method and its target.
 pub(crate) struct HttpProbe {
     pub name: String,
     pub method: String,
@@ -72,7 +54,6 @@ pub(crate) struct Lens {
 }
 
 impl Lens {
-    /// Reads the cases of the repository `root` and prepares the rules of the ledger `ledger`.
     pub fn load(root: &Path, ledger: &Ledger) -> Result<Self> {
         let root = root
             .canonical()
@@ -88,11 +69,6 @@ impl Lens {
         })
     }
 
-    /// Does a recorded CLI case have exactly these arguments, an exit 0 and, if the journal line
-    /// carries a stdin, a stdin of the same length and digest? Without a stdin in the line (the
-    /// original inherited the terminal), the arguments are enough.
-    /// A case that adds environment variables records nothing: the fallback's environment is
-    /// not in the journal, and the same argument could do something else.
     pub fn cli_recorded(&self, args: &[String], stdin: Option<&Digest>) -> bool {
         self.sources.cli.iter().any(|case| {
             case.status == RecordedStatus::Code(0)
@@ -102,8 +78,6 @@ impl Lens {
         })
     }
 
-    /// The stdin of a case, `None` if it cannot be read (refused file): the case then records
-    /// nothing. A case without a stdin sends an empty stdin, like `replay`.
     fn case_stdin(&self, case: &RecordedCase) -> Option<Digest> {
         match &case.stdin {
             RecordedStdin::Inline(text) => Some(Digest::of(text.as_bytes())),
@@ -117,8 +91,6 @@ impl Lens {
         }
     }
 
-    /// Does a recorded HTTP case have the same method, the same path (query included), a 2xx
-    /// answer and the same body (no body matches no digest)?
     pub fn http_recorded(&self, method: &str, target: &str, body: Option<&Digest>) -> bool {
         self.sources.http.iter().any(|case| {
             (200..300).contains(&case.status)
@@ -128,20 +100,14 @@ impl Lens {
         })
     }
 
-    /// Does the registry explain this command line?
     pub fn cli_explained(&self, args: &[String]) -> Result<(), String> {
         self.cli.explains(args)
     }
 
-    /// Does the registry explain this request? `Ok(route)`.
     pub fn http_explained(&self, method: &str, target: &str) -> Result<String, String> {
         self.http.explains(method, target)
     }
 
-    /// For each line, the obligations without a case that a case of that line would move to
-    /// `matched`. `uncovered` holds the ids of the obligations that have no case today; the
-    /// indexes are those of the rules, with the lines added as CLI cases that exit 0 and as
-    /// requests that answer 200. A line that moves none is not in the result.
     pub fn gains(
         &self,
         ledger: &Ledger,
@@ -197,8 +163,6 @@ impl Lens {
     }
 }
 
-/// The case references that the rules bind to `o`, or `None` if none binds `o`. Only the
-/// families that a CLI or HTTP case binds are looked at: the units do not change.
 fn verdict(cli: &cli::Index, http: &routes::Index, o: &Obligation) -> Option<BTreeSet<String>> {
     let verdict = match o.family {
         Family::Command => cli.command(o),

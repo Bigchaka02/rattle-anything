@@ -1,5 +1,3 @@
-//! Checks json-server-js against what Node answered on the same inputs (`oracle.mjs`).
-
 use json_server_js::{collate, dotprop, inflection, json, number, url};
 use serde_json::{Map, Value};
 

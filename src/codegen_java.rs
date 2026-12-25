@@ -1,6 +1,3 @@
-//! Java: the JNI wrapper (the original classes' static methods over the Rust library), a small
-//! JSON codec with no dependencies, and the reflection driver for record, diff and bench.
-
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -8,8 +5,6 @@ use crate::bridge::Manifest;
 use crate::codegen_ffi::java_native_class;
 use crate::lang::java::receiver;
 
-/// `rattleanything/RattleAnythingJson.java`: JSON text to Java values and back, conversion to declared
-/// generic types, and the markers for floats JSON cannot carry.
 pub const JSON_JAVA: &str = r#"package rattleanything;
 
 import java.lang.reflect.Array;
@@ -175,8 +170,6 @@ public final class RattleAnythingJson {
         } else if (v instanceof CharSequence || v instanceof Character) {
             String s = v.toString();
             if (hasLoneSurrogate(s)) {
-                // JSON text cannot carry a lone half (a strict reader rejects "\ud83d" on its own),
-                // so the string goes as its UTF-16 code units, as the other languages do.
                 out.append("{\"$utf16\":[");
                 for (int i = 0; i < s.length(); i++) {
                     if (i > 0) {
@@ -213,7 +206,6 @@ public final class RattleAnythingJson {
                     out.append(',');
                 }
                 first = false;
-                // A key cannot be a {"$utf16": ...} object: a lone half in it becomes U+FFFD.
                 quote(out, message(String.valueOf(e.getKey())));
                 out.append(':');
                 write(out, e.getValue());
@@ -304,7 +296,6 @@ public final class RattleAnythingJson {
                 case '\r': out.append("\\r"); break;
                 default:
                     if (c < 0x20 || Character.isSurrogate(c)) {
-                        // Escaped surrogates keep lone halves intact through any UTF-8 layer.
                         out.append(String.format("\\u%04x", (int) c));
                     } else {
                         out.append(c);
@@ -498,7 +489,6 @@ public final class RattleAnythingJson {
                 ((java.util.Collection) target).addAll(copy);
             }
         } catch (UnsupportedOperationException e) {
-            // An immutable collection: the original could not change it either.
         }
     }
 
@@ -539,7 +529,6 @@ public final class RattleAnythingJson {
 }
 "#;
 
-/// Boxes a primitive type for generics: `int` to `Integer`.
 fn boxed(t: &str) -> String {
     match t.trim() {
         "int" => "Integer".into(),
@@ -554,7 +543,6 @@ fn boxed(t: &str) -> String {
     }
 }
 
-/// A generated local name that does not collide with a source parameter name.
 fn fresh_java_local(base: &str, used: &mut BTreeSet<String>) -> String {
     let mut name = base.to_string();
     while used.contains(&name) {
@@ -574,7 +562,6 @@ fn default_java_value(t: &str) -> &'static str {
     }
 }
 
-/// The native class: loads the Rust library and calls the dispatcher.
 pub fn native_class(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let class = java_native_class(m);
     let lib = m.lib_name();
@@ -599,7 +586,6 @@ public final class {class} {{
 
     private static native String call(String name, String args);
 
-    // Typed methods: primitives and strings cross JNI directly, without JSON.
 {typed}{calls}
 
     /**
@@ -639,8 +625,6 @@ public final class {class} {{
     )
 }
 
-/// A nested Java class must live in its enclosing type's source file. Treating
-/// Outer as a package instead also prevents javac from compiling Outer itself.
 #[derive(Default)]
 struct WrapperClass {
     methods: Vec<String>,
@@ -662,7 +646,6 @@ impl WrapperClass {
     }
 }
 
-/// The wrapper classes: `(path, source)` for each class of the unit with ported methods.
 pub fn wrappers(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<(String, String)> {
     let typed = direct_names(m, api);
     let native = java_native_class(m);
@@ -702,9 +685,6 @@ pub fn wrappers(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<(String, Str
             .find(|p| p.js_name == f.name)
             .filter(|p| p.has_effects());
         let body = if let Some(port) = effects {
-            // The dispatcher answers {ret, after, error, stdout}: each changed argument is written
-            // back into the caller's own collection, the text goes to System.out, then the result
-            // is returned or the error thrown.
             let call_args = if f.params.is_empty() {
                 String::new()
             } else {
@@ -809,7 +789,6 @@ pub fn wrappers(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<(String, Str
         .collect()
 }
 
-/// The `java.util` imports the original signatures need.
 fn imports_of(m: &Manifest) -> String {
     let mut names: Vec<&str> = Vec::new();
     for f in &m.exports {
@@ -858,7 +837,6 @@ fn imports_of(m: &Manifest) -> String {
     out
 }
 
-/// `{ name: [class, method] }` for the driver.
 pub fn targets(m: &Manifest) -> serde_json::Value {
     serde_json::Value::Object(
         m.exports
@@ -871,7 +849,6 @@ pub fn targets(m: &Manifest) -> serde_json::Value {
     )
 }
 
-/// `rattleanything/RattleAnythingDriver.java`: calls static methods by name for record, diff and bench.
 pub const DRIVER_JAVA: &str = r#"package rattleanything;
 
 import java.io.BufferedWriter;
@@ -892,7 +869,6 @@ import java.util.Map;
 public final class RattleAnythingDriver {
     private RattleAnythingDriver() {}
 
-    // ART has java.nio.file from API 26 but not Java 11's Files.readString/writeString.
     private static String read(Path p) throws Exception {
         return new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
     }
@@ -946,7 +922,6 @@ public final class RattleAnythingDriver {
                     }
                 }
             } catch (ClassNotFoundException ex) {
-                // missing: reported per case
             }
         }
     }
@@ -975,7 +950,6 @@ public final class RattleAnythingDriver {
             out.put("invalid", true);
             return out;
         }
-        // What the call does besides returning: the arguments after it and what it prints.
         String before = RattleAnythingJson.write(java.util.Arrays.asList(values));
         java.io.PrintStream saved = System.out;
         java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
@@ -1054,7 +1028,6 @@ public final class RattleAnythingDriver {
                     Map<String, Object> c = (Map<String, Object>) cases.get(index);
                     Map<String, Object> result = call(c);
                     if (result.containsKey("invalid") && progress != null) {
-                        // The arguments do not fit the parameter types: tell `record`, which lists it.
                         append(Paths.get(progress), index + " invalid\n");
                     }
                     if (result.containsKey("invalid") || result.containsKey("missing")) {
@@ -1066,8 +1039,6 @@ public final class RattleAnythingDriver {
                     Map<String, Object> fx = (Map<String, Object>) result.remove("fx");
                     result.remove("now");
                     line.putAll(result);
-                    // `post`: this line holds what the call changed and printed, so the port is
-                    // compared on both.
                     line.put("post", true);
                     line.putAll(fx);
                     w.write(RattleAnythingJson.write(line));
@@ -1079,7 +1050,6 @@ public final class RattleAnythingDriver {
             int total = 0, passed = 0, failed = 0, legacy = 0;
             List<Object> missing = new ArrayList<>();
             List<Object> mismatches = new ArrayList<>();
-            // The index of each case as it starts, for the watchdog that stops a port looping on one.
             String progress = System.getenv("RATTLE_ANYTHING_PROGRESS");
             List<Map<String, Object>> recorded = lines(casesPath);
             for (int index = 0; index < recorded.size(); index++) {
@@ -1120,7 +1090,6 @@ public final class RattleAnythingDriver {
                             effectsSame = false;
                         }
                     }
-                    // A mismatch shows the arguments after the call, changed or not.
                     if (expected.containsKey("args_after") && !got.containsKey("args_after")) {
                         got.put("args_after", now);
                     }
@@ -1162,7 +1131,6 @@ public final class RattleAnythingDriver {
             Map<String, Object> result = new LinkedHashMap<>();
             for (Map.Entry<String, List<Map<String, Object>>> g : groups.entrySet()) {
                 List<Map<String, Object>> cases = g.getValue();
-                // Arguments are converted once: only the calls are timed.
                 Method m = METHODS.get(g.getKey());
                 if (m == null) {
                     continue;
@@ -1182,7 +1150,6 @@ public final class RattleAnythingDriver {
                         }
                         prepared.add(values);
                     } catch (RattleAnythingJson.Mismatch e) {
-                        // not a valid call
                     }
                 }
                 if (prepared.isEmpty()) {
@@ -1193,11 +1160,9 @@ public final class RattleAnythingDriver {
                         try {
                             m.invoke(null, values);
                         } catch (ReflectiveOperationException | RuntimeException e) {
-                            // errors count as calls
                         }
                     }
                 };
-                // Warm up the JIT before timing.
                 long warm = System.nanoTime();
                 while (System.nanoTime() - warm < minMs * 1_000_000L / 2) {
                     pass.run();
@@ -1223,9 +1188,6 @@ public final class RattleAnythingDriver {
 }
 "#;
 
-/// Shadow classes, `<Class>Shadow` beside each original class: the same static methods,
-/// running the original and the Rust port, returning the original's result and counting
-/// mismatches. `-Drattle-anything.mode=old` runs the original only, `new` the port only.
 pub fn shadows(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<(String, String)> {
     let typed = direct_names(m, api);
     let native = java_native_class(m);
@@ -1273,8 +1235,6 @@ pub fn shadows(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<(String, Stri
             .find(|p| p.js_name == f.name)
             .filter(|p| p.has_effects())
         {
-            // Rust runs on copies taken before the original runs, with its output held back, and
-            // both are compared on the result and the arguments after the call.
             let changed: Vec<usize> = effects
                 .visible()
                 .iter()
@@ -1495,9 +1455,6 @@ pub fn shadows(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<(String, Stri
         .collect()
 }
 
-/// A Java type that crosses JNI without JSON: the JNI type, the port type it must match, how
-/// the argument becomes the port's value, how the port's result becomes the JNI value, and the
-/// value returned while an exception is pending.
 struct Jni {
     jni: &'static str,
     port: &'static str,
@@ -1566,8 +1523,6 @@ fn jni(java: &str) -> Option<Jni> {
     })
 }
 
-/// Whether a function crosses as a typed JNI method: every parameter and the result are
-/// primitives or `String`, and the port kept the matching Rust types.
 fn typed<'m>(
     m: &'m Manifest,
     f: &crate::codegen::PortFn,
@@ -1590,7 +1545,6 @@ fn typed<'m>(
     }
 }
 
-/// Escape one component of a JNI symbol. Non-ASCII characters are encoded one UTF-16 unit at a time.
 pub(crate) fn mangle_jni_component(s: &str) -> String {
     let mut out = String::new();
     for unit in s.encode_utf16() {
@@ -1605,7 +1559,6 @@ pub(crate) fn mangle_jni_component(s: &str) -> String {
     out
 }
 
-/// Typed JNI functions for `lib.rs`, appended after the JSON dispatcher.
 pub fn typed_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let class = java_native_class(m);
     let mut out = String::from(
@@ -1626,8 +1579,6 @@ fn rattle_anything_error(env: &mut jni::JNIEnv) -> Option<Exception> {
         .clone()
 }
 
-/// Splits `"Type: message"`; anything else has no type, and Java decides from the whole message
-/// (a bare `"Type"` is that exception, the rest a RuntimeException).
 fn split_error(message: &str) -> (&str, &str) {
     message
         .split_once(": ")
@@ -1639,8 +1590,6 @@ fn split_error(message: &str) -> (&str, &str) {
 }
 
 #[allow(dead_code)]
-/// Hands an error back through the caller's `String[2]` slot: type and message. The Java side
-/// throws it, which is much cheaper than an exception raised from native code.
 fn report(env: &mut jni::JNIEnv, slot: &jni::objects::JObjectArray, message: &str) {
     let (kind, text) = split_error(message);
     let Ok(kind) = env.new_string(kind) else {
@@ -1656,8 +1605,6 @@ fn report(env: &mut jni::JNIEnv, slot: &jni::objects::JObjectArray, message: &st
 }
 
 #[allow(dead_code)]
-/// Throws `"Type: message"` as a `RattleAnythingError` without a stack trace, which is cheap from
-/// native code; the generated Java turns it into a `Type` exception, built in Java.
 fn throw(env: &mut jni::JNIEnv, message: &str) {
     let (kind, text) = split_error(message);
     let Some((class, ctor)) = rattle_anything_error(env) else {
@@ -1683,7 +1630,6 @@ fn throw(env: &mut jni::JNIEnv, message: &str) {
     }
 }
 
-/// Runs the port; a panic becomes an error instead of unwinding into the JVM.
 #[allow(dead_code)]
 fn run<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
@@ -1696,7 +1642,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     })
 }
 
-/// A `String` argument; `None` (with a NullPointerException thrown) for null.
 #[allow(dead_code)]
 fn string_arg(env: &mut jni::JNIEnv, s: &jni::objects::JString) -> Option<String> {
     if s.is_null() {
@@ -1724,11 +1669,9 @@ fn string_arg(env: &mut jni::JNIEnv, s: &jni::objects::JString) -> Option<String
     if env.exception_check().unwrap_or(true) {
         return None;
     }
-    // UTF-16 straight from the String: no modified UTF-8 in between.
     Some(String::from_utf16_lossy(units))
 }
 
-/// A Java String from Rust text, built from UTF-16 (`NewString`), not modified UTF-8.
 #[allow(dead_code)]
 fn java_string(env: &mut jni::JNIEnv, text: &str) -> jni::sys::jstring {
     let mut stack = [0u16; 128];
@@ -1822,7 +1765,6 @@ fn java_string(env: &mut jni::JNIEnv, text: &str) -> jni::sys::jstring {
     out
 }
 
-/// The exports that cross as typed JNI methods.
 fn typed_names(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<String> {
     api.functions
         .iter()
@@ -1842,7 +1784,6 @@ fn glue_params(e: &crate::ts::exports::ExportedFn) -> impl Iterator<Item = Strin
         .map(|(p, name)| format!("{} {name}", p.native_type.as_deref().unwrap_or("Object")))
 }
 
-/// The `static native` declarations of the typed methods.
 fn typed_declarations(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let mut out = String::new();
     for f in &api.functions {
@@ -1859,8 +1800,6 @@ fn typed_declarations(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     }
     out
 }
-
-// ---- the binary wire: lists, arrays, maps, boxed and optional values, without JSON ----------
 
 use crate::wire::Ty;
 
@@ -1887,12 +1826,10 @@ fn split_generic(t: &str) -> Option<(&str, Vec<String>)> {
     Some((t[..i].trim(), args))
 }
 
-/// The wire type of a Java type (return position); `None` for types the wire does not carry.
 fn java_ty(t: &str) -> Option<Ty> {
     java_ty_inner(t, false)
 }
 
-/// The wire type of a Java parameter type: covariant `? extends T` wildcards unwrap to `T`.
 fn java_ty_param(t: &str) -> Option<Ty> {
     java_ty_inner(t, true)
 }
@@ -1923,8 +1860,6 @@ fn java_ty_inner(t: &str, in_param: bool) -> Option<Ty> {
         "double" | "float" => Ty::F64(t.into()),
         "boolean" => Ty::Bool,
         "String" => Ty::Str,
-        // `Reader` decodes `String` (`List<String>`, `Map<String, T>`), which is not assignable
-        // to invariant `List<CharSequence>` / `Map<CharSequence, T>` in return position.
         "CharSequence" if in_param => Ty::Str,
         "Integer" => boxed(Ty::I64("int".into())),
         "Long" => boxed(Ty::I64("long".into())),
@@ -1936,7 +1871,6 @@ fn java_ty_inner(t: &str, in_param: bool) -> Option<Ty> {
         _ => {
             if let Some(item) = t.strip_suffix("[]") {
                 let item_ty = java_ty_inner(item, in_param)?;
-                // Primitive arrays need a helper; reference arrays use a generic one.
                 if matches!(item_ty, Ty::I64(_) | Ty::F64(_) | Ty::Bool)
                     && !matches!(item.trim(), "int" | "long" | "double" | "boolean")
                 {
@@ -1974,20 +1908,15 @@ fn java_ty_inner(t: &str, in_param: bool) -> Option<Ty> {
     })
 }
 
-/// The name a type is read by: its head without the package, so that `java.util.Optional<String>`
-/// and `Optional<String>` are the one type `Optional`. Every reader of a native type goes through
-/// here, or a signature that names the package means a different type in one place than another.
 fn type_name(t: &str) -> &str {
     let head = split_generic(t).map_or(t, |(head, _)| head);
     head.rsplit('.').next().unwrap_or(head)
 }
 
-/// Whether `native` is `java.util.Optional`.
 fn java_optional(native: &str) -> bool {
     type_name(native) == "Optional"
 }
 
-/// Java statements writing `expr` of type `t` to writer `w`.
 fn java_enc(expr: &str, t: &Ty, depth: usize) -> String {
     let d = depth;
     match t {
@@ -2016,7 +1945,6 @@ fn java_enc(expr: &str, t: &Ty, depth: usize) -> String {
     }
 }
 
-/// Picks a Java identifier not in `used` and records it in `used`.
 fn fresh_java_var(prefix: &str, used: &mut BTreeSet<String>) -> String {
     let mut i = 0usize;
     loop {
@@ -2028,8 +1956,6 @@ fn fresh_java_var(prefix: &str, used: &mut BTreeSet<String>) -> String {
     }
 }
 
-/// A Java `IntFunction<T[]>` allocating an array of `elem`. Uses a raw-erased allocation when
-/// `elem` is parameterized (`TreeSet<String>`), since Java rejects generic array creation.
 fn java_array_ctor(elem: &str, used: &mut BTreeSet<String>) -> String {
     if !elem.contains('<') {
         return format!("{elem}[]::new");
@@ -2045,7 +1971,6 @@ fn java_array_ctor(elem: &str, used: &mut BTreeSet<String>) -> String {
     format!("{len_var} -> ({elem}[]) new {raw}[{len_var}]{dims}")
 }
 
-/// A Java expression reading a value of type `t` from reader `r`.
 fn java_dec(t: &Ty, used: &mut BTreeSet<String>) -> Option<String> {
     Some(match t {
         Ty::I64(n) => match n.as_str() {
@@ -2101,8 +2026,6 @@ fn java_dec(t: &Ty, used: &mut BTreeSet<String>) -> Option<String> {
     })
 }
 
-/// `rattleanything/RattleAnythingError.java`: the error the Rust side throws, turned into the real
-/// exception type in Java.
 pub const ERROR_JAVA: &str = r#"package rattleanything;
 
 import java.lang.reflect.Constructor;
@@ -2127,8 +2050,6 @@ public final class RattleAnythingError extends RuntimeException {
         this.type = type;
     }
 
-    // Plain reflection, not MethodHandle: Android only supports MethodHandle.invokeExact from
-    // API 26, and these libraries run on older phones too.
     private static Optional<Class<? extends Throwable>> resolve(String type) {
         for (String prefix : PREFIXES) {
             try {
@@ -2137,7 +2058,6 @@ public final class RattleAnythingError extends RuntimeException {
                     return Optional.of(c.asSubclass(Throwable.class));
                 }
             } catch (ReflectiveOperationException | IllegalArgumentException | LinkageError e) {
-                // try the next package
             }
         }
         return Optional.empty();
@@ -2253,7 +2173,6 @@ public final class RattleAnythingError extends RuntimeException {
                     first = t;
                 }
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                // try the next way
             }
         }
         Throwable bare = withoutConstructor(c, message);
@@ -2280,7 +2199,6 @@ public final class RattleAnythingError extends RuntimeException {
 }
 "#;
 
-/// `rattleanything/RattleAnythingWire.java`: the Java half of the binary wire.
 pub const WIRE_JAVA: &str = r#"package rattleanything;
 
 import java.io.ByteArrayOutputStream;
@@ -2509,7 +2427,6 @@ public final class RattleAnythingWire {
 }
 "#;
 
-/// The exports that cross the binary wire, with their Java body and Rust code.
 fn java_wire_fns<'m>(
     m: &'m Manifest,
     api: &crate::codegen::PortApi,
@@ -2544,7 +2461,6 @@ fn java_wire_fns<'m>(
         if ret_java != "void" && result.is_none() {
             continue;
         }
-        // Java body of `call_<name>`.
         let mut java = String::from(
             "        RattleAnythingWire.Writer w = new RattleAnythingWire.Writer();\n",
         );
@@ -2569,7 +2485,6 @@ fn java_wire_fns<'m>(
                 "        RattleAnythingWire.Reader r = new RattleAnythingWire.Reader(out);\n        return {dec};"
             );
         }
-        // Rust JNI function.
         let mut statics = String::new();
         let prefix = format!("S_{}", f.js_name.to_uppercase());
         let port_params: Vec<_> = params
@@ -2621,7 +2536,6 @@ fn java_wire_fns<'m>(
     out
 }
 
-/// Rust code of every wire export, for `lib.rs`.
 pub fn wire_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     java_wire_fns(m, api)
         .into_iter()
@@ -2629,7 +2543,6 @@ pub fn wire_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
         .collect()
 }
 
-/// `call_<name>` methods of the native class: the one entry point wrappers and shadows use.
 fn call_methods(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let mut out = String::new();
     let sig = |e: &crate::ts::exports::ExportedFn| glue_params(e).collect::<Vec<_>>().join(", ");
@@ -2672,7 +2585,6 @@ fn call_methods(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     out
 }
 
-/// The exports with a `call_<name>` method (typed or wire).
 fn direct_names(m: &Manifest, api: &crate::codegen::PortApi) -> Vec<String> {
     let mut names = typed_names(m, api);
     names.extend(
@@ -3048,7 +2960,6 @@ public class Sets {
             );
         }
 
-        // `List` alone imports `List` only.
         let mut only_list = manifest.clone();
         only_list.exports.retain(|f| f.name == "first");
         for f in &mut only_list.exports {
@@ -3227,8 +3138,6 @@ public class Parser {
         crate::bridge::match_export_names(&manifest, &mut api);
         let (_, shadow) = shadows(&manifest, &api).into_iter().next().unwrap();
 
-        // All three shadow forms (value-returning, void, effects) must catch the original's exception,
-        // still invoke and compare the Rust port, and rethrow the original exception.
         assert_eq!(
             shadow.matches("RuntimeException raOrigErr = null;").count(),
             3,

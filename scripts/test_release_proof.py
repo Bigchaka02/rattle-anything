@@ -1,5 +1,3 @@
-"""Offline negative controls for the published download check."""
-
 import hashlib
 from pathlib import Path
 import runpy

@@ -1,28 +1,20 @@
-//! The Rust port of `packages/core/src/schema.ts`.
-//!
-//! `validate` and the valibot schemas stay in TS: a schema is a JS object of functions, and
-//! issue messages come from valibot.
-
 #![forbid(unsafe_code)]
 
 use serde_json::Value;
 
 use crate::js;
 
-/// Port of `isJsonObject` (`packages/core/src/schema.ts:25`): a plain object of JSON values.
 pub fn is_json_object(value: Value) -> bool {
     is_object(&value)
 }
 
 fn is_object(value: &Value) -> bool {
     match value {
-        // Markers stand for `undefined`, strings and numbers, which are not objects.
         Value::Object(o) if !is_marker(value) => o.values().all(is_json_value),
         _ => false,
     }
 }
 
-/// `isJsonValue`: null, string, number, boolean, or arrays and objects of those.
 fn is_json_value(value: &Value) -> bool {
     match value {
         Value::Null | Value::String(_) | Value::Number(_) | Value::Bool(_) => true,

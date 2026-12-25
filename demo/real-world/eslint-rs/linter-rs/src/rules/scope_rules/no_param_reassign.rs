@@ -1,5 +1,3 @@
-//! lib/rules/no-param-reassign.js
-
 use super::common::{simple_pattern, Pat};
 use crate::ast::{Ast, NodeId};
 use crate::linter::Cx;

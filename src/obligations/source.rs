@@ -1,31 +1,3 @@
-//! Where the original is and what it is, when the repository does not say it:
-//! `rust/obligations-source.toml`. A port kept in a Rust workspace often holds the original out
-//! of sight (an ignored `reference/` folder, an executable with no extension), and the language
-//! detected from the files left is the wrong one.
-//!
-//! ```toml
-//! lang = "python"
-//! entry = ["reference/src/src"]
-//! commands = ["status", "commit"]
-//! flags = ["--verbose", "commit --message"]
-//! package = ["tool"]
-//! exclude = ["scripts/"]
-//! ```
-//!
-//! - `lang` forces the language, for `obligations`, `obligations --check` and `app lift` alike.
-//! - `entry` lists the original's executables, from the root: each is read for its commands,
-//!   flags, environment and error paths even when it is ignored or has no extension, and the
-//!   application counts as a CLI. Its functions are not exports: nobody calls them from outside.
-//! - `commands` and `flags` list what the detectors cannot see (a dispatch table, `getattr`): a
-//!   flag is written alone (global) or after its command. They are obligations like the
-//!   detected ones; the family still needs a person's attestation.
-//! - `package`, `include` and `exclude` scope the ledger as `analyze --package`, `--include` and
-//!   `--exclude` scope the plan. Without them the ledger covers what `analyze` plans by default:
-//!   the published code.
-//!
-//! The file is read strictly, and every fault is reported at once: a wrong entry would make the
-//! registry read nothing and call it empty.
-
 use std::path::Path;
 
 use anyhow::{Result, bail};
@@ -34,20 +6,17 @@ use toml_edit::{DocumentMut, Item};
 use super::evidence::sources::{Opened, open};
 use crate::lang::Lang;
 
-/// Where the file lives, from the root of the repository.
 pub const SOURCE_FILE: &str = "rust/obligations-source.toml";
 
 const KEYS: [&str; 7] = [
     "lang", "entry", "commands", "flags", "package", "include", "exclude",
 ];
 
-/// What `rust/obligations-source.toml` says. A missing file says nothing.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Source {
     pub lang: Option<Lang>,
     pub entries: Vec<String>,
     pub commands: Vec<String>,
-    /// `(command, flag)`; `None` for a global flag.
     pub flags: Vec<(Option<String>, String)>,
     pub packages: Vec<String>,
     pub include: Vec<String>,
@@ -55,7 +24,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// The code the ledger covers: what `analyze` plans with these options.
     pub fn scope(&self) -> crate::analyze::Scope {
         crate::analyze::Scope::for_plan(
             self.packages.clone(),
@@ -66,7 +34,6 @@ impl Source {
     }
 }
 
-/// Reads `rust/obligations-source.toml` of `root`.
 pub fn read(root: &Path) -> Result<Source> {
     match open(root, SOURCE_FILE) {
         Opened::Absent => Ok(Source::default()),
@@ -156,7 +123,6 @@ fn is_flag(word: &str) -> bool {
     word.len() > 1 && word.starts_with('-') && word != "--"
 }
 
-/// The strings of the array `key`; a value that is not one is a fault.
 fn strings(doc: &DocumentMut, key: &str, faults: &mut Vec<String>) -> Vec<String> {
     let Some(item) = doc.get(key) else {
         return Vec::new();
@@ -178,7 +144,6 @@ fn strings(doc: &DocumentMut, key: &str, faults: &mut Vec<String>) -> Vec<String
     out
 }
 
-/// Why `entry` cannot be read as a file of the repository, if it cannot.
 fn entry_fault(root: &Path, entry: &str) -> Option<String> {
     let path = Path::new(entry);
     if entry.is_empty()

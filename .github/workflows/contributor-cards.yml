@@ -1,6 +1,5 @@
 name: contributor cards
 
-# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
   workflow_dispatch:
     inputs:
@@ -25,8 +24,6 @@ jobs:
         run: python3 -m unittest discover -s .github/contributor-cards -p 'test_*.py' -v
 
   cards:
-    # A rank change may rewrite any card. Serialize publishers across SHAs,
-    # and queue pushes so that a later merge doesn't replace a pending run.
     concurrency:
       group: contributor-cards-publish
       queue: max

@@ -1,6 +1,3 @@
-//! The TypeScript/JavaScript surface detector of the obligation registry, end to end: commands,
-//! flags, routes and environment variables read in example repositories.
-
 use std::path::{Path, PathBuf};
 
 use rattle_anything::obligations::{self, Completeness, Family, Ledger, Obligation};
@@ -15,7 +12,6 @@ fn ledger(name: &str) -> Ledger {
     obligations::ledger(&fixture(name), None).unwrap()
 }
 
-/// The ids of a family, sorted.
 fn ids(ledger: &Ledger, family: Family) -> Vec<&str> {
     ledger
         .obligations
@@ -69,7 +65,6 @@ fn a_commander_app_lists_every_command_flag_and_variable() {
             "flag:src/cli.ts#build/--watch",
             "flag:src/cli.ts#serve/--host",
             "flag:src/cli.ts#serve/--port",
-            // A positional is a flag named with its angle brackets.
             "flag:src/cli.ts#serve/<dir>",
         ]
     );
@@ -180,7 +175,6 @@ fn raw_argv_and_a_raw_http_server_leave_the_families_unknown() {
                 "src/main.js:7",
                 "requests are handled by a raw http server; routes cannot be enumerated"
             ),
-            // `req.url === "/ping"` in the handler.
             ("src/main.js:8", "the path is matched by hand"),
         ]
     );
@@ -222,15 +216,11 @@ fn the_http_fixture_is_a_raw_server_that_reads_port() {
 
 #[test]
 fn routes_mounted_under_a_constant_or_an_array_prefix_leave_sites() {
-    // The finding: `GET /users` alone, no site, while the route is served under `/api/v1`,
-    // `/admin` and `/staff`. The variables read by the shell and by a dynamically imported
-    // `process` are obligations.
     let ledger = ledger("obligations-ts-mount");
     assert_eq!(
         ids(&ledger, Family::Route),
         ["route:src/users.js#GET /users"]
     );
-    // The router is mounted in another file: its path stays relative, and says so.
     assert_eq!(
         of(&ledger, "route:src/users.js#GET /users")
             .detail

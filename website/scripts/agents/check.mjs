@@ -158,7 +158,6 @@ if (personal) {
   );
 }
 
-// Exercise the local worker's request boundaries before deployment.
 if (new URL(base).hostname === '127.0.0.1') {
   for (const [headers, body, status] of [
     [{ Origin: 'https://unrelated.invalid' }, '{}', 403],

@@ -1,8 +1,5 @@
 "use strict";
 
-// node unit-inputs.cjs <inputs.jsonl> <claimed names.txt> <out.jsonl>
-// The `lintStdin(args, text)` calls for the CLI cases the port claims (case names as the
-// recorder slugs them: lower case).
 
 const fs = require("node:fs");
 

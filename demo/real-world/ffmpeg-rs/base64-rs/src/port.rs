@@ -1,12 +1,9 @@
 // A Rust port of FFmpeg n7.1 libavutil/base64.c, changed from the C original.
 // Copyright (c) 2006 Ryan Martell
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `base64.c`: safe Rust; `lib.rs` exports each function under its C name.
 
 #![forbid(unsafe_code)]
 
@@ -14,8 +11,6 @@ const AVERROR_INVALIDDATA: i32 = -0x4144_4E49;
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// `map2` of `base64.c`: the sextet of each character, `0xfe` for the characters that end the
-/// input (NUL and `=`), `0xff` for invalid ones.
 const MAP: [u8; 256] = {
     let mut map = [0xffu8; 256];
     let mut i = 0;
@@ -28,14 +23,10 @@ const MAP: [u8; 256] = {
     map
 };
 
-/// Where decoding stopped: after this many sextets of the current group.
 enum Stop {
     Group(usize),
 }
 
-/// Port of `int av_base64_decode(uint8_t *out, const char *in_str, int out_size)` (`base64.c:81`).
-///
-/// `out`: the output buffer (`NULL` and an empty buffer behave alike: only the syntax is checked).
 pub fn av_base64_decode(out: &mut [u8], in_str: Option<&[u8]>) -> i32 {
     let input = in_str.unwrap_or_default();
     let sextet = |i: usize| MAP[usize::from(input.get(i).copied().unwrap_or(0))];
@@ -125,9 +116,6 @@ pub fn av_base64_decode(out: &mut [u8], in_str: Option<&[u8]>) -> i32 {
     }
 }
 
-/// Port of `char *av_base64_encode(char *out, int out_size, const uint8_t *in, int in_size)` (`base64.c:144`).
-///
-/// Returns `Some(0)` (the start of `out`) once encoded, `None` when `out` is too small.
 pub fn av_base64_encode(out: &mut [u8], r#in: &[u8]) -> Option<usize> {
     let in_size = r#in.len();
     if in_size >= (u32::MAX / 4) as usize || out.len() < in_size.div_ceil(3) * 4 + 1 {

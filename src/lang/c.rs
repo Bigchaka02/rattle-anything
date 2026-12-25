@@ -1,6 +1,3 @@
-//! C: build folders, `#include`s, risks, and exported functions whose signatures a drop-in
-//! `extern "C"` replacement can take over: scalars and `const char *` in, scalars out.
-
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -28,8 +25,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "fixtures",
     "examples",
     "docs",
-    // CMake's compiler probes (`CMakeFiles/<version>/CompilerIdC/CMakeCCompilerId.c`) in a build
-    // folder of any name.
     "CMakeFiles",
 ];
 
@@ -114,7 +109,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
         });
     }
     packages.sort_by(|a, b| a.dir.cmp(&b.dir));
-    // A header with an implementation file is that file's interface: one unit, not two.
     let stems: std::collections::HashSet<String> = files
         .iter()
         .filter_map(|(f, _)| f.strip_suffix(".c"))
@@ -173,7 +167,6 @@ pub fn scan(source: &str) -> FileFacts {
         "preproc_include" => {
             if let Some(path) = node.child_by_field_name("path") {
                 let raw = text(path, source);
-                // `"local.h"` is part of the project; `<stdio.h>` is the system's.
                 let spec = if raw.starts_with('"') {
                     raw.trim_matches('"').to_string()
                 } else {
@@ -255,11 +248,8 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// `#include "x.h"`: the header relative to the including file or the project's include folders,
-/// then the `.c` file beside it, so the unit graph follows implementations.
 pub fn resolve(from: &str, spec: &str, index: &HashMap<&str, usize>) -> super::Resolution {
     if spec.starts_with('<') {
-        // The C standard library is part of every platform; other system headers are libraries.
         return match lookup(spec) {
             Some(m) if m.crates == "std" => super::Resolution::Stdlib,
             _ if STANDARD_HEADERS.contains(&spec) => super::Resolution::Stdlib,
@@ -292,8 +282,6 @@ pub fn resolve(from: &str, spec: &str, index: &HashMap<&str, usize>) -> super::R
     super::Resolution::Unresolved
 }
 
-/// CPU-architecture folders: code there is written for one target (assembly, intrinsics,
-/// feature detection), so a recording on this machine cannot vouch for it.
 const ARCH_DIRS: &[&str] = &[
     "x86",
     "x86_64",
@@ -359,14 +347,10 @@ pub const STANDARD_HEADERS: &[&str] = &[
     "<wctype.h>",
 ];
 
-/// Rust counterparts of common C libraries, by header.
 pub fn lookup(header: &str) -> Option<CrateMatch> {
     crate::crates::find("c", header)
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// A C scalar type: (dialect type, Rust type in the port, Rust type at the C ABI, ctypes name).
 pub fn scalar(c: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
     let spellings = spellings(c);
     Some(match spellings.first()?.as_str() {
@@ -404,14 +388,11 @@ pub fn scalar(c: &str) -> Option<(&'static str, &'static str, &'static str, &'st
     })
 }
 
-/// The spellings of one C type worth trying, in order: C allows the integer specifiers in any
-/// order (`long unsigned int`), and `int` is implied (`signed long int` is `signed long`).
 fn spellings(c: &str) -> Vec<String> {
     let mut words: Vec<&str> = c
         .split_whitespace()
         .filter(|w| !QUALIFIERS.contains(w))
         .collect();
-    // Sign, then size, then the base type: the order the table's own spellings use.
     let rank = |w: &str| match w {
         "signed" | "unsigned" => 0,
         "short" | "long" => 1,
@@ -427,7 +408,6 @@ fn spellings(c: &str) -> Vec<String> {
     out
 }
 
-/// The C type of a declarator: base type plus pointers (`const char *`), and the name.
 fn declared(node: Node, base: &str, source: &str) -> (String, Option<String>) {
     let mut ty = base.to_string();
     let mut current = Some(node);
@@ -450,22 +430,18 @@ fn declared(node: Node, base: &str, source: &str) -> (String, Option<String>) {
                 ty.push_str("(fn)");
                 current = n.child_by_field_name("declarator");
             }
-            // `int (*)(int)` and `int (int)`.
             "abstract_function_declarator" => {
                 current = n.child_by_field_name("declarator");
                 if current.is_some() || !names_one_word(n, source) {
                     ty.push_str("(fn)");
                 }
             }
-            // `int (*p)` is `int *p`.
             _ => current = inner_declarator(n),
         }
     }
     (ty, name)
 }
 
-/// Whether an abstract function declarator is `(n)`: one bare name. `int (n)` declares an `n`, and
-/// the grammar cannot tell it from a function that takes an `n`.
 fn names_one_word(decl: Node, source: &str) -> bool {
     let params: Vec<Node> = decl
         .child_by_field_name("parameters")
@@ -478,7 +454,6 @@ fn names_one_word(decl: Node, source: &str) -> bool {
         return false;
     };
     let mut parts = named_children(*only);
-    // `(__attribute__((unused)) n)` and `(n [[maybe_unused]])` still name one word.
     parts.retain(|p| {
         !matches!(p.kind(), "attribute_specifier" | "attribute_declaration")
             || !keeps_type(text(*p, source))
@@ -486,8 +461,6 @@ fn names_one_word(decl: Node, source: &str) -> bool {
     parts.len() == 1 && parts[0].kind() == "type_identifier"
 }
 
-/// Whether no attribute in `__attribute__((unused))` or `[[gnu::unused]]` can change the type it
-/// is on. One that is not known here may (`vector_size`, `mode`).
 fn keeps_type(attributes: &str) -> bool {
     let mut names = attributes
         .split(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -498,7 +471,6 @@ fn keeps_type(attributes: &str) -> bool {
         && names.all(|name| matches!(name, "unused" | "maybe_unused" | "deprecated"))
 }
 
-/// The text of a declaration's type specifiers and qualifiers (`const unsigned long`).
 fn base_type(node: Node, source: &str) -> String {
     let mut parts = Vec::new();
     for child in named_children(node) {
@@ -521,24 +493,16 @@ thread_local! {
         std::cell::RefCell::new(HashMap::new());
     static STRUCTS: std::cell::RefCell<HashMap<String, Fields>> =
         std::cell::RefCell::new(HashMap::new());
-    /// Types the project defines in a way the bridge cannot copy honestly (a packed layout, or
-    /// one name with two different definitions), with the reason a parameter gets.
     static REFUSED: std::cell::RefCell<HashMap<String, String>> =
         std::cell::RefCell::new(HashMap::new());
 }
 
-/// A struct's fields in order, as `(C scalar type, name)`.
 type Fields = Vec<(String, String)>;
 
-/// The project's `typedef`s of scalars and enums (`typedef uint32_t AVAdler;`), by name, as the
-/// C scalar each one stands for.
 pub fn typedefs(root: &Path) -> HashMap<String, String> {
     project_types(root).0
 }
 
-/// The project's scalar typedefs (see `typedefs`), and its structs whose fields are all scalars
-/// (`typedef struct AVRational { int num, den; } AVRational;`), by the name a declaration uses
-/// (`AVRational`, `struct AVRational`).
 fn project_types(
     root: &Path,
 ) -> (
@@ -553,8 +517,6 @@ fn project_types(
         .map(ignore::DirEntry::into_path)
         .filter(|p| p.extension().is_some_and(|e| e == "h" || e == "c"))
         .collect();
-    // Parse in parallel; fold the files in walk order, so a name defined twice resolves as it did
-    // one file at a time.
     let parsed = crate::analyze::par_map(&files, 8 << 20, |path| {
         let source = std::fs::read_to_string(path).ok()?;
         let tree = syntax::parse(&language(), &source)?;
@@ -664,8 +626,6 @@ fn collect_typedefs_in(root: Node, source: &str, out: &mut HashMap<String, Strin
     });
 }
 
-/// The fields of a struct definition as written, when each is a plain named field (no
-/// pointer, array, bit-field or nested definition).
 fn struct_fields(spec: Node, source: &str) -> Option<Fields> {
     let body = spec.child_by_field_name("body")?;
     let mut fields = Vec::new();
@@ -706,7 +666,6 @@ fn struct_fields(spec: Node, source: &str) -> Option<Fields> {
     (!fields.is_empty()).then_some(fields)
 }
 
-/// Detect shadowed tags within one file before reducing the project by name.
 fn merge_layout(
     bodies: &mut HashMap<String, Fields>,
     refused: &mut HashMap<String, String>,
@@ -717,8 +676,6 @@ fn merge_layout(
         return;
     }
     match bodies.get(&name) {
-        // Two declarations that define the same name with different fields: the unit may
-        // include either one, so neither layout is safe to generate.
         Some(old) if *old != fields => {
             refused.insert(
                 name.clone(),
@@ -736,8 +693,6 @@ fn merge_layout(
     }
 }
 
-/// Struct definitions (`struct Tag { ... }`, `typedef struct { ... } Name;`) and typedefs of
-/// structs defined elsewhere (`typedef struct Tag Name;`, kept in `aliases`).
 fn collect_structs(
     root: Node,
     source: &str,
@@ -800,8 +755,6 @@ fn collect_structs(
     opaque
 }
 
-/// Whether a record's layout is packed, either by an enclosing `#pragma pack` or by an
-/// `__attribute__((packed))` written on the definition or its declaration.
 fn is_packed(node: Node, source: &str, ranges: &[(usize, usize)]) -> bool {
     if ranges
         .iter()
@@ -831,8 +784,6 @@ fn refuse_packed(refused: &mut HashMap<String, String>, name: &str) {
     );
 }
 
-/// A branch can leave several possible pack stacks. Share push history so nested
-/// conditionals cost linear space. A pop from an ambiguous stack must stay conservative.
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 enum PackStack {
     #[default]
@@ -894,12 +845,10 @@ impl Packing {
 }
 
 struct PackBranch {
-    // None means that no execution reaches this alternative.
     remaining: Option<Packing>,
     completed: Option<Packing>,
 }
 
-/// Byte ranges where any feasible build can give a record a packed layout.
 fn pragma_pack_ranges(source: &str) -> Vec<(usize, usize)> {
     let mut ranges = Vec::new();
     let mut active = Some(Packing::default());
@@ -907,8 +856,6 @@ fn pragma_pack_ranges(source: &str) -> Vec<(usize, usize)> {
     let mut branches: Vec<PackBranch> = Vec::new();
     let mut start = None;
     let mut offset = 0;
-    // C splices physical lines before recognizing comments and directives. Keep
-    // the original byte ends for tree-sitter even when a macro spans many lines.
     let mut logical = String::with_capacity(source.len());
     let mut ends = Vec::new();
     let mut pos = 0;
@@ -994,8 +941,6 @@ fn pragma_pack_ranges(source: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// Makes `exports` read these typedefs and structs on this thread, for the project `root` it is
-/// looking at.
 pub fn use_typedefs(root: &Path) {
     let (scalars, structs, refused) = project_types(root);
     TYPEDEFS.with(|t| *t.borrow_mut() = scalars);
@@ -1003,8 +948,6 @@ pub fn use_typedefs(root: &Path) {
     REFUSED.with(|r| *r.borrow_mut() = refused);
 }
 
-/// The dialect type of a struct passed by value whose fields are all scalars:
-/// `struct:<C name>:<C type> <field>,...` (`struct:AVRational:int num,int den`).
 fn struct_type(c_type: &str) -> Option<String> {
     if c_type.contains('*') || c_type.contains("[]") || c_type.contains("(fn)") {
         return None;
@@ -1019,7 +962,6 @@ fn struct_type(c_type: &str) -> Option<String> {
     Some(format!("struct:{bare}:{}", fields.join(",")))
 }
 
-/// Type qualifiers that do not change the type: `volatile unsigned char *` is a `char *` buffer.
 const QUALIFIERS: [&str; 3] = ["const", "volatile", "restrict"];
 
 fn without_qualifiers(base: &str) -> String {
@@ -1044,7 +986,6 @@ fn strip_trailing_ptr_qualifiers(mut s: &str) -> &str {
     }
 }
 
-/// A declared type with typedefs and enums replaced by their scalar, `const` kept.
 fn resolve_type(c_type: &str) -> String {
     let stars = c_type.matches('*').count();
     let base = strip_trailing_ptr_qualifiers(c_type)
@@ -1075,7 +1016,6 @@ const BYTE_TYPES: &[&str] = &[
     "void",
 ];
 
-/// The pointee of a one-star pointer type, without `const`, and whether it is `const`.
 fn pointee(c_type: &str) -> Option<(String, bool)> {
     let normalized = c_type.replace("char const", "const char");
     if normalized.matches('*').count() != 1 || normalized.contains("(fn)") {
@@ -1091,8 +1031,6 @@ fn is_integer(c_type: &str) -> bool {
     !c_type.contains('*') && scalar(c_type).is_some_and(|(d, ..)| d == "int")
 }
 
-/// The name an expression starts from, through casts, parentheses, fields, subscripts and
-/// pointer arithmetic: `((char *)b) + 1` starts from `b`.
 fn root_name(node: Node, source: &str) -> Option<String> {
     match node.kind() {
         "identifier" => Some(text(node, source).to_string()),
@@ -1138,8 +1076,6 @@ fn is_null_pointer(mut node: Node, source: &str) -> bool {
     }
 }
 
-/// Every expression a `return` can yield, with conditional branches, comma expressions, casts
-/// and parentheses expanded, so each resulting pointer can be traced to its parameter.
 fn returned_expressions<'tree>(body: Node<'tree>) -> Vec<Node<'tree>> {
     let mut out = Vec::new();
     syntax::walk(body, |node| {
@@ -1183,8 +1119,6 @@ fn collect_returned_branches<'tree>(expr: Node<'tree>, out: &mut Vec<Node<'tree>
     }
 }
 
-/// Which parameter every non-null returned pointer points into. One offset can name a pointer
-/// into one parameter, but a pointer into two different parameters cannot cross this bridge.
 fn returned_pointer_param(
     body: Node,
     params: &[Param],
@@ -1233,7 +1167,6 @@ fn returned_pointer_param(
     Ok(chosen.unwrap_or(candidates[0]))
 }
 
-/// The identifier a declarator declares, through a pointer or array wrapper (`*p`, `p[4]`).
 fn declarator_name(node: Node, source: &str) -> Option<String> {
     let mut current = Some(node);
     while let Some(n) = current {
@@ -1245,11 +1178,7 @@ fn declarator_name(node: Node, source: &str) -> Option<String> {
     None
 }
 
-/// Locals that hold a cursor into `base`: `const char *p = s;` then `p++`. A write from one of
-/// them is still a write into `base`.
 fn locals_from_base(body: Node, base: &str, source: &str) -> Vec<String> {
-    // Require every assignment to a cursor to come from the same base. A single
-    // initialization from the base cannot justify a later reassignment from another input.
     let mut writes = std::collections::BTreeMap::<String, Vec<Option<String>>>::new();
     syntax::walk(body, |n| {
         let (name, value) = match n.kind() {
@@ -1295,9 +1224,6 @@ fn locals_from_base(body: Node, base: &str, source: &str) -> Vec<String> {
     locals
 }
 
-/// Why a `char **` out-parameter cannot stay in the bridge: the pointer it holds is kept as an
-/// offset from `base`, so every write to `*out` must come from `base`, from the slot itself, or be
-/// `NULL`. A pointer into another argument cannot be expressed as one offset.
 fn outptr_write_reason(
     body: Node,
     out: &str,
@@ -1372,24 +1298,15 @@ fn outptr_write_reason(
     why
 }
 
-/// Each parameter's dialect type, or why it cannot cross a drop-in bridge. Beyond scalars and
-/// `const char *` strings: a byte pointer followed by an integer is a buffer of that length
-/// (`bytes` when `const`, `buffer` when the function writes it; the length is `len:<index>`),
-/// a mutable pointer to a scalar is `out` (read and written by the function), a `char **` is
-/// `outptr:<index>` (the pointer it holds is kept as an offset from that `char` string or buffer
-/// parameter), and a struct of scalars is passed by value (see `struct_type`).
 fn classify_params(types: &[(String, Option<String>)]) -> Vec<Result<String, String>> {
     let mut out: Vec<Option<Result<String, String>>> = vec![None; types.len()];
     let lens = |out: &[Option<Result<String, String>>], i: usize| -> bool {
         out[i].is_none() && is_integer(&types[i].0)
     };
-    // A parameter named like a count right after the pointer: `(int *xs, int n)`.
     let length_follows = |i: usize| {
         i + 1 < types.len()
             && is_integer(&types[i + 1].0)
             && types[i + 1].1.as_deref().is_some_and(|len| {
-                // `n` is a count only after something that is plainly an array (`xs`, `buf`):
-                // `(int *num, int *den, int64_t n, int64_t d)` has no array in it.
                 lengthy(len)
                     || (matches!(
                         len.to_ascii_lowercase().as_str(),
@@ -1442,9 +1359,6 @@ fn classify_params(types: &[(String, Option<String>)]) -> Vec<Result<String, Str
             out[j] = Some(Ok(format!("len:{i}")));
         }
     }
-    // A string and its length (`const char *s, size_t len`), the length not belonging to a buffer
-    // before it: the original reads `len` bytes, which need not end at the NUL, and an
-    // independent random length reads past the literal.
     for (i, (ty, _)) in types.iter().enumerate() {
         if matches!(&out[i], Some(Ok(k)) if k == "string")
             && length_follows(i)
@@ -1484,7 +1398,6 @@ fn classify_params(types: &[(String, Option<String>)]) -> Vec<Result<String, Str
                 Some((base, false)) if BYTE_TYPES.contains(&base.as_str()) => Err(format!(
                     "writes to a buffer (`{ty}`) whose size is not a parameter"
                 )),
-                // `(int *xs, int n)` is an array and its length, not one cell the function writes.
                 Some((base, false)) if scalar(&base).is_some_and(|(d, ..)| d != "void") => {
                     match types.iter().position(|(t, _)| std::ptr::eq(t, ty)) {
                         Some(i) if length_follows(i) => Err(format!(
@@ -1500,13 +1413,11 @@ fn classify_params(types: &[(String, Option<String>)]) -> Vec<Result<String, Str
         .collect()
 }
 
-/// Whether a parameter name says it holds a count of elements or bytes.
 fn lengthy(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n == "nmemb" || n.contains("len") || n.contains("size") || n.contains("count")
 }
 
-/// Whether a pointer parameter's name says it is an array or a buffer.
 fn arrayish(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     (n.len() > 1 && n.ends_with('s'))
@@ -1517,7 +1428,6 @@ fn arrayish(name: &str) -> bool {
         .any(|k| n.contains(k))
 }
 
-/// Whether `c_type` is `char **` or `const char **`.
 fn is_char_pointer_pointer(c_type: &str) -> bool {
     let normalized = c_type.replace("char const", "const char");
     let Some(base) = normalized.trim_end().strip_suffix('*') else {
@@ -1526,7 +1436,6 @@ fn is_char_pointer_pointer(c_type: &str) -> bool {
     pointee(base).is_some_and(|(b, _)| b == "char")
 }
 
-/// A C parameter or return type: its dialect type, or why it cannot cross a drop-in bridge.
 fn classify(c_type: &str) -> Result<String, String> {
     if c_type.contains("(fn)") {
         return Err("takes a function pointer".into());
@@ -1554,7 +1463,6 @@ fn classify(c_type: &str) -> Result<String, String> {
     }
 }
 
-/// Whether a function body allocates what it may return (`malloc`, `strdup`, `av_asprintf`).
 fn allocates(body: Node, source: &str) -> bool {
     let mut found = false;
     syntax::walk(body, |n| {
@@ -1573,8 +1481,6 @@ fn allocates(body: Node, source: &str) -> bool {
 const VARIADIC: &str = "is variadic";
 const OLD_STYLE: &str = "has an old-style (K&R) parameter list, where C passes `char` and `short` as `int` and `float` as `double`";
 
-/// Whether `param` is the `a` of `int f(a) { return a; }`, an `int` without a declaration. The
-/// grammar reads it as an unnamed parameter of type `a`, but the body uses it as a value.
 fn undeclared(param: Node, function: Node, source: &str) -> bool {
     let parts = named_children(param);
     let ([only], Some(body)) = (parts.as_slice(), function.child_by_field_name("body")) else {
@@ -1588,8 +1494,6 @@ fn undeclared(param: Node, function: Node, source: &str) -> bool {
     only.kind() == "type_identifier" && used
 }
 
-/// Whether `n` is the `T` of `sizeof(T)` or `sizeof(T[2])`, which the grammar reads as a value even
-/// when `T` is a type. The `a` of `sizeof a` and `sizeof(int[a])` can only be a value.
 fn sized_type(mut n: Node) -> bool {
     let mut parenthesized = false;
     while let Some(parent) = n.parent() {
@@ -1604,8 +1508,6 @@ fn sized_type(mut n: Node) -> bool {
     false
 }
 
-/// Whether an export's signature can cross the C ABI bridge. A parameter or return it cannot
-/// carry is typed `unknown` by [`exports`]; what the body does (`getenv`, `rand`) is not looked at.
 pub fn crosses_abi(f: &ExportedFn) -> bool {
     !matches!(f.blocker.as_deref(), Some(VARIADIC | OLD_STYLE))
         && f.returns != "unknown"
@@ -1618,8 +1520,6 @@ fn first_non_comment(node: Node<'_>) -> Option<Node<'_>> {
         .find(|child| child.kind() != "comment")
 }
 
-/// The declarator inside `decl`. The grammar names it by a field, except in parentheses
-/// (`(*p)`, `(__cdecl f)`: the last child) and before an attribute (`f [[deprecated]]`: the first).
 fn inner_declarator(decl: Node<'_>) -> Option<Node<'_>> {
     match decl.kind() {
         "parenthesized_declarator" | "abstract_parenthesized_declarator" => {
@@ -1631,7 +1531,6 @@ fn inner_declarator(decl: Node<'_>) -> Option<Node<'_>> {
     }
 }
 
-/// The bound name and, for a function, the declarator that owns its parameters.
 fn binding(mut decl: Node<'_>) -> Option<(Node<'_>, Option<Node<'_>>)> {
     let mut function = None;
     loop {
@@ -1721,8 +1620,6 @@ fn is_static(node: Node<'_>, source: &str) -> bool {
         .any(|c| c.kind() == "storage_class_specifier" && text(*c, source) == "static")
 }
 
-/// Start from the printers and follow reverse edges so recursive helpers are visited once.
-/// Maps each printing function defined in the file to whether it is `static`.
 fn printing_helpers<'s>(definitions: &[Node<'_>], source: &'s str) -> HashMap<&'s str, bool> {
     let mut is_static_by_name = HashMap::<&'s str, bool>::new();
     let helpers: Vec<_> = definitions
@@ -1841,8 +1738,6 @@ fn collect_function_definitions<'t>(
 const CONDITIONAL: &str =
     "defined inside an `#if`/`#ifdef` block: it may not be compiled into the recorded library";
 
-/// The return type of the function `function` declares inside `declarator`, whose wrappers say
-/// what it returns, and why a pointer to a function or an array cannot cross.
 fn returned(declarator: Node, function: Node, base: &str) -> (String, Option<String>) {
     let mut ret = base.to_string();
     let mut blocker = None;
@@ -1859,7 +1754,6 @@ fn returned(declarator: Node, function: Node, base: &str) -> (String, Option<Str
     (ret, blocker)
 }
 
-/// Non-`static` function definitions in `.c` files.
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     if !path.ends_with(".c") {
         return Vec::new();
@@ -1880,7 +1774,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
         let Some(declarator) = node.child_by_field_name("declarator") else {
             continue;
         };
-        // `int (f)(int a)` is named `f`, and `int (*f(int a))(int)` is too.
         let Some((name, Some(function))) = binding(declarator) else {
             continue;
         };
@@ -1896,7 +1789,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
                     blocker = Some(VARIADIC.to_string());
                     continue;
                 }
-                // `int f(a, b) int a; char b; { ... }`: the list has names only.
                 if p.kind() == "identifier" || undeclared(p, node, source) {
                     blocker = Some(OLD_STYLE.to_string());
                     continue;
@@ -1945,8 +1837,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
                 ..Default::default()
             });
         }
-        // An out-pointer is one offset from one base string, so a body that writes it from a
-        // different argument cannot be represented: say so instead of generating a broken port.
         if let Some(body) = node.child_by_field_name("body") {
             let names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
             let targets: Vec<(String, usize)> = params
@@ -2075,9 +1965,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     out
 }
 
-/// The project's `.c` files (beside the headers `unit` includes with quotes) that define a
-/// function one of `ported` calls: a port replaces those too, since Rust cannot call back into
-/// them. Calls from functions kept in C do not count.
 pub fn called_implementations(root: &Path, unit: &str, ported: &[&str]) -> Vec<std::path::PathBuf> {
     let Ok(source) = std::fs::read_to_string(root.join(unit)) else {
         return Vec::new();
@@ -2158,7 +2045,6 @@ pub fn called_implementations(root: &Path, unit: &str, ported: &[&str]) -> Vec<s
     out
 }
 
-/// Whether a `.c` file defines `main`: it cannot go into the library `record` builds.
 pub fn defines_main(source: &str) -> bool {
     let Some(tree) = syntax::parse(&language(), source) else {
         return false;
@@ -2179,7 +2065,6 @@ mod tests {
 
     #[test]
     fn an_old_style_parameter_list_stays_in_c() {
-        // Its parameters were dropped, so the port took none and C callers passed them to nobody.
         let found = exports(
             "k.c",
             "int one(a) int a; { return a; }\n\
@@ -2230,7 +2115,6 @@ mod tests {
 
     #[test]
     fn a_volatile_byte_buffer_is_still_a_buffer() {
-        // `volatile` does not change the type: the parameter is a `char *` buffer, not an out scalar.
         assert_eq!(
             pointee("volatile unsigned char *"),
             Some(("unsigned char".to_string(), false))
@@ -2245,14 +2129,12 @@ mod tests {
 
     #[test]
     fn specifiers_may_come_in_any_order_and_int_is_implied() {
-        // C allows `long unsigned int`; the table keeps one spelling of each type.
         assert_eq!(scalar("long unsigned int"), scalar("unsigned long"));
         assert_eq!(scalar("unsigned long int"), scalar("unsigned long"));
         assert_eq!(scalar("signed long int"), scalar("signed long"));
         assert_eq!(scalar("int unsigned"), scalar("unsigned int"));
         assert_eq!(scalar("short unsigned int"), scalar("unsigned short"));
         assert_eq!(scalar("const unsigned long int"), scalar("unsigned long"));
-        // `uintptr_t` is a pointer-sized unsigned integer.
         assert_eq!(scalar("uintptr_t").map(|t| t.1), Some("usize"));
         assert_eq!(scalar("uintptr_t").map(|t| t.0), Some("int"));
     }
@@ -2446,7 +2328,6 @@ mod tests {
         assert!(blocker(7).unwrap().contains("ownership must be designed"));
         assert_eq!(blocker(8), Some("takes a function pointer"));
         assert_eq!(found[8].params[1].ts_type, "unknown");
-        // An attribute beside the name does not make it a function type.
         let found = exports(
             "attr.c",
             "int gnu(int (__attribute__((unused)) n)) { return 0; }\n\
@@ -2465,7 +2346,6 @@ mod tests {
                 f.name
             );
         }
-        // Without a `*`, a function type is still a pointer to one.
         let found = exports(
             "f.c",
             "int one(int (int)) { return 0; }\n\
@@ -2498,8 +2378,6 @@ mod tests {
 
     #[test]
     fn an_array_pointer_and_a_string_with_a_length_stay_in_c() {
-        // One-cell outs for an array read out of bounds, and a random length over a literal reads
-        // past it: both recorded as garbage and `SIGSEGV`, so the functions are kept.
         let found = exports(
             "a.c",
             "int sum_arr(int *xs, int n) { return xs[0] + n; }\n\
@@ -2844,8 +2722,6 @@ int same(struct T p) { struct T { int x; }; return p.x; }
         let root = std::env::temp_dir().join(format!("ra-types-par-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        // The same names defined in many files, a struct made opaque by a later file, and a
-        // typedef chain: what wins depends on the order the files are folded in.
         for i in 0..40 {
             let ty = ["int", "long", "unsigned char"][i % 3];
             let opaque = if i % 7 == 0 {
@@ -2882,7 +2758,6 @@ int same(struct T p) { struct T { int x; }; return p.x; }
         }
         let (types, structs, _) = project_types(&root);
         std::fs::remove_dir_all(&root).unwrap();
-        // The folded `raw` resolves through chains; compare the entries that need no resolving.
         assert_eq!(
             types.get("Dup"),
             raw.get("Dup").filter(|t| scalar(t).is_some())
@@ -2897,7 +2772,6 @@ int same(struct T p) { struct T { int x; }; return p.x; }
             structs.contains_key("struct s0"),
             bodies.contains_key("struct s0")
         );
-        // An alias is there only when the struct it names is (`struct s0` may end up opaque).
         assert_eq!(
             structs.contains_key("Alias0"),
             aliases
@@ -2909,9 +2783,6 @@ int same(struct T p) { struct T { int x; }; return p.x; }
     #[test]
     fn an_opaque_struct_drops_earlier_files_and_a_later_definition_restores_it() {
         let int_x: Fields = vec![("int".into(), "x".into())];
-        // The walk is not sorted: write the files, read the order they are walked in, then give
-        // the first walked file the definition, the second the opaque one and the third a
-        // redefinition.
         let texts = [
             "struct S { int x; };\n",
             "struct S { int *p; };\n",
@@ -2934,12 +2805,9 @@ int same(struct T p) { struct T { int x; }; return p.x; }
         for (path, text) in walked.iter().zip(texts) {
             std::fs::write(path, text).unwrap();
         }
-        // Definition, then opaque: gone. Empty the last file instead of removing it, so its
-        // directory entry (and so the walk order) stays put when it is rewritten below.
         std::fs::write(&walked[2], "").unwrap();
         let (_, structs, _) = project_types(&root);
         assert!(!structs.contains_key("struct S"), "{structs:?}");
-        // Definition, opaque, then a redefinition: the last one stands.
         std::fs::write(&walked[2], texts[2]).unwrap();
         let (_, structs, _) = project_types(&root);
         std::fs::remove_dir_all(&root).unwrap();

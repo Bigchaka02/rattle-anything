@@ -1,6 +1,3 @@
-# python3 py.py <module dir> <module name> <held-out jsonl>
-# Counts, per function, the held-out calls that entered a function of a Rust extension
-# module (ExtensionFileLoader) or a Rust library loaded through ctypes.
 import ctypes
 import importlib.machinery
 import json

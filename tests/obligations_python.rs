@@ -1,6 +1,3 @@
-//! The obligation ledger of Python programs: commands, flags, routes and environment variables
-//! read from the source of small fixtures, never from a run.
-
 use std::path::{Path, PathBuf};
 
 use rattle_anything::lang::Lang;
@@ -18,7 +15,6 @@ fn ledger(name: &str) -> Ledger {
     ledger
 }
 
-/// The ids of one family, in ledger order.
 fn ids(ledger: &Ledger, family: Family) -> Vec<&str> {
     ledger
         .obligations
@@ -73,7 +69,6 @@ fn an_argparse_cli_lists_commands_flags_and_environment_variables() {
             "flag:tool/cli.py#serve/--port",
         ]
     );
-    // Only reads count: the write of TOOL_STARTED and the `env=os.environ` hand-down do not.
     assert_eq!(
         ids(&ledger, Family::Env),
         ["env:PORT", "env:TOOL_DEBUG", "env:TOOL_HOME"]

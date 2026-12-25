@@ -1,7 +1,3 @@
-//! The CLI's stdin path (lib/cli.js, lib/shared/translate-cli-options.js,
-//! lib/eslint/eslint-helpers.js `verifyText`, the `json` and `stylish` formatters) for runs whose
-//! whole config comes from flags (`--no-config-lookup`).
-
 use crate::json;
 use crate::levn;
 use crate::linter::{self, Options, RuleConf, Unsupported};
@@ -46,7 +42,6 @@ fn cli_severity(v: &Value) -> Option<u8> {
     }
 }
 
-/// Reads argv (without the program name). `Err` means the case goes to ESLint.
 pub fn parse_args(args: &[String]) -> Result<Parsed, Unsupported> {
     let mut config_lookup = true;
     let mut rules: Vec<(String, Value)> = Vec::new();
@@ -478,7 +473,6 @@ fn stylish(results: &[FileResult], color: bool) -> String {
     }
 }
 
-/// `.replace(/(\d+)\s+(\d+)/u, ...)` on one table line.
 fn dim_position(line: &str, color: bool) -> String {
     let b = line.as_bytes();
     let mut i = 0;
@@ -560,7 +554,6 @@ fn text_table(rows: &[Vec<String>]) -> String {
         .join("\n")
 }
 
-/// Runs the CLI on stdin text. `Err` means the case goes to ESLint unchanged.
 pub fn run(args: &[String], stdin: &str, cwd: &str) -> Result<Run, Unsupported> {
     let p = parse_args(args)?;
     let outcome = linter::verify_and_fix(stdin, &p.opts)?;

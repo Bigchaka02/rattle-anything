@@ -1,7 +1,3 @@
-//! `gate`'s held-out check: inputs the recording does not hold, run through the original and the
-//! port. A port that matches every recorded case but not the function must fail; a correct one
-//! must pass. Builds real napi ports, so these need `node` and cargo.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -15,18 +11,13 @@ use rattle_anything::harness::{self, RecordOptions};
 const SOURCE: &str =
     "export function sum3(a: number, b: number, c: number): number {\n  return a + b + c\n}\n";
 
-/// Correct: it is what the original computes.
 const CORRECT: &str = "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, String> {\n    \
                        Ok(a + b + c)\n}\n";
 
-/// Matches the two recorded cases (and every other with an argument that is not above 1) and
-/// differs when all three are above 1.
 const APPROXIMATE: &str = "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, String> {\n    \
                            if a > 1.0 && b > 1.0 && c > 1.0 {\n        Ok(a + b)\n    } else {\n        \
                            Ok(a + b + c)\n    }\n}\n";
 
-/// A TS repository with one file, bridged with napi into `<repo>/rust/unit`, recorded with two
-/// cases per function and built.
 fn recorded(name: &str, port: &str) -> (PathBuf, PathBuf) {
     recorded_from(name, SOURCE, port, 2)
 }
@@ -72,8 +63,6 @@ fn recorded_from(name: &str, source: &str, port: &str, count: usize) -> (PathBuf
     (repo, dir)
 }
 
-/// A Python repository with one file, bridged with PyO3 into `<repo>/rust/unit`, with a port, its
-/// recording and a build. Needs `python3` and cargo.
 fn recorded_py(name: &str, source: &str, port: &str, count: usize) -> (PathBuf, PathBuf) {
     let repo = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
@@ -122,9 +111,6 @@ fn check(checks: &[Check], name: &str) -> Option<(bool, String)> {
         .map(|c| (c.passed, c.detail.clone()))
 }
 
-/// A seed whose fresh draw reaches the region where the planted ports differ (all three
-/// arguments above 1). A seed from the clock misses it about once in 600 runs (32 of 20,000
-/// seeds, measured on the generator), which would fail a test that has nothing wrong.
 const SEED: u64 = 7;
 
 fn gate_with(dir: &Path, held_out_cases: usize) -> Vec<Check> {
@@ -159,7 +145,6 @@ fn a_port_that_matches_every_recorded_case_but_not_other_inputs_fails_gate() {
     let (held_out, detail) = check(&checks, "held-out").expect("a held-out check");
     assert!(!held_out, "the port differs on other inputs: {detail}");
     assert!(detail.contains(&format!("seed {SEED}")), "{detail}");
-    // The shortest failing input is named, with what each side returned, and the seed.
     assert!(detail.contains("shortest: sum3("), "{detail}");
     assert!(
         detail.contains("expected") && detail.contains("got"),
@@ -173,7 +158,6 @@ fn a_port_that_matches_every_recorded_case_but_not_other_inputs_fails_gate() {
         "the held-out inputs are not kept in the recording"
     );
 
-    // The same seed draws the same inputs, so a failure replays: the shortest input is the same.
     let first_line = |d: &str| d.lines().next().unwrap_or_default().to_string();
     let again = gate_seeded(&dir, 50, Some(SEED));
     let (_, replayed) = check(&again, "held-out").unwrap();
@@ -194,7 +178,6 @@ fn a_port_that_matches_every_recorded_case_but_not_other_inputs_fails_gate() {
         "{}",
         gate::text(&outcome)
     );
-    // The fix line replays the draw with the seed and the cases.
     let held = outcome
         .checks
         .iter()
@@ -252,7 +235,6 @@ fn a_port_that_matches_every_recorded_case_but_not_other_inputs_fails_gate() {
     );
     assert_eq!(std::fs::read(repo.join("src/calc.ts")).unwrap(), source);
 
-    // Turned off, the same port passes that check, and the verdict says it is off.
     let outcome = gate::gate_with(
         &dir,
         &[],
@@ -284,7 +266,6 @@ fn a_port_that_matches_every_recorded_case_but_not_other_inputs_fails_gate() {
 
 #[test]
 fn a_held_out_seed_with_the_check_off_is_refused_before_any_check() {
-    // Refused before the crate is read: no port, no node needed.
     let dir = std::env::temp_dir().join(format!(
         "rattle-anything-held-out-seed-off-{}",
         std::process::id()
@@ -331,7 +312,6 @@ fn a_correct_port_passes_the_held_out_check_and_says_what_it_tried() {
         std::fs::read_to_string(dir.join(harness::CASES)).unwrap(),
         before
     );
-    // The held-out inputs are not left behind in the driver's scratch files either.
     for name in ["record-inputs.json", "record-part.jsonl", "diff.json"] {
         assert!(!dir.join(".rattle-anything").join(name).exists(), "{name}");
     }
@@ -347,7 +327,6 @@ fn a_port_that_loops_on_an_unseen_input_fails_the_check_instead_of_hanging_gate(
                    if a > 1.0 && b > 1.0 && c > 1.0 {\n        loop {}\n    }\n    \
                    Ok(a + b + c)\n}\n";
     let (repo, dir) = recorded("held-out-loop", looping);
-    // The limit on the port's run is twelve case timeouts: two minutes by default, 12 s here.
     let out = common::cli()
         .args(["gate", "--json", "--held-out-seed", &SEED.to_string()])
         .arg(&dir)
@@ -419,9 +398,6 @@ fn new_inputs_the_original_never_answers_are_counted_and_not_called_tried() {
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// A Python caller may pass ints to `float` parameters, and int-ness leaks into an unconverted
-/// sum, so `sum3` returns `float(...)` as a port taking `f64` does. `tag` has a keyword-only
-/// parameter, to check those cases survive the draws.
 const PY_SOURCE: &str = "def sum3(a: float, b: float, c: float) -> float:\n    return float(a + b + c)\n\n\n\
      def tag(text: str, *, suffix: str = \"!\") -> str:\n    return text + suffix\n";
 
@@ -430,7 +406,6 @@ const PY_CORRECT: &str = "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, Str
                           pub fn tag(text: String, suffix: String) -> Result<String, String> {\n    \
                           Ok(format!(\"{text}{suffix}\"))\n}\n";
 
-/// Matches the recorded cases and differs when all three arguments are above 1.
 const PY_APPROXIMATE: &str = "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, String> {\n    \
                               if a > 1.0 && b > 1.0 && c > 1.0 {\n        Ok(a + b)\n    } else {\n        \
                               Ok(a + b + c)\n    }\n}\n\n\
@@ -572,7 +547,6 @@ fn inputs_that_cannot_be_recorded_fail_instead_of_reading_as_a_pass() {
     if !common::have("node") {
         return;
     }
-    // The original hangs once a flag file exists, as if it timed out on every fresh input.
     let flag = std::env::temp_dir().join(format!("rattle-anything-hang-{}", std::process::id()));
     let _ = std::fs::remove_file(&flag);
     let source = format!(
@@ -648,7 +622,6 @@ fn a_run_with_nothing_new_to_try_passes_and_says_so() {
 
 const PY_ADD: &str = "def add(a: int, b: int) -> int:\n    return a + b\n";
 
-/// What the user decided: `i64` is enough for the real inputs, so the port wraps above it.
 const PY_ADD_I64: &str = "pub fn add(a: i64, b: i64) -> Result<i64, String> {\n    \
                           Ok(a.wrapping_add(b))\n}\n";
 

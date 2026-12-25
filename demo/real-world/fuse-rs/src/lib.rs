@@ -1,6 +1,3 @@
-//! JS bindings for `src/rust/relevance.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod js;
@@ -10,8 +7,6 @@ pub mod wire;
 #[allow(unused_imports)]
 use serde_json::Value;
 
-/// Batches allocate on all cores at once; mimalloc keeps that from serializing. Under
-/// `hotpath-alloc`, hotpath installs its counting allocator around mimalloc instead.
 #[cfg(not(feature = "hotpath-alloc"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -37,7 +32,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
     }
 }
 
-/// `relevance`.
 #[napi(js_name = "relevance")]
 pub fn relevance(text: String, pattern: String, options: String) -> napi::Result<f64> {
     run(move || {
@@ -47,7 +41,6 @@ pub fn relevance(text: String, pattern: String, options: String) -> napi::Result
     })
 }
 
-/// Splits `text` at UTF-16 end offsets. A lone surrogate arrived as U+FFFD, one unit as before.
 fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     let ascii = text.is_ascii()
         && ends.last().is_none_or(|&e| e as usize == text.len())
@@ -75,8 +68,6 @@ fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     out
 }
 
-/// `relevance` over many `text` values kept in Rust: `run` maps them all in one call, on all cores;
-/// `rank` returns the indexes of results >= `min`, best first.
 #[napi(js_name = "RelevanceBatch")]
 pub struct RelevanceBatch {
     inner: port::RelevanceIndex,
@@ -91,7 +82,6 @@ impl RelevanceBatch {
         }
     }
 
-    /// `new` for items sent as one joined string and their UTF-16 end offsets.
     #[napi(factory, js_name = "fromJoined")]
     pub fn from_joined(text: String, ends: napi::bindgen_prelude::Uint32Array) -> Self {
         Self {
@@ -99,7 +89,6 @@ impl RelevanceBatch {
         }
     }
 
-    /// The result for every item, in order.
     #[napi]
     pub fn run(
         &self,
@@ -110,7 +99,6 @@ impl RelevanceBatch {
         Ok(napi::bindgen_prelude::Float64Array::new(out))
     }
 
-    /// Indexes of the items whose result is at least `min`, highest result first.
     #[napi]
     pub fn rank(
         &self,
@@ -125,14 +113,11 @@ impl RelevanceBatch {
             .map(|(i, r)| (r, u32::try_from(i).unwrap_or(u32::MAX)))
             .filter(|(r, _)| *r >= min)
             .collect();
-        // Stable: equal results keep the items' order, as JS `sort` and Python `sorted` do.
         hits.sort_by(|a, b| b.0.total_cmp(&a.0));
         let order: Vec<u32> = hits.into_iter().map(|(_, i)| i).collect();
         Ok(napi::bindgen_prelude::Uint32Array::new(order))
     }
 }
-
-// ---- the binary wire ------------------------------------------------------------------------
 
 type WireBuffers = (
     napi::bindgen_prelude::Uint8Array,
@@ -146,7 +131,6 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
@@ -156,7 +140,6 @@ pub fn rattle_anything_wire_init(
     WIRE.with(|w| *w.borrow_mut() = Some((input, output, len)));
 }
 
-/// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
@@ -173,8 +156,6 @@ pub fn rattle_anything_wire_flush() -> f64 {
     })
 }
 
-/// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
 ) -> napi::Result<f64> {
@@ -191,7 +172,6 @@ fn wire_io(
         let result = run(|| f(&mut wire::Reader::new(&input[..len]), &mut w));
         let keep = |w: wire::Writer| SCRATCH.with(|s| *s.borrow_mut() = w.0);
         match result {
-            // A result of another shape than the TS type: JS runs the call through JSON.
             Err(e) if e.reason.starts_with(wire::MISMATCH) => {
                 keep(w);
                 return Ok(f64::NAN);
@@ -225,7 +205,6 @@ fn wire_io(
 
 static S_RELEVANCE_2: wire::Schema = wire::Schema::Dyn;
 
-/// `relevance` over the binary wire.
 #[napi(js_name = "relevanceWire")]
 pub fn relevance_wire() -> napi::Result<f64> {
     wire_io(|r, w| {

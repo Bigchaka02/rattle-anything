@@ -2,7 +2,6 @@ use std::ffi::OsString;
 
 use clap::{Arg, ArgAction, Command, value_parser};
 
-/// The command `units::dispatch` gets when argv names no subcommand.
 pub const ROOT: &str = "prettier";
 
 fn rest() -> Arg {
@@ -13,8 +12,6 @@ fn rest() -> Arg {
         .value_parser(value_parser!(OsString))
 }
 
-/// Routes argv to a command. Anything this parser rejects runs the original, so it never
-/// has to match every way the original accepts its arguments.
 pub fn command() -> Command {
     Command::new(ROOT)
         .disable_help_flag(true)

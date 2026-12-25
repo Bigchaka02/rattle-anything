@@ -1,7 +1,3 @@
-//! Libraries: the front door is a Rust crate with the public API, units are wired as they pass
-//! gate (the original package reaches them through their shadows, which honor the kill switch),
-//! replay runs every wired unit's recorded cases, and the lift leaves one pure Rust library.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -126,7 +122,6 @@ fn the_public_api_is_found_in_every_language() {
         assert_eq!(state.kind, AppKind::Library);
         let blocked = lift::lift(&LiftOptions { repo: &repo }).unwrap();
         assert!(!blocked.lifted);
-        // Issue #1324: a library is wired with its unit crate and no flag, as front-door says.
         let wire_hint = format!(
             "no unit is wired yet: run `rattle-anything app wire {} <unit crate>` first",
             rattle_anything::app::cli_path(&repo)
@@ -179,8 +174,6 @@ fn a_ts_library_moves_unit_by_unit() {
     let dir = bridged(&repo, "src/text.ts");
     record(&dir, 40);
     std::fs::write(dir.join("index.cjs"), STAND_IN).unwrap();
-    // The stand-in replaces the compiled library; empty files (napi and wasm) mark the crate as
-    // built, which `diff` checks before it starts node.
     std::fs::write(dir.join("text_rs.node"), "").unwrap();
     std::fs::create_dir_all(dir.join("pkg")).unwrap();
     std::fs::write(dir.join("pkg/text_rs.js"), "").unwrap();
@@ -290,7 +283,6 @@ fn a_python_library_keeps_what_cannot_move() {
     let words = std::fs::read_to_string(repo.join("src/textkit/words.py")).unwrap();
     let stack = std::fs::read_to_string(repo.join("src/textkit/stack.py")).unwrap();
     std::fs::write(package.join("__init__.py"), format!("{words}\n{stack}")).unwrap();
-    // The stand-in replaces the compiled extension; an empty file marks the crate as built.
     let native = if cfg!(windows) {
         "_native.pyd"
     } else {
@@ -374,8 +366,6 @@ fn a_c_library_lifts_to_one_pure_rust_crate() {
     assert_eq!(replay.passed, replay.total, "{:?}", replay.failures);
     assert_eq!(replay.fallback.unwrap().cases, 0);
 
-    // The port replays, but what the original offers is still to be decided: refusal for that
-    // reason alone.
     let undecided = lift::lift(&LiftOptions { repo: &repo }).unwrap();
     assert!(!undecided.lifted);
     assert!(

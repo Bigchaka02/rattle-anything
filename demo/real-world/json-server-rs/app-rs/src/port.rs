@@ -1,7 +1,3 @@
-//! The Rust port of `src/app.ts` and `src/bin.ts` (json-server, MIT): the HTTP app, the
-//! database file and the command line; and of `src/rust/app-requests.ts`, the adapter that
-//! sends the app a list of requests so they can be recorded and compared.
-
 #![forbid(unsafe_code)]
 
 pub mod cli;
@@ -13,7 +9,6 @@ use serde_json::{Map, Value};
 
 use self::server::{App, Request};
 
-/// What Node's client and the adapter leave out of a response.
 const SKIPPED: [&str; 7] = [
     "date",
     "connection",
@@ -30,7 +25,6 @@ fn is_token(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
-/// What `http.request` throws before sending, as the adapter records it.
 fn client_error(method: &str, path: &str, headers: &Map<String, Value>) -> Option<String> {
     if path.chars().any(|c| !('\u{21}'..='\u{FF}').contains(&c)) {
         return Some("Request path contains unescaped characters".into());
@@ -94,8 +88,6 @@ fn one(app: &App, r: &Value) -> Value {
     let has_length = headers
         .keys()
         .any(|k| k.eq_ignore_ascii_case("content-length"));
-    // Node's client sends a body on these methods without a Content-Length: the server reads
-    // a request with no body, then fails to parse the body as the next request and answers 400.
     let unframed = matches!(
         method.as_str(),
         "GET" | "HEAD" | "DELETE" | "OPTIONS" | "TRACE" | "CONNECT"
@@ -135,9 +127,6 @@ fn one(app: &App, r: &Value) -> Value {
     })
 }
 
-/// Port of `appRequests` (`src/rust/app-requests.ts:52`).
-/// `requests` is iterated as `for...of` does; data that is not an object of collections serves
-/// as an empty database and comes back as it was.
 pub async fn app_requests(
     data: serde_json::Value,
     requests: serde_json::Value,

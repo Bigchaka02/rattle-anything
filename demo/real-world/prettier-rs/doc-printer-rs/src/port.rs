@@ -1,6 +1,3 @@
-//! The Rust port of Prettier's doc printer (`src/document/printer.js`), with the string width it
-//! measures by (`src/utils/get-string-width.js`, `get-east-asian-width`, `emoji-regex`).
-//!
 //! Prettier is MIT licensed, Copyright (c) James Long and contributors.
 //! `get-east-asian-width` is MIT licensed, Copyright (c) Sindre Sorhus.
 //! `emoji-regex` is MIT licensed, Copyright (c) Mathias Bynens.
@@ -16,7 +13,6 @@ use serde_json::{Map, Value};
 #[path = "wide.rs"]
 mod wide;
 
-/// A Prettier document.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Doc {
     Str(std::borrow::Cow<'static, str>),
@@ -52,15 +48,9 @@ pub enum Doc {
     Label(String, Box<Doc>),
     BreakParent,
     Shared(Rc<Doc>),
-    /// A value that is not a doc (only `from_value` builds one): the error Prettier throws on
-    /// reaching it, and whether the value is falsy in JS (`if (contents)` skips those).
     Invalid(String, bool),
 }
 
-/// A conditional group's `contents` and `expandedStates`, with `contents` the same node as
-/// `states[0]` as `conditionalGroup` (and `mapDoc`) builds it: `states[0]` becomes a `Shared`
-/// node and `contents` another handle to it. Break propagation walks only the states, so a
-/// `contents` built any other way is not reached, as in Prettier.
 pub fn conditional_group_parts(mut states: Vec<Doc>) -> (Doc, Vec<Doc>) {
     let Some(first) = states.first_mut() else {
         return (invalid(None), states);
@@ -72,7 +62,6 @@ pub fn conditional_group_parts(mut states: Vec<Doc>) -> (Doc, Vec<Doc>) {
     (states[0].clone(), states)
 }
 
-/// The `n` of an `align` doc.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Align {
     Width(f64),
@@ -81,7 +70,6 @@ pub enum Align {
     Root,
 }
 
-/// The options the printer reads.
 #[derive(Clone, Debug)]
 pub struct PrintOptions {
     pub print_width: f64,
@@ -90,14 +78,12 @@ pub struct PrintOptions {
     pub end_of_line: &'static str,
 }
 
-/// The printed text, and the cursor's place when the doc held two cursors.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Printed {
     pub formatted: String,
     pub cursor: Option<(String, String)>,
 }
 
-/// Port of `printDocToString` (`src/document/printer.js:305`).
 pub fn print_doc_to_string(doc: Value, options: Value) -> Result<Value, String> {
     let lone = Lone::scan(&doc);
     let doc = from_value(&doc, &lone);
@@ -119,19 +105,12 @@ pub fn print_doc_to_string(doc: Value, options: Value) -> Result<Value, String> 
     Ok(Value::Object(out))
 }
 
-/// How a doc's lone UTF-16 surrogates (`{"$utf16": [...]}` strings) are held in Rust strings.
-/// Each distinct lone unit gets a stand-in character that occurs nowhere else in the doc, taken
-/// from the private use areas (narrow, not part of any emoji sequence, so it measures 1 like a
-/// lone surrogate does in `getStringWidth`; the BMP ones are also one UTF-16 unit long). The
-/// printer only emits characters of the doc plus whitespace, so a stand-in in the output is
-/// always the lone unit it stands for. Native docs (Rust strings) never hold lone surrogates.
 #[derive(Clone, Debug, Default)]
 pub struct Lone {
     units: Vec<(u16, char)>,
 }
 
 impl Lone {
-    /// Picks stand-ins for every lone unit in `doc`'s `$utf16` strings.
     pub fn scan(doc: &Value) -> Lone {
         fn walk(v: &Value, used: &mut fx::FxHashSet<char>, lone: &mut Vec<u16>) {
             match v {
@@ -338,7 +317,6 @@ fn group_id(v: Option<&Value>) -> Option<String> {
     v.map(js_string)
 }
 
-/// Reads a doc from its JSON form (group ids as strings).
 pub fn from_value(v: &Value, lone: &Lone) -> Doc {
     let child = |key: &str, lone: &Lone| -> Box<Doc> {
         Box::new(match v.get(key) {
@@ -386,9 +364,6 @@ pub fn from_value(v: &Value, lone: &Lone) -> Doc {
                         s.as_array()
                             .map(|states| states.iter().map(|d| from_value(d, lone)).collect())
                     });
-                    // `"cg": 1` marks a group whose `contents` is the same object as
-                    // `expandedStates[0]` (as `conditionalGroup` builds it); JSON alone cannot
-                    // say so.
                     let (contents, expanded) = match expanded {
                         Some(states) if truthy(map.get("cg")) => {
                             let (contents, states) = conditional_group_parts(states);
@@ -476,8 +451,6 @@ fn read_options(v: &Value) -> Result<PrintOptions, String> {
     })
 }
 
-/// Port of `propagateBreaks` (`src/document/utils.js:144`): a `break-parent`, or a group that
-/// breaks, breaks every enclosing group that has no expanded states.
 pub fn propagate_breaks(doc: &Doc) -> Result<(), String> {
     propagate(doc, &mut fx::FxHashMap::default()).map(|_| ())
 }
@@ -515,10 +488,6 @@ fn propagate(doc: &Doc, shared: &mut fx::FxHashMap<*const Doc, bool>) -> Result<
             ..
         } => {
             match expanded {
-                // `traverseDoc(..., shouldTraverseConditionalGroups = true)` walks the states and
-                // not `contents`. The builders make `contents` the same object as `states[0]`
-                // (here: the same `Shared` node, see `conditional_group_parts`), so it is reached
-                // through the states; a `contents` that is a different object is never walked.
                 Some(states) => {
                     for state in states {
                         propagate(state, shared)?;
@@ -637,7 +606,6 @@ fn make_align(ind: &Rc<Ind>, n: &Align, options: &PrintOptions) -> Rc<Ind> {
     match n {
         Align::DedentToRoot => ind.root.clone().unwrap_or_default(),
         Align::Width(w) if *w < 0.0 => Rc::new(generate_ind(ind, None, options)),
-        // `if (!widthOrDoc) return ind;`: 0, NaN and "" are all falsy.
         Align::Width(w) if *w == 0.0 || w.is_nan() => ind.clone(),
         Align::Text(s) if s.is_empty() => ind.clone(),
         Align::Root => Rc::new(Ind {
@@ -836,12 +804,10 @@ fn fits(
     false
 }
 
-/// A doc JS treats as falsy: `""`, or a falsy non-doc (`null`, `undefined`, `0`, `false`, NaN).
 fn is_falsy(doc: &Doc) -> bool {
     matches!(doc, Doc::Str(s) if s.is_empty()) || matches!(doc, Doc::Invalid(_, true))
 }
 
-/// Prints a doc whose breaks were already propagated.
 pub fn print(doc: &Doc, options: &PrintOptions) -> Result<Printed, String> {
     let mut group_modes: fx::FxHashMap<String, Mode> = fx::FxHashMap::default();
     let width = options.print_width;
@@ -957,9 +923,6 @@ pub fn print(doc: &Doc, options: &PrintOptions) -> Result<Printed, String> {
                             node: Node::Doc(contents),
                         });
                     } else if let Some(states) = expanded {
-                        // `expandedStates.at(-1)` of `[]` is `undefined`: with `break` Prettier
-                        // pushes it and throws when it is popped; without, the loop never runs and
-                        // the group prints nothing.
                         if brk.get() {
                             let Some(most_expanded) = states.last() else {
                                 return Err("Unexpected doc 'undefined', \nExpected it to be 'string' or 'object'.".into());
@@ -999,8 +962,6 @@ pub fn print(doc: &Doc, options: &PrintOptions) -> Result<Printed, String> {
                     }
                 }
                 if let Some(id) = id {
-                    // `groupModeMap[doc.id] = cmds.at(-1).mode`: the stack is empty only after a
-                    // group with no expanded states.
                     let Some(last) = cmds.last() else {
                         return Err("Cannot read properties of undefined (reading 'mode')".into());
                     };
@@ -1306,8 +1267,6 @@ fn is_narrow(cp: u32) -> bool {
         .is_err()
 }
 
-/// Port of `getStringWidth` (`src/utils/get-string-width.js`): the columns `text` takes, with
-/// emoji two wide and East Asian wide and fullwidth characters two wide.
 pub fn string_width(text: &str) -> f64 {
     if text.is_empty() {
         return 0.0;
@@ -1371,7 +1330,6 @@ mod tests {
 
     #[test]
     fn empty_string_align_is_a_no_op() {
-        // `align("")` is falsy in `makeAlign`; native printers build `Align::Text("")`.
         let doc = Doc::Align(
             Align::Text(String::new()),
             Box::new(Doc::Array(vec![
@@ -1433,7 +1391,6 @@ mod tests {
 
     #[test]
     fn falsy_non_doc_branch_is_skipped() {
-        // `if (contents)`: a `null` branch of an if-break is skipped, not an error.
         let doc = json!({"type": "group", "id": "A", "contents": {"type": "if-break", "groupId": "A", "breakContents": "a", "flatContents": null}, "expandedStates": []});
         assert_eq!(run(doc, 0.0), "");
     }

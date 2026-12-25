@@ -57,8 +57,6 @@ public class Quoted {
         root.join("targets.json"),
         r#"{"unquote":["acme.Quoted","unquote"],"length":["acme.Quoted","length"],"fail":["acme.Quoted","fail"],"halves":["acme.Quoted","halves"],"keyed":["acme.Quoted","keyed"]}"#,
     )?;
-    // The first case cuts the surrogate pair of the emoji in two, so the result ends in a lone high
-    // surrogate; the second hands such a string in; the third keeps the pair whole.
     std::fs::write(
         root.join("inputs.json"),
         r#"[{"fn":"unquote","args":["abc😀"]},
@@ -90,13 +88,11 @@ public class Quoted {
         "cases.jsonl",
     ]))?;
 
-    // Rust reads every recorded line as strict JSON, and a lone half must not break that.
     let text = std::fs::read_to_string(root.join("cases.jsonl"))?;
     let lines: Vec<Value> = text
         .lines()
         .map(serde_json::from_str)
         .collect::<Result<_, _>>()?;
-    // The two malformed markers are refused as invalid arguments, so they are not recorded.
     assert_eq!(lines.len(), 6, "{text}");
     assert_eq!(
         lines[0]["ok"],
@@ -105,15 +101,12 @@ public class Quoted {
     );
     assert_eq!(lines[1]["ok"], json!(2), "{text}");
     assert_eq!(lines[2]["ok"], json!("a\u{1f600}"), "{text}");
-    // An error message stays text, with the lone half replaced.
     assert_eq!(lines[3]["error"], json!("bad:a\u{fffd}"), "{text}");
-    // The two halves of a pair, each alone, in a list.
     assert_eq!(
         lines[4]["ok"],
         json!([{"$utf16": [0xde00]}, {"$utf16": [0xd83d]}]),
         "{text}"
     );
-    // A map key stays a string, with the lone half replaced.
     assert_eq!(lines[5]["ok"], json!({"\u{fffd}": 1}), "{text}");
 
     run(Command::new("java").current_dir(root).args([

@@ -1,11 +1,3 @@
-//! What a recording was made from, and the differences from it a port is allowed to keep.
-//!
-//! `record` saves a fingerprint of the original's unit (`recorded-from.json`): when the original
-//! changes later, `diff` and `gate` say the recording is stale instead of passing against old
-//! behavior. `known-diffs.jsonl` lists recorded cases where the port is meant to differ, each
-//! with the Rust result it gives and why; any other difference still fails, and so does an entry
-//! that no longer happens, so the list cannot outlive the differences it explains.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 
@@ -19,8 +11,6 @@ use crate::walk::Canonical;
 pub const RECORDED_FROM: &str = "recorded-from.json";
 pub const KNOWN_DIFFS: &str = "known-diffs.jsonl";
 
-/// The line `diff` prints when a `known-diffs.jsonl` entry accepts some of the cases: they are
-/// not counted as exact matches.
 pub fn accepted_line(passed: usize, total: usize, accepted: usize) -> String {
     format!(
         "{}/{} cases match exactly, {} more accepted as {} ({})",
@@ -36,59 +26,35 @@ pub fn accepted_line(passed: usize, total: usize, accepted: usize) -> String {
     )
 }
 
-/// How `fingerprint` finds the files it covers, saved as `closure` in `recorded-from.json`. 2:
-/// each file once, by its real path, through relative imports, tsconfig `paths` and workspace
-/// packages (`gate::with_local_imports`). A recording without the field was fingerprinted by
-/// rattle-anything 5.2 or earlier, which followed only relative TS/JS imports and hashed each file
-/// under every path it was reached by (`legacy_fingerprint`).
 pub(crate) const CLOSURE: u64 = 2;
 
-/// The words of every problem that says the recording no longer describes the original, so a
-/// caller that sorts problems (`map`, the MCP failure codes) finds both kinds.
 pub(crate) const CHANGED: &str = "changed since it was recorded";
 pub(crate) const UNCOVERED: &str = "the recording's fingerprint does not cover";
 
-/// Whether `problem` says the recording must be made again because the original is not what was
-/// recorded, or not all of it was fingerprinted.
 pub(crate) fn is_stale_problem(problem: &str) -> bool {
     problem.contains(CHANGED) || problem.contains(UNCOVERED)
 }
 
-/// FNV-1a over the unit's files (relative path and contents, in path order): stable across Rust
-/// versions and platforms, unlike `DefaultHasher`.
 pub fn fingerprint(m: &Manifest) -> Option<(String, usize)> {
     snapshot(m).map(|s| (s.hash, s.files))
 }
 
-/// Key in `recorded-from.json`: the original's files the recorded cases ran, by their path from
-/// the repository root, from V8 coverage (TS/JS). The fingerprint covers them with the files the
-/// import walk finds, and `gate`'s `size` counts them.
 pub(crate) const RAN: &str = "ran";
 
-/// What `record` keeps of the original's unit: the FNV-1a `fingerprint`, which recordings have
-/// always carried, and the SHA-256 of each file, so a stale recording names the files that
-/// changed and a change that keeps the 64-bit fingerprint is still seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub hash: String,
     pub files: usize,
-    /// SHA-256 of each file as the original wrote it, by its path from the repository root.
     pub digests: std::collections::BTreeMap<String, String>,
 }
 
-/// Key under which `recorded-from.json` keeps [`Snapshot::digests`].
 pub(crate) const FILE_DIGESTS: &str = "file_sha256";
 
-/// The unit's files and what they hold now; `None` when the unit is not there or a file of it
-/// cannot be read.
 pub fn snapshot(m: &Manifest) -> Option<Snapshot> {
     snapshot_with(m, &[])
 }
 
-/// [`snapshot`] that also covers `ran`, files the recording ran that the import walk may not
-/// reach.
 fn snapshot_with(m: &Manifest, ran: &[std::path::PathBuf]) -> Option<Snapshot> {
-    // What the unit imports from the rest of the repository is part of what the recording shows.
     let mut files = crate::harness::imported_closure(m, unit_files(m)?);
     if !ran.is_empty() {
         let walked: std::collections::HashSet<std::path::PathBuf> = files
@@ -98,8 +64,6 @@ fn snapshot_with(m: &Manifest, ran: &[std::path::PathBuf]) -> Option<Snapshot> {
         files.extend(ran.iter().filter(|f| !walked.contains(*f)).cloned());
     }
     if m.language == crate::lang::Lang::Go {
-        // The driver imports the package from the nearest module, even
-        // when the user selected a project root inside that module.
         let (root, _, module) = crate::harness_go::module_of(m).ok()?;
         let unit = m.root.join(&m.unit);
         let dir = if unit.is_file() {
@@ -113,7 +77,6 @@ fn snapshot_with(m: &Manifest, ran: &[std::path::PathBuf]) -> Option<Snapshot> {
     hash_files(&m.root, files)
 }
 
-/// The live evidence to compare across agent turns, including runtime imports.
 pub(crate) fn original_digests(
     dir: &Path,
     m: &Manifest,
@@ -122,13 +85,10 @@ pub(crate) fn original_digests(
     snapshot_with(m, &ran).map(|s| s.digests)
 }
 
-/// The unit as it is now, over the files `saved` (a parsed `recorded-from.json`) says the
-/// recording ran too.
 fn saved_snapshot(m: &Manifest, saved: &Value) -> Option<Snapshot> {
     snapshot_with(m, &ran_in(saved, m))
 }
 
-/// The files `saved` lists under [`RAN`] that still exist, by their real paths.
 fn ran_in(saved: &Value, m: &Manifest) -> Vec<std::path::PathBuf> {
     let root = m.root.canonical().unwrap_or_else(|_| m.root.clone());
     saved[RAN]
@@ -141,8 +101,6 @@ fn ran_in(saved: &Value, m: &Manifest) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// The original's files the recorded cases ran, as `record` saved them from V8 coverage; `None`
-/// for a recording that saved none (another language, or made before they were saved).
 pub fn ran_files(crate_dir: &Path, m: &Manifest) -> Option<Vec<std::path::PathBuf>> {
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(crate_dir.join(RECORDED_FROM)).ok()?).ok()?;
@@ -150,21 +108,15 @@ pub fn ran_files(crate_dir: &Path, m: &Manifest) -> Option<Vec<std::path::PathBu
     Some(ran_in(&saved, m))
 }
 
-/// The files of the original that V8 coverage in `dir` (`NODE_V8_COVERAGE`) shows code ran in:
-/// under the repository root, not under `node_modules` or in a Rust crate (the driver `record`
-/// writes, another unit's bindings), in the unit's language. Real paths, sorted.
 pub fn node_ran(dir: &Path, m: &Manifest) -> Result<Vec<std::path::PathBuf>> {
     Ok(ran_in_reports(node_reports(dir)?, m))
 }
 
 #[cfg(test)]
 thread_local! {
-    // Coverage report files parsed on this thread, for the test that checks each is read once.
     pub(crate) static REPORT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// One V8 coverage report file, parsed. Counted under `cfg(test)` so a test can see that a run
-/// read each report once.
 fn read_report(path: &Path) -> Result<Value> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading Node.js coverage report {}", path.display()))?;
@@ -175,7 +127,6 @@ fn read_report(path: &Path) -> Result<Value> {
     Ok(report)
 }
 
-/// Every regular report in the directory, parsed once; an unreadable or malformed report fails the set.
 fn node_reports(dir: &Path) -> Result<Vec<Value>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -206,7 +157,6 @@ fn node_reports(dir: &Path) -> Result<Vec<Value>> {
     Ok(reports)
 }
 
-/// Accept either streamed reports or a borrowed slice retained for line coverage.
 fn ran_in_reports<R: std::borrow::Borrow<Value>>(
     reports: impl IntoIterator<Item = R>,
     m: &Manifest,
@@ -255,8 +205,6 @@ fn ran_in_reports<R: std::borrow::Borrow<Value>>(
     out.into_iter().collect()
 }
 
-/// `before`, the snapshot `record` took before the cases ran, over `ran` too. A file of `before`
-/// keeps the digest it had then, so a change made while the cases ran is stale at the next check.
 pub(crate) fn with_ran(m: &Manifest, before: Snapshot, ran: &[std::path::PathBuf]) -> Snapshot {
     if ran.is_empty() {
         return before;
@@ -272,7 +220,6 @@ pub(crate) fn with_ran(m: &Manifest, before: Snapshot, ran: &[std::path::PathBuf
     after
 }
 
-/// How `recorded-from.json` lists `ran`: by path from the repository root.
 pub(crate) fn ran_keys(m: &Manifest, ran: &[std::path::PathBuf]) -> Vec<String> {
     let root = m.root.canonical().unwrap_or_else(|_| m.root.clone());
     ran.iter()
@@ -280,7 +227,6 @@ pub(crate) fn ran_keys(m: &Manifest, ran: &[std::path::PathBuf]) -> Vec<String> 
         .collect()
 }
 
-/// The files of `ran` the import walk does not reach from the unit, by path from the root.
 pub(crate) fn unwalked(m: &Manifest, ran: &[std::path::PathBuf]) -> Vec<String> {
     let Some(unit) = unit_files(m) else {
         return Vec::new();
@@ -298,8 +244,6 @@ pub(crate) fn unwalked(m: &Manifest, ran: &[std::path::PathBuf]) -> Vec<String> 
     ran_keys(m, &missing)
 }
 
-/// The Go tool matches ASCII prefixes and suffixes even when a Unix file
-/// name cannot be represented as UTF-8.
 fn go_source_name(name: &std::ffi::OsStr) -> bool {
     let name = name.as_encoded_bytes();
     !name.starts_with(b".")
@@ -308,9 +252,6 @@ fn go_source_name(name: &std::ffi::OsStr) -> bool {
         && !name.ends_with(b"_test.go")
 }
 
-/// Keep the package's non-test sources, module metadata and first-party Go
-/// imports within the physical module directory. Include the selected unit's
-/// existing inputs as well, including non-Go files in directory units.
 fn go_package_files(
     root: &Path,
     module: &str,
@@ -369,7 +310,6 @@ fn go_package_files(
     Some(files.into_iter().collect())
 }
 
-/// The unit's own files: the file, or every file under the folder.
 fn unit_files(m: &Manifest) -> Option<Vec<std::path::PathBuf>> {
     let unit = m.root.join(&m.unit);
     if unit.is_file() {
@@ -395,7 +335,6 @@ fn unit_files(m: &Manifest) -> Option<Vec<std::path::PathBuf>> {
 
 fn hash_files(root: &Path, mut files: Vec<std::path::PathBuf>) -> Option<Snapshot> {
     files.sort();
-    // TS/JS files come by their real path, the others as the root spells them.
     let real_root = root.canonical().unwrap_or_else(|_| root.to_owned());
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut eat = |bytes: &[u8]| {
@@ -428,10 +367,6 @@ fn hash_files(root: &Path, mut files: Vec<std::path::PathBuf>) -> Option<Snapsho
     })
 }
 
-/// How a file is named in [`Snapshot::digests`]: its path from the repository root with `/`,
-/// `.` and `..` resolved, as a person would write it. A file outside the root (a unit given
-/// through `..`) keeps only its name: `recorded-from.json` is committed, and a path on this
-/// machine must not reach it.
 fn digest_key(relative: &Path) -> String {
     use std::path::Component;
     if relative.has_root() {
@@ -441,8 +376,6 @@ fn digest_key(relative: &Path) -> String {
         return format!("(outside the repository)/{name}");
     }
     if relative.to_str().is_none() {
-        // A normal key cannot start with "./" because the component walk
-        // below removes it. Reserve that prefix for lossless byte names.
         let bytes = relative.as_os_str().as_encoded_bytes();
         return format!(
             "./bytes/{}",
@@ -474,7 +407,6 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The files that differ between the digests `record` saved and the unit as it is now.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FileChanges {
     pub changed: Vec<String>,
@@ -488,8 +420,6 @@ impl FileChanges {
     }
 }
 
-/// What changed in the unit's files since `record`, from the digests `recorded-from.json` keeps;
-/// `None` for a recording made before they were kept, or one whose digests are not readable.
 pub fn file_changes(saved: &Value, now: &Snapshot) -> Option<FileChanges> {
     let then = saved.get(FILE_DIGESTS)?.as_object()?;
     let mut changes = FileChanges::default();
@@ -497,7 +427,6 @@ pub fn file_changes(saved: &Value, now: &Snapshot) -> Option<FileChanges> {
         match then.get(file).map(Value::as_str) {
             None => changes.added.push(file.clone()),
             Some(Some(was)) if was == digest => {}
-            // A digest that is not text is not this file's.
             Some(_) => changes.changed.push(file.clone()),
         }
     }
@@ -509,9 +438,6 @@ pub fn file_changes(saved: &Value, now: &Snapshot) -> Option<FileChanges> {
     Some(changes)
 }
 
-/// The stale-recording problem: the unit changed since `record`, and which of its files did when
-/// the recording kept their digests. A file outside the unit is marked `(imported)`: the recording
-/// covers what the unit imports, so a change there makes it stale too.
 fn stale_reason(m: &Manifest, crate_dir: &Path, changes: Option<&FileChanges>) -> String {
     const SHOWN: usize = 5;
     let unit = digest_key(Path::new(&m.unit));
@@ -554,8 +480,6 @@ fn stale_reason(m: &Manifest, crate_dir: &Path, changes: Option<&FileChanges>) -
     )
 }
 
-/// Whether the unit is no longer what `saved` (the parsed `recorded-from.json`) recorded: the
-/// fingerprint differs, or a file's digest does.
 fn stale_against(saved: &Value, now: &Snapshot, m: &Manifest, crate_dir: &Path) -> Option<String> {
     let changes = file_changes(saved, now);
     let differs = saved["fingerprint"].as_str() != Some(now.hash.as_str())
@@ -569,15 +493,10 @@ fn stale_against(saved: &Value, now: &Snapshot, m: &Manifest, crate_dir: &Path) 
     Some(stale_reason(m, crate_dir, changes.as_ref()))
 }
 
-/// The fingerprint rattle-anything 5.2 and earlier took of a TS/JS unit, to read a recording it
-/// made: relative imports only, each file under every path it was reached by (an import cycle
-/// between two folders repeats a file until the path is too long to open).
 fn legacy_fingerprint(m: &Manifest) -> Option<(String, usize)> {
     hash_files(&m.root, legacy_closure(&m.root, unit_files(m)?)).map(|s| (s.hash, s.files))
 }
 
-/// The import walk of rattle-anything 5.2 and earlier, kept as it was so the fingerprints it gave
-/// can still be checked. Not for anything new: `gate::with_local_imports` is the walk.
 fn legacy_closure(root: &Path, files: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
     use std::path::PathBuf;
     const TRIES: &[&str] = &[
@@ -629,9 +548,6 @@ fn legacy_closure(root: &Path, files: Vec<std::path::PathBuf>) -> Vec<std::path:
     seen.into_iter().collect()
 }
 
-/// The verdict on a recording fingerprinted by an older rattle-anything (no `closure`), checked the
-/// way it was fingerprinted: when nothing it covered changed, it still stands, unless the unit
-/// imports files that fingerprint never covered. `None` when the recording is not such a one.
 fn legacy_verdict(saved: &Value, m: &Manifest, dir: &str) -> Option<Option<String>> {
     let recorded = saved["fingerprint"].as_str().unwrap_or_default();
     if saved["closure"].is_null()
@@ -682,15 +598,9 @@ fn legacy_verdict(saved: &Value, m: &Manifest, dir: &str) -> Option<Option<Strin
     None
 }
 
-/// The file as the original wrote it: without any block `enable` put there, this unit's or
-/// another's whose file it imports, so switching a unit on or off never makes a recording look
-/// stale (`disable` restores the file byte for byte). The last block goes first, as `disable`
-/// in the reverse order of `enable` does.
 fn original_bytes(file: &Path) -> Option<Vec<u8>> {
     let bytes = std::fs::read(file).ok()?;
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
-        // Match PowerShell's in-place switch, including its BOM and byte order.
-        // An invalid sequence must stay visible in the digest, even inside a block.
         let Ok(text) = crate::lang::powershell::decode_source(&bytes) else {
             return Some(bytes);
         };
@@ -703,16 +613,11 @@ fn original_bytes(file: &Path) -> Option<Vec<u8>> {
     }
 }
 
-/// UTF-8 source of `file` as the original wrote it, without any `enable` block.
 pub(crate) fn original_text(file: &Path) -> Option<String> {
-    // The reader `analyze` and `bridge` give a source: UTF-8, then a UTF-16 byte-order mark,
-    // then lossily. Read as strict UTF-8, a source that `analyze` reads fine gave `None` here,
-    // and both callers take `None` for "the file is not there".
     let (text, _) = crate::analyze::read_source(file)?;
     Some(strip_enable_blocks(text))
 }
 
-/// Like `original_text`, plus the number of lines removed by stripping `enable` blocks.
 pub(crate) fn original_text_with_shift(file: &Path) -> Option<(String, usize)> {
     let (raw, _) = crate::analyze::read_source(file)?;
     let raw_lines = raw.lines().count();
@@ -730,7 +635,6 @@ pub(crate) fn strip_enable_blocks(mut text: String) -> String {
     text
 }
 
-/// The crate whose `enable` block starts last in `text`.
 fn last_block_owner(text: &str) -> Option<String> {
     const START: &str = ">>> rattle-anything: ";
     text.lines().rev().find_map(|line| {
@@ -739,7 +643,6 @@ fn last_block_owner(text: &str) -> Option<String> {
     })
 }
 
-/// FNV-1a over the first `n` lines of `cases.jsonl`, each with its line end.
 pub(crate) fn cases_hash(text: &str, n: usize) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for line in text.lines().take(n) {
@@ -751,9 +654,6 @@ pub(crate) fn cases_hash(text: &str, n: usize) -> String {
     format!("{hash:016x}")
 }
 
-/// What the original ran under when it was recorded: the program its harness starts (or compiles
-/// it with) and the first line that program prints about its version. `record` saves it as
-/// `runtime` in `recorded-from.json`. `None` when the program does not run or prints nothing.
 pub fn runtime_identity(lang: crate::lang::Lang) -> Option<Value> {
     if lang == crate::lang::Lang::Ts
         && let Some(node) = node_identity()
@@ -816,7 +716,6 @@ fn locale_of(var: impl Fn(&str) -> Option<String>) -> Value {
     )
 }
 
-/// The program each harness runs the original with, and the arguments that print its version.
 fn runtime_program(
     lang: crate::lang::Lang,
 ) -> Option<(std::ffi::OsString, &'static [&'static str])> {
@@ -835,10 +734,6 @@ fn runtime_program(
     })
 }
 
-/// The note for a recording made under another runtime than `now`, or `None` when they agree or
-/// either is unknown. Not a failure: most results do not depend on the version, and a port is
-/// usually checked on the machine that recorded it. When one does (Unicode tables, `Intl`, sort
-/// stability, float printing), a mismatch would otherwise be blamed on the port.
 fn runtime_note(saved: &Value, now: Option<&Value>, crate_dir: &Path) -> Option<String> {
     let was = saved.get("runtime")?;
     let (was_program, was_version) = (was["program"].as_str()?, was["version"].as_str()?);
@@ -890,15 +785,8 @@ pub fn runtime_mismatch(crate_dir: &Path, m: &Manifest) -> Option<String> {
     runtime_note(&saved, runtime_identity(m.language).as_ref(), crate_dir)
 }
 
-/// Where the machine's zone is kept when `TZ` names none.
 const LOCALTIME: &str = "/etc/localtime";
 
-/// What decides the time zone of the original and the port when this process starts them: `TZ`
-/// exactly as the environment holds it (`null` when it is unset, `""` when it is set but empty),
-/// `UTC` for a crate whose clock is pinned (`pin::apply` sets it), and, where `TZ` is unset, the
-/// zone the machine is set to (`machine_zone`). `record` saves it as `time_zone` in
-/// `recorded-from.json`, and `verify` compares it with the zone of the run that reads the
-/// recording.
 pub fn time_zone(crate_dir: &Path) -> Value {
     zone_of(
         matches!(crate::pin::load(crate_dir), Ok(Some(_))),
@@ -907,15 +795,10 @@ pub fn time_zone(crate_dir: &Path) -> Value {
     )
 }
 
-/// [`time_zone`] from what it reads: whether the clock is pinned, `TZ`, and the machine's zone
-/// file.
 fn zone_of(pinned: bool, tz: Option<String>, localtime: &Path) -> Value {
     if pinned {
         return json!({ "TZ": "UTC", "pinned": true });
     }
-    // Only an unset `TZ` sends the runtimes to the machine's zone. An empty one is a setting of
-    // its own: UTC named `Universal` to the C library, and to ICU a zone named "", which Node
-    // calls `Etc/Unknown` at UTC's offset, whatever `/etc/localtime` says.
     let unset = tz.is_none();
     let mut zone = json!({ "TZ": tz });
     if unset && let Some(machine) = machine_zone(localtime) {
@@ -924,11 +807,6 @@ fn zone_of(pinned: bool, tz: Option<String>, localtime: &Path) -> Value {
     zone
 }
 
-/// The zone `localtime` sets: the name after `zoneinfo/` in the target of the link it usually is
-/// (`/usr/share/zoneinfo/Europe/Berlin`, macOS's `/var/db/timezone/zoneinfo/...`), the target
-/// itself when it has no such part, `sha256:<digest>` of a regular file (a copied zone file, as
-/// in many container images), and `null` when there is no file (UTC, to the C library and ICU
-/// alike). `None` on Windows, which keeps the zone in the registry: there only `TZ` is compared.
 fn machine_zone(localtime: &Path) -> Option<Value> {
     if !cfg!(unix) {
         return None;
@@ -944,7 +822,6 @@ fn machine_zone(localtime: &Path) -> Option<Value> {
     })
 }
 
-/// A saved or current [`time_zone`] for a person.
 fn describe_zone(zone: &Value) -> String {
     if zone["pinned"] == json!(true) {
         return "UTC (the clock is pinned)".into();
@@ -968,8 +845,6 @@ fn describe_zone(zone: &Value) -> String {
     }
 }
 
-/// What to set `TZ` to so that a run is in the zone `zone` describes, when there is one: `""` for a
-/// `TZ` that was set but empty.
 fn zone_name(zone: &Value) -> Option<String> {
     match zone["TZ"].as_str() {
         Some(tz) => Some(tz.to_string()),
@@ -981,13 +856,6 @@ fn zone_name(zone: &Value) -> Option<String> {
     }
 }
 
-/// Whether `zone` is UTC under a name every runtime reads alike: `TZ` set to `UTC` or `Etc/UTC`
-/// (with or without the leading `:`), or unset on a machine whose zone is one of them or that has
-/// no zone file (the C library and ICU then both run in UTC, and Node names it `UTC`). `TZ=UTC` in
-/// a script on a machine set to `Etc/UTC` is one zone, and a note about it would teach people to
-/// skip the note. No other name counts: an empty `TZ` is printed as `GMT+00:00` by Node, `GMT` as
-/// Greenwich Mean Time, and `UCT`, `Universal` or `Zulu` as themselves by the C library where their
-/// zone files are not installed (Ubuntu 24.04 without `tzdata-legacy`).
 fn reads_as_utc(zone: &Value) -> bool {
     let utc = |name: &str| matches!(name.strip_prefix(':').unwrap_or(name), "UTC" | "Etc/UTC");
     match &zone["TZ"] {
@@ -1001,10 +869,6 @@ fn reads_as_utc(zone: &Value) -> bool {
     }
 }
 
-/// The note for a recording made in another time zone than `now`, or for one that does not say
-/// which zone it was made in. Not a failure (DECISIONS R8): most units never read local time, and
-/// for one that does, a port that follows the zone is right to differ from a recording made in
-/// another one; failing would blame the port, and passing in silence would hide the reason.
 fn zone_note(saved: &Value, now: &Value, crate_dir: &Path) -> Option<String> {
     let dir = crate::app::cli_path(crate_dir);
     let was = match saved.get("time_zone") {
@@ -1047,10 +911,6 @@ fn zone_note(saved: &Value, now: &Value, crate_dir: &Path) -> Option<String> {
     ))
 }
 
-/// Where the unit, or a file it imports, reads or sets a date in the machine's time zone, as
-/// `file:line` from the root: the local `Date` getters and setters, `new Date(y, m, ...)`,
-/// `Date.parse` and `new Date(string)` (what the TS/JS scan counts as `DateParsing`). Empty for
-/// the other languages, whose scans count local time with the clock.
 pub fn local_time_reads(m: &Manifest) -> Vec<String> {
     if m.language != crate::lang::Lang::Ts {
         return Vec::new();
@@ -1070,7 +930,6 @@ pub fn local_time_reads(m: &Manifest) -> Vec<String> {
         let Some(lines) = facts.risks.get(&crate::risks::Risk::DateParsing) else {
             continue;
         };
-        // The scan lists a line once per read on it: `new Date(s).getHours()` is two.
         let mut lines = lines.clone();
         lines.sort_unstable();
         lines.dedup();
@@ -1084,9 +943,6 @@ pub fn local_time_reads(m: &Manifest) -> Vec<String> {
     reads
 }
 
-/// The note `gate` adds for a unit that reads local time: every recorded case ran in the one
-/// zone `record` saved, so a port that ignores the zone matches them all (docs/pitfalls.md, "A
-/// recording made in UTC could not see the time zone").
 pub fn one_zone_note(crate_dir: &Path, m: &Manifest) -> Option<String> {
     let reads = local_time_reads(m);
     let first = reads.first()?;
@@ -1110,8 +966,6 @@ pub fn one_zone_note(crate_dir: &Path, m: &Manifest) -> Option<String> {
     ))
 }
 
-/// Saves the fingerprint of the original next to `cases.jsonl`, with how much of it the recorded
-/// cases ran when that was measured, and the recorded cases' own hash.
 pub fn save_fingerprint(crate_dir: &Path, m: &Manifest, coverage: Option<&Value>) -> Result<()> {
     let Some(snapshot) = snapshot(m) else {
         return Ok(());
@@ -1119,11 +973,6 @@ pub fn save_fingerprint(crate_dir: &Path, m: &Manifest, coverage: Option<&Value>
     save_recorded_from(crate_dir, m, &snapshot, coverage, json!({}))
 }
 
-/// Writes `recorded-from.json` in one step: the `snapshot` of the unit (taken before the
-/// recording ran: its fingerprint and each file's digest), the comparison settings, the time zone
-/// the original ran in, the hash of `cases.jsonl` as it is now, the coverage, and the fields of
-/// `counts` (`generated`, `dropped`; `"time_zone": null` where the original ran on another
-/// machine). A reader sees the old file or the whole new one.
 pub(crate) fn save_recorded_from(
     crate_dir: &Path,
     m: &Manifest,
@@ -1139,8 +988,6 @@ pub(crate) fn save_recorded_from(
         FILE_DIGESTS: snapshot.digests,
         "closure": CLOSURE,
     });
-    // What the comparison allowed when the recording was made: a later change to either setting
-    // (a hand edit of rattle-anything.json) fails `verify` instead of loosening every diff.
     saved["loosened"] = json!({
         "float_tolerance": m.float_tolerance,
         "ignore_key_order": m.ignore_key_order,
@@ -1220,13 +1067,10 @@ fn folder_from(base: &Path, to: &Path) -> String {
     }
 }
 
-/// Remove the saved flags from `recorded-from.json`, for a recording whose flags could not be
-/// saved: an earlier recording's flags left there would be what `record --again` runs.
 pub fn forget_invocation(crate_dir: &Path) -> Result<()> {
     let path = crate_dir.join(RECORDED_FROM);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        // No file holds no flags.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(anyhow::Error::from(e).context(format!("reading {}", path.display()))),
     };
@@ -1398,16 +1242,12 @@ pub(crate) fn record_again(crate_dir: &Path, flag: Option<&str>) -> Option<Vec<S
     )
 }
 
-/// The coverage `record` saved: `{"lines", "reached", "files": [{"file", "lines", "reached",
-/// "missed"}]}`.
 pub fn saved_coverage(crate_dir: &Path) -> Option<Value> {
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(crate_dir.join(RECORDED_FROM)).ok()?).ok()?;
     saved.get("coverage").filter(|c| c.is_object()).cloned()
 }
 
-/// One line for a person: how much of the original the recorded cases ran, and where they
-/// did not reach.
 pub fn coverage_line(c: &Value) -> Option<String> {
     let lines = c["lines"].as_u64()?;
     let reached = c["reached"].as_u64()?;
@@ -1445,9 +1285,6 @@ pub fn coverage_line(c: &Value) -> Option<String> {
             crate::report::count(files.len() - 4, "more file")
         ));
     }
-    // `{:.0}` rounds 99.9% up to `100%`, which reads as full coverage while a line never ran:
-    // below 100 the share is floored, and it only prints `100%` when every line ran.
-    // A one-line unit reads "1 line", like every other count (issue #855).
     let mut line = format!(
         "the recorded cases ran {reached} of the original's {} ({})",
         crate::report::count(lines as usize, "line"),
@@ -1462,19 +1299,13 @@ pub fn coverage_line(c: &Value) -> Option<String> {
     Some(line)
 }
 
-/// A whole-number share that never says `100%` unless the counts are equal.
 fn percent(reached: u64, lines: u64) -> String {
     if reached >= lines {
         return "100%".into();
     }
-    // u128: `reached * 100` in u64 would overflow on a hand-edited record near the top of the range.
     format!("{}%", u128::from(reached) * 100 / u128::from(lines.max(1)))
 }
 
-/// Line coverage of the unit's files from the V8 coverage Node writes to `dir`
-/// (`NODE_V8_COVERAGE`). A line counts when it has code; it was reached when any of its code ran
-/// in any of the record runs. Files Node transformed (not only stripped of types) are left out,
-/// since V8's offsets then point into the transformed text.
 pub fn node_coverage(dir: &Path, m: &Manifest) -> Result<Option<Value>> {
     let mut unit: Vec<std::path::PathBuf> = m
         .exports
@@ -1484,11 +1315,8 @@ pub fn node_coverage(dir: &Path, m: &Manifest) -> Result<Option<Value>> {
         .collect();
     unit.sort();
     unit.dedup();
-    // `canonical`, not `canonicalize`: on Windows the latter gives `\\?\C:\...`, which no
-    // `file:///C:/...` URL in the report would match.
     let root = m.root.canonical().unwrap_or_else(|_| m.root.clone());
     let aliases = crate::harness::unit_aliases(m);
-    // Read every report once; `node_ran` would read and parse them all a second time.
     let reports = node_reports(dir)?;
     if reports.is_empty() {
         return Ok(None);
@@ -1512,9 +1340,6 @@ pub fn node_coverage(dir: &Path, m: &Manifest) -> Result<Option<Value>> {
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        // V8 decodes every module as UTF-8, replacing bytes that are not valid UTF-8.
-        // `read_to_string` would drop the whole file, lowering `total` and reporting the
-        // remaining files as better covered than they are.
         let text = String::from_utf8_lossy(&bytes);
         let real = &path;
         let units: usize = text.encode_utf16().count();
@@ -1532,9 +1357,6 @@ pub fn node_coverage(dir: &Path, m: &Manifest) -> Result<Option<Value>> {
                     continue;
                 }
                 seen = true;
-                // Node strips a leading BOM when loading ESM, but keeps it for
-                // CommonJS. The top-level range reveals which source V8 saw,
-                // even for a .js file whose mode is set by package.json.
                 let top = &script["functions"][0]["ranges"][0];
                 let shift = usize::from(
                     text.starts_with('\u{feff}')
@@ -1601,9 +1423,6 @@ pub fn node_coverage(dir: &Path, m: &Manifest) -> Result<Option<Value>> {
     )
 }
 
-/// Line coverage of the unit's files from the reports the Python driver writes to `dir`, one per
-/// record run (`python-<pid>.json`: for each file, the lines that hold code and the ones the cases
-/// ran). A line counts as reached when any run reached it.
 pub fn python_coverage(dir: &Path, m: &Manifest) -> Option<Value> {
     use std::collections::{BTreeMap, BTreeSet};
     let root = m.root.canonical().unwrap_or_else(|_| m.root.clone());
@@ -1654,8 +1473,6 @@ pub fn python_coverage(dir: &Path, m: &Manifest) -> Option<Value> {
     (!out.is_empty()).then(|| json!({ "lines": total, "reached": total_reached, "files": out }))
 }
 
-/// Whether a V8 `file://` URL names `real`. On Windows the URL is `file:///C:/...`, so the slash
-/// before the drive letter goes (`walk::file_url_path`) and `/` and `\` compare as separators.
 fn same_file(url: &str, real: &Path) -> bool {
     crate::walk::file_url_path(url, real).is_some_and(|p| Path::new(&p) == real)
 }
@@ -1680,10 +1497,6 @@ fn spans(lines: impl Iterator<Item = usize>) -> String {
         .join(", ")
 }
 
-/// Why the recording no longer describes the original, if it does not: the unit's files changed
-/// since `record`, named when the recording kept their digests. `None` when they did not, or
-/// when there is nothing to compare (a recording made before fingerprints, or the original not at
-/// hand).
 pub fn stale(crate_dir: &Path, m: &Manifest) -> Option<String> {
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(crate_dir.join(RECORDED_FROM)).ok()?).ok()?;
@@ -1691,9 +1504,6 @@ pub fn stale(crate_dir: &Path, m: &Manifest) -> Option<String> {
     stale_against(&saved, &saved_snapshot(m, &saved)?, m, crate_dir)
 }
 
-/// Why `cases.jsonl` is no longer what `record` wrote, if it is not: its recorded lines were
-/// edited or removed. Cases appended after them (`fuzz --keep`) are fine. `None` for a recording
-/// made before cases were hashed.
 pub fn cases_tampered(crate_dir: &Path) -> Option<String> {
     let saved: Value =
         serde_json::from_str(&std::fs::read_to_string(crate_dir.join(RECORDED_FROM)).ok()?).ok()?;
@@ -1710,26 +1520,16 @@ pub fn cases_tampered(crate_dir: &Path) -> Option<String> {
     })
 }
 
-/// What `verify` found out about a recording.
 #[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct Verification {
-    /// Reasons the recording cannot be trusted; any one fails the caller.
     pub problems: Vec<String>,
-    /// Things the verdict must say although they do not fail it (a legacy recording, a check
-    /// that could not run).
     pub notes: Vec<String>,
-    /// Recorded cases in `cases.jsonl`.
     pub cases: usize,
-    /// Cases `record` asked the generator for and cases it could not record, when `record` said
-    /// (`generated` and `dropped` in `recorded-from.json`; `None` in an older recording).
     pub generated: Option<u64>,
     pub dropped: Option<u64>,
-    /// The recording is marked as one made before fingerprints, so the stale and edit checks did
-    /// not run.
     pub legacy: bool,
     #[serde(skip)]
     pub(crate) minimized: Option<Minimization>,
-    /// Recheck the exact original files seen by verification after a long audit.
     #[serde(skip)]
     pub(crate) original_digests: Option<std::collections::BTreeMap<String, String>>,
 }
@@ -1791,33 +1591,18 @@ impl Verification {
         (retained == self.cases && min.recorded_cases == self.cases).then_some(min)
     }
 
-    /// The problems as one error text for a command that refuses to go on.
     pub fn refusal(&self) -> String {
         self.problems.join("\n")
     }
 }
 
-/// What a caller allows `verify` to let through, each of which the verdict then prints.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct VerifyOptions {
-    /// Also fail an exported function or class with no recorded case (gate, enable).
     pub per_export: bool,
-    /// `record` dropped this many cases and the caller has looked at them
-    /// (`gate --accept-dropped N`).
     pub accept_dropped: Option<u64>,
-    /// Compare the runtime the recording was made under with the one on this machine now, and
-    /// note a difference (`diff`, `gate`). Off where the check would start a program per crate
-    /// for nothing the caller prints (`map`).
     pub runtime: bool,
 }
 
-/// Every top-level field a recorder writes on a line of `cases.jsonl`, in any language and any
-/// version: a function case (`fn`, `args`, `kwargs`), a class scenario (`class`, `ctor`, `calls`,
-/// `results`, `state`), Python's pre-call snapshot (`python_initialized`), the outcome
-/// (`ok`, `error`, `error_type`, Go's `panic`, `sentinel` and
-/// `missing`) and what the call did besides (`post`, `args_after`, `kwargs_after`, `stdout`,
-/// `stdout_empty`, and `output` from PHP, C# and PowerShell), and [`FROM`], where the case came
-/// from.
 pub const CASE_FIELDS: [&str; 24] = [
     "fn",
     "args",
@@ -1845,12 +1630,8 @@ pub const CASE_FIELDS: [&str; 24] = [
     FROM,
 ];
 
-/// The fields of one step in a class scenario's `results`.
 pub const STEP_FIELDS: [&str; 4] = ["ok", "error", "error_type", "error_base"];
 
-/// The first field of a recorded case that no recorder writes, as `` `name` `` or
-/// `` `results[2].name` ``: a misspelled field is never compared, so the case would check less than
-/// it says.
 pub fn unknown_case_field(case: &Value) -> Option<String> {
     let fields = case.as_object()?;
     if let Some(k) = fields.keys().find(|k| !CASE_FIELDS.contains(&k.as_str())) {
@@ -1867,7 +1648,6 @@ pub fn unknown_case_field(case: &Value) -> Option<String> {
     None
 }
 
-/// What to say about a case field no recorder writes, after where it is.
 pub fn unknown_field_message(field: &str) -> String {
     format!(
         "unknown field {field}: no recorder writes it, so it is never compared (a typo, or a \
@@ -1875,8 +1655,6 @@ pub fn unknown_field_message(field: &str) -> String {
     )
 }
 
-/// A function has one outcome. A class whose constructor throws can have
-/// scheduled method calls with no results, because they never ran.
 fn class_result(step: &Value) -> bool {
     match (step.get("ok"), step.get("error")) {
         (Some(_), None) => true,
@@ -1893,7 +1671,6 @@ pub(crate) fn function_result(case: &Value) -> bool {
         == 1
 }
 
-/// Apply the same input contract before recording and when checking an existing schedule.
 pub(crate) fn valid_method_call(call: &Value) -> bool {
     call["method"]
         .as_str()
@@ -1918,8 +1695,6 @@ pub(crate) fn python_descriptor(value: &Value) -> Option<&Value> {
     .then_some(descriptor)
 }
 
-/// Only arguments containing an imported dataclass are re-encoded. Defaults
-/// and __post_init__ can change its attributes, never its class or module.
 fn initialized_slot(raw: &Value, saved: &Value) -> bool {
     if let Some(descriptor) = python_descriptor(raw) {
         return python_descriptor(saved) == Some(descriptor);
@@ -1927,8 +1702,6 @@ fn initialized_slot(raw: &Value, saved: &Value) -> bool {
     match raw {
         Value::Array(_) => initialized_array(raw, saved),
         Value::Object(fields) if fields.len() == 1 && raw["$object"].is_object() => {
-            // A one-key $object escapes a literal dictionary. Only its
-            // values, not the dictionary itself, can denote instances.
             saved.as_object().is_some_and(|m| m.len() == 1)
                 && initialized_map(&raw["$object"], &saved["$object"])
         }
@@ -1938,7 +1711,6 @@ fn initialized_slot(raw: &Value, saved: &Value) -> bool {
 }
 
 fn initialized_map(raw: &Value, saved: &Value) -> bool {
-    // Both ordinary dictionaries and **kwargs have observable key order.
     raw.as_object()
         .zip(saved.as_object())
         .is_some_and(|(a, b)| {
@@ -1956,12 +1728,9 @@ fn initialized_array(raw: &Value, saved: &Value) -> bool {
 }
 
 fn initialized_args(raw: &Value, saved: &Value) -> bool {
-    // Compare identical lists once, outside recursive validation.
     raw.is_array() && (same_listed_value(raw, saved) || initialized_array(raw, saved))
 }
 
-/// Snapshots supplement a raw scenario, never replace its identity. Enforce
-/// the same correspondence before crediting a recording or emitting port calls.
 pub(crate) fn validate_python_initialized(case: &Value) -> Result<(), &'static str> {
     let Some(snapshot) = case.get("python_initialized") else {
         return Ok(());
@@ -2049,9 +1818,6 @@ pub(crate) fn outcome_problem(case: &Value) -> Option<&'static str> {
     }
 }
 
-/// The C driver cannot compare an original that crashed or returned a pointer
-/// outside its inputs. Keep these in the recording, but never credit an export
-/// for which no call can reach the Rust port.
 pub(crate) fn c_not_rerun(case: &Value) -> bool {
     case["error"].as_str().is_some_and(|e| {
         e.starts_with("crash:")
@@ -2060,8 +1826,6 @@ pub(crate) fn c_not_rerun(case: &Value) -> bool {
     })
 }
 
-/// Nonblank JSONL rows with one-based physical line numbers. Ignore only the
-/// file's leading BOM. Fingerprints and change checks use the original text.
 pub(crate) fn case_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     crate::lang::without_bom(text)
         .lines()
@@ -2070,9 +1834,6 @@ pub(crate) fn case_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
         .map(|(i, line)| (i + 1, line))
 }
 
-/// Inspect every line, even those appended after record saved its fingerprint.
-/// Only valid results count towards per-export coverage. Limit the diagnostics,
-/// but keep reading the remaining cases for the counts and coverage.
 fn inspect_cases(
     text: &str,
     v: &mut Verification,
@@ -2151,8 +1912,6 @@ fn inspect_cases(
     }
 }
 
-/// Marks a recording made before `recorded-from.json` kept fingerprints: `"legacy_recording":
-/// true` in `rattle-anything.json`. The recording is then used as it is and every verdict says so.
 fn legacy_marked(crate_dir: &Path) -> bool {
     std::fs::read_to_string(crate_dir.join(crate::bridge::MANIFEST))
         .ok()
@@ -2160,16 +1919,8 @@ fn legacy_marked(crate_dir: &Path) -> bool {
         .is_some_and(|m| m["legacy_recording"].as_bool() == Some(true))
 }
 
-/// Whether the recording can be trusted: `recorded-from.json` is there and readable, the original
-/// has not changed since, no recorded line was edited or removed, the recording is not empty, no
-/// case was dropped, and with `per_export` every exported function has a case. A missing or
-/// unreadable `recorded-from.json` is a failure, not "nothing to check": deleting it must not
-/// switch the other checks off. `Verification::default()` (no problem) when there is no
-/// `cases.jsonl` at all; the caller reports "no recorded cases" itself.
 pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verification {
     let mut v = Verification::default();
-    // A `fuzz` or `held-out` run that was killed left its fresh cases in `cases.jsonl`; put the
-    // recording back before it is read.
     match crate::fuzz::recover_interrupted(crate_dir) {
         Ok(Some(msg)) => eprintln!("{msg}"),
         Ok(None) => {}
@@ -2182,9 +1933,6 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
     }
     let text = match std::fs::read_to_string(crate_dir.join(crate::harness::CASES)) {
         Ok(text) => text,
-        // A recording that was made and whose cases are gone is not "nothing recorded": deleting
-        // `cases.jsonl` must not switch the checks off. With neither file, the caller reports
-        // "no recorded cases" itself.
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             v.problems
                 .push(format!("cannot read {}: {e}", crate::harness::CASES));
@@ -2240,8 +1988,6 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
                     v.notes.push(note);
                 }
             }
-            // No program starts for this one, so every caller gets it: `report` and `enable`
-            // replay the recording too.
             if let Some(note) = zone_note(saved, &time_zone(crate_dir), crate_dir) {
                 v.notes.push(note);
             }
@@ -2258,8 +2004,6 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
                 }
             } else {
                 match saved_snapshot(m, saved) {
-                    // `try_exists`: a parent folder that denies access makes `exists()` say
-                    // false, which would read as an absent unit; only `Ok(false)` is absent.
                     None if !matches!(m.root.join(&m.unit).try_exists(), Ok(false)) => v.problems.push(format!(
                         "the original unit {} exists but could not be read, so the stale-recording \
                          check could not run",
@@ -2350,8 +2094,6 @@ pub fn verify(crate_dir: &Path, m: &Manifest, opts: VerifyOptions) -> Verificati
     v
 }
 
-/// The files `record --float-tolerance`, `--ignore-key-order` and `--pin-clock` change, as they
-/// were before, to put back when the record fails and the old recording stays.
 pub struct Settings(Vec<(std::path::PathBuf, Option<Vec<u8>>)>);
 
 impl Settings {
@@ -2404,8 +2146,6 @@ impl Settings {
     }
 }
 
-/// Languages whose errors are compared by their text unless the crate was recorded with
-/// `--no-messages`: Go and C errors have no class, and a Swift error's text is its enum case.
 pub fn by_text(lang: crate::lang::Lang) -> bool {
     matches!(
         lang,
@@ -2413,30 +2153,21 @@ pub fn by_text(lang: crate::lang::Lang) -> bool {
     )
 }
 
-/// The comparison settings a recording is judged under, for the first lines of every verdict.
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize)]
 pub struct Loosening {
     pub float_tolerance: Option<f64>,
     pub ignore_key_order: bool,
-    /// Error messages are compared as well as error classes (`record --messages`).
     pub messages: bool,
-    /// Recorded errors whose message was not compared, only their class: 0 with `messages` on,
-    /// and for Go, C and Swift unless recorded with `--no-messages`.
     pub unchecked_messages: usize,
-    /// Go recorded with `--no-messages`: an error matches any error, not a class.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub errors_by_outcome: bool,
-    /// Recorded Go or Swift errors whose text the port must reproduce (no `--no-messages`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub text_compared: usize,
     #[serde(skip)]
     pub language: Option<crate::lang::Lang>,
-    /// Entries in `known-diffs.jsonl`.
     pub known_diffs: usize,
-    /// Entries in `known-failures.txt`: cases the port is allowed to fail for now.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub known_failures: usize,
-    /// Generated inputs `record` could not record (`recorded-from.json`): nothing compared them.
     pub dropped: usize,
 }
 
@@ -2486,7 +2217,6 @@ impl Loosening {
             && self.dropped == 0
     }
 
-    /// `comparison: exact`, or what was loosened.
     pub fn line(&self) -> String {
         if self.is_exact() {
             return "comparison: exact".into();
@@ -2520,8 +2250,6 @@ impl Loosening {
         format!("comparison loosened: {}", parts.join(", "))
     }
 
-    /// One line when recorded errors were matched on their class only, or, in Go and Swift, on
-    /// their whole text.
     pub fn messages_line(&self) -> Option<String> {
         if self.text_compared > 0 {
             let n = crate::report::count(self.text_compared, "recorded error");
@@ -2565,7 +2293,6 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-/// Recorded cases that end in an error, a class scenario counting once when any step threw.
 fn recorded_errors(crate_dir: &Path) -> usize {
     let Ok(text) = std::fs::read_to_string(crate_dir.join(crate::harness::CASES)) else {
         return 0;
@@ -2586,20 +2313,15 @@ fn recorded_errors(crate_dir: &Path) -> usize {
 }
 
 const HISTORY: &str = ".rattle-anything/diff-history.jsonl";
-/// Changes to `port.rs` in a row that gain no matching case before `diff` calls the port stalled.
 pub const STALL_AFTER: usize = 3;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct Trend {
-    /// Cases matching after each change to `port.rs`, oldest first (the last ten).
     pub passed: Vec<usize>,
     pub total: usize,
-    /// The last `STALL_AFTER` changes gained nothing while cases still fail.
     pub stalled: bool,
 }
 
-/// Records this diff when `port.rs` changed since the last one, and returns the trend. Rerunning
-/// `diff` on an unchanged port is not another attempt, so it adds nothing.
 pub fn track(crate_dir: &Path, passed: usize, total: usize) -> Option<Trend> {
     let cases = match std::fs::read_to_string(crate_dir.join(crate::harness::CASES)) {
         Ok(text) => text,
@@ -2623,8 +2345,6 @@ pub fn track(crate_dir: &Path, passed: usize, total: usize) -> Option<Trend> {
     track_profile(crate_dir, passed, total, &profile)
 }
 
-/// The recording and the policy that turned exact results into this count.
-/// Known failures are applied later and never contribute to `passed`.
 pub(crate) fn comparison_profile(
     opts: &crate::harness::DiffOptions,
     manifest: Option<&Manifest>,
@@ -2647,8 +2367,6 @@ pub(crate) fn comparison_profile(
     sha256_hex(profile.to_string().as_bytes())
 }
 
-/// Only the permission affects the verdict. Reordering entries and editing
-/// reasons are harmless. Retain duplicates and order inside arguments and results.
 pub(crate) fn permission_ids(entries: &[Value]) -> Vec<String> {
     let mut ids: Vec<_> = entries
         .iter()
@@ -2686,8 +2404,6 @@ pub(crate) fn track_in(path: &Path, hash: &str, passed: usize, total: usize) -> 
 }
 
 fn track_run(path: &Path, hash: &str, passed: usize, total: usize, profile: Option<&str>) -> Trend {
-    // Take a contiguous suffix. Never bridge an incompatible or malformed run,
-    // even if an older recording had the same number of cases.
     let saved = std::fs::read_to_string(path).unwrap_or_default();
     let mut runs: Vec<Value> = crate::lang::without_bom(&saved)
         .lines()
@@ -2716,9 +2432,6 @@ fn track_run(path: &Path, hash: &str, passed: usize, total: usize, profile: Opti
         let _ = std::fs::create_dir_all(dir);
     }
     let text: String = runs.iter().map(|r| format!("{r}\n")).collect();
-    // Written whole, as `record` writes the recording: writing in place empties the file first, so
-    // a run stopped in between (Ctrl-C, a CI timeout, a full disk) loses every count before it and
-    // the next `diff` reads a trend of one run and no stall, while `map` calls the crate "not run".
     let _ = crate::setup::write(path, &text);
     trend(
         runs.iter()
@@ -2751,14 +2464,8 @@ fn trend(passed: Vec<usize>, total: usize) -> Trend {
     }
 }
 
-/// The one `when` an entry may name: every mismatch of `fn` whose original result holds a Python
-/// int outside the `i64` range (`{"$int": "..."}`), and every one whose arguments hold such an int
-/// that the port refused with an `OverflowError`.
 pub const INT_BEYOND_I64: &str = "int-beyond-i64";
 
-/// The entries of `known-diffs.jsonl`: `{"fn", "args", "actual", "reason"}` per line, `actual`
-/// being the port's result as `diff --json` prints it, or `{"fn", "when", "reason"}` for a class
-/// of inputs (see [`INT_BEYOND_I64`]). An entry without a reason is refused.
 pub fn known_diffs(crate_dir: &Path) -> Result<Vec<Value>> {
     Ok(known_diffs_at(crate_dir)?
         .into_iter()
@@ -2827,8 +2534,6 @@ pub(crate) fn known_diffs_at(crate_dir: &Path) -> Result<Vec<(usize, Value)>> {
     Ok(entries)
 }
 
-/// How an entry is named in a message: `f(args)`, or `f when int-beyond-i64`. A stale entry as
-/// `--redact` leaves it has a `case` hash in place of its arguments.
 pub fn entry_label(entry: &Value) -> String {
     let name = entry["fn"].as_str().unwrap_or("?");
     match entry.get("when").and_then(Value::as_str) {
@@ -2837,8 +2542,6 @@ pub fn entry_label(entry: &Value) -> String {
     }
 }
 
-/// Whether `v` holds an int outside the `i64` range, which a Python result writes as
-/// `{"$int": "digits"}` (ints beyond 2**53 cross that way, so one that fits in `i64` does not count).
 fn holds_int_beyond_i64(v: &Value) -> bool {
     match v {
         Value::Object(o) if o.len() == 1 && o.contains_key("$int") => {
@@ -2849,12 +2552,9 @@ fn holds_int_beyond_i64(v: &Value) -> bool {
                     && digits.parse::<i64>().is_err()
             })
         }
-        Value::Object(o) if o.len() == 1 && o.contains_key("$object") => {
-            // The wrapped dictionary's keys are literal, even if its only key is "$int".
-            o["$object"]
-                .as_object()
-                .is_some_and(|fields| fields.values().any(holds_int_beyond_i64))
-        }
+        Value::Object(o) if o.len() == 1 && o.contains_key("$object") => o["$object"]
+            .as_object()
+            .is_some_and(|fields| fields.values().any(holds_int_beyond_i64)),
         Value::Object(o) => o.values().any(holds_int_beyond_i64),
         Value::Array(a) => a.iter().any(holds_int_beyond_i64),
         Value::Number(n) => n.as_u64().is_some_and(|n| n > i64::MAX as u64),
@@ -2862,8 +2562,6 @@ fn holds_int_beyond_i64(v: &Value) -> bool {
     }
 }
 
-/// Whether the port's binding turned the call away because an int did not fit: PyO3 raises
-/// `OverflowError` before the port runs. A port that ran and gave a wrong answer is not excused.
 fn refused_wide_int(actual: &Value) -> bool {
     match actual {
         Value::Array(calls) => calls.iter().any(refused_wide_int),
@@ -2873,8 +2571,6 @@ fn refused_wide_int(actual: &Value) -> bool {
     }
 }
 
-/// The keys the Python harness adds next to `ok`/`error` for a call's effects on its arguments and
-/// output. They are not the call's result, so an int in them does not excuse a mismatch.
 const EFFECT_KEYS: [&str; 4] = ["args_after", "kwargs_after", "stdout", "stdout_empty"];
 
 fn result_holds_int_beyond_i64(expected: &Value) -> bool {
@@ -2887,8 +2583,6 @@ fn result_holds_int_beyond_i64(expected: &Value) -> bool {
     }
 }
 
-/// serde_json equality alone ignores object order, including inside arrays.
-/// A listed input and result specify exactly what was reviewed.
 pub(crate) fn same_listed_value(listed: &Value, observed: &Value) -> bool {
     listed == observed && crate::mismatch::same_object_order(listed, observed)
 }
@@ -2905,13 +2599,6 @@ fn explains(entry: &Value, mismatch: &Value) -> bool {
         && same_listed_value(&entry["actual"], &mismatch["actual"])
 }
 
-/// Counts the mismatches a known-diffs entry explains as passed (in `accepted`), and records the
-/// entries no mismatch matched (in `stale_known`). A mismatch is explained only when the port
-/// gives exactly the entry's `actual`: a different wrong result still fails. An entry with `when`
-/// explains every mismatch of its function when the expected result holds an int beyond `i64`, or
-/// when the arguments do and the port refused them with an `OverflowError`. The expected result is the `ok`/`error` part, excluding post-call effects.
-/// `accepted` counts cases, not entries: one entry explains every recorded copy, and every entry that
-/// matches a mismatch is in use.
 pub fn apply_known(mut outcome: DiffOutcome, entries: &[Value]) -> DiffOutcome {
     if entries.is_empty() {
         return outcome;
@@ -2944,7 +2631,6 @@ pub fn apply_known(mut outcome: DiffOutcome, entries: &[Value]) -> DiffOutcome {
     outcome
 }
 
-/// An entry as `stale_known` lists it: without its `actual`.
 pub fn listed(entry: &Value) -> Value {
     match entry.get("when") {
         Some(when) => json!({ "fn": entry["fn"], "when": when, "reason": entry["reason"] }),
@@ -2952,18 +2638,10 @@ pub fn listed(entry: &Value) -> Value {
     }
 }
 
-/// The key on a case line that says where the case came from: `{"source": "inputs", "file",
-/// "line"}`, `{"source": "tests", "test", "file", "line"}`, `{"source": "fuzz", "seed",
-/// "round"}`, or what a journal wrote. Optional: a line without it was generated by `record`
-/// when `recorded-from.json` has [`SOURCES_KEPT`], and has no known source before that.
 pub const FROM: &str = "from";
 
-/// Set in `recorded-from.json` by a `record` that puts [`FROM`] on every case it did not
-/// generate.
 pub const SOURCES_KEPT: &str = "sources";
 
-/// `line`, one JSON object, with `"from": from` as its last key, unless it has a `from` already.
-/// The line is not printed again from parsed JSON, so its numbers and escapes stay as written.
 pub fn with_from(line: &str, from: &Value) -> String {
     let trimmed = line.trim_end();
     let Some(body) = trimmed.strip_suffix('}') else {
@@ -2983,10 +2661,6 @@ pub fn with_from(line: &str, from: &Value) -> String {
     format!("{body}{sep}\"{FROM}\":{from}}}")
 }
 
-/// The lines of `text` (what a driver recorded from `inputs`, in their order) with the `from` of
-/// the input each one recorded. A driver leaves some inputs out (timed out, not encodable), so
-/// each line is matched to the next input with the same call, or to the next input of the same
-/// function. `None` when no input has a `from`.
 pub(crate) fn stamp_sources(
     text: &str,
     inputs: &[Value],
@@ -3036,7 +2710,6 @@ pub(crate) fn stamp_sources(
     Some(out)
 }
 
-/// Puts the `from` of each input on the lines of the recording at `out`, in place.
 pub(crate) fn stamp_recording(
     out: &Path,
     inputs: &[Value],
@@ -3045,15 +2718,11 @@ pub(crate) fn stamp_recording(
     let text =
         std::fs::read_to_string(out).with_context(|| format!("reading {}", out.display()))?;
     if let Some(stamped) = stamp_sources(&text, inputs, language) {
-        // Through a temporary file: writing in place empties the recording first, so a run stopped
-        // in between would lose every case.
         crate::setup::write(out, &stamped).with_context(|| format!("writing {}", out.display()))?;
     }
     Ok(())
 }
 
-/// Whether the last `record` put a `from` on every case it did not generate, so a line without
-/// one is a generated case.
 pub fn sources_kept(crate_dir: &Path) -> bool {
     std::fs::read_to_string(crate_dir.join(RECORDED_FROM))
         .ok()
@@ -3061,8 +2730,6 @@ pub fn sources_kept(crate_dir: &Path) -> bool {
         .is_some_and(|v| v[SOURCES_KEPT] == json!(true))
 }
 
-/// The source of a case: `generated`, `inputs`, `tests`, `fuzz`, what a journal wrote, or
-/// `unknown` for a line of a recording made before sources were kept.
 pub fn source_kind(from: Option<&Value>, kept: bool) -> String {
     match from.and_then(|f| f["source"].as_str()) {
         Some(source) => source.to_string(),
@@ -3071,8 +2738,6 @@ pub fn source_kind(from: Option<&Value>, kept: bool) -> String {
     }
 }
 
-/// `tests "adds two" (test/add.test.ts:12)`, `inputs (cases.txt:3)`, `fuzz seed 7 round 2`,
-/// `generated`: where a case came from, in one line.
 pub fn source_label(from: Option<&Value>, kept: bool) -> String {
     let mut out = source_kind(from, kept);
     let Some(from) = from else {
@@ -3095,8 +2760,6 @@ pub fn source_label(from: Option<&Value>, kept: bool) -> String {
     out
 }
 
-/// A `from` without the test name, which can hold values; the source, file, line, seed and round
-/// stay.
 pub fn redact_from(from: &Value) -> Value {
     let mut out = from.clone();
     if let Some(map) = out.as_object_mut() {
@@ -3140,9 +2803,6 @@ fn verified_minimize_hashes(
         .then(|| (cases_hash(prior, prior_n), cases_hash(cases, after_n)))
 }
 
-/// The parsed `recorded-from.json` of a crate, `None` when it cannot be read (a recording made
-/// before it existed). A file that is not JSON, or is JSON that cannot take a note (anything but
-/// an object or `null`), is an error that names the file.
 fn saved_recorded_from(crate_dir: &Path) -> Result<Option<Value>> {
     let path = crate_dir.join(RECORDED_FROM);
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -3150,22 +2810,16 @@ fn saved_recorded_from(crate_dir: &Path) -> Result<Option<Value>> {
     };
     let saved: Value =
         serde_json::from_str(&text).with_context(|| format!("reading {}", path.display()))?;
-    // Writing a key into any other JSON value panics, where reading one gives null.
     if !(saved.is_object() || saved.is_null()) {
         bail!("{} is not a JSON object", path.display());
     }
     Ok(Some(saved))
 }
 
-/// Checks that [`rehash_cases`] will be able to save its note, so `cases --minimize --write` can
-/// refuse before it replaces `cases.jsonl`.
 pub(crate) fn check_rehashable(crate_dir: &Path) -> Result<()> {
     saved_recorded_from(crate_dir).map(|_| ())
 }
 
-/// Saves the hash of `cases.jsonl` as it is now in `recorded-from.json`, with `note` under
-/// `minimized`, after `cases --minimize --write` rewrote it. A recording made before cases were
-/// hashed stays without a hash.
 pub(crate) fn rehash_cases(crate_dir: &Path, prior: &str, mut note: Value) -> Result<()> {
     let path = crate_dir.join(RECORDED_FROM);
     let Some(mut saved) = saved_recorded_from(crate_dir)? else {
@@ -3425,7 +3079,6 @@ mod tests {
         assert_eq!(spans([5].into_iter()), "5");
         assert_eq!(spans([1, 2, 3].into_iter()), "1-3");
         assert_eq!(spans([1, 2, 3, 5, 7, 8].into_iter()), "1-3, 5, 7-8");
-        // A gap of one line still splits the range.
         assert_eq!(spans([1, 3].into_iter()), "1, 3");
     }
 
@@ -3470,7 +3123,6 @@ mod tests {
         assert_eq!((out.passed, out.failed, out.accepted), (3, 0, 2));
         assert!(out.mismatches.is_empty());
         assert!(out.stale_known.is_empty());
-        // A second entry for the same case is not stale: it explains the same mismatches.
         let out = apply_known(twice(), &[entry.clone(), entry]);
         assert_eq!((out.passed, out.failed, out.accepted), (3, 0, 2));
         assert!(out.stale_known.is_empty());
@@ -3701,14 +3353,9 @@ mod tests {
         assert!(last.stalled);
     }
 
-    /// A run stopped between emptying `diff-history.jsonl` and filling it (Ctrl-C, a CI timeout, a
-    /// full disk) must keep the counts before it, or the next `diff` reads a trend of one run and
-    /// says nothing about the port having stalled. `ulimit -f 0` stops the write the way a killed
-    /// run does: the file is opened, then nothing can be written to it.
     #[cfg(unix)]
     #[test]
     fn a_diff_stopped_mid_write_keeps_the_runs_before_it() {
-        // The other half: this test, run by the shell below with the file to write.
         if let Some(path) = std::env::var_os("RA_TREND_WRITE_INTO") {
             let _ = track_in(Path::new(&path), "z", 2, 50);
             return;
@@ -3767,7 +3414,6 @@ mod tests {
 
     #[test]
     fn a_byte_order_mark_at_the_start_of_known_diffs_is_skipped() {
-        // Windows PowerShell 5 (`-Encoding utf8`) and older Notepad save a UTF-8 file with one.
         let dir = std::env::temp_dir().join(format!("ra-known-bom-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let entry = "{\"fn\": \"f\", \"args\": [1], \"actual\": 2, \"reason\": \"intended\"}\n";
@@ -3780,7 +3426,6 @@ mod tests {
 
     #[test]
     fn a_known_diffs_file_that_is_not_utf8_is_refused_by_name() {
-        // Windows PowerShell 5's `>` and `Out-File` save UTF-16 LE with a byte-order mark.
         let dir = std::env::temp_dir().join(format!("ra-known-utf16-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let entry = "{\"fn\": \"f\", \"args\": [1], \"actual\": 2, \"reason\": \"intended\"}\n";
@@ -3804,11 +3449,6 @@ mod tests {
         assert!(found.is_empty());
     }
 
-    /// The reader the rest of the tool reads a source with: `analyze` finds the unit with
-    /// `read_source`, which decodes UTF-16 (a Windows editor's byte-order mark) and, failing
-    /// that, lossily, and `bridge` types the file it was given with it. `original_text` read the
-    /// same file as strict UTF-8, so a file `analyze` had just typed gave the type cache nothing
-    /// and the port lost the type it imports without a word.
     #[test]
     fn a_source_read_source_can_read_is_read_here_too() {
         let dir = crate::app::temp_dir("recording-original-text").unwrap();
@@ -3816,7 +3456,6 @@ mod tests {
         let unit = "import { Point } from './types'\nexport function f(p: Point): number {\n  return p.x\n}\n";
         let types = "export interface Point { x: number }\n";
         std::fs::write(dir.join("src/f.ts"), unit).unwrap();
-        // `Out-File` in Windows PowerShell 5 writes UTF-16 LE with a byte-order mark.
         let mut utf16 = vec![0xff, 0xfe];
         utf16.extend(types.encode_utf16().flat_map(u16::to_le_bytes));
         std::fs::write(dir.join("src/types.ts"), &utf16).unwrap();
@@ -3890,8 +3529,6 @@ mod verify_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A unit `lib.ts` with one export `f`, three recorded cases and the fingerprint file `record`
-    /// writes for them.
     fn recorded(tag: &str) -> (std::path::PathBuf, Manifest) {
         let dir = crate::app::temp_dir(tag).unwrap();
         std::fs::write(
@@ -3993,8 +3630,6 @@ mod verify_tests {
         );
     }
 
-    /// A TypeScript unit `src/` with two files, one importing `util.ts` from outside the unit,
-    /// recorded.
     fn recorded_folder(tag: &str) -> (std::path::PathBuf, Manifest) {
         let dir = crate::app::temp_dir(tag).unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -4154,8 +3789,6 @@ mod verify_tests {
 
     #[test]
     fn a_change_that_keeps_the_fingerprint_is_stale_by_its_digest() {
-        // The fingerprint is 64 bits of FNV-1a: an edit can be made to keep it. Writing the new
-        // fingerprint into the recording stands for such an edit; the file's digest still differs.
         let (dir, m) = recorded_folder("digests-collision");
         std::fs::write(dir.join("src/b.ts"), "export function g() { return 2 }\n").unwrap();
         let mut forged = saved(&dir);
@@ -4228,13 +3861,9 @@ mod verify_tests {
                 && note.contains("`rattle-anything record /repo/rust/a-rs`"),
             "{note}"
         );
-        // Another program for the same language (`python` where it was `python3`) is a
-        // difference too.
         let python3 = json!({ "runtime": { "program": "python3", "version": "Python 3.12.3" } });
         let python = json!({ "program": "python", "version": "Python 3.12.3" });
         assert!(runtime_note(&python3, Some(&python), dir).is_some());
-        // Nothing to compare: a recording from before, or no runtime that runs now (the harness
-        // will say that itself).
         assert_eq!(runtime_note(&json!({}), Some(&newer), dir), None);
         assert_eq!(runtime_note(&saved, None, dir), None);
     }
@@ -4411,12 +4040,10 @@ mod verify_tests {
         let dir = crate::app::temp_dir("zone-of").unwrap();
         let none = dir.join("none");
         let kolkata = || Some("Asia/Kolkata".to_string());
-        // `TZ` names the zone, and the machine's file is not read.
         assert_eq!(
             zone_of(false, kolkata(), &none),
             json!({ "TZ": "Asia/Kolkata" })
         );
-        // A pinned crate runs in UTC, whatever the shell says.
         assert_eq!(
             zone_of(true, kolkata(), &none),
             json!({ "TZ": "UTC", "pinned": true })
@@ -4429,7 +4056,6 @@ mod verify_tests {
                 zone_of(false, None, &dir.join("link")),
                 json!({ "TZ": null, "localtime": "Europe/Berlin" })
             );
-            // An empty `TZ` reads no machine zone, in the C library or in ICU.
             assert_eq!(
                 zone_of(false, Some(String::new()), &dir.join("link")),
                 json!({ "TZ": "" })
@@ -4463,7 +4089,6 @@ mod verify_tests {
                 && note.contains("`rattle-anything record /repo/rust/a-rs`"),
             "{note}"
         );
-        // With `TZ` unset on both sides, the machine's zone decides.
         let berlin = json!({ "time_zone": { "TZ": null, "localtime": "Europe/Berlin" } });
         let machine = |zone: &str| json!({ "TZ": null, "localtime": zone });
         assert_eq!(zone_note(&berlin, &machine("Europe/Berlin"), dir), None);
@@ -4475,23 +4100,17 @@ mod verify_tests {
             ) && note.contains("`TZ` set to `Europe/Berlin`"),
             "{note}"
         );
-        // UTC by the names every runtime reads alike is one zone, set by `TZ` or by the machine.
         assert_eq!(zone_note(&utc, &machine("Etc/UTC"), dir), None);
         let colon = json!({ "time_zone": { "TZ": ":Etc/UTC" } });
         assert_eq!(zone_note(&colon, &machine("UTC"), dir), None);
-        // Not by other names: Node prints `GMT` as Greenwich Mean Time, and the C library prints
-        // `Zulu` as `Zulu` where its zone file is not installed.
         for other in ["GMT", "Zulu"] {
             assert!(
                 zone_note(&utc, &json!({ "TZ": other }), dir).is_some(),
                 "{other}"
             );
         }
-        // A machine with no zone file runs in UTC, in the C library and in ICU.
         let no_file = json!({ "TZ": null, "localtime": null });
         assert_eq!(zone_note(&utc, &no_file, dir), None);
-        // Unset and empty are two settings: Node prints an empty `TZ` as `GMT+00:00`, in a zone it
-        // does not know, whatever the machine is set to.
         let empty = json!({ "time_zone": { "TZ": "" } });
         let note = zone_note(&empty, &machine("Etc/UTC"), dir).unwrap();
         assert!(
@@ -4499,7 +4118,6 @@ mod verify_tests {
                 && note.contains("run with `TZ` set but empty to compare like with like"),
             "{note}"
         );
-        // A copied zone file has no name to suggest.
         let copied = json!({ "time_zone": { "TZ": null, "localtime": "sha256:0123456789abcdef" } });
         let note = zone_note(&copied, &json!({ "TZ": "UTC" }), dir).unwrap();
         assert!(
@@ -4507,7 +4125,6 @@ mod verify_tests {
                 && !note.contains("`TZ` set to"),
             "{note}"
         );
-        // A recording from before, and one whose original ran on a device.
         let note = zone_note(&json!({}), &json!({ "TZ": "UTC" }), dir).unwrap();
         assert!(
             note.contains("does not say which time zone it was made in")
@@ -4654,7 +4271,6 @@ mod verify_tests {
             inspect_cases(text, &mut v, manifest, true, "demo");
             v
         };
-        // Other drivers can compare an ordinary error with exactly this message.
         assert!(check(skipped, &m).ok());
         m.kind = crate::bridge::Kind::CAbi;
         m.language = crate::lang::Lang::C;
@@ -4678,8 +4294,6 @@ mod verify_tests {
 
     #[test]
     fn deleting_recorded_from_json_fails_instead_of_switching_the_checks_off() {
-        // The audit's top finding: with the file gone, `stale` and `cases_tampered` both say
-        // `None`, and an agent could then delete the failing lines of cases.jsonl.
         let (dir, m) = recorded("verify-deleted");
         std::fs::remove_file(dir.join(RECORDED_FROM)).unwrap();
         std::fs::write(
@@ -4713,7 +4327,6 @@ mod verify_tests {
             "{:?}",
             v.problems
         );
-        // With neither file there is simply no recording: the caller says so itself.
         std::fs::remove_file(dir.join(RECORDED_FROM)).unwrap();
         assert!(verify(&dir, &m, per_export()).ok());
     }
@@ -4721,7 +4334,6 @@ mod verify_tests {
     #[test]
     fn an_original_replaced_by_something_else_fails() {
         let (dir, m) = recorded("verify-unreadable");
-        // A directory with the name of the unit file: it exists, and reading it fails.
         let unit = m.root.join(&m.unit);
         std::fs::remove_file(&unit).unwrap();
         std::fs::create_dir_all(unit.join("sub")).unwrap();
@@ -4747,8 +4359,6 @@ mod verify_tests {
         saved.as_object_mut().unwrap().remove("cases_hash");
         std::fs::write(dir.join(RECORDED_FROM), saved.to_string()).unwrap();
         assert!(!verify(&dir, &m, per_export()).ok());
-        // A recording made before fingerprints is accepted only when it says so, and the
-        // verdict carries the note.
         std::fs::write(
             dir.join(crate::bridge::MANIFEST),
             "{\"legacy_recording\": true}\n",
@@ -4769,7 +4379,6 @@ mod verify_tests {
         let (dir, m) = recorded("verify-edited");
         let cases = dir.join(crate::harness::CASES);
         let original = std::fs::read_to_string(&cases).unwrap();
-        // One line removed.
         std::fs::write(
             &cases,
             original.lines().skip(1).collect::<Vec<_>>().join("\n") + "\n",
@@ -4781,10 +4390,8 @@ mod verify_tests {
             "{:?}",
             v.problems
         );
-        // One value edited in place, same number of lines.
         std::fs::write(&cases, original.replace("\"ok\":2", "\"ok\":9")).unwrap();
         assert!(!verify(&dir, &m, per_export()).ok());
-        // Restored, then the original changes.
         std::fs::write(&cases, &original).unwrap();
         assert!(verify(&dir, &m, per_export()).ok());
         std::fs::write(
@@ -4802,8 +4409,6 @@ mod verify_tests {
         );
     }
 
-    /// Makes the recording in `dir` the one rattle-anything 5.2 left: the fingerprint of its import
-    /// walk, and no `closure`.
     fn as_recorded_by_5_2(dir: &Path, m: &Manifest) {
         let mut saved: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join(RECORDED_FROM)).unwrap())
@@ -4817,8 +4422,6 @@ mod verify_tests {
 
     #[test]
     fn a_recording_of_the_old_import_walk_stands_while_what_it_covered_is_unchanged() {
-        // The old walk hashed a file under each path it reached it by, so its fingerprint differs
-        // from today's for the same files: that alone is not a change of the original.
         let (dir, m) = recorded("fingerprint-legacy-walk");
         std::fs::create_dir_all(dir.join("p")).unwrap();
         std::fs::create_dir_all(dir.join("q")).unwrap();
@@ -4851,7 +4454,6 @@ mod verify_tests {
         let v = verify(&dir, &m, per_export());
         assert!(v.ok(), "{:?}", v.problems);
         assert_eq!(stale(&dir, &m), None);
-        // A file it covered changes: stale, as before.
         std::fs::write(
             dir.join("q/b.ts"),
             "import { c } from '../p/a'\nexport const b = () => c() + 1\n",
@@ -4870,8 +4472,6 @@ mod verify_tests {
 
     #[test]
     fn a_recording_of_the_old_import_walk_does_not_stand_for_files_it_never_covered() {
-        // The old walk did not follow tsconfig `paths`: whatever the unit reaches that way was
-        // never fingerprinted, so a match of the old fingerprint says nothing about it.
         let (dir, m) = recorded("fingerprint-legacy-alias");
         std::fs::create_dir_all(dir.join("libs")).unwrap();
         std::fs::write(
@@ -4906,8 +4506,6 @@ mod verify_tests {
             v.problems
         );
         assert!(found.is_some_and(|s| s.contains(UNCOVERED)));
-        // Recorded again, the fingerprint covers the helper: it stands, and a change to the
-        // helper makes it stale.
         save_fingerprint(&dir, &m, None).unwrap();
         assert!(verify(&dir, &m, per_export()).ok());
         std::fs::write(
@@ -4922,7 +4520,6 @@ mod verify_tests {
 
     #[test]
     fn switching_a_unit_on_does_not_make_its_recording_stale() {
-        // `enable` writes a block into the original; the fingerprint is of the file without it.
         let (dir, m) = recorded("verify-enabled");
         let text = std::fs::read_to_string(dir.join("lib.ts")).unwrap();
         let block = "// >>> rattle-anything: demo is on. `rattle-anything disable x` removes this block.\nf = native.f\n// <<< rattle-anything: demo\n";
@@ -4964,7 +4561,6 @@ mod verify_tests {
             std::fs::write(&path, &enabled[2..]).unwrap();
             assert!(stale(&dir, &m).is_some(), "removing the BOM is an edit");
 
-            // A lossy decoder could hide corruption by stripping the block.
             let mut bad = enabled.clone();
             let inside = original.len() + 2 * block.find(". ./demo").unwrap();
             bad[inside..inside + 2].copy_from_slice(&bytes(0xd800));
@@ -5007,7 +4603,6 @@ mod verify_tests {
                 "{bad} {v:?}"
             );
         }
-        // A constructor can legitimately throw before any scheduled methods run.
         std::fs::write(&cases, concat!(
             "{\"fn\":\"f\",\"args\":[],\"ok\":null}\n",
             "{\"class\":\"C\",\"ctor\":[],\"calls\":[{\"method\":\"m\",\"args\":[]}],\"results\":[{\"error\":\"ctor failed\"}]}\n"
@@ -5035,7 +4630,6 @@ mod verify_tests {
             "{:?}",
             v.problems
         );
-        // `diff` and `map` do not ask for a case per export.
         assert!(verify(&dir, &m, VerifyOptions::default()).ok());
         std::fs::write(dir.join(crate::harness::CASES), "").unwrap();
         save_fingerprint(&dir, &m, None).unwrap();
@@ -5137,7 +4731,6 @@ mod verify_tests {
             ..per_export()
         };
         assert!(verify(&dir, &m, accepted).ok());
-        // A recording that does not say (older than the counts) is not failed for it.
         saved.as_object_mut().unwrap().remove("dropped");
         std::fs::write(dir.join(RECORDED_FROM), saved.to_string()).unwrap();
         assert!(verify(&dir, &m, per_export()).ok());
@@ -5155,7 +4748,6 @@ mod verify_tests {
             "{:?}",
             v.problems
         );
-        // Recorded under that setting, it verifies, and says so on every verdict.
         save_fingerprint(&dir, &m, None).unwrap();
         assert!(verify(&dir, &m, per_export()).ok());
         assert!(
@@ -5184,7 +4776,6 @@ mod verify_tests {
             "{:?}",
             v.problems
         );
-        // Turning them on after `record` only holds the port to more.
         save_fingerprint(&dir, &m, None).unwrap();
         m.messages = true;
         assert!(verify(&dir, &m, per_export()).ok());
@@ -5247,7 +4838,6 @@ mod verify_tests {
                 .unwrap()
                 .contains("type and enum case only")
         );
-        // C errors are the driver's own (a crash, a conversion): nothing to say.
         m.language = crate::lang::Lang::C;
         m.save(&dir).unwrap();
         assert_eq!(Loosening::read(&dir).messages_line(), None);
@@ -5261,7 +4851,6 @@ mod invocation_tests {
     #[test]
     fn forgetting_the_invocation_keeps_the_rest_of_the_metadata() {
         let dir = crate::app::temp_dir("forget-invocation").unwrap();
-        // Nothing to forget without the file.
         forget_invocation(&dir).unwrap();
         let path = dir.join(RECORDED_FROM);
         std::fs::write(
@@ -5280,7 +4869,6 @@ mod invocation_tests {
     #[test]
     fn a_metadata_file_that_cannot_be_read_is_an_error() {
         let dir = crate::app::temp_dir("forget-invocation-unreadable").unwrap();
-        // A folder where the file should be: no read can succeed, for root too.
         std::fs::create_dir(dir.join(RECORDED_FROM)).unwrap();
         let forgot = forget_invocation(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -5313,7 +4901,6 @@ mod source_tests {
     #[cfg(unix)]
     #[test]
     fn stamping_replaces_the_recording_instead_of_truncating_it() {
-        // A folder of this test's own: `create_dir` refuses one an earlier run left behind.
         let dir = (0..)
             .map(|n| {
                 std::env::temp_dir().join(format!("ra-stamp-atomic-{}-{n}", std::process::id()))
@@ -5328,8 +4915,6 @@ mod source_tests {
         let held = dir.join("held.jsonl");
         let text = "{\"fn\":\"f\",\"args\":[1],\"ok\":1}\n";
         std::fs::write(&out, text).unwrap();
-        // A second name for the same file sees an in-place rewrite, and keeps the old bytes when
-        // the recording is replaced through a temporary file.
         std::fs::hard_link(&out, &held).unwrap();
         let inputs =
             vec![json!({ "fn": "f", "args": [1], "from": { "source": "inputs", "line": 1 } })];
@@ -5354,7 +4939,6 @@ mod source_tests {
             json!({ "fn": "f", "args": [3], "module": "m", "from": { "source": "inputs", "line": 1 } }),
             json!({ "fn": "f", "args": [4], "module": "m", "from": { "source": "inputs", "line": 2 } }),
         ];
-        // The driver left out input 2 and wrote the arguments of input 3 as floats.
         let text = "{\"fn\":\"f\",\"args\":[1],\"ok\":1}\n{\"fn\":\"f\",\"args\":[2],\"ok\":2}\n{\"fn\":\"f\",\"args\":[4.0],\"ok\":4}\n";
         let stamped = stamp_sources(text, &inputs, crate::lang::Lang::Ts).unwrap();
         let lines: Vec<&str> = stamped.lines().collect();
@@ -5538,7 +5122,6 @@ mod source_tests {
         let root = root.path();
         std::fs::write(root.join("mod.js"), source).unwrap();
         let path = root.join("mod.js").canonical().unwrap();
-        // A literal "%20" in a temp folder must survive URL decoding.
         let url = format!(
             "file://{}",
             percent_encoding::percent_encode(
@@ -5611,9 +5194,6 @@ mod source_tests {
 
     #[test]
     fn node_coverage_aligns_bom_offsets_in_both_module_modes() {
-        // Node 24 reports these ranges for the same .js path under package
-        // type module or commonjs. The unexecuted closing brace is one code
-        // unit wide, so an off-by-one marks it covered.
         for (source, end, start_miss, end_miss) in [
             (&b"\xef\xbb\xbf// caf\xe9\nexport const f = ()=>{\n  if (false) {\n   return 0;\n  }\n  return 1;\n};\nf();\n"[..], 83, 44, 62),
             (&b"\xef\xbb\xbf// caf\xe9\nconst f = ()=>{\n  if (false) {\n   return 0;\n  }\n  return 1;\n};\nf();\n"[..], 77, 38, 56),

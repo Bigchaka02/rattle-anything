@@ -1,6 +1,3 @@
-//! Re-recording replaces the case set: a case the last recording wrote and this one did not is
-//! removed, and a case that never came from a recording (written by hand) is kept and named.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -101,7 +98,6 @@ fn a_cli_case_dropped_from_the_inputs_is_removed_on_rerecord() {
     assert_eq!(first.cases, 2);
     let dir = app::cases_dir(&repo);
     assert!(dir.join("two.toml").is_file() && dir.join("two.out").is_dir());
-    // A case written by hand, as the docs allow: never a recording's, so it stays.
     std::fs::copy(dir.join("one.toml"), dir.join("mine.toml")).unwrap();
     std::fs::copy(dir.join("one.stdout"), dir.join("mine.stdout")).unwrap();
     std::fs::copy(dir.join("one.stderr"), dir.join("mine.stderr")).unwrap();
@@ -228,7 +224,6 @@ fn a_hand_written_case_named_like_an_input_that_times_out_is_kept() {
     let run = [python.to_string(), "cli.py".to_string()];
     record(&repo, &run, false);
     let dir = app::cases_dir(&repo);
-    // Written by hand: no recording ever wrote `slow`.
     std::fs::copy(dir.join("one.toml"), dir.join("slow.toml")).unwrap();
     std::fs::copy(dir.join("one.stdout"), dir.join("slow.stdout")).unwrap();
     std::fs::copy(dir.join("one.stderr"), dir.join("slow.stderr")).unwrap();
@@ -238,7 +233,6 @@ fn a_hand_written_case_named_like_an_input_that_times_out_is_kept() {
         "{\"name\":\"one\",\"args\":[\"a\"]}\n{\"name\":\"slow\",\"args\":[\"slow\"]}\n",
     )
     .unwrap();
-    // A case that did not answer fails the recording; the hand-written one stays.
     let second = record_within(&repo, &run, false, Some(10)).unwrap_err();
     let left = files(&dir);
     std::fs::remove_dir_all(&repo).unwrap();
@@ -271,7 +265,6 @@ fn files_a_kept_case_reads_stay_when_the_case_that_wrote_them_goes() {
     let dir = app::cases_dir(&repo);
     let two = std::fs::read_to_string(dir.join("two.toml")).unwrap();
     assert!(two.contains("two.in"), "{two}");
-    // Written by hand, reading the files `two` was recorded with.
     std::fs::write(dir.join("mine.toml"), &two).unwrap();
     std::fs::copy(dir.join("two.stdout"), dir.join("mine.stdout")).unwrap();
     std::fs::copy(dir.join("two.stderr"), dir.join("mine.stderr")).unwrap();
@@ -293,7 +286,6 @@ fn names_a_cli_recording_wrote_are_not_removed_from_http_cases() {
     let Some(python) = common::python() else {
         return;
     };
-    // An HTTP case `two`, recorded elsewhere, to put in by hand.
     let other = repo("switch-other");
     std::fs::write(other.join("server.py"), SERVER).unwrap();
     std::fs::write(
@@ -360,7 +352,6 @@ fn a_recorded_case_whose_input_times_out_now_fails_the_recording_and_stays() {
     let first = record(&repo, &run, false);
     assert_eq!(first.cases, 2, "{first:?}");
     std::fs::write(&flag, "").unwrap();
-    // The case that now times out fails the recording, and the good recording of it stays.
     let second = record_within(&repo, &run, false, Some(10)).unwrap_err();
     let left = files(&app::cases_dir(&repo));
     let replayed = replay(&repo);
@@ -583,8 +574,6 @@ if (process.argv[2] === 'server') {
     );
     assert!(!config.recorded.iter().any(|name| name == "deleted"));
     if http {
-        // An old HTTP case may still be on disk after switching to CLI. A new HTTP record
-        // must not import the CLI recording's rule for a case with the same name.
         let mut cli = config;
         cli.http = None;
         std::fs::write(&config_path, serde_json::to_string(&cli).unwrap()).unwrap();
@@ -616,8 +605,6 @@ fn a_base_spelled_through_the_parent_folder_is_resolved() {
     a_kept_case_reads_inside_two_in("parent-base", "../app-cases/two.in/sub");
 }
 
-/// `two` is recorded with `sub/x.txt`, a hand-written `mine` reads `sub` through `base`, and
-/// `two` is dropped: its `.in/` must stay for `mine`.
 fn a_kept_case_reads_inside_two_in(tag: &str, base: &str) {
     let Some(python) = common::python() else {
         return;
@@ -638,7 +625,6 @@ fn a_kept_case_reads_inside_two_in(tag: &str, base: &str) {
     let dir = app::cases_dir(&repo);
     let two = std::fs::read_to_string(dir.join("two.toml")).unwrap();
     assert!(two.contains("\"two.in\""), "{two}");
-    // Written by hand, reading a folder inside the files `two` was recorded with.
     std::fs::write(
         dir.join("mine.toml"),
         two.replace("\"two.in\"", &format!("{base:?}")),
@@ -679,8 +665,6 @@ fn a_removed_case_s_folder_that_a_kept_base_passes_through_stays() {
     let dir = app::cases_dir(&repo);
     let two = std::fs::read_to_string(dir.join("two.toml")).unwrap();
     assert!(two.contains("\"two.in\""), "{two}");
-    // Written by hand: files of its own, reached through `two.in` (on Unix, `two.in/..` only
-    // resolves while `two.in` exists).
     std::fs::create_dir_all(dir.join("shared")).unwrap();
     std::fs::write(dir.join("shared").join("x.txt"), "from shared").unwrap();
     std::fs::write(
@@ -704,8 +688,6 @@ fn a_removed_case_s_folder_that_a_kept_base_passes_through_stays() {
 
 #[test]
 fn recording_again_with_more_inputs_keeps_the_traps_recorded_before() {
-    // #2802: the cap on traps is shared by every input, and the traps a recording kept used to
-    // be picked again from scratch, so a few more inputs swapped out recorded, passing cases.
     let Some(python) = common::python() else {
         return;
     };
@@ -721,7 +703,6 @@ fn recording_again_with_more_inputs_keeps_the_traps_recorded_before() {
     let first = record_with(&repo, &run, false, None, true).unwrap();
     assert_eq!(first.traps_dropped, 0, "{first:?}");
     assert!((1..300).contains(&first.traps), "{first:?}");
-    // Each recorded trap's case name and its arguments.
     let trap_args = || -> std::collections::BTreeMap<String, Vec<String>> {
         std::fs::read_dir(app::cases_dir(&repo))
             .unwrap()
@@ -761,7 +742,6 @@ fn recording_again_with_more_inputs_keeps_the_traps_recorded_before() {
     let second = record_with(&repo, &run, false, None, true).unwrap();
     let second_named = trap_args();
     let after = inputs_of(&second_named);
-    // The same inputs again: nothing to add, so every trap keeps its case name and its inputs.
     let third = record_with(&repo, &run, false, None, true).unwrap();
     let third_named = trap_args();
     std::fs::remove_dir_all(&repo).unwrap();

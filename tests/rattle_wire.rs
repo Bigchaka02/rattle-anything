@@ -1,5 +1,3 @@
-//! The format in which values cross to a port that Rattle compiled, as rustc compiles it.
-
 #![allow(unsafe_code)]
 
 use std::collections::{BTreeMap, HashSet};
@@ -13,7 +11,6 @@ mod wire_json {
     include!("../src/rattle/wire_json.rs.in");
 }
 
-/// As in `pynum.rs`, the helper of Python ports.
 mod pynum {
     #[derive(Debug, PartialEq)]
     pub enum Num {
@@ -43,7 +40,6 @@ fn the_json_stand_in_prints_numbers_as_the_crate_does() {
         bits ^= bits << 17;
         check(f64::from_bits(bits));
         check((bits >> 20) as f64 / 1000.0);
-        // Full of digits and with a few binary places, where ties are.
         for places in 1..14 {
             check((bits >> 11 >> (places % 3)) as f64 / f64::from(1u32 << places));
         }
@@ -64,7 +60,6 @@ fn a_reply_says_its_length_and_can_be_freed() {
     "ok".to_string().put(&mut out);
     let length = out.len();
     let reply = wire::finish(out);
-    // SAFETY: a reply starts with its length.
     assert_eq!(
         unsafe { *reply.cast::<[u8; 8]>() },
         (length as u64).to_le_bytes()
@@ -79,7 +74,6 @@ fn values_come_back_from_the_wire_as_they_went_in() {
         value.put(&mut bytes);
         let mut from = Reader::new(&bytes);
         assert_eq!(T::get(&mut from), value);
-        // Nothing is left over: the next value starts where this one ends.
         bytes.push(7);
         let mut from = Reader::new(&bytes);
         let _ = T::get(&mut from);

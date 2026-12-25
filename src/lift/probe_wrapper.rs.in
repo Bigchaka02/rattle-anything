@@ -1,7 +1,3 @@
-// Cargo invokes RUSTC_WRAPPER before its workspace wrapper (clippy-driver).
-// --check-cfg declarations are additive: a project can otherwise make bare
-// `clippy` expected again. Replace only lint expectations for the primary
-// probe, never the --cfg flags that actually select code, or dependency flags.
 use std::env;
 use std::process::{Command, ExitCode};
 
@@ -12,7 +8,6 @@ fn main() -> ExitCode {
         while let Some(arg) = args.next() {
             let bytes = arg.as_encoded_bytes();
             if bytes.starts_with(b"@") {
-                // Response files are expanded later, after this filter.
                 eprintln!("cannot verify process calls with a rustc response file");
                 return ExitCode::FAILURE;
             }

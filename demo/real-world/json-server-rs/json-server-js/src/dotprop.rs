@@ -1,5 +1,3 @@
-//! dot-prop 10.1.0 (MIT): `parsePath`, `getProperty` and `setProperty` on JSON values.
-
 use std::borrow::Cow;
 
 use serde_json::{Map, Value};
@@ -8,7 +6,6 @@ use crate::value::get_key;
 
 const MAX_ARRAY_INDEX: u64 = 1_000_000;
 
-/// One path segment: a property name, or an array index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Seg {
     Key(String),
@@ -44,7 +41,6 @@ fn disallowed(segment: &str) -> bool {
     matches!(segment, "__proto__" | "prototype" | "constructor")
 }
 
-/// Pushes a segment; `false` when it is a disallowed key (the whole path is then empty).
 fn process(segment: &str, parts: &mut Vec<Seg>) -> bool {
     if disallowed(segment) {
         return false;
@@ -64,7 +60,6 @@ enum Part {
     IndexEnd,
 }
 
-/// `parsePath`: `Ok(vec![])` when the path names a disallowed key, `Err` with dot-prop's message.
 pub fn parse_path(path: &str) -> Result<Vec<Seg>, String> {
     let mut parts = Vec::new();
     let mut current = String::new();
@@ -199,7 +194,6 @@ pub fn parse_path(path: &str) -> Result<Vec<Seg>, String> {
     Ok(parts)
 }
 
-/// `getProperty(object, path)` on an object: `Ok(None)` for `undefined`.
 pub fn get_property<'a>(object: &'a Value, path: &str) -> Result<Option<Cow<'a, Value>>, String> {
     let parts = parse_path(path)?;
     if parts.is_empty() {
@@ -240,8 +234,6 @@ fn slot<'a>(container: &'a mut Value, seg: &Seg) -> Option<&'a mut Value> {
     }
 }
 
-/// `setProperty(root, path, value)`. A named property set on an array is not part of its JSON,
-/// so such writes are dropped.
 pub fn set_property(root: &mut Map<String, Value>, path: &str, value: Value) -> Result<(), String> {
     let parts = parse_path(path)?;
     if parts.is_empty() {

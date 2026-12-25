@@ -1,10 +1,3 @@
-//! Float tolerance: numeric code (physics, statistics, graphics) rarely gives bit-identical
-//! floats once ported, because the order of operations, fused multiply-add and the math library
-//! differ. With a tolerance, two results still match when every number differs by at most
-//! `tolerance` times the larger magnitude (absolute below 1). Integers, strings and structure
-//! must still match exactly, and the same value written differently (`3` and `3.0`) is a
-//! formatting difference, not rounding, so it never passes.
-
 use anyhow::{Result, ensure};
 use serde_json::Value;
 
@@ -16,13 +9,8 @@ pub fn check(tolerance: f64) -> Result<f64> {
     Ok(tolerance)
 }
 
-/// The largest tolerance that needs no explicit permission. Floats from a port of numeric code
-/// differ by rounding, around 1e-9; a tolerance above this forgives real differences (0.5 lets
-/// any two numbers within a factor of two match), so it must be asked for by name.
 pub const LARGE: f64 = 1e-6;
 
-/// `check`, and a value above `LARGE` only with `allow_large` (`--allow-large-tolerance`), for
-/// the commands that set a tolerance on a crate.
 pub fn check_bounded(tolerance: f64, allow_large: bool) -> Result<f64> {
     let tolerance = check(tolerance)?;
     ensure!(
@@ -35,14 +23,9 @@ pub fn check_bounded(tolerance: f64, allow_large: bool) -> Result<f64> {
 }
 
 pub(crate) fn near(e: f64, a: f64, tolerance: f64) -> bool {
-    // With a positive tolerance, infinity on either side would make this inf <= inf.
-    // A caller that treats equal infinities or two NaNs as equal checks that separately.
     e.is_finite() && a.is_finite() && (e - a).abs() <= tolerance * e.abs().max(a.abs()).max(1.0)
 }
 
-/// The float a value holds: a JSON float, or `{"$float": "1.0"}`, which the Python driver
-/// writes for a float with a whole value to keep it apart from the int `1`. Any other text
-/// under that key is a dictionary of the original's own.
 fn as_float(value: &Value, python: bool) -> Option<f64> {
     match value {
         Value::Number(n) if n.is_f64() => n.as_f64(),
@@ -54,13 +37,10 @@ fn as_float(value: &Value, python: bool) -> Option<f64> {
     }
 }
 
-/// JSON results: numbers within the tolerance, everything else equal.
 pub fn values_close(expected: &Value, actual: &Value, tolerance: f64) -> bool {
     values_close_with_order(expected, actual, tolerance, true, true)
 }
 
-/// Only the Python codec uses the whole-float marker. Elsewhere a one-field
-/// object named `$float` is user data and must retain its shape.
 pub(crate) fn values_close_with_order(
     expected: &Value,
     actual: &Value,
@@ -103,22 +83,14 @@ pub(crate) fn values_close_with_order(
     }
 }
 
-/// Whether the character before byte `i` can continue an identifier (Unicode `XID_Continue`:
-/// letters, combining marks and decimal digits of any script), with `_` only when `underscore`. A
-/// byte test would miss a letter such as `é`, whose last byte is not ASCII, and read the digits
-/// after it as a number of their own; the combining accent of a decomposed `é` is part of the word
-/// too. `²` and `½` are numbers but not decimal digits, so a number after them is still compared,
-/// as before. `i` is the position of an ASCII byte, so a boundary.
 fn after_word_char(line: &str, i: usize, underscore: bool) -> bool {
     line[..i].chars().next_back().is_some_and(|c| match c {
         '_' => underscore,
-        // Middle dots are `XID_Continue` but stand alone as punctuation (`·1.5`).
         '\u{b7}' | '\u{387}' => false,
         c => unicode_ident::is_xid_continue(c),
     })
 }
 
-/// Where the number that starts at byte `i` ends: a sign, digits, a fraction and an exponent.
 fn number_end(bytes: &[u8], mut i: usize) -> usize {
     if bytes.get(i) == Some(&b'-') {
         i += 1;
@@ -147,7 +119,6 @@ fn number_end(bytes: &[u8], mut i: usize) -> usize {
     i
 }
 
-/// A line split into number tokens and the text between them.
 pub(crate) fn split_numbers(line: &str) -> (Vec<&str>, Vec<&str>) {
     let bytes = line.as_bytes();
     let (mut numbers, mut text) = (Vec::new(), Vec::new());
@@ -169,12 +140,8 @@ pub(crate) fn split_numbers(line: &str) -> (Vec<&str>, Vec<&str>) {
         }
         if i > 0
             && (after_word_char(line, i, true)
-                // Digits after a `.` that follows a word (`1.2.5`, `é.5`) are part of it;
-                // after `0..5` or `=.5` the `.` is punctuation or starts the number.
                 || (bytes[i - 1] == b'.' && after_word_char(line, i - 1, true)))
         {
-            // The whole number stays in the word, its exponent too: in `e.5e-9` the `-9` is
-            // not a number of its own.
             i = if starts_digit {
                 number_end(bytes, i)
             } else {
@@ -196,8 +163,6 @@ fn is_float(token: &str) -> bool {
     token.contains(['.', 'e', 'E'])
 }
 
-/// One line of output: the same text around the numbers, and each pair of numbers equal, or a
-/// float within the tolerance.
 pub fn line_close(expected: &str, actual: &str, tolerance: f64) -> bool {
     let (en, et) = split_numbers(expected);
     let (an, at) = split_numbers(actual);
@@ -218,7 +183,6 @@ pub fn line_close(expected: &str, actual: &str, tolerance: f64) -> bool {
     })
 }
 
-/// A diff outcome with the mismatches that are within the tolerance counted as passed.
 pub fn apply(
     outcome: crate::harness::DiffOutcome,
     tolerance: f64,
@@ -266,7 +230,6 @@ pub(crate) fn apply_go(
             );
         }
         if let Some(panic) = actual.get("panic").and_then(Value::as_str) {
-            // Go's driver matches panics at the Go boundary without comparing the message.
             if panic.contains("Rust panic:") {
                 return false;
             }
@@ -319,7 +282,6 @@ mod tests {
         let err = check_bounded(0.5, false).unwrap_err().to_string();
         assert!(err.contains("--allow-large-tolerance"), "{err}");
         assert_eq!(check_bounded(0.5, true).unwrap(), 0.5);
-        // The range check still comes first, with its own message.
         let err = check_bounded(2.0, true).unwrap_err().to_string();
         assert!(err.contains("at least 0 and below 1"), "{err}");
     }
@@ -406,8 +368,6 @@ mod tests {
     #[test]
     fn a_number_inside_an_identifier_is_not_compared_from_its_tail() {
         let t = 1e-9;
-        // The digits belong to the identifier's text: only the tail after its first
-        // digit was parsed, so `2.5` and `2.5000000001` matched within tolerance.
         assert!(
             !line_close("tool v1.2.5", "tool v1.2.5000000001", t),
             "different version text matched"
@@ -420,13 +380,11 @@ mod tests {
             !line_close("v1.2", "v1.2000000000000002", t),
             "different version text matched"
         );
-        // A number next to the identifier is still compared within the tolerance.
         assert!(line_close(
             "tool v1.2.5 uses 0.3",
             "tool v1.2.5 uses 0.30000000000000004",
             t
         ));
-        // A bare `.` (range punctuation, `0..5`) does not hide the number after it.
         assert!(line_close("range 0..5", "range 0..5.0000000001", t));
         assert!(!line_close("range 0..5", "range 0..6", t));
     }
@@ -434,35 +392,24 @@ mod tests {
     #[test]
     fn digits_after_a_non_ascii_letter_belong_to_the_identifier() {
         let t = 1e-9;
-        // `é` ends in a non-ASCII byte, so a byte test read `1.5` as a number of its own and
-        // forgave the difference, which `cafe1.5` already refused.
         assert!(!line_close("cafe1.5", "cafe1.5000000001", t));
         assert!(!line_close("café1.5", "café1.5000000001", t));
         assert!(!line_close("名前1.5", "名前1.5000000001", t));
         assert!(!line_close("é.5", "é.5000000001", t));
-        // A number after a non-letter, or after a space, is still compared within the tolerance.
         assert!(line_close("café 1.5", "café 1.5000000001", t));
         assert!(line_close("€1.5", "€1.5000000001", t));
-        // Digits after the dot of a word are part of it too, also with an exponent that would
-        // bring the two tokens within the tolerance.
         assert!(!line_close("é.5", "é.5000000001e-9", t));
         assert!(!line_close("e.5", "e.5000000001e-9", t));
         assert!(line_close("range 0..5", "range 0..5.0000000001", t));
         assert!(line_close("x=.5", "x=.5000000001", t));
-        // `²` and `½` are numeric but not letters: the number after them is still compared.
         assert!(line_close("m²1.5", "m²1.5000000001", t));
         assert!(line_close("½1.5", "½1.5000000001", t));
         assert!(!line_close("item_12.5", "item_12.5000000001", t));
-        // A decomposed `é` (`e` and a combining accent) and a digit of another script end a word
-        // as well.
         assert!(!line_close("cafe\u{301}1.5", "cafe\u{301}1.5000000001", t));
         assert!(!line_close("x\u{663}1.5", "x\u{663}1.5000000001", t));
-        // The exponent of a number in a word is in the word too.
         assert!(!line_close("e.5e-9", "e.5e-9.0000000001", t));
         assert!(!line_close("v1e-9", "v1e-9.0000000001", t));
-        // A middle dot is punctuation: the number after it is compared.
         assert!(line_close("·1.5", "·1.5000000001", t));
-        // A subtraction after a word still compares the number.
         assert!(line_close("x-1.5", "x-1.5000000001", t));
     }
 

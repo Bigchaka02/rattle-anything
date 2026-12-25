@@ -1,7 +1,3 @@
-//! JavaScript numbers: `String(n)` and `Number(string)`.
-
-/// JS `Number.prototype.toString()`: `1e+21`, `5e-324`, `0` for `-0`, and the shortest digits
-/// that read back as the same number.
 pub fn number_to_string(x: f64) -> String {
     if x.is_nan() {
         return "NaN".into();
@@ -57,7 +53,6 @@ pub fn number_to_string(x: f64) -> String {
     out
 }
 
-/// JS `WhiteSpace` and `LineTerminator`: what `trim()` and `Number()` strip.
 pub fn is_js_space(c: char) -> bool {
     matches!(
         c,
@@ -72,7 +67,6 @@ pub fn is_js_space(c: char) -> bool {
     )
 }
 
-/// JS `String.prototype.trim`.
 pub fn trim(s: &str) -> &str {
     s.trim_matches(is_js_space)
 }
@@ -132,8 +126,6 @@ fn decimal_literal(s: &str) -> bool {
     i == b.len()
 }
 
-/// JS `Number(string)`: trimmed, empty is 0, hex/octal/binary prefixes, `Infinity`, decimal
-/// literals; anything else is NaN.
 pub fn string_to_number(s: &str) -> f64 {
     let s = trim(s);
     if s.is_empty() {
@@ -161,7 +153,6 @@ pub fn string_to_number(s: &str) -> f64 {
     s.parse::<f64>().unwrap_or(f64::NAN)
 }
 
-/// JS `Number.parseInt(s, 10)`.
 pub fn parse_int(s: &str) -> f64 {
     let s = trim(s);
     let (sign, digits) = match s.as_bytes().first() {

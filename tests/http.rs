@@ -1,8 +1,3 @@
-//! HTTP servers end to end, on the same small server written in each of the six languages:
-//! record and replay (a changed error message is caught), then the axum front door, wiring
-//! every route to a Rust unit, the lift, and a replay of the pure binary with the original gone.
-//! A language is skipped when its runtime is missing.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -93,14 +88,12 @@ fn replay(repo: &Path, build: Option<&str>) -> app::ReplayOutcome {
     .unwrap()
 }
 
-/// A one-file server that never listens, or exits before listening, depending on its argument.
 const EXITS_OR_WAITS: &str = r#"import os, sys, time
 if sys.argv[1:] == ["exit"]:
     sys.exit(3)
 time.sleep(600)
 "#;
 
-/// A server that writes its own pid, so a test can ask whether it is gone afterwards.
 #[cfg(unix)]
 const PID_SERVER: &str = r#"import os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -126,24 +119,18 @@ HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 
 #[cfg(unix)]
 fn alive(pid: &str) -> bool {
-    // `kill -0` says the pid exists, which a zombie also does until its parent reaps it. Ask `ps`
-    // for the state and count only a process that can still run.
-    // A missing `ps` must fail the test instead of reading as "the server is gone".
     let out = std::process::Command::new("ps")
         .args(["-o", "stat=", "-p", pid])
         .output()
         .expect("running `ps` to ask whether the server is still there");
     let stat = String::from_utf8_lossy(&out.stdout);
     let stat = stat.trim();
-    // No line at all: the pid is gone.
     !stat.is_empty() && !stat.starts_with('Z')
 }
 
 #[cfg(unix)]
 #[test]
 fn a_server_started_for_replay_is_gone_after_it() {
-    // `app replay` starts the app too. A server left behind keeps the next replay's port company and
-    // answers requests meant for a fresh run, so the same check as for record applies here.
     let Some(python) = common::python() else {
         return;
     };
@@ -216,8 +203,6 @@ fn a_server_started_for_replay_is_gone_after_it() {
 #[cfg(unix)]
 #[test]
 fn the_second_recording_gets_a_fresh_server_process() {
-    // Two recordings of the same crate must not share the first one's server: a reused process keeps
-    // the state of the run before it, so the second recording would compare against a half-used app.
     let Some(python) = common::python() else {
         return;
     };
@@ -283,8 +268,6 @@ fn the_second_recording_gets_a_fresh_server_process() {
 #[cfg(unix)]
 #[test]
 fn a_server_started_through_a_shell_is_gone_after_record() {
-    // `sh -c "python3 server.py"` makes the server a grandchild. Recording must stop the whole tree,
-    // or a leftover process keeps answering replays and any build passes.
     let Some(python) = common::python() else {
         return;
     };
@@ -303,8 +286,6 @@ fn a_server_started_through_a_shell_is_gone_after_record() {
         run: &[
             "sh".to_string(),
             "-c".to_string(),
-            // The trailing `:` keeps `sh` a process: with a single command some shells exec it,
-            // which would make the server the direct child and the test vacuous.
             format!("{python} server.py; :"),
         ],
         inputs: Some(&repo.join("inputs.jsonl")),
@@ -335,7 +316,6 @@ fn a_server_started_through_a_shell_is_gone_after_record() {
     );
 }
 
-/// A server that opens its port, answers 503 to everything until its third `/health`, then 200.
 const LATE_HEALTH: &str = r#"import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -378,7 +358,6 @@ class H(BaseHTTPRequestHandler):
 HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 "#;
 
-/// A server that counts `POST /add` and answers every request with the count.
 const COUNTER_SERVER: &str = r#"const http = require("node:http");
 let n = 0;
 http.createServer((req, res) => {
@@ -390,8 +369,6 @@ http.createServer((req, res) => {
 
 #[test]
 fn http_record_keeps_a_named_input_that_repeats_an_earlier_request() {
-    // Requests run in name order against one server, so state carries from case to case: the
-    // same request after a write is a different case, and dropping it as a duplicate loses it.
     if !common::have("node") {
         return;
     }
@@ -446,7 +423,6 @@ fn http_record_keeps_a_named_input_that_repeats_an_earlier_request() {
     assert_eq!(repeated.passed, 3, "{:?}", repeated.failures);
 }
 
-/// A server whose headers change with its first argument: `noetag`, `cors`, `cache`, or none.
 const HEADER_SERVER: &str = r#"import os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -594,8 +570,6 @@ fn curl_examples_the_recorder_cannot_read_are_listed() {
 
 #[test]
 fn http_replay_sends_cases_in_the_order_they_were_recorded() {
-    // Recording sends requests in case-name order. Replay must too: sorted as file names,
-    // `add-again.toml` comes before `add.toml`, and a server with state answers differently.
     if !common::have("node") {
         return;
     }
@@ -642,8 +616,6 @@ fn http_replay_sends_cases_in_the_order_they_were_recorded() {
 
 #[test]
 fn a_ready_request_waits_until_the_routes_answer() {
-    // The port accepting a connection is not the same as the app being ready: a framework answers
-    // 503 until its routes are up, and a recording made then keeps half-initialised responses.
     let Some(python) = common::python() else {
         return;
     };
@@ -687,7 +659,6 @@ fn a_ready_request_waits_until_the_routes_answer() {
         saved.contains("GET /health"),
         "the request is saved: {saved}"
     );
-    // `all()` on an empty list is true, so the emptiness is asserted first.
     let statuses: Vec<&str> = served
         .lines()
         .map(str::trim)
@@ -700,7 +671,6 @@ fn a_ready_request_waits_until_the_routes_answer() {
     );
 }
 
-/// Answers 503 to every request and writes its pid next to itself, so a test can check it is gone.
 #[cfg(unix)]
 const NEVER_READY: &str = r#"import os, socketserver
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -730,8 +700,6 @@ S(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 #[cfg(unix)]
 #[test]
 fn a_ready_request_that_never_answers_2xx_fails_and_stops_the_server() {
-    // The failure path of `--ready`: `Server::start` returns the error from `wait_ready` and must
-    // stop the server's process tree, or a failed record leaves a server holding the port.
     let Some(python) = common::python() else {
         return;
     };
@@ -798,8 +766,6 @@ fn a_ready_request_that_never_answers_2xx_fails_and_stops_the_server() {
 
 #[test]
 fn a_port_that_is_taken_is_named_before_the_build_runs() {
-    // Recording on a fixed port must say the port is busy, not spend the readiness timeout on it and
-    // then blame the app for not listening.
     let Some(python) = common::python() else {
         return;
     };
@@ -842,8 +808,6 @@ fn a_port_that_is_taken_is_named_before_the_build_runs() {
 
 #[test]
 fn a_ready_timeout_shortens_the_wait_for_a_server_that_never_listens() {
-    // A server that never listens used to cost the full minute. `--ready-timeout` makes that
-    // configurable, and the message names the wait it used.
     let Some(python) = common::python() else {
         return;
     };
@@ -924,7 +888,6 @@ fn a_build_that_exits_before_listening_says_so() {
     let text = format!("{err:#}");
     let _ = std::fs::remove_dir_all(&repo);
     assert!(text.contains("before listening"), "{text}");
-    // The exit status is in the message, so a reader knows what the app did: the fixture exits 3.
     assert!(text.contains("exited"), "{text}");
     #[cfg(unix)]
     assert!(text.contains("exit status: 3"), "{text}");
@@ -1053,7 +1016,6 @@ fn http_fresh_files_and_arguments_reach_every_start() {
     assert_eq!(replayed.passed, 2, "{:?}", replayed.failures);
 }
 
-/// How to build and run one language's server, and a copy with a changed error message.
 struct Lang {
     name: &'static str,
     runtime: (&'static str, &'static str),
@@ -1107,7 +1069,6 @@ fn http_rerecord_uses_the_existing_fixed_port() {
     assert!(second.unwrap().cases > 0);
 }
 
-/// The command that runs the server; `buggy` builds a copy whose division-by-zero message changed.
 fn prepare(lang: &Lang, repo: &Path, buggy: bool) -> String {
     let mut source = lang.source.to_string();
     if buggy {
@@ -1323,8 +1284,6 @@ fn check_language(lang: &Lang) {
     let replayed = door.replay.unwrap();
     assert_eq!(replayed.passed, replayed.total, "{:?}", replayed.failures);
     assert_eq!(replayed.fallback.unwrap().cases, replayed.total);
-    // Issue #1324: with nothing wired, lift names `app wire` with the repository and a route.
-    // One language is enough: the blocker does not depend on it, and each lift builds and replays.
     if lang.name == "ts" {
         let unwired = lift::lift(&LiftOptions { repo: &repo }).unwrap();
         let route = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
@@ -1389,7 +1348,6 @@ fn check_language(lang: &Lang) {
     sh(&repo.join("rust/app"), "cargo", &["fmt"]);
     sh(&unit, "cargo", &["fmt"]);
 
-    // The routes replay, but what the original offers is still undecided: refused for that alone.
     let undecided = lift::lift(&LiftOptions { repo: &repo }).unwrap();
     assert!(!undecided.lifted);
     assert!(
@@ -1580,7 +1538,6 @@ fn http_fixed_port_rejects_existing_listener_and_early_exit() {
     let port = common::fixed_port();
     let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
 
-    // Recording against an already-occupied fixed port fails before spawning the server.
     let record_err = app::record(&RecordOptions {
         repo: &repo,
         run: &words("node server.js"),
@@ -1608,8 +1565,6 @@ fn http_fixed_port_rejects_existing_listener_and_early_exit() {
             .contains(&format!("port {port} is already in use")),
         "expected port-in-use error on record, got: {record_err:#}"
     );
-    // A parallel child may inherit a copy of a test listener until exec. Give the
-    // success path a separate port and only occupy it after both free-port checks.
     let port = common::fixed_port();
     let recorded = app::record(&RecordOptions {
         repo: &repo,
@@ -1634,7 +1589,6 @@ fn http_fixed_port_rejects_existing_listener_and_early_exit() {
     .unwrap();
     assert!(recorded.cases > 0);
 
-    // With the port free, a build that exits immediately must fail as exited before listening.
     let early_exit_err = app::replay(&ReplayOptions {
         case: None,
         repo: &repo,
@@ -1649,7 +1603,6 @@ fn http_fixed_port_rejects_existing_listener_and_early_exit() {
         "expected exited-before-listening error, got: {early_exit_err:#}"
     );
 
-    // Reoccupying the fixed port must fail replay instead of passing against the unrelated listener.
     let occupied = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let replay_occupied_err = app::replay(&ReplayOptions {
         case: None,
@@ -1704,10 +1657,6 @@ fn a_server_listening_only_on_ipv6_loopback_is_recorded_and_replayed() {
         "{\"name\":\"hello\",\"path\":\"/hello\"}\n",
     )
     .unwrap();
-    // Waiting on 127.0.0.1 alone, this fails with `did not listen within 60s`. No time limit is
-    // asserted: a busy CI runner can take longer than any bound that fits a quiet machine.
-    // Keep one fixed port for both recording runs. If an unrelated process wins the
-    // free-port race, retry with a newly reserved test port; never retry other failures.
     let mut out = None;
     for attempt in 0..3 {
         let port = common::fixed_port();
@@ -1882,7 +1831,6 @@ fn a_server_started_through_a_wrapper_is_stopped_with_it() {
     )
     .unwrap();
     let port = common::fixed_port();
-    // The interpreter itself, not a launcher or alias that hands off and exits.
     let python = String::from_utf8(
         std::process::Command::new(python)
             .args(["-c", "import sys; print(sys.executable)"])
@@ -1893,7 +1841,6 @@ fn a_server_started_through_a_wrapper_is_stopped_with_it() {
     .unwrap()
     .trim()
     .to_string();
-    // The real server is a grandchild: the wrapper keeps running after it, so it does not exec it.
     #[cfg(windows)]
     let run = {
         std::fs::write(
@@ -1937,7 +1884,6 @@ fn a_server_started_through_a_wrapper_is_stopped_with_it() {
         std::time::Duration::from_secs(1),
     )
     .is_ok();
-    // A server left running keeps the folder open (it is its working directory).
     let _ = std::fs::remove_dir_all(&repo);
     assert_eq!(out.unwrap().cases, 1);
     assert!(
@@ -1946,9 +1892,6 @@ fn a_server_started_through_a_wrapper_is_stopped_with_it() {
     );
 }
 
-/// A server that takes a minute to answer `/slow`, so `app record` is still running it when the
-/// test interrupts. It writes its pid, so the test can clean up a server that outlived it, and
-/// `slow.started` once that request is being handled.
 #[cfg(unix)]
 const SLOW_SERVER: &str = r#"import http.server, os, time
 open("server.pid", "w").write(str(os.getpid()))
@@ -1967,7 +1910,6 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 "#;
 
-/// Ends the CLI's process group and the server, whatever the test saw, before it asserts.
 #[cfg(unix)]
 struct Interrupted {
     cli: std::process::Child,
@@ -2000,8 +1942,6 @@ impl Drop for Interrupted {
     }
 }
 
-/// A terminal sends Ctrl-C to its foreground process group. The server, here started through a
-/// wrapper, must be in that group, or an interrupted `app record` leaves it listening.
 #[cfg(unix)]
 #[test]
 fn an_interrupted_record_leaves_no_server_listening() {
@@ -2041,7 +1981,6 @@ fn an_interrupted_record_leaves_no_server_listening() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        // As a shell runs a foreground job: a process group of its own.
         .process_group(0)
         .spawn()
         .unwrap();
@@ -2059,7 +1998,6 @@ fn an_interrupted_record_leaves_no_server_listening() {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    // Interrupt while the request is being handled, not only once the port is open.
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut handling = came_up;
     while came_up && !repo.join("slow.started").is_file() {
@@ -2069,7 +2007,6 @@ fn an_interrupted_record_leaves_no_server_listening() {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    // Ctrl-C: SIGINT to the whole foreground group.
     std::process::Command::new("kill")
         .args(["-INT", "--", &format!("-{}", run.cli.id())])
         .status()
@@ -2088,7 +2025,6 @@ fn an_interrupted_record_leaves_no_server_listening() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let still_listening = listening();
-    // Everything is stopped before any assertion can fail.
     drop(run);
     assert!(came_up, "the server never listened on port {port}");
     assert!(handling, "the server never started handling /slow");
@@ -2237,7 +2173,6 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     )
     .unwrap();
 
-    // 1. Record as a server with --arg, --fresh, and a fixed port.
     let port = common::fixed_port();
     let rec1 = app::record(&RecordOptions {
         repo: &repo,
@@ -2277,7 +2212,6 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     assert_eq!(http1.args, ["mode-a"]);
     assert_eq!(http1.fresh, ["data"]);
 
-    // 2. Clear saved --arg, --fresh, and fixed --port on the server via CLI flags.
     let status = common::cli()
         .args(["app", "record"])
         .arg(&repo)
@@ -2309,7 +2243,6 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
         "none:True"
     );
 
-    // 3. Switch the same repo back to a CLI with --no-http and a CLI --fresh, then clear --fresh.
     let back = common::cli()
         .args(["app", "record"])
         .arg(&repo)
@@ -2338,7 +2271,6 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     let rep3 = replay(&repo, None);
     assert_eq!((rep3.passed, rep3.total), (1, 1), "{:?}", rep3.failures);
 
-    // 3b. A failed recording with `--no-fresh` must leave the previous snapshot replayable.
     let failed_clear = app::record(&RecordOptions {
         repo: &repo,
         run: &["nonexistent-rattle-anything-binary-for-test".to_string()],
@@ -2364,7 +2296,6 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     let rep3b = replay(&repo, None);
     assert_eq!((rep3b.passed, rep3b.total), (1, 1), "{:?}", rep3b.failures);
 
-    // 4. Clear the CLI --fresh list and verify the snapshot folder is removed.
     let clear_cli_fresh = common::cli()
         .args(["app", "record"])
         .arg(&repo)
@@ -2391,8 +2322,6 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever(
     let rep4 = replay(&repo, None);
     assert_eq!((rep4.passed, rep4.total), (1, 1), "{:?}", rep4.failures);
 
-    // 5. A handwritten case whose `fs.base` points at `files` must keep `cases/files` intact
-    // when recording without `--fresh`.
     let dir = app::cases_dir(&repo);
     std::fs::create_dir_all(dir.join("files")).unwrap();
     std::fs::write(dir.join("files/keep.txt"), "kept\n").unwrap();
@@ -2474,8 +2403,6 @@ fn drift_on_a_server_finds_a_port_regression_and_a_new_curl_example() {
     assert_eq!(outcome.new, ["GET /div/9/3"]);
 }
 
-/// Sends one raw request to `port`, retrying while the proxy is not accepting yet, and returns
-/// the whole answer.
 fn ask(port: u16, raw: &str) -> String {
     use std::io::{Read, Write};
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
@@ -2518,7 +2445,6 @@ fn shadow_answers_with_the_original_and_logs_the_build_mismatch_as_a_shape() {
                 listen: Some(port),
                 upstream: None,
                 requests: Some(3),
-                // Three live comparisons run while the other HTTP integration tests are active.
                 timeout_secs: Some(30),
                 keep: true,
                 progress: None,
@@ -2602,8 +2528,6 @@ fn shadow_answers_with_the_original_and_logs_the_build_mismatch_as_a_shape() {
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// Answers `<path> <data.txt> <MY_RA_TEST_TOKEN>`; with `break` in data.txt, `/b` leaves a
-/// `stop` file that makes the `--db-dump` below fail.
 const DATA_SERVER: &str = r#"import os, http.server
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -2748,8 +2672,6 @@ fn shadow_names_a_request_the_original_did_not_answer() {
         "{}",
         String::from_utf8_lossy(&recorded.stderr)
     );
-    // A fixed port stays this test's: one from port 0 can go to another test's server, which then
-    // answers for the original that should be down.
     let upstream = format!("127.0.0.1:{}", common::fixed_port());
     let port = common::fixed_port();
     let build = format!("{python} server.py");
@@ -2941,7 +2863,6 @@ fn http_flow_invalid_dependencies_do_not_start_a_server_or_replace_cases() {
     assert_eq!(std::fs::read(case).unwrap(), before);
 }
 
-/// A server whose two routes answer the same JSON, unless its first argument is `wrong`.
 const TWO_ROUTES: &str = r#"import os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -3004,12 +2925,8 @@ fn a_recorded_http_case_whose_files_are_gone_is_not_a_case_that_passed() {
     let dir = repo.join("rust/app-cases/http");
     let wrong = format!("{python} server.py wrong");
     let build = Some(wrong.as_str());
-    // Both answers differ, so both cases fail while their files are there.
     let whole = replay(&repo, build);
     assert_eq!((whole.passed, whole.total), (0, 2), "{:?}", whole.failures);
-    // A case file the recording wrote and someone deleted used to leave both counts, so a build
-    // that only failed there read as `1/1 passed`; the expected body alone left the body of a
-    // case it still ran out of the comparison.
     std::fs::remove_file(dir.join("b.toml")).unwrap();
     std::fs::remove_file(dir.join("a.body")).unwrap();
     let gone = replay(&repo, build);

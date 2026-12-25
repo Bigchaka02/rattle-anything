@@ -75,9 +75,6 @@ fn driver_command(
         .collect();
     let mut cmd = Command::new("php");
     cmd.args(["-d", "memory_limit=-1", "-d", "display_errors=stderr"]);
-    // The unit's own files are loaded from `$argv`; every other class of the project resolves
-    // through this class map, in both modes: PHP finds a class the unit calls no other way, and
-    // without it `record` records "Class not found" as if it were the original's behavior.
     let ported: HashSet<&str> = originals.iter().copied().collect();
     let types = project_types(m, &ported)?;
     let classmap = work.join(if rust {

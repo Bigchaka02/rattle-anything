@@ -1,29 +1,17 @@
-//! The Swift side of a Swift unit: a wrapper that redeclares each bridged function with its
-//! original labels, defaults and `throws`, calling the Rust library's JSON dispatcher through a C
-//! module map; and the driver `record` and `diff` compile with the originals or with the wrapper.
-//!
-//! Values cross as JSON written and read by a small codec in each file (`fileprivate`, so a
-//! wrapper and a driver, or two wrappers, can be compiled into one module).
-
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
 use crate::lang::swift::{SwiftParamSpan, SwiftSig, signature_with_spans};
 
-/// The module name the driver is compiled under, removed from recorded error type names.
 pub const DRIVER_MODULE: &str = "RattleAnythingDriver";
 
-/// The port type of a Swift `UInt` or `UInt64`: the dialect calls every Swift integer `int`, which is
-/// `i64` in the port and cannot hold the upper half of their range (issue #1045).
 pub fn unsigned_port_type(swift_type: &str) -> Option<String> {
-    // `Swift.UInt64` is spelled with its module, as `swift_to_ts` already strips it.
     let name = swift_type.trim();
     let name = crate::lang::strip_outer_parens(name).unwrap_or(name).trim();
     let name = name.strip_prefix("Swift.").unwrap_or(name).trim();
     if matches!(name, "UInt" | "UInt64") {
         return Some("u64".to_string());
     }
-    // `UInt64?` crosses as an optional, whose port type is `Option<i64>` unless this says otherwise.
     if let Some(inner) = name.strip_suffix('?') {
         return unsigned_port_type(inner).map(|t| format!("Option<{t}>"));
     }
@@ -51,7 +39,6 @@ pub fn unsigned_port_type(swift_type: &str) -> Option<String> {
         return unsigned_port_type(value)
             .map(|value| format!("std::collections::HashMap<String, {value}>"));
     }
-    // `[UInt64]` loses the upper half of the range as `Vec<i64>` too, and so does `[[UInt64]]`.
     let inner = name.strip_prefix('[')?.strip_suffix(']')?;
     if let Some(colon) = top_level_colon(inner) {
         let (key, value) = inner.split_at(colon);
@@ -65,8 +52,6 @@ pub fn unsigned_port_type(swift_type: &str) -> Option<String> {
     unsigned_port_type(inner).map(|t| format!("Vec<{t}>"))
 }
 
-/// The position of a top-level `:` in a bracketed dictionary's inside, `K: V`, ignoring
-/// colons nested in generic arguments, brackets, or parentheses.
 fn top_level_colon(text: &str) -> Option<usize> {
     let mut depth = 0i32;
     for (i, c) in text.char_indices() {
@@ -88,13 +73,10 @@ pub fn wrapper_path(m: &Manifest) -> String {
     format!("swift/{}.swift", camel(m))
 }
 
-/// The Clang module the wrapper imports: the C declarations of the dispatcher, and the library
-/// to link.
 pub fn native_module(m: &Manifest) -> String {
     format!("{}Native", camel(m))
 }
 
-/// The error type the wrapper throws for a port's `Err("Type: message")`.
 pub fn error_type(m: &Manifest) -> String {
     format!("{}Error", camel(m))
 }
@@ -104,7 +86,6 @@ const HEADER: &str = "// The C entry points of a rattle-anything crate, generate
 char *rattle_anything_call(const char *name, const char *args);\n\
 void rattle_anything_free(char *ptr);\n\n#endif\n";
 
-/// `swift/<Native>/module.modulemap` and its header.
 pub fn module_files(m: &Manifest) -> Vec<(String, String)> {
     let native = native_module(m);
     vec![
@@ -123,11 +104,8 @@ const INTS: &[&str] = &[
     "Int64", "Int32", "Int16", "Int8", "UInt32", "UInt16", "UInt8",
 ];
 
-/// The unsigned types whose range does not fit `Int`: their conformance reads `.uint` and, because a small
-/// value arrives as `.int`, any non-negative `Int` too (issue #1045).
 const WIDE_UNSIGNED: &[&str] = &["UInt64", "UInt"];
 
-/// JSON values, a parser and a writer, and the conversions of the types the bridge carries.
 fn codec() -> String {
     let mut ints = String::new();
     for t in INTS {
@@ -158,7 +136,6 @@ fn codec() -> String {
 }
 
 const CODEC: &str = r#"// `String.range(of:)` for error messages is Foundation's, so the file imports it rather than
-// leaving the caller to.
 import Foundation
 
 fileprivate indirect enum RAJSON {
@@ -304,7 +281,6 @@ fileprivate struct RAParser {
         let text = String(decoding: bytes[start..<i], as: UTF8.self)
         if !text.utf8.contains(where: { $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: "e") || $0 == UInt8(ascii: "E") }) {
             if let n = Int(text) { return .int(n) }
-            // Above `Int.max`: Swift `UInt64` and `UInt` cross as JSON numbers like every other integer.
             if let u = UInt64(text) { return .uint(u) }
         }
         guard let d = Double(text) else { throw RAJSONError("bad JSON number `\(text)`") }
@@ -453,8 +429,6 @@ extension Array: RACodable where Element: RACodable {
     fileprivate var raJSON: RAJSON { .array(map { $0.raJSON }) }
 }
 
-// `swift_to_ts` takes `ContiguousArray<T>` as `T[]`, so a unit taking one is exported like a unit
-// taking an array; without this conformance the wrapper it generates does not compile.
 extension ContiguousArray: RACodable where Element: RACodable {
     fileprivate init(raJSON v: RAJSON) throws {
         guard case .array(let items) = v else { throw RAJSONError("expected an array") }
@@ -495,7 +469,6 @@ fn export_is_void(f: &crate::ts::exports::ExportedFn, sig: &SwiftSig) -> bool {
     is_void(f.native_return.as_deref().unwrap_or(&sig.ret))
 }
 
-/// `name(a0, to: a1)`: the call with the original argument labels.
 fn call(sig: &SwiftSig, args: &[String]) -> String {
     let parts: Vec<String> = sig
         .params
@@ -529,7 +502,6 @@ fn signatures(
 pub fn wrapper(m: &Manifest) -> Result<String, String> {
     let native = native_module(m);
     let error = error_type(m);
-    // Issue #1198: what stays in Swift is not in this file, which replaces the original.
     let kept = crate::bridge::kept_header(&m.js_only, "Swift");
     let signature_types: Vec<String> = signatures(m)
         .into_iter()
@@ -608,7 +580,6 @@ pub fn wrapper(m: &Manifest) -> Result<String, String> {
             (false, false) => format!("    return raTrap {{ try raDecode({invoke}.get()) }}"),
         };
         let mut proto = f.prototype.clone().unwrap_or_default();
-        // Replace internal names from the end to keep earlier byte offsets valid.
         for ((param, span), name) in sig.params.iter().zip(spans).zip(names).rev() {
             if param.name == "_" {
                 let binding = if span.has_explicit_label {
@@ -624,13 +595,8 @@ pub fn wrapper(m: &Manifest) -> Result<String, String> {
     Ok(out)
 }
 
-/// The bench half of the generated driver: called when a third argument names a minimum time. It repeats
-/// the recorded calls until that much time has passed and writes the mean nanoseconds per call, one entry
-/// per function, in the shape `harness::bench_rows` reads.
 const DRIVER_BENCH: &str = r#"
         let minMs = Double(argv[3]) ?? 100
-        // One timing per function: the same function's recorded calls are repeated until it has had
-        // `minMs` of them, so a slow case cannot starve a fast one (review of #1052).
         var byName: [String: [[RAJSON]]] = [:]
         for c in cases {
             guard case .object(let fields) = c else { continue }
@@ -660,15 +626,10 @@ const DRIVER_BENCH: &str = r#"
         }
         let text = "{" + entries.joined(separator: ",") + "}"
         // `createFile` refuses a path that already exists (main created the output above), so the
-        // timings are written over it.
         try? Data(text.utf8).write(to: URL(fileURLWithPath: argv[2]))
         return
 "#;
 
-/// `main.swift` of the driver: reads a JSON array of cases, runs each, and writes one JSON line
-/// per case (`{"i": n, "ok": v}`, `{"i": n, "error": ..., "error_type": ...}`, or
-/// `{"i": n, "skip": true}` for arguments that do not convert). `rust` is the build with the
-/// wrapper, whose errors carry the port's type name.
 pub fn driver(m: &Manifest, rust: bool) -> String {
     let bench = DRIVER_BENCH.trim_matches('\n');
     let mut arms = String::new();
@@ -813,7 +774,6 @@ mod tests {
 
     #[test]
     fn the_header_names_what_stays_in_swift() {
-        // Issue #1198: the wrapper is compiled in place of the original, which also holds these.
         let mut m = manifest(&[("add", "add(_ a: Int, _ b: Int) -> Int")]);
         let header = |m: &Manifest| -> String {
             let w = wrapper(m).unwrap();
@@ -838,7 +798,6 @@ mod tests {
 
     #[test]
     fn an_array_of_unsigned_integers_keeps_its_range_too() {
-        // Review of #1085: `[UInt64]` matched nothing, so the port took `Vec<i64>`.
         assert_eq!(unsigned_port_type("[UInt64]").as_deref(), Some("Vec<u64>"));
         assert_eq!(
             unsigned_port_type("[[UInt]]").as_deref(),
@@ -899,13 +858,11 @@ mod tests {
 
     #[test]
     fn the_generated_file_imports_what_its_error_messages_need() {
-        // `String.range(of:)` is Foundation's: without the import, the caller's file had to add it.
         let codec = codec();
         assert!(
             codec.lines().any(|l| l.trim() == "import Foundation"),
             "the codec imports Foundation: {codec}"
         );
-        // Before the first declaration, so it reads as a file header.
         let import = codec.find("import Foundation").unwrap();
         let first_item = codec.find("fileprivate indirect enum RAJSON").unwrap();
         assert!(import < first_item, "{codec}");
@@ -913,7 +870,6 @@ mod tests {
 
     #[test]
     fn the_codec_carries_an_unsigned_case_and_its_conformances() {
-        // Issue #1045: without these, a unit taking `UInt64` would get a wrapper that does not compile.
         let codec = codec();
         for want in [
             "case uint(UInt64)",
@@ -925,9 +881,7 @@ mod tests {
         ] {
             assert!(codec.contains(want), "{want} missing");
         }
-        // Exactly one declaration: Swift rejects a duplicate enum case, and the template once had two.
         assert_eq!(codec.matches("case uint(UInt64)").count(), 1, "{codec}");
-        // `.int` stays the first choice: a value that fits `Int` is written as one.
         assert!(
             codec.contains("if let n = Int(text) { return .int(n) }"),
             "{codec}"
@@ -936,9 +890,6 @@ mod tests {
 
     #[test]
     fn a_contiguous_array_crosses_as_an_array_too() {
-        // `lang::swift::swift_to_ts` takes `ContiguousArray<T>` as `T[]`, so a unit taking one is
-        // bridged like a unit taking an array; without the conformance the wrapper and the driver
-        // it generates do not compile (`ContiguousArray<Int>` has no member `raJSON`).
         let codec = codec();
         assert_eq!(
             codec

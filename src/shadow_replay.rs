@@ -1,5 +1,3 @@
-//! Replay sampled original requests through an isolated, line-oriented adapter.
-//! No connection to a live dependency is needed by the replay protocol.
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,7 +11,6 @@ use std::{
 const LIMIT: usize = 1 << 20;
 const MAX_EVENTS: usize = 1024;
 
-/// One completed request. The caller chooses a lossless text encoding for binary values.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trace {
@@ -37,7 +34,6 @@ pub enum Event {
 }
 
 impl Trace {
-    /// Serialize a complete trace before writing it. Use a single writer behind a bounded queue.
     pub fn write_line(&self, mut writer: impl Write) -> Result<()> {
         self.validate()?;
         let mut bytes = serde_json::to_vec(self)?;
@@ -238,7 +234,6 @@ fn run_case(
     result
 }
 
-/// Consume one trace at a time. Stop on the first divergence, including malformed or incomplete runs.
 pub fn replay(
     mut reader: impl BufRead,
     build: &str,
@@ -297,8 +292,6 @@ pub fn replay(
     result
 }
 
-/// Call this only for approved, sanitized requests. One capture belongs to one request.
-/// A dropped capture does not publish a partial trace.
 pub struct Capture {
     input: String,
     events: Vec<Event>,
@@ -312,7 +305,6 @@ impl Capture {
             events: vec![],
         }
     }
-    // Do not clone an unbounded reply or keep a plausible partial trace after overflow.
     fn reserve(&mut self, fields: &[&str]) -> bool {
         if self.events.len() >= MAX_EVENTS {
             self.remaining = None;
@@ -331,7 +323,6 @@ impl Capture {
             value: value.into(),
         });
     }
-    /// Run the real dependency exactly once. For async clients use record_reply after await.
     pub fn call(&mut self, name: &str, request: &str, once: impl FnOnce() -> String) -> String {
         let reply = once();
         self.record_reply(name, request, &reply);
@@ -347,7 +338,6 @@ impl Capture {
             reply: reply.into(),
         });
     }
-    /// Never block the response on replay. Count each rejection in service metrics.
     pub fn submit(
         self,
         output: String,

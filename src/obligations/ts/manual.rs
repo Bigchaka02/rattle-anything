@@ -1,10 +1,3 @@
-//! Hand-written routing and routing by file convention: routes that exist without being
-//! nameable, so unenumerated sites.
-//!
-//! - A file's path can be the route (`app/api/users/route.ts`, `pages/api/x.ts`...).
-//! - A file that imports a server and compares the request path (`req.url === "/ping"`,
-//!   `switch (ctx.path)`, `req.url.startsWith("/api")`) routes by hand.
-
 use super::imports::Imports;
 use super::syntax::{as_call, as_member, ident, key_name, member_name, method, receiver};
 use super::{Collector, FRAMEWORKS, HTTP_MODULES, MAX_DEPTH, OTHER_SERVER_PREFIXES, OTHER_SERVERS};
@@ -16,7 +9,6 @@ use oxc_ast::ast::{
 
 const BY_HAND: &str = "the path is matched by hand";
 
-/// The expressions that read a request's path.
 const PATH_SUBJECTS: &[&[&str]] = &[
     &["req", "url"],
     &["req", "path"],
@@ -30,7 +22,6 @@ const PATH_SUBJECTS: &[&[&str]] = &[
     &["request", "nextUrl", "pathname"],
 ];
 
-/// The methods that compare a text to a pattern.
 const MATCHERS: &[&str] = &[
     "startsWith",
     "endsWith",
@@ -43,9 +34,6 @@ const MATCHERS: &[&str] = &[
     "exec",
 ];
 
-/// The file convention that makes the path a route, if it follows one. Some conventions
-/// hold only if the file imports the framework (a `pages/` folder can have nothing to do with
-/// Next).
 pub(super) fn file_convention(path: &str, imports: &Imports) -> Option<&'static str> {
     let normalized = path.replace('\\', "/");
     let segments: Vec<&str> = normalized.split('/').filter(|s| !s.is_empty()).collect();
@@ -91,7 +79,6 @@ pub(super) fn file_convention(path: &str, imports: &Imports) -> Option<&'static 
     }
 }
 
-/// Does the file import a server (framework, `http`, koa, or a framework without a detector)?
 pub(super) fn serves(imports: &Imports) -> bool {
     imports.runtime().any(|i| {
         let package = i.package.as_str();
@@ -104,7 +91,6 @@ pub(super) fn serves(imports: &Imports) -> bool {
     })
 }
 
-/// `a.b.c` as segments; `None` if it is not a chain of static accesses on a name.
 fn dotted(expr: &Expression<'_>) -> Option<Vec<String>> {
     let mut parts = Vec::new();
     let mut current = expr;
@@ -128,7 +114,6 @@ fn is_subject_path(parts: &[String]) -> bool {
 }
 
 impl Collector {
-    /// Does the expression read the request's path?
     fn is_path_subject(&self, expr: &Expression<'_>) -> bool {
         if let Some(parts) = dotted(expr) {
             if is_subject_path(&parts) {
@@ -137,7 +122,6 @@ impl Collector {
             if let [name] = parts.as_slice() {
                 return self.path_aliases.contains(name);
             }
-            // `url.pathname` of an address built on the request's path.
             if let (Some(member), Some("pathname")) =
                 (as_member(expr), parts.last().map(String::as_str))
             {
@@ -150,7 +134,6 @@ impl Collector {
         })
     }
 
-    /// `new URL(req.url, base)`, `url.parse(req.url)` or a variable that holds one.
     fn is_url_object(&self, expr: &Expression<'_>) -> bool {
         let inner = expr.get_inner_expression();
         if let Some(name) = ident(inner) {
@@ -208,7 +191,6 @@ impl Collector {
         }
     }
 
-    /// `const path = req.url`, `const u = new URL(req.url, base)`, `const { pathname } = u`.
     pub(super) fn manual_declarator(&mut self, it: &VariableDeclarator<'_>) {
         let Some(init) = &it.init else { return };
         match &it.id {

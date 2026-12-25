@@ -54,8 +54,6 @@ pub fn iso(seconds: u64) -> String {
         .unwrap_or_default()
 }
 
-/// Poppy 1.0 sections 3.1–3.2. Public MCP reads use no Session claims.
-/// The issuer also serves anonymous A2A registrations, a separate flow.
 pub fn poppy(site: &Site) -> Value {
     let origin = site.origin;
     json!({
@@ -299,8 +297,6 @@ impl<S: Store, T: Tools, L: Limits> Agent<'_, S, T, L> {
                 .map(|(_, v)| v.as_str())
         };
         match field("grant_type") {
-            // Section 3.2 requires invalid_grant for every refresh when
-            // sign-in is disabled and no Poppy refresh tokens were ever issued.
             Some("refresh_token") => {
                 return oauth_error(400, "invalid_grant", "Personal Agent sign-in is disabled.");
             }

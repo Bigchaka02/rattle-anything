@@ -1,19 +1,3 @@
-//! One line of the fallbacks journal, and the strict reader that reads it.
-//!
-//! The same reader serves the journal the front door writes and the file `--write` stores
-//! (`rust/obligations-fallbacks.jsonl`): a line it does not understand is a fault, never an
-//! ignored line. All faults are listed at once, with `file:line`, and nothing is applied if
-//! there is one: a badly read entry would make what blocks look absent.
-//!
-//! The shape is the one in `front_door_journal.rs.in`, which writes it by hand:
-//!
-//! ```text
-//! {"v":1,"kind":"cli","args":["build","--out","d"],"status":0}
-//! {"v":1,"kind":"cli","args":["fmt"],"stdin_bytes":12,"stdin_fnv":"af63dc4c8601ec8c","status":0}
-//! {"v":1,"kind":"http","method":"GET","path":"/a?b=1","status":200}
-//! {"v":1,"kind":"skipped","bytes":70000,"fnv":"af63dc4c8601ec8c"}
-//! ```
-
 use std::collections::BTreeMap;
 
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
@@ -23,48 +7,40 @@ use crate::front_door::AppKind;
 use crate::obligations::evidence::Digest;
 use crate::obligations::standing::fnv16;
 
-/// The text the front door writes, included as is: the reader takes its bounds from it (size of
-/// a line, of a journal, statuses), no value is copied.
 #[allow(dead_code, unused_imports)]
 pub(crate) mod writer {
     include!("../../../front_door_journal.rs.in");
 }
 
-/// What identifies an entry: what the front door handed back to the original, without the status.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Identity {
     Cli {
         args: Vec<String>,
-        /// An argument is not UTF-8: `args` comes from `to_string_lossy` and does not say which.
         lossy: bool,
         stdin: Option<Digest>,
     },
     Http {
         method: String,
-        /// The path and the query, as the server received them.
         path: String,
         body: Option<Digest>,
     },
-    /// A fallback too long to be written (or a request without a path): only its size is known.
-    /// Never recorded nor explained, only a waiver covers it.
-    Skipped { bytes: u64, fnv: String },
-    /// A journal that reached its bound: the following fallbacks were not written. The identity
-    /// is the size read. Same fate as `Skipped`.
-    Truncated { bytes: u64, fnv: String },
+    Skipped {
+        bytes: u64,
+        fnv: String,
+    },
+    Truncated {
+        bytes: u64,
+        fnv: String,
+    },
 }
 
-/// A distinct entry of the journal, with what the original answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Entry {
     pub identity: Identity,
-    /// The code returned (CLI) or the status of the response (HTTP, absent if the original did
-    /// not answer).
     pub status: Option<u16>,
 }
 
 impl Entry {
-    /// Did the original serve the entry? Exit 0, or a 2xx response. Otherwise it refused it, and
-    /// it says nothing about what the program must do.
     pub fn served(&self) -> bool {
         match (&self.identity, self.status) {
             (Identity::Cli { .. }, Some(code)) => code == 0,
@@ -74,7 +50,6 @@ impl Entry {
         }
     }
 
-    /// `cli`, `http`, `skipped` or `truncated`: the kind of the line.
     pub fn kind_name(&self) -> &'static str {
         match self.identity {
             Identity::Cli { .. } => "cli",
@@ -84,7 +59,6 @@ impl Entry {
         }
     }
 
-    /// An entry nothing is known about (too long, or after the end of a full journal).
     pub fn is_unreadable(&self) -> bool {
         matches!(
             self.identity,
@@ -92,8 +66,6 @@ impl Entry {
         )
     }
 
-    /// `fallback:cli#<16 hex>` or `fallback:http#<16 hex>`: the FNV-1a fingerprint of a
-    /// canonical form of the identity (the status is not part of it).
     pub fn id(&self) -> String {
         let (kind, canonical) = match &self.identity {
             Identity::Cli { args, lossy, stdin } => (
@@ -123,7 +95,6 @@ impl Entry {
         )
     }
 
-    /// The 16 digits of the id, to name a case.
     pub fn digest(&self) -> String {
         self.id()
             .rsplit_once('#')
@@ -131,7 +102,6 @@ impl Entry {
             .unwrap_or_default()
     }
 
-    /// A readable line: the command line or the request.
     pub fn summary(&self) -> String {
         match &self.identity {
             Identity::Cli { args, .. } => {
@@ -148,7 +118,6 @@ impl Entry {
         }
     }
 
-    /// The line `--write` stores: the identity and the status only.
     pub fn stored_line(&self) -> String {
         let mut line = serde_json::Map::new();
         line.insert("v".into(), json!(1));
@@ -191,7 +160,6 @@ impl Entry {
     }
 }
 
-/// An argument shown to a person: quoted when needed so that it reads as it is.
 fn shown(arg: &str) -> String {
     if !arg.is_empty()
         && arg
@@ -204,18 +172,13 @@ fn shown(arg: &str) -> String {
     }
 }
 
-/// What a reading of the journal gives.
 #[derive(Debug, Default)]
 pub(crate) struct Read {
-    /// The entries, in line order, with their line number (from 1).
     pub entries: Vec<(usize, Entry)>,
-    /// The `skipped` lines (too long to be written) and the size of the biggest.
     pub skipped: usize,
     pub faults: Vec<String>,
 }
 
-/// The pairs of a JSON object in order, duplicates included: `serde_json::Value` keeps the
-/// last value of a key written twice, and a line that speaks twice hides an error.
 struct Pairs(Vec<(String, Value)>);
 
 impl<'de> Deserialize<'de> for Pairs {
@@ -238,14 +201,10 @@ impl<'de> Deserialize<'de> for Pairs {
     }
 }
 
-/// Reads `text`, the content of the file named `label`, for an application of kind `app`. A line
-/// of another kind is a fault: it was not written by this application's front door.
 pub(crate) fn read(text: &str, label: &str, app: AppKind) -> Read {
     read_as(text, label, app, false)
 }
 
-/// Reads the file stored by `--write`: like a journal, and it also accepts the `truncated` line
-/// (a journal that reached its bound), which the front door never writes.
 pub(crate) fn read_stored(text: &str, label: &str, app: AppKind) -> Read {
     read_as(text, label, app, true)
 }
@@ -331,8 +290,6 @@ fn line_of(
     }
     match (kind, app) {
         ("skipped" | "truncated", _) => {
-            // The size is not enough to identify: without the fingerprint of what was not
-            // written, a waiver would silently cover any other fallback of the same size.
             let Some(Digest { bytes, fnv }) = digest(&seen, "bytes", "fnv", faults) else {
                 if !seen.contains_key("bytes") && !seen.contains_key("fnv") {
                     faults.push(format!(
@@ -428,8 +385,6 @@ fn http_identity(seen: &BTreeMap<&str, &Value>, faults: &mut Vec<String>) -> Opt
     Some(Identity::Http { method, path, body })
 }
 
-/// The length and fingerprint pair: both or neither, the fingerprint as 16 lowercase
-/// hexadecimal digits.
 fn digest(
     seen: &BTreeMap<&str, &Value>,
     bytes: &str,
@@ -497,8 +452,6 @@ fn status_of(seen: &BTreeMap<&str, &Value>, cli: bool, faults: &mut Vec<String>)
     }
 }
 
-/// One entry per identity, the best answer kept: an entry the original served once is served,
-/// even if another time it refused it. Sorted.
 pub(crate) fn merge(entries: impl IntoIterator<Item = Entry>) -> Vec<Entry> {
     let mut by: BTreeMap<Identity, Entry> = BTreeMap::new();
     for entry in entries {
@@ -521,9 +474,6 @@ pub(crate) fn merge(entries: impl IntoIterator<Item = Entry>) -> Vec<Entry> {
     by.into_values().collect()
 }
 
-/// The ids that two distinct identities share: the id is a 64-bit fingerprint, and two entries
-/// that share it could be neither waived nor counted separately. `items` are (id, identity)
-/// pairs; the same identity twice is not a collision.
 pub(crate) fn id_collisions<'a>(
     items: impl IntoIterator<Item = (String, &'a Identity)>,
 ) -> Vec<String> {
@@ -543,7 +493,6 @@ pub(crate) fn id_collisions<'a>(
     out
 }
 
-/// The id collisions between these entries (see `id_collisions`).
 pub(crate) fn collisions(entries: &[Entry], id_of: &dyn Fn(&Entry) -> String) -> Vec<String> {
     id_collisions(entries.iter().map(|e| (id_of(e), &e.identity)))
 }

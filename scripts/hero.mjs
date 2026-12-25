@@ -1,5 +1,3 @@
-// Renders docs/assets/hero.html to docs/assets/hero.png (the README header) with Playwright.
-// Run from the repository root: node scripts/hero.mjs
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

@@ -1,8 +1,3 @@
-//! The bridge -> record -> diff -> shadow loop on the fixture repo.
-//!
-//! A hand-written JS module stands in for the built Rust module, so these tests check the
-//! harness itself without compiling a native crate. They need `node` on PATH.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -19,7 +14,6 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini")
 }
 
-/// A fresh crate for `util.ts` in a temp folder.
 fn bridged(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -37,15 +31,12 @@ fn bridged(name: &str) -> PathBuf {
         allocator: Default::default(),
     })
     .unwrap();
-    // The tests replace the compiled module with a JS stand-in, so no `.node` file is ever built;
-    // an empty one marks the crate as built, which `diff` and `bench` check before starting node.
     let lib = bridge::Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
     rattle_anything::built_from::record(&dir).unwrap();
     dir
 }
 
-/// JS stand-in for the Rust module; `buggy` miscounts tabs as spaces.
 fn stand_in(dir: &Path, buggy: bool) {
     let space = if buggy { "/[ \\t]/" } else { "/ /" };
     std::fs::write(
@@ -110,7 +101,6 @@ fn napi_bindings_of_raw_rust_identifiers_get_plain_names() {
     })
     .unwrap();
 
-    // napi-derive builds helper identifiers from the binding's name, and `r#move_c_callback` is not one.
     let bindings = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     let mut lines = bindings.lines();
     while let Some(line) = lines.next() {
@@ -126,7 +116,6 @@ fn napi_bindings_of_raw_rust_identifiers_get_plain_names() {
     assert!(bindings.contains(".r#match("), "{bindings}");
 }
 
-/// A crate for one source file, bridged in a scratch repository named `name`.
 fn bridged_file(name: &str, file: &str, source: &str) -> (common::Scratch, PathBuf) {
     let root = common::Scratch::new(
         std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id())),
@@ -150,7 +139,6 @@ fn bridged_file(name: &str, file: &str, source: &str) -> (common::Scratch, PathB
     (root, dir)
 }
 
-/// Adds a `pub fn` that matches no export of the original to the crate's `port.rs`.
 fn add_helper(dir: &Path) {
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
@@ -161,7 +149,6 @@ fn add_helper(dir: &Path) {
     .unwrap();
 }
 
-/// The MCP `refresh` tool's result for a crate.
 fn refresh_tool(dir: &Path) -> serde_json::Value {
     let response = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
@@ -301,7 +288,6 @@ fn bridge_writes_a_crate_and_never_overwrites_it() {
     let names: Vec<&str> = manifest.exports.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["rangeOf", "words", "count"]);
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
-    // Structured results cross as JSON text; string lists cross natively.
     assert!(lib.contains("pub fn range_of(text: String, word: String) -> napi::Result<String>"));
     assert!(lib.contains("pub fn words(text: String) -> napi::Result<Vec<String>>"));
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
@@ -431,8 +417,6 @@ fn python_batches_that_name_a_missing_parameter_are_refused() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// A crate with a Python batch over `add:a` whose `add` then returns a list, which a batch cannot
-/// hold: `refresh` refuses it.
 fn batch_crate_with_list_result(name: &str) -> (common::Scratch, PathBuf) {
     let (root, dir) = bridged_file(
         name,
@@ -505,7 +489,6 @@ fn refresh_no_batch_drops_the_batches_the_port_cannot_serve() {
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(!lib.contains("AddBatch"), "{lib}");
     assert!(lib.contains("global_allocator"), "{lib}");
-    // The crate refreshes on its own from here on.
     let out = common::cli().arg("refresh").arg(&dir).output().unwrap();
     assert!(out.status.success(), "{out:?}");
 }
@@ -621,7 +604,6 @@ fn record_generates_bigint_arguments_that_do_not_throw() {
     }
 }
 
-/// #1050: after its summary, `record` points functions that decode a parameter at real inputs.
 #[test]
 fn record_points_a_decoded_parameter_at_inputs() {
     if !common::have("node") {
@@ -771,11 +753,6 @@ fn record_and_diff_catch_a_behavior_change() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A result the recorder's own codec cannot encode is a limit of the recorder, not something the
-/// original did. Recording the codec's error as the original's throw made `diff` require the port
-/// to throw where the original returned a value (a port that throws passed), and said "threw" for
-/// a function no caller ever saw throw. The case is now left out, as the other languages' drivers
-/// leave out a result they cannot encode, and `record` names it.
 #[test]
 fn a_result_the_recorder_cannot_encode_is_left_out_rather_than_recorded_as_a_throw() {
     if !common::have("node") {
@@ -811,8 +788,6 @@ export function boom(): number {
     let cases = dir.join(harness::CASES);
     let refused = record(0).unwrap_err().to_string();
     let written = cases.exists();
-    // Accepted on purpose: the unencodable case is listed, and the case the original really threw
-    // on is still recorded with its class.
     let allowed = record(1).unwrap();
     let text = std::fs::read_to_string(&cases).unwrap_or_default();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -846,11 +821,6 @@ export function boom(): number {
     assert_eq!(recorded[0]["error_type"], "RangeError");
 }
 
-/// A V8 message quotes what it was given, so an original that builds a message (or a `RegExp`)
-/// from a string split by code units throws text with a lone surrogate. Written as JSON, `\ud83d`
-/// alone made every reader of the recording fail ("unexpected end of hex escape") after the run.
-/// The message is recorded with U+FFFD in its place, which is what a port's Rust `String` can say,
-/// and `diff --messages` passes the port that says it.
 #[test]
 fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
     if !common::have("node") {
@@ -880,7 +850,6 @@ fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
         allocator: Default::default(),
     })
     .unwrap();
-    // A JS stand-in replaces the compiled module; an empty `.node` marks the crate as built.
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
     rattle_anything::built_from::record(&dir).unwrap();
@@ -899,7 +868,6 @@ fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
         sandbox: false,
     });
     let text = std::fs::read_to_string(dir.join(harness::CASES)).unwrap_or_default();
-    // What a Rust port gives: the half pair as U+FFFD.
     std::fs::write(
         dir.join("index.cjs"),
         "exports.half = s => { throw new RangeError(`bad: ${s.slice(0, 1).toWellFormed()}`) }",
@@ -912,7 +880,6 @@ fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
         float_tolerance: None,
         node_args: &[],
     });
-    // A port that drops the replacement character says something else: it must still fail.
     std::fs::write(
         dir.join("index.cjs"),
         "exports.half = s => { throw new RangeError('bad: ') }",
@@ -944,10 +911,6 @@ fn an_error_message_with_a_lone_surrogate_is_recorded_as_a_port_can_give_it() {
     assert!(wrong.failed >= 1, "{text}");
 }
 
-/// What a function prints is recorded as `stdout`, and half an emoji written as JSON (`"\ud83d"`)
-/// made every reader of the recording fail, as a message did (review of the Maskito port). Node
-/// itself prints a lone surrogate as U+FFFD, so the text is recorded that way, and `diff` compares
-/// the port's output the same way.
 #[test]
 fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
     if !common::have("node") {
@@ -977,7 +940,6 @@ fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
         allocator: Default::default(),
     })
     .unwrap();
-    // A JS stand-in replaces the compiled module; an empty `.node` marks the crate as built.
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
     rattle_anything::built_from::record(&dir).unwrap();
@@ -1003,11 +965,9 @@ fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
             node_args: &[],
         })
     };
-    // What a Rust port prints: the half pair as U+FFFD.
     let right = diff(
         "exports.show = s => { console.log(`got ${s.slice(0, 1).toWellFormed()}`); return s.length }",
     );
-    // A port that prints something else must still fail.
     let wrong = diff("exports.show = s => { console.log('got '); return s.length }");
     drop(root);
 
@@ -1027,10 +987,6 @@ fn printed_text_with_a_lone_surrogate_is_recorded_as_the_program_prints_it() {
     assert!(wrong.failed >= 1, "{text}");
 }
 
-/// A port that loops on one recorded input left `diff` waiting for ever, with nothing to say which
-/// case it was on (a maskito port looped inside a regex on one of 16,256 cases). The driver now
-/// reports each case it starts, and a case past `RATTLE_ANYTHING_CASE_TIMEOUT` stops the run with
-/// an error that names it.
 #[test]
 fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     if !common::have("node") {
@@ -1068,7 +1024,6 @@ fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
         .output()
         .unwrap();
     assert!(recorded.status.success(), "{recorded:?}");
-    // A JS stand-in replaces the compiled module; an empty `.node` marks the crate as built.
     let lib = Manifest::load(&dir).unwrap().lib_name();
     std::fs::write(dir.join(format!("{lib}.node")), "").unwrap();
     rattle_anything::built_from::record(&dir).unwrap();
@@ -1083,8 +1038,6 @@ fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
             .unwrap();
         (out, started.elapsed())
     };
-    // It stops by itself after a minute, so that a broken watchdog fails this test (on the time
-    // taken) instead of hanging it, and leaves no node process behind.
     let (looping, took) = diff(
         "const until = Date.now() + 60000\n\
          exports.twice = n => { while (n === 7 && Date.now() < until) {} return n * 2 }",
@@ -1110,10 +1063,6 @@ fn diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     );
 }
 
-/// Maskito port: the agent wrote its own compare scripts because `diff` could not be narrowed to
-/// one function, `last-diff.json` kept 20 mismatches of one group and none of the 739 of another,
-/// a marker the glue passed on as an object read as `missing key`, and a stack overflow of the
-/// original looked like any other difference.
 #[test]
 fn diff_narrows_to_one_function_and_shows_each_difference() {
     if !common::have("node") {
@@ -1401,7 +1350,6 @@ fn shadow_returns_the_original_and_reports_mismatches() {
     stand_in(&dir, true);
     let out = shadow::shadow(&dir, None).unwrap();
     let script = dir.join("use.ts");
-    // Relative, with `/`: a Windows path pasted into the string turns its `\` into escapes.
     let module = out
         .path
         .canonical()
@@ -1429,18 +1377,14 @@ fn shadow_returns_the_original_and_reports_mismatches() {
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         String::from_utf8_lossy(&o.stdout).trim().to_string()
     };
-    // Shadow: callers get the original's answers; the tab case is reported.
     assert_eq!(run("shadow"), r#"[1,0,2,["count"]]"#);
     assert_eq!(run("old"), r#"[1,0,0,[]]"#);
-    // New: the stand-in answers, bug included.
     assert_eq!(run("new"), r#"[1,1,0,[]]"#);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn mcp_app_record_refuses_a_string_argument_that_is_not_a_string() {
-    // Issue #671: `as_str()` dropped a wrong-typed `ready`, `name`, `db_reset` or `db_dump` without a
-    // word, so the recording went ahead with the setting silently missing.
     for (key, value) in [
         ("ready", serde_json::json!(42)),
         ("name", serde_json::json!(7)),
@@ -1470,8 +1414,6 @@ fn mcp_app_record_refuses_a_string_argument_that_is_not_a_string() {
 
 #[test]
 fn mcp_app_record_with_no_http_names_ready_in_its_refusal() {
-    // Issue #666: the check covers `--ready`, but the message left it out, and the CLI never shows
-    // this one (clap refuses the pair first), so the MCP tool is where a caller sees it.
     let response = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 9,
@@ -1492,8 +1434,6 @@ fn mcp_app_record_with_no_http_names_ready_in_its_refusal() {
         .as_str()
         .unwrap_or_default()
         .to_string();
-    // `--ready` is a prefix of `--ready-timeout`, so `contains` passes on the old message either
-    // way: the list has to end with the flag.
     assert!(
         text.trim_end().ends_with("--ready"),
         "the refusal names every setting it checks: {text}"
@@ -1521,7 +1461,6 @@ fn record_follows_bundler_style_imports() {
     if !common::have("node") {
         return;
     }
-    // `fs.ts` imports `./util.js`, a file that only exists as `util.ts`.
     let dir = std::env::temp_dir().join(format!("rattle-anything-resolve-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     bridge::bridge(&bridge::Options {
@@ -1548,7 +1487,6 @@ fn record_follows_bundler_style_imports() {
         sandbox: false,
     })
     .unwrap();
-    // The paths do not exist: every call throws, but the module loaded and ran.
     assert_eq!(recorded.cases - recorded.traps, 5);
     assert_eq!(recorded.errors, recorded.cases);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -1681,8 +1619,6 @@ fn benchmark_awaits_async_typescript_calls_and_counts_rejections() {
 
 #[test]
 fn benchmark_marks_functions_whose_cases_do_not_match() {
-    // #341: a function the port does not match (here: wrong, as `unimplemented!` would panic) was
-    // timed with the rest, and the cost of its failure set the overall verdict.
     if !common::have("node") {
         return;
     }
@@ -1742,7 +1678,6 @@ fn benchmark_marks_functions_whose_cases_do_not_match() {
     };
     let (text, json) = (cli(&[]), cli(&["--json"]));
     std::fs::remove_dir_all(root).unwrap();
-    // `bench` names the load average where the platform has one; `--json` stays the rows.
     if cfg!(unix) {
         assert!(text.contains("Machine: load "), "{text}");
     }
@@ -1891,7 +1826,6 @@ fn classes_are_bridged_recorded_and_replayed() {
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(lib.contains("#[napi(constructor)]") && lib.contains("inner: port::LruCache"));
 
-    // Record scenarios (the TS uses parameter properties: Node needs to transform it).
     let recorded = harness::record(&RecordOptions {
         crate_dir: &dir,
         count: 150,
@@ -1906,7 +1840,6 @@ fn classes_are_bridged_recorded_and_replayed() {
     assert_eq!(explored, ["TextStats", "LruCache"]);
     let scenarios: usize = recorded.explored.iter().map(|s| s.scenarios).sum();
     assert_eq!(recorded.cases, 300 + scenarios);
-    // A JS stand-in with an LRU bug: `get` does not refresh recency.
     std::fs::write(
         dir.join("index.cjs"),
         "class TextStats { constructor(s = '\\n') { this.s = s; this.w = 0; this.l = 0; this.long = '' }\n\
@@ -2087,7 +2020,6 @@ fn record_resolves_workspace_packages_to_source() {
     if !common::have("node") {
         return;
     }
-    // `@m/b` imports `@m/a` by name; `@m/a` has no build output (`dist/` does not exist).
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/monorepo");
     let dir = std::env::temp_dir().join(format!("rattle-anything-monorepo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -2159,7 +2091,6 @@ fn python_required_optional_port_local_type_compiles() {
     .unwrap();
     bridge::refresh(&dir).unwrap();
     let output = Command::new("cargo")
-        // Other tests rebuild the same textkit crate in the shared target.
         .args(["check", "--target-dir"])
         .arg(dir.join("target"))
         .current_dir(&dir)
@@ -2704,12 +2635,8 @@ fn python_modules_bridge_record_and_diff() {
     assert_eq!(outcome.kind, Kind::Pyo3);
     let manifest = Manifest::load(&dir).unwrap();
     let kept: Vec<&str> = manifest.js_only.iter().map(|j| j.name.as_str()).collect();
-    // `words.py` holds all four in this order: the `Limits` class at line 48, then `walk`,
-    // `apply` and `configure` at 68, 73 and 77. `js_only` follows the source, so the class
-    // comes first; it is not collected separately and appended.
     assert_eq!(kept, ["Limits", "walk", "apply", "configure"]);
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
-    // A literal default stays a plain value; `None` as default is an Option.
     assert!(
         port.contains("pub fn slugify(text: String, sep: String, max_length: Option<i64>)"),
         "{port}"
@@ -2719,7 +2646,6 @@ fn python_modules_bridge_record_and_diff() {
         lib.contains(r#"signature = (text, sep=String::from("-"), *, max_length=None)"#),
         "{lib}"
     );
-    // An optional object parameter binds as `Option<Bound>` so `None` is accepted.
     assert!(lib.contains("limits: Option<Bound<'_, PyAny>>"), "{lib}");
     assert!(lib.contains(r#"signature = (text, limits=None)"#), "{lib}");
     assert!(lib.contains("#[pyclass(name = \"Stack\")]"));
@@ -2753,7 +2679,6 @@ fn python_modules_bridge_record_and_diff() {
         "{checks:?}"
     );
     rattle_anything::rattle::write_port(&port_path, &port).unwrap();
-    // A pure-Python stand-in for the built package: `page_count` truncates instead of flooring.
     let package = dir.join("python/textkit_rs");
     std::fs::create_dir_all(&package).unwrap();
     let original = std::fs::read_to_string(root.join("src/textkit/words.py")).unwrap();
@@ -2786,8 +2711,6 @@ fn python_modules_bridge_record_and_diff() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// `diff` stopped a TS port that looped on one case, but a Python port that looped hung it for
-/// ever: its driver now reports each case it starts to the same watchdog.
 #[test]
 fn diff_stops_a_python_port_that_loops_on_one_case_and_names_it() {
     if !common::have("python3") {
@@ -2947,7 +2870,6 @@ fn module_is_refused_for_a_python_crate() {
         );
         assert!(stderr.contains("Python"), "{args:?}: {stderr}");
     }
-    // `--from-tests` is refused before the test command runs.
     let marker = root.join("ran");
     let marker_arg = marker.to_string_lossy().into_owned();
     let from_tests = common::cli()
@@ -2973,7 +2895,6 @@ fn module_is_refused_for_a_python_crate() {
     );
     assert!(!marker.exists(), "the test command ran before the refusal");
 
-    // Library entry points refuse `--node-arg` before reading cases or running the original.
     let node_args = vec!["--x".to_string()];
     let err = rattle_anything::fuzz::held_out(&rattle_anything::fuzz::HeldOutOptions {
         crate_dir: &crate_dir,
@@ -3001,7 +2922,6 @@ fn module_is_refused_for_a_python_crate() {
         "{err:#}"
     );
 
-    // A lifted non-TS/JS crate still refuses `gate --node-arg` before running Cargo.
     let app_dir = root.join("rust/app");
     std::fs::create_dir_all(&app_dir).unwrap();
     std::fs::write(
@@ -3043,7 +2963,6 @@ fn module_is_refused_for_a_python_crate() {
         "lifted gate ran before refusing --node-arg"
     );
 
-    // Nothing ran: no recording was written for the refused `record`.
     assert!(!crate_dir.join("cases.jsonl").exists());
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -3167,7 +3086,6 @@ fn c_units_bridge_record_and_diff() {
         before
     );
     let manifest = Manifest::load(&dir).unwrap();
-    // A returned pointer needs an ownership design: it stays in C.
     let kept: Vec<&str> = manifest.js_only.iter().map(|j| j.name.as_str()).collect();
     assert_eq!(kept, ["upper_copy"]);
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
@@ -3194,7 +3112,6 @@ fn c_units_bridge_record_and_diff() {
     })
     .unwrap();
     assert_eq!(recorded.cases - recorded.traps, 120);
-    // `vowels` forgets upper case: the diff must notice.
     rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn count_words(s: Option<&[u8]>) -> usize {\n    s.map_or(0, |s| s.split(|b| b.is_ascii_whitespace() || *b == 0x0b).filter(|w| !w.is_empty()).count())\n}\n\
@@ -3295,7 +3212,6 @@ fn go_packages_bridge_record_and_diff() {
         "{wrapper}"
     );
     assert!(wrapper.contains("type Point struct"), "{wrapper}");
-    // Batches: a map result cannot be batched; the others get a handle type in the package.
     assert!(bridge::add_batches(&dir, &["WordFreq:text".into()]).is_err());
     bridge::add_batches(&dir, &["Slugify:s".into(), "ParsePort:s".into()]).unwrap();
     let wrapper = std::fs::read_to_string(dir.join("go/strkit.go")).unwrap();
@@ -3331,7 +3247,6 @@ fn go_packages_bridge_record_and_diff() {
     assert!(recorded.cases > 100, "{recorded:?}");
     assert!(recorded.errors > 0, "ParsePort returns errors");
     assert!(error_checks(&dir, "ParsePort")[1].passed);
-    // A port where every function fails: the diff must run through the Go wrapper and say so.
     harness::build(&dir).unwrap();
     let diff = harness::diff(&DiffOptions {
         crate_dir: &dir,
@@ -3346,7 +3261,6 @@ fn go_packages_bridge_record_and_diff() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A Go diff that gets stuck in one Rust port case is stopped and names that case.
 #[test]
 fn go_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     if !common::have("go") {
@@ -3456,9 +3370,6 @@ fn go_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Bridges `unit` of the fixture, records the three `inputs` (the second one `"hang"`) and builds
-/// the port that `port(stub, true)` writes, which loops on `hang`: `diff` must stop on case 2 and
-/// name `function`. The port `port(stub, false)` then passes all three cases.
 fn diff_stops_a_port_that_loops_on_hang(
     fixture: &str,
     unit: &str,
@@ -3506,7 +3417,6 @@ fn diff_stops_a_port_that_loops_on_hang(
 
     rattle_anything::rattle::write_port(&port_path, port(&stub, true)).unwrap();
     harness::build(&dir).unwrap();
-    // Its own deadline, so a broken watchdog fails the test instead of hanging it.
     let output = process::output(
         common::cli()
             .arg("diff")
@@ -3541,8 +3451,6 @@ fn diff_stops_a_port_that_loops_on_hang(
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The `digit` stub of a Ruby or Java fixture replaced by a port that raises `error`, and loops
-/// first on `hang` when `hangs`.
 fn digit_port(stub: &str, from: &str, error: &str, hangs: bool) -> String {
     let loops = if hangs {
         "if text == \"hang\" { loop { std::hint::spin_loop() } } "
@@ -3599,7 +3507,6 @@ fn java_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
 
 #[test]
 fn c_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
-    // The C driver needs fork, so C diff does not run on Windows.
     if cfg!(windows) || !(common::have("cc") && common::have("python3")) {
         return;
     }
@@ -3625,8 +3532,6 @@ fn c_diff_stops_a_port_that_loops_on_one_case_and_names_it() {
     );
 }
 
-/// `[4]int` and `[32]byte` cross like slices, and a list of another length is refused by the
-/// driver instead of padded or cut by encoding/json (#1044).
 #[test]
 fn go_fixed_size_arrays_bridge_record_and_diff() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/go");
@@ -3674,7 +3579,6 @@ fn go_fixed_size_arrays_bridge_record_and_diff() {
     if !common::have("go") {
         return;
     }
-    // A NaN inside an array argument reaches the port as it reached the original.
     let inputs = dir.join("inputs.jsonl");
     std::fs::write(
         &inputs,
@@ -3694,9 +3598,7 @@ fn go_fixed_size_arrays_bridge_record_and_diff() {
     })
     .unwrap();
     assert!(recorded.per_function["Rev"] > 10, "{recorded:?}");
-    // Items in a byte's range: one out of it would make Go refuse the whole `[8]byte`.
     assert!(recorded.per_function["Sum"] > 10, "{recorded:?}");
-    // The list one item too long is not called with four of its items: the driver refuses it.
     assert!(recorded.inapplicable > 0, "{recorded:?}");
     let cases = std::fs::read_to_string(dir.join("cases.jsonl")).unwrap();
     for line in cases.lines() {
@@ -3753,7 +3655,6 @@ fn go_fixed_size_arrays_bridge_record_and_diff() {
     let diff = harness::diff(&diff_options).unwrap();
     assert_eq!(diff.failed, 0, "{diff:?}");
     assert_eq!(diff.passed, recorded.cases, "{diff:?}");
-    // A port that answers with five items is not cut to four on its way back.
     rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         ported("let mut a = a; a.reverse(); a.push(0); Ok(a)"),
@@ -3796,7 +3697,6 @@ fn ruby_modules_bridge_record_and_diff() {
     let kept: Vec<&str> = manifest.js_only.iter().map(|j| j.name.as_str()).collect();
     assert_eq!(kept, ["each_word"]);
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
-    // YARD types, a literal default kept as a plain value, and `nil` as an Option.
     assert!(
         port.contains("pub fn slugify(text: String, sep: String, max: Option<i64>)"),
         "{port}"
@@ -3806,7 +3706,6 @@ fn ruby_modules_bridge_record_and_diff() {
         wrapper.contains("class << Textkit::Words\n  def slugify(text, sep = \"-\", max: nil)"),
         "{wrapper}"
     );
-    // Batches keep the original's other parameters, defaults and keywords.
     bridge::add_batches(&dir, &["slugify:text".into(), "page_count:total".into()]).unwrap();
     let wrapper = std::fs::read_to_string(dir.join("ruby/textkit_rs.rb")).unwrap();
     assert!(
@@ -3842,9 +3741,7 @@ fn ruby_modules_bridge_record_and_diff() {
     })
     .unwrap();
     assert!(recorded.cases > 100, "{recorded:?}");
-    // `page_count` raises ArgumentError; `digit` raises Textkit::ParseError.
     assert!(recorded.errors > 0);
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -3901,7 +3798,6 @@ fn ruby_modules_bridge_record_and_diff() {
         "{:?}",
         diff.mismatches
     );
-    // Unported functions panic, which Ruby sees as a RuntimeError.
     assert!(
         diff.failed > 0
             && diff.mismatches.iter().all(|m| {
@@ -3973,8 +3869,6 @@ end
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A module that calls `extend self` exports its public instance methods, including those defined
-/// before the call, and records and replays through `Slug.name(...)`.
 #[test]
 fn ruby_extend_self_module_bridges_records_and_diffs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ruby-extend-self");
@@ -4042,7 +3936,6 @@ fn ruby_extend_self_module_bridges_records_and_diffs() {
         let (p, t) = counts[f];
         assert!(t > 0 && p == t, "{f}: {p}/{t} {:?}", diff.mismatches);
     }
-    // `make` is not ported, so it panics in Rust.
     assert!(
         diff.failed > 0
             && diff
@@ -4055,8 +3948,6 @@ fn ruby_extend_self_module_bridges_records_and_diffs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A Java unit that imports a class from outside its source tree, as a Gradle or Maven module
-/// imports its dependencies, records with that class on CLASSPATH.
 #[test]
 fn java_record_reads_classpath_for_classes_outside_the_tree() {
     if !common::have("javac") {
@@ -4134,7 +4025,6 @@ fn java_record_reads_classpath_for_classes_outside_the_tree() {
         "{}",
         String::from_utf8_lossy(&with.stderr)
     );
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(crate_dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -4143,8 +4033,6 @@ fn java_record_reads_classpath_for_classes_outside_the_tree() {
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
-/// A Kotlin unit that imports a class from outside its source tree, as a Gradle module imports
-/// its dependencies, records with that class on CLASSPATH: `kotlinc` and the driver both read it.
 #[test]
 fn kotlin_record_reads_classpath_for_classes_outside_the_tree() {
     if !common::have("kotlinc") || !common::have("javac") {
@@ -4222,7 +4110,6 @@ fn kotlin_record_reads_classpath_for_classes_outside_the_tree() {
         "{}",
         String::from_utf8_lossy(&with.stderr)
     );
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(crate_dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -4270,7 +4157,6 @@ fn java_classes_bridge_record_and_diff() {
         wrapper.contains("public static List<String> words(String text)"),
         "{wrapper}"
     );
-    // Batches: a list result cannot be batched; the others get a class beside the original.
     assert!(bridge::add_batches(&dir, &["words:text".into()]).is_err());
     bridge::add_batches(&dir, &["slugify:text".into(), "pages:total".into()]).unwrap();
     let batch =
@@ -4313,9 +4199,7 @@ fn java_classes_bridge_record_and_diff() {
     })
     .unwrap();
     assert!(recorded.cases > 100, "{recorded:?}");
-    // `parsePort` throws NumberFormatException/IllegalArgumentException; `digit` throws ParseException.
     assert!(recorded.errors > 0);
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -4383,7 +4267,6 @@ fn java_classes_bridge_record_and_diff() {
         "{:?}",
         diff.mismatches
     );
-    // Unported functions panic, which Java sees as a RuntimeException.
     assert!(
         diff.failed > 0
             && diff.mismatches.iter().all(|m| {
@@ -4428,7 +4311,6 @@ fn kotlin_functions_bridge_record_and_diff() {
         lib.contains("fn Java_rattleanything_TextRsNative_call"),
         "{lib}"
     );
-    // Kotlin type names must become Java ones, or javac rejects the wrapper.
     let wrapper =
         std::fs::read_to_string(dir.join("java/com/example/text/StringsKt.java")).unwrap();
     assert!(
@@ -4458,7 +4340,6 @@ fn kotlin_functions_bridge_record_and_diff() {
     })
     .unwrap();
     assert!(recorded.cases > 50, "{recorded:?}");
-    // `pages` divides by zero for a generated per-page of 0.
     assert!(recorded.errors > 0, "{recorded:?}");
     harness::build(&dir).unwrap();
     let diff = harness::diff(&DiffOptions {
@@ -4469,14 +4350,11 @@ fn kotlin_functions_bridge_record_and_diff() {
         node_args: &[],
     })
     .unwrap();
-    // Unported functions panic, which Java sees as a RuntimeException: nothing can match.
     assert_eq!(diff.passed, 0, "{diff:?}");
     assert_eq!(diff.total, recorded.cases);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The Android half: build the same JNI crate for an Android ABI and install it into `jniLibs/`.
-/// Skips when there is no NDK or the Rust target is missing, as CI usually has neither.
 #[test]
 fn android_build_installs_a_jni_library() {
     let Ok(ndk) = rattle_anything::android::ndk_root(None) else {
@@ -4516,12 +4394,11 @@ fn android_build_installs_a_jni_library() {
         allocator: Default::default(),
     })
     .unwrap();
-    // Also exercise --jni-libs: Gradle's default is src/main/jniLibs, not the crate root.
     let jni_libs = dir.join("libs");
     let report = harness::build_android(
         &dir,
         &rattle_anything::android::Options {
-            abis: vec![abi.name().into(), abi.name().into()], // duplicate ABIs build once
+            abis: vec![abi.name().into(), abi.name().into()],
             api: rattle_anything::android::DEFAULT_API,
             ndk: None,
             out: Some(jni_libs),
@@ -4539,7 +4416,6 @@ fn android_build_installs_a_jni_library() {
             .ends_with(format!("libs/{}/libtext_rs.so", abi.name())),
         "{library:?}"
     );
-    // call + the five exported functions.
     assert_eq!(library.entry_points, 6, "{library:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -4642,7 +4518,6 @@ fn batches_keep_items_in_rust() {
          pub fn count(text: String) -> f64 { text.matches(' ').count() as f64 }\n",
     )
     .unwrap();
-    // Structured results cannot be batched, and a refused batch leaves the crate as it was.
     let refused = bridge::add_batches(&dir, &["rangeOf:text".into()]).unwrap_err();
     assert!(
         format!("{refused:#}").contains("numbers, booleans or strings"),
@@ -4664,7 +4539,6 @@ fn batches_keep_items_in_rust() {
     let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
     assert!(cargo.contains("rayon"));
 
-    // An index in port.rs replaces the default one.
     let mut port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     port.push_str(
         "pub struct CountIndex(Vec<String>);\n\
@@ -4680,7 +4554,6 @@ fn batches_keep_items_in_rust() {
         lib.contains("self.inner.run()"),
         "no `rank` of its own yet: {lib}"
     );
-    // An index with its own `rank` (say, narrowing as the user types) is called for `rank`.
     let mut port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     port = port.replace(
         "    pub fn run(&self)",
@@ -4731,7 +4604,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     })
     .unwrap();
 
-    // Provide deterministic multi-group inputs alongside generated ones.
     let inputs = root.join("inputs.jsonl");
     std::fs::write(
         &inputs,
@@ -4768,7 +4640,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
-    // 1. Default indexes (no CountIndex / ScaleCountIndex) are not checked twice.
     let diff_opts = DiffOptions {
         crate_dir: &dir,
         module: None,
@@ -4800,7 +4671,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
         default_gate.checks
     );
 
-    // 2. A wrong CountIndex::run (+1) must fail diff and gate while per-item `count` passes.
     let wrong_run = format!(
         "{base_port}\n\
          pub struct CountIndex(Vec<String>);\n\
@@ -4868,7 +4738,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     assert!(gate_wrong_run.failed.contains(&"batch"));
     assert!(!dir.join(rattle_anything::batch_check::TEST_FILE).exists());
 
-    // MCP `diff` must mark a batch-only failure as `isError: true` / `verdict: "fail"`.
     let mcp_diff = rattle_anything::mcp::handle(&serde_json::json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -4889,7 +4758,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
         "{mcp_diff}"
     );
 
-    // 3. Correct `CountIndex::run` + wrong `CountIndex::rank` must fail diff and gate.
     let wrong_rank = format!(
         "{base_port}\n\
          pub struct CountIndex(Vec<String>);\n\
@@ -4927,7 +4795,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
     assert!(!gate_wrong_rank.passed);
     assert!(gate_wrong_rank.failed.contains(&"batch"));
 
-    // 4. Correct `CountIndex` (with `rank` and non-newline stdout) and `ScaleCountIndex` pass.
     let all_good = format!(
         "{base_port}\n\
          pub struct CountIndex(Vec<String>);\n\
@@ -4996,7 +4863,6 @@ fn custom_batch_index_is_checked_by_diff_and_gate_while_default_index_is_not_che
             .passed
     );
 
-    // 5. Removing custom indexes cleans up the generated batch test and passes gate.
     rattle_anything::rattle::write_port(dir.join("src/port.rs"), base_port).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
@@ -5101,9 +4967,6 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
 
-    // 1. A handwritten `tests/rattle_anything_batch.rs` is preserved (never overwritten/deleted),
-    // `behavior` and `cargo test` stay green, `batch` fails with a collision error, and
-    // `enable::select_matching` refuses to switch on the unverified custom batch export.
     let handwritten_path = dir.join(rattle_anything::batch_check::TEST_FILE);
     std::fs::create_dir_all(handwritten_path.parent().unwrap()).unwrap();
     let handwritten = "// handwritten integration test\n#[test]\nfn user_keeps_this() {}\n";
@@ -5179,7 +5042,6 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
     );
     std::fs::remove_file(&handwritten_path).unwrap();
 
-    // 2. Malformed `known-diffs.jsonl` must not abort `gate` before independent checks run.
     let known_path = dir.join(rattle_anything::recording::KNOWN_DIFFS);
     std::fs::write(&known_path, "{not valid json\n").unwrap();
     let gate_bad_known = rattle_anything::gate::gate_with(
@@ -5202,9 +5064,6 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
     );
     std::fs::remove_file(&known_path).unwrap();
 
-    // 3. Whole-number mismatch (1e9 vs 1e9+1) must fail even with float_tolerance = 1e-8,
-    // while fractional rounding (1.5 vs 1.500000001) and >= 2^52 float rounding (1e300 vs
-    // 1.0000000000001e300) pass.
     let whole_bug_index = format!(
         "{base_port}\n\
          pub struct ScoreIndex(Vec<String>);\n\
@@ -5239,7 +5098,6 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
         tol_diff.batches[0]
     );
 
-    // 4. Rank thresholds must be strictly above 2^53 so a rank() ignoring `min` fails.
     let pow53_only = root.join("pow53.jsonl");
     std::fs::write(&pow53_only, "{\"fn\":\"score\",\"args\":[\"pow53\"]}\n").unwrap();
     harness::record(&RecordOptions {
@@ -5288,8 +5146,6 @@ fn custom_batch_check_preserves_handwritten_tests_and_enforces_tolerance_and_ran
         pow53_diff.batches[0]
     );
 
-    // 5. Known diff switching recorded ok -> allowed error runs individually: rejects unrelated
-    // Ok(999.0), accepts Err(...) and recorded Ok(2^53).
     std::fs::write(
         &known_path,
         "{\"fn\":\"score\",\"args\":[\"pow53\"],\"actual\":{\"error\":\"rejected\"},\"reason\":\"intentional\"}\n",
@@ -5442,8 +5298,6 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
     })
     .unwrap();
 
-    // 1. Typed recorded error (`RangeError`): returning `TypeError` in `AlphaIndex::run` must fail,
-    // while returning `RangeError` passes.
     let wrong_err_type = "#![forbid(unsafe_code)]\n\n\
         pub fn alpha(tag: String) -> Result<f64, String> {\n    \
             if tag == \"bad\" { return Err(\"RangeError: out of range\".into()); }\n    \
@@ -5527,8 +5381,6 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
         right_err_diff.batches
     );
 
-    // 2. Singleton ok->error known-diff branch checks `rank` when `run` returns Ok([1.0]), and
-    // skips `rank` when `run` returns an accepted error.
     let single_inputs = root.join("single.jsonl");
     std::fs::write(
         &single_inputs,
@@ -5630,8 +5482,6 @@ fn custom_batch_index_checks_typed_errors_singleton_rank_and_partial_abort() {
     );
     std::fs::remove_file(&known_path).unwrap();
 
-    // 3. When one custom batch index finishes and another aborts the test process, the completed
-    // index keeps its passing report so partial enable can select it while rejecting the aborted one.
     let partial_abort_port = "#![forbid(unsafe_code)]\n\n\
         pub fn alpha(tag: String) -> Result<f64, String> { let _ = tag; Ok(1.0) }\n\
         pub fn beta(tag: String) -> Result<f64, String> { Ok(tag.len() as f64) }\n\
@@ -5728,7 +5578,6 @@ fn diff_compares_own_proto_named_properties_in_arguments_and_results() {
     assert_eq!(changed.failed, 1);
 }
 
-/// A crate for `util.ts` with a `count:text` batch, bridged as `kind` with `allocator`.
 fn batch_crate(name: &str, kind: Kind, allocator: bridge::Allocator) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -5759,9 +5608,6 @@ fn batch_crate(name: &str, kind: Kind, allocator: bridge::Allocator) -> PathBuf 
 fn batches_use_the_chosen_allocator() {
     let read = |dir: &Path, file: &str| std::fs::read_to_string(dir.join(file)).unwrap();
 
-    // The default stays mimalloc, and the manifest does not mention it. The crate is loaded at run
-    // time, so mimalloc takes no static TLS, and Apple systems build its v2, whose heap no other
-    // copy in the process shares (`napi_batch_crates_load_side_by_side`).
     let mimalloc = r#"mimalloc = { version = "0.1", features = ["local_dynamic_tls"] }"#;
     let apple = |dep: &str| {
         format!(
@@ -5775,8 +5621,6 @@ fn batches_use_the_chosen_allocator() {
     let cargo = read(&dir, "Cargo.toml");
     assert!(cargo.contains(mimalloc) && cargo.contains(&v2), "{cargo}");
     assert!(!read(&dir, "rattle-anything.json").contains("allocator"));
-    // A crate bridged before has `mimalloc = "0.1"` and no Apple table; `refresh` gives it both,
-    // and keeps the version and features it was given.
     std::fs::write(
         dir.join("Cargo.toml"),
         cargo
@@ -5817,7 +5661,6 @@ fn batches_use_the_chosen_allocator() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 
-    // rusty_alloc replaces it, and `refresh` keeps the choice from the manifest.
     let dir = batch_crate("alloc-ra", Kind::Napi, bridge::Allocator::RustyAlloc);
     for _ in 0..2 {
         let lib = read(&dir, "src/lib.rs");
@@ -5840,7 +5683,6 @@ fn batches_use_the_chosen_allocator() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 
-    // wasm keeps Rust's allocator under the default, and takes rusty_alloc when asked.
     let dir = batch_crate("alloc-wasm-mi", Kind::Wasm, bridge::Allocator::Mimalloc);
     assert!(!read(&dir, "src/lib.rs").contains("global_allocator"));
     assert!(!read(&dir, "Cargo.toml").contains("mimalloc"));
@@ -6048,7 +5890,6 @@ fn php_functions_bridge_record_and_diff() {
     .unwrap();
     assert!(recorded.cases > 100, "{recorded:?}");
     assert!(recorded.errors > 0);
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -6467,7 +6308,6 @@ fn php_static_methods_with_same_name_bridge_record_and_diff() {
         rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
     };
 
-    // Correct bodies pass.
     write_port(
         "Ok(s.len() as i64)",
         "Ok(s.split(' ').filter(|w| !w.is_empty()).count() as i64)",
@@ -6484,7 +6324,6 @@ fn php_static_methods_with_same_name_bridge_record_and_diff() {
     assert_eq!(diff.failed, 0, "{:?}", diff.mismatches);
     assert!(diff.passed > 0);
 
-    // Swapped bodies fail.
     write_port(
         "Ok(s.split(' ').filter(|w| !w.is_empty()).count() as i64)",
         "Ok(s.len() as i64)",
@@ -6609,7 +6448,6 @@ fn csharp_static_methods_bridge_record_and_diff() {
     })
     .unwrap();
     assert!(recorded.cases > 200, "{recorded:?}");
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
@@ -6850,7 +6688,6 @@ fn python_record_catches_ports_that_reject_int_arguments_beyond_i64() {
     })
     .unwrap();
 
-    // Simulate the i64 boundary of a compiled PyO3 port while keeping the Rust result in range.
     let manifest = Manifest::load(&dir).unwrap();
     let package = dir
         .join("python")
@@ -6907,9 +6744,6 @@ fn python_record_catches_ports_that_reject_int_arguments_beyond_i64() {
 
 #[test]
 fn python_float_subclass_records_as_its_float_value() {
-    // NumPy 2's `repr(np.float64(0.0))` is "np.float64(0.0)"; a float subclass with that kind of
-    // repr must record as the float it is, or a port returning a plain float can never match.
-    // Its `__float__` is overridden too: the value recorded is the one stored, not what it returns.
     let Some(_) = common::python() else {
         return;
     };
@@ -6953,14 +6787,12 @@ fn python_float_subclass_records_as_its_float_value() {
         sandbox: false,
     })
     .unwrap();
-    // `post` marks a line that also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#","post":true"#, "");
     let cases = common::without_sources(&cases);
     assert!(cases.contains(r#"{"$float": "0.0"}"#), "{cases}");
     assert!(!cases.contains("_F64"), "{cases}");
-    // A pure-Python stand-in for the built package that returns plain floats.
     let manifest = Manifest::load(&dir).unwrap();
     let package = dir
         .join("python")
@@ -7043,8 +6875,6 @@ fn gate_catches_hard_coded_results_edited_recordings_and_removed_tests() {
         "{}",
         check.detail
     );
-    // A marker excuses a constant the original takes from a library, not a table of results:
-    // three recorded values under markers still fail.
     rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         port(" // recorded-literal: a fixed table in the original's library"),
@@ -7057,7 +6887,6 @@ fn gate_catches_hard_coded_results_edited_recordings_and_removed_tests() {
         "{}",
         check.detail
     );
-    // One or two such constants, marked with a reason, are fine.
     let two_marked: String = port("")
         .lines()
         .enumerate()
@@ -7487,7 +7316,6 @@ fn go_lets_its_agent_run_diff_while_it_holds_the_recording() {
 
 #[test]
 fn csharp_value_tuples_bridge_record_and_diff() {
-    // Issue #1048: a value tuple crosses as a JSON array, not as `{"Item1": …}`.
     let root = std::env::temp_dir().join(format!(
         "rattle-anything-csharp-tuple-{}",
         std::process::id()
@@ -7551,8 +7379,6 @@ fn csharp_value_tuples_bridge_record_and_diff() {
          Ok(serde_json::json!([n, format!(\"n{n}\")]))\n}\n",
     )
     .unwrap();
-    // Explicit inputs for the parameter direction: generated ones need not reach `Area`, whose
-    // argument is a tuple.
     let inputs = dir.join("inputs.jsonl");
     std::fs::write(
         &inputs,
@@ -7577,21 +7403,18 @@ fn csharp_value_tuples_bridge_record_and_diff() {
     .unwrap();
     assert!(recorded.cases > 20, "{recorded:?}");
     let cases = std::fs::read_to_string(dir.join("cases.jsonl")).unwrap();
-    // The parameter direction: a tuple went in as an array and came back as its area.
     assert!(
         cases.lines().any(|l| l.starts_with("{\"fn\":\"Area\"")
             && l.contains("\"args\":[[2.5,4]]")
             && l.contains("\"ok\":10")),
         "{cases}"
     );
-    // An array of the wrong length, or an object, is not a tuple: it is not padded or cut to fit.
     for args in ["[[3]]", "[[1,2,3]]", "[{\"W\":1,\"H\":2}]"] {
         assert!(
             !cases.contains(&format!("\"args\":{args}")),
             "{args}: {cases}"
         );
     }
-    // A named and an unnamed tuple both record as arrays of their values.
     assert!(
         cases
             .lines()
@@ -7622,10 +7445,6 @@ fn csharp_value_tuples_bridge_record_and_diff() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A hand-written index whose `run` returns code units (`Vec<u16>`, as maskito's `TransformIndex`
-/// does) is checked on every recorded result. Before, a recorded string could not be written as a
-/// `Vec<u16>`, every case with a result was left out without a word, and the check compared only
-/// the cases that throw: a `run` that got every result wrong passed.
 #[test]
 fn a_batch_index_that_returns_code_units_is_checked_on_every_recorded_result() {
     if !common::have("node") {
@@ -7714,7 +7533,6 @@ fn a_batch_index_that_returns_code_units_is_checked_on_every_recorded_result() {
         float_tolerance: None,
         node_args: &[],
     };
-    // Every result of `run` is wrong, and the batch check says so on each recorded result.
     rattle_anything::rattle::write_port(dir.join("src/port.rs"), port('?')).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
@@ -7726,7 +7544,6 @@ fn a_batch_index_that_returns_code_units_is_checked_on_every_recorded_result() {
     assert_eq!(batch.failed, results, "{batch:?}");
     assert_eq!(batch.cases, results + 1, "{batch:?}");
     assert_eq!(batch.left_out, 0, "{batch:?}");
-    // The right `run` matches all of them, the case that throws included.
     rattle_anything::rattle::write_port(dir.join("src/port.rs"), port('!')).unwrap();
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
@@ -7810,7 +7627,6 @@ fn bench_counts_the_originals_runtime_calls_and_times_a_baseline_before_the_port
     assert_eq!(stamp.get("regex"), None, "{rows:?}");
 }
 
-/// A Java batch class is a file of its own whose natives the library loses with its batches.
 #[test]
 fn refresh_no_batch_removes_the_java_batch_class_and_only_that() {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
@@ -7843,7 +7659,6 @@ fn refresh_no_batch_removes_the_java_batch_class_and_only_that() {
     let own = dir.join("java/com/example/Own.java");
     assert!(batch.exists());
     std::fs::write(&own, "package com.example;\nclass Own {}\n").unwrap();
-    // The port no longer serves the batch, as in the case `--no-batch` is for.
     let port = dir.join("src/port.rs");
     let source = std::fs::read_to_string(&port).unwrap();
     rattle_anything::rattle::write_port(&port, source.replace("-> String", "-> Vec<String>"))
@@ -7855,8 +7670,6 @@ fn refresh_no_batch_removes_the_java_batch_class_and_only_that() {
     assert!(dir.join("java/com/example/Textkit.java").exists());
 }
 
-/// The manifest is a file anyone can edit: a function named like a path must not take a file
-/// outside the crate's `java/` folder with it.
 #[test]
 fn refresh_no_batch_does_not_remove_a_file_outside_the_java_folder() {
     let root = common::Scratch::new(std::env::temp_dir().join(format!(
@@ -7885,7 +7698,6 @@ fn refresh_no_batch_does_not_remove_a_file_outside_the_java_folder() {
         allocator: Default::default(),
     })
     .unwrap();
-    // From java/com/example, five folders up is the root that holds `rust/`.
     let victim = root.join("VictimBatch.java");
     std::fs::write(&victim, "keep me").unwrap();
     let manifest = dir.join(bridge::MANIFEST);
@@ -7900,8 +7712,6 @@ fn refresh_no_batch_does_not_remove_a_file_outside_the_java_folder() {
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
 }
 
-/// A crate bridged under a repository whose own `Cargo.toml` is a workspace builds on its own:
-/// it gets an empty `[workspace]` table, unless that workspace already lists it as a member.
 #[test]
 fn a_crate_under_a_cargo_workspace_is_a_workspace_of_its_own() {
     for (members, own_table) in [("[]", true), (r#"["rust/*"]"#, false)] {

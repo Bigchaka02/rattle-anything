@@ -1,5 +1,3 @@
-//! Runtime order is separate from the full import graph. A type-only edge can close a
-//! cycle in the latter, but must never hide an executable prerequisite or carry its risks.
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
@@ -17,8 +15,6 @@ pub enum Action {
     Defer,
 }
 
-/// Ordered with hard stops first. These describe the unit or its import graph. Scanning
-/// imports cannot establish that any particular function reaches the flagged operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Check {
@@ -42,7 +38,6 @@ pub enum Check {
 #[derive(Clone, Debug, Serialize)]
 pub struct Evidence {
     pub kind: Check,
-    /// The nearest unit with this signal. Equal distances break by unit id.
     pub unit: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
@@ -55,7 +50,6 @@ pub struct Evidence {
 #[derive(Clone, Debug, Serialize)]
 pub struct Plan {
     pub action: Action,
-    /// Longest chain of resolved, in-scope runtime dependencies. Leaves start at zero.
     pub runtime_wave: usize,
     pub runtime_dependencies: Vec<String>,
     pub checks: Vec<Evidence>,
@@ -65,7 +59,6 @@ pub struct Plan {
 pub(super) struct Step {
     deps: Vec<usize>,
     wave: usize,
-    // One representative per check, regardless of how many paths reach the same unit.
     checks: BTreeMap<Check, (usize, usize)>,
     local: BTreeMap<Check, Option<String>>,
     collision: Option<Collision>,
@@ -76,9 +69,6 @@ struct Collision {
     also_at: String,
 }
 
-/// A unit may have individually bridgeable exports yet be impossible to scaffold as
-/// a group. Source names include kept exports and classes. Rust names only include
-/// functions the generated crate would define.
 #[derive(Default)]
 pub(super) struct Names {
     defined: Vec<(String, String)>,
@@ -135,7 +125,6 @@ impl Names {
     }
 }
 
-/// Reports are sorted by id after scoring, while import edges use discovery indices.
 pub(super) fn steps(units: &[UnitBuild], reports: &[UnitReport]) -> Vec<Step> {
     let ids: HashMap<_, _> = reports
         .iter()
@@ -250,8 +239,6 @@ impl Step {
 }
 
 pub(super) fn rank(r: &mut Report, steps: &mut [Step]) -> Vec<String> {
-    // merge_cycles already condensed every runtime cycle. Fold each edge once rather
-    // than walking the entire transitive dependency graph for each potential port.
     let deps: Vec<_> = steps.iter().map(|s| s.deps.clone()).collect();
     let order = super::topological(&deps);
     for &i in &order {
@@ -309,8 +296,6 @@ pub(super) fn rank(r: &mut Report, steps: &mut [Step]) -> Vec<String> {
             (small_repo && eligible(i)) || (large(i) && (ready < 3 || u.status == Status::Ready))
         })
         .collect();
-    // Preserve a small prerequisite even when it is below the normal size floor.
-    // Cross non-bridgeable units too, e.g. a barrel that only re-exports functions.
     for &i in order.iter().rev() {
         if wanted[i] {
             for &d in &deps[i] {

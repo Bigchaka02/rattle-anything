@@ -1,5 +1,3 @@
-//! lib/rules/no-misleading-character-class.js
-
 use super::util::{
     CodeUnit, Static, is_combining_character, is_emoji_modifier, is_regional_indicator_symbol,
     is_surrogate_pair, is_valid_with_unicode_flag, node_text16, parse_string_literal,

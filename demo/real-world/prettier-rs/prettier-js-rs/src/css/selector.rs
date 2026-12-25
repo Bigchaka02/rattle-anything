@@ -230,7 +230,6 @@ struct P {
     tokens: Vec<Tok>,
     position: usize,
     current: usize,
-    /// A `parse` step that consumed nothing: postcss-selector-parser loops forever there.
     hung: bool,
 }
 
@@ -498,7 +497,6 @@ impl P {
                     balanced -= 1;
                 }
                 if balanced > 0 && ty == ")" {
-                    // Consumes nothing; the next turn counts the `)` again.
                     self.parse(false)?;
                 } else if balanced > 0 {
                     self.step(false)?;
@@ -514,7 +512,6 @@ impl P {
             let l = last?;
             let mut balanced = 1;
             self.position += 1;
-            // `last.value += "("`; an attribute's `value` is its value, `undefined` if absent.
             paren_target(&mut self.t.n[l]).push('(');
             while self.position < self.tokens.len() && balanced > 0 {
                 let t = self.tok()?.clone();
@@ -541,8 +538,6 @@ impl P {
             s.push_str(&self.tok()?.text.clone());
             self.position += 1;
         }
-        // Without a `]` token postcss-selector-parser throws: explicitly, or on reading
-        // `this.currToken[2]` past the end when the string holds a `]`.
         if self.position == self.tokens.len() {
             return None;
         }
@@ -556,12 +551,10 @@ impl P {
             } else {
                 Ns::Str(ns_parts[0].to_string())
             };
-            // `parts[0].split(/(\|)/g)[2]`: up to a second `|`.
             node.attribute = ns_parts[1].split('|').next().unwrap_or("").to_string();
         } else {
             node.attribute = name_part.to_string();
         }
-        // `value` is `parts[2]`: absent without an operator, possibly empty after one.
         match value {
             Some(v) if !v.is_empty() => match insensitive_split(&v) {
                 Some((head, _)) => {
@@ -578,8 +571,6 @@ impl P {
     }
 }
 
-/// The string postcss-selector-parser's `parentheses` appends to: `value`, which on an
-/// attribute is its value (`undefined` while absent).
 fn paren_target(n: &mut S) -> &mut String {
     if n.ty == "attribute" {
         n.attr_value.get_or_insert_with(|| "undefined".to_string())
@@ -619,8 +610,6 @@ fn insensitive_split(v: &str) -> Option<(String, String)> {
     Some((head.to_string(), v[head.len()..].to_string()))
 }
 
-/// postcss-selector-parser's result for `selector`, or `None` where it throws.
-/// `Ok(None)` where postcss-selector-parser throws; `Err` where it never returns.
 pub fn parse(selector: &str) -> Result<Option<Tree>, ()> {
     let Some(tokens) = tokenize(selector) else {
         return Ok(None);

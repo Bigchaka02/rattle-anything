@@ -1,19 +1,13 @@
-//! `compilerOptions.paths` from the nearest TypeScript or JavaScript project config.
-
 use std::path::Path;
 
 use serde_json::Value;
 
-/// Alias patterns, with targets as root-relative paths (`*` kept where the pattern had one).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PathAliases {
     pub entries: Vec<(String, Vec<String>)>,
 }
 
 impl PathAliases {
-    /// Walk up from the root-relative directory, checking TypeScript before JavaScript at each level.
-    /// A tsconfig stops the search even with no aliases. A jsconfig stops it when at least one alias
-    /// has a target.
     pub fn nearest(root: &Path, dir: &str) -> Self {
         let mut current = dir.trim_end_matches('/').to_string();
         loop {
@@ -46,7 +40,6 @@ impl PathAliases {
         }
     }
 
-    /// Root-relative base paths an import specifier may point at, in tsconfig order.
     pub fn candidates(&self, specifier: &str) -> Vec<String> {
         let mut best: Option<(usize, &Vec<String>, String)> = None;
         for (pattern, targets) in &self.entries {
@@ -57,7 +50,6 @@ impl PathAliases {
                     .map(|star| (prefix.len(), star.to_string())),
                 None => (pattern == specifier).then(|| (usize::MAX, String::new())),
             };
-            // TS picks the pattern with the longest prefix.
             if let Some((weight, star)) = matched
                 && best.as_ref().is_none_or(|(w, _, _)| weight > *w)
             {
@@ -184,7 +176,6 @@ fn load_inner(
     result
 }
 
-/// Resolve a relative config path, including TypeScript's `.json`/`.jsonc` extensions.
 fn resolve_config_file(root: &Path, dir: &str, path: &str) -> Option<String> {
     let candidate = join_checked(dir, path)?;
     let mut candidates = vec![candidate.clone()];
@@ -200,8 +191,6 @@ fn resolve_config_file(root: &Path, dir: &str, path: &str) -> Option<String> {
     resolve_config_directory(root, &candidate)
 }
 
-/// Resolve a package-style `extends` value using `node_modules` lookup from the
-/// config's directory towards the project root.
 fn resolve_package_config(root: &Path, dir: &str, specifier: &str) -> Option<String> {
     if specifier.is_empty() || specifier.starts_with('/') || specifier.contains('\\') {
         return None;
@@ -243,8 +232,6 @@ fn resolve_package_config(root: &Path, dir: &str, specifier: &str) -> Option<Str
     None
 }
 
-/// Resolve a package directory through its `package.json` `tsconfig` field,
-/// then fall back to the conventional `tsconfig.json` entry point.
 fn package_tsconfig(root: &Path, package_dir: &str) -> Option<String> {
     let package_json_rel = format!("{package_dir}/package.json");
     if is_project_file(root, &package_json_rel)
@@ -258,7 +245,6 @@ fn package_tsconfig(root: &Path, package_dir: &str) -> Option<String> {
     resolve_config_file(root, package_dir, "tsconfig.json")
 }
 
-/// If a config path names a directory, resolve its package entry point or tsconfig file.
 fn resolve_config_directory(root: &Path, dir: &str) -> Option<String> {
     if !is_project_directory(root, dir) {
         return None;
@@ -284,7 +270,6 @@ fn is_project_file(root: &Path, rel: &str) -> bool {
         .is_ok_and(|path| path.starts_with(&root) && path.is_file())
 }
 
-/// `dir/rel`, with `.` and `..` collapsed; returns `None` if `..` escapes above root.
 fn join_checked(dir: &str, rel: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
     for part in rel.split(['/', '\\']) {
@@ -299,8 +284,6 @@ fn join_checked(dir: &str, rel: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Absolute targets can contain wildcards. Strip the project prefix before
-/// normalizing, without probing external files or expanding patterns.
 fn project_target(root: &Path, base: &str, target: &str) -> Option<String> {
     let path = Path::new(target);
     if !path.is_absolute() {

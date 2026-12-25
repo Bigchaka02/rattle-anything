@@ -1,6 +1,3 @@
-//! JS bindings for `packages/core/src/schema.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use wasm_bindgen::prelude::*;
 
 pub mod js;
@@ -10,7 +7,6 @@ pub mod wire;
 #[allow(unused_imports)]
 use serde_json::Value;
 
-/// `isJsonObject`.
 fn is_json_object_inner(value: String) -> Result<bool, String> {
     let value = crate::js::from_json(&value)?;
     let out = port::is_json_object(value);
@@ -22,20 +18,16 @@ pub fn is_json_object(value: String) -> Result<bool, JsError> {
     is_json_object_inner(value).map_err(|e| JsError::new(&e))
 }
 
-// ---- the binary wire ------------------------------------------------------------------------
-
 thread_local! {
     static WIRE_IN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     static WIRE_OUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// This module's memory, where `index.cjs` reads and writes the wire buffers.
 #[wasm_bindgen(js_name = "rattleAnythingWireMemory")]
 pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
-/// The address of an argument buffer of `len` bytes.
 #[wasm_bindgen(js_name = "rattleAnythingWireIn")]
 pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
@@ -45,13 +37,11 @@ pub fn rattle_anything_wire_in(len: u32) -> u32 {
     })
 }
 
-/// The address of the last result.
 #[wasm_bindgen(js_name = "rattleAnythingWireOut")]
 pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
-/// Reads `len` argument bytes, runs `f`, and keeps its result for `rattleAnythingWireOut`.
 fn wire_io(
     len: u32,
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
@@ -64,7 +54,6 @@ fn wire_io(
     );
     WIRE_IN.with(|b| *b.borrow_mut() = input);
     match result {
-        // A result of another shape than the TS type: JS runs the call through JSON.
         Err(e) if e.starts_with(wire::MISMATCH) => return Ok(u32::MAX),
         other => other.map_err(|e| JsError::new(&e))?,
     }
@@ -75,7 +64,6 @@ fn wire_io(
 
 static S_IS_JSON_OBJECT_0: wire::Schema = wire::Schema::Dyn;
 
-/// `isJsonObject` over the binary wire.
 #[wasm_bindgen(js_name = "isJsonObjectWire")]
 pub fn is_json_object_wire(len: u32) -> Result<u32, JsError> {
     wire_io(len, |r, w| {

@@ -1,4 +1,3 @@
-// Serialized into the edge worker. No credentials, buyer state or payment calls.
 export function catalog(plans) {
   const version = "2026-08-25";
   const base = "https://ucp.dev/" + version;
@@ -86,7 +85,6 @@ export function catalog(plans) {
         price: { currency: plans.currency, amount: pro[period].price * 100 },
         url: plans.url + "#plan-pro",
       }));
-    // Only the self-service product has purchasable variants. No cart or checkout API.
     const products =
       variants.length && !categories.length
         ? [

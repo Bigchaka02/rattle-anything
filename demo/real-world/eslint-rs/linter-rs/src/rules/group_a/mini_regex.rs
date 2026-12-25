@@ -1,5 +1,3 @@
-//! A backtracking matcher for the subset of `new RegExp(pattern, "u")` that rule options use.
-
 use crate::utils::is_js_whitespace;
 
 enum Node {
@@ -187,7 +185,6 @@ fn is_line_terminator(c: char) -> bool {
 }
 
 impl Regex {
-    /// `None` when the pattern uses syntax this matcher does not implement (or is invalid).
     pub fn new(pattern: &str) -> Option<Regex> {
         let mut p = Parser {
             s: pattern.chars().collect(),
@@ -200,7 +197,6 @@ impl Regex {
         Some(Regex { alt })
     }
 
-    /// `regex.test(input)`.
     pub fn test(&self, input: &str) -> bool {
         let s: Vec<char> = input.chars().collect();
         (0..=s.len()).any(|start| alt_at(&self.alt, &s, start, &|_| true))

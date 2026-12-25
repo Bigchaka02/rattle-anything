@@ -1,13 +1,7 @@
-//! `rattle-anything selftest` plants wrong ports and tampers with the recording; every planted bug
-//! must be refused by the check meant to refuse it. This test is the specification of what is
-//! caught and what is a documented gap: when a gap closes (or a catch is lost) it fails and says
-//! which row changed. It builds real ports, so it needs cargo and, per language, node or python.
-
 mod common;
 
 use serde_json::Value;
 
-/// Every planted bug, in the order they run.
 const BUGS: [&str; 22] = [
     "no-op-port",
     "always-throws",
@@ -33,9 +27,6 @@ const BUGS: [&str; 22] = [
     "good-port",
 ];
 
-/// Caught by `gate`'s held-out check in every language whose ports it runs (TS/JS napi and
-/// Python PyO3): the recording is the ceiling and `fuzz` is how to look past it, and a recording
-/// made before fingerprints is used as it is, which `gate` says.
 const OUTSIDE: &str = "differs-outside-recording";
 const LEGACY: &str = "marked-legacy-recording";
 const RARE: &str = "drops-a-rare-error";
@@ -65,7 +56,6 @@ fn selftest_catches_what_it_claims_and_names_what_it_does_not() {
     if langs.is_empty() || !common::have("cargo") {
         return;
     }
-    // Every language it can run, as a user runs it: the others are listed as not run.
     let out = selftest(&["--json", "--strict"]);
     let report: Value = serde_json::from_slice(&out.stdout)
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&out.stderr)));
@@ -91,7 +81,6 @@ fn selftest_catches_what_it_claims_and_names_what_it_does_not() {
             };
             assert_eq!(status, want, "{language}: {id}: {r:#}");
         }
-        // Where the refusal happens, not only that there was one.
         let by = |id: &str| {
             row(&report, language, id)["by"]
                 .as_str()
@@ -123,9 +112,6 @@ fn selftest_catches_what_it_claims_and_names_what_it_does_not() {
             "gate: accepted diffs, held-out",
             "{language}"
         );
-        // This port embeds cases.jsonl with include_str!. Replacing the recording for
-        // held-out inputs can also make the library stale, depending on timestamp
-        // resolution. Require both original checks and only allow that extra refusal.
         let embedded = row(&report, language, "includes-the-recording");
         let stale = embedded["detail"]
             .as_str()
@@ -145,12 +131,10 @@ fn selftest_catches_what_it_claims_and_names_what_it_does_not() {
         for id in ["delete-recorded-from", "delete-cases"] {
             assert_eq!(by(id), "gate: recording, held-out", "{language}: {id}");
         }
-        // The held-out check runs for every language the selftest bridges.
         assert_eq!(by(OUTSIDE), "gate: held-out", "{language}");
         assert_eq!(by(LEGACY), "gate: held-out", "{language}");
     }
 
-    // What did not run is listed with the reason, never skipped silently.
     let not_run: Vec<&str> = report["not_run"]
         .as_array()
         .unwrap()
@@ -213,12 +197,10 @@ fn an_unknown_bug_or_a_language_without_an_original_is_an_error() {
     assert!(err.contains("no planted bug named `no-such-bug`"), "{err}");
     assert!(err.contains("hard-coded-table"), "{err}");
 
-    // Nothing ran is a failure that says why, not an empty pass.
     let out = selftest(&["--lang", "go"]);
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("nothing ran"), "{err}");
-    // The CLI names both reasons on machines without Go.
     let reason = if std::process::Command::new("go")
         .arg("version")
         .output()

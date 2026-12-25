@@ -1,12 +1,8 @@
-//! Python bindings for `src/textkit/`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use pyo3::prelude::*;
 
 pub mod js;
 pub mod port;
 
-/// Batches allocate on all cores at once; mimalloc keeps that from serializing.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -46,7 +42,6 @@ fn slugify_inner(
     Ok(out)
 }
 
-/// `slugify`.
 #[pyfunction]
 #[pyo3(name = "slugify", signature = (text, sep=String::from("-"), *, max_length=None))]
 fn slugify(text: String, sep: Option<String>, max_length: Option<i64>) -> PyResult<String> {
@@ -58,7 +53,6 @@ fn word_counts_inner(text: String, min_length: i64) -> Result<serde_json::Value,
     Ok(out)
 }
 
-/// `word_counts`.
 #[pyfunction]
 #[pyo3(name = "word_counts", signature = (text, min_length=1))]
 fn word_counts(py: Python<'_>, text: String, min_length: i64) -> PyResult<Py<PyAny>> {
@@ -72,7 +66,6 @@ fn chunk_inner(items: Vec<i64>, size: i64) -> Result<Vec<Vec<i64>>, String> {
     Ok(out)
 }
 
-/// `chunk`.
 #[pyfunction]
 #[pyo3(name = "chunk", signature = (items, size))]
 fn chunk(py: Python<'_>, items: Vec<i64>, size: i64) -> PyResult<Py<PyAny>> {
@@ -86,7 +79,6 @@ fn page_count_inner(total: i64, per_page: i64) -> Result<i64, String> {
     Ok(out)
 }
 
-/// `page_count`.
 #[pyfunction]
 #[pyo3(name = "page_count", signature = (total, per_page))]
 fn page_count(total: i64, per_page: i64) -> PyResult<i64> {
@@ -98,7 +90,6 @@ fn mean_inner(values: Vec<f64>) -> Result<f64, String> {
     Ok(out)
 }
 
-/// `mean`.
 #[pyfunction]
 #[pyo3(name = "mean", signature = (values))]
 fn mean(values: Vec<f64>) -> PyResult<f64> {
@@ -130,7 +121,6 @@ fn stack_size_inner(inner: &port::Stack) -> Result<i64, String> {
     Ok(out)
 }
 
-/// Class `Stack`.
 #[pyclass(name = "Stack")]
 pub struct Stack {
     inner: port::Stack,
@@ -167,8 +157,6 @@ impl Stack {
     }
 }
 
-/// The items of `SlugifyBatch` as the port takes them; the port runs per item. Define
-/// `pub struct SlugifyIndex` in `port.rs` (with `new` and `run`) to prepare items once.
 pub struct SlugifyDefaultIndex {
     items: Vec<String>,
 }
@@ -189,8 +177,6 @@ impl SlugifyDefaultIndex {
     }
 }
 
-/// `slugify` over many `text` values kept in Rust: `run` maps them all in one call, on all
-/// cores, without the GIL; `rank` returns the indexes of results >= `min`, best first.
 #[pyclass(name = "SlugifyBatch")]
 pub struct SlugifyBatch {
     inner: SlugifyDefaultIndex,
@@ -205,7 +191,6 @@ impl SlugifyBatch {
         }
     }
 
-    /// The result for every item, in order.
     fn run(
         &self,
         py: Python<'_>,
@@ -216,8 +201,6 @@ impl SlugifyBatch {
     }
 }
 
-/// The items of `PageCountBatch` as the port takes them; the port runs per item. Define
-/// `pub struct PageCountIndex` in `port.rs` (with `new` and `run`) to prepare items once.
 pub struct PageCountDefaultIndex {
     items: Vec<i64>,
 }
@@ -238,8 +221,6 @@ impl PageCountDefaultIndex {
     }
 }
 
-/// `page_count` over many `total` values kept in Rust: `run` maps them all in one call, on all
-/// cores, without the GIL; `rank` returns the indexes of results >= `min`, best first.
 #[pyclass(name = "PageCountBatch")]
 pub struct PageCountBatch {
     inner: PageCountDefaultIndex,
@@ -254,12 +235,10 @@ impl PageCountBatch {
         }
     }
 
-    /// The result for every item, in order.
     fn run(&self, py: Python<'_>, per_page: i64) -> PyResult<Vec<i64>> {
         py.detach(|| self.inner.run(per_page)).map_err(error)
     }
 
-    /// Indexes of the items whose result is at least `min`, highest result first.
     fn rank(&self, py: Python<'_>, per_page: i64, min: f64) -> PyResult<Vec<u32>> {
         let out = py.detach(|| self.inner.run(per_page)).map_err(error)?;
         let mut hits: Vec<(f64, u32)> = out
@@ -268,7 +247,6 @@ impl PageCountBatch {
             .map(|(i, r)| (r as f64, u32::try_from(i).unwrap_or(u32::MAX)))
             .filter(|(r, _)| *r >= min)
             .collect();
-        // Stable: equal results keep the items' order, as JS `sort` and Python `sorted` do.
         hits.sort_by(|a, b| b.0.total_cmp(&a.0));
         let order: Vec<u32> = hits.into_iter().map(|(_, i)| i).collect();
         Ok(order)

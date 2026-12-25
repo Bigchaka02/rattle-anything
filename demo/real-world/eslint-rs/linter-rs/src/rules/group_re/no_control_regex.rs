@@ -1,5 +1,3 @@
-//! lib/rules/no-control-regex.js
-
 use super::util::{regex_of, string_value, utf16};
 use crate::ast::NodeId;
 use crate::linter::Cx;

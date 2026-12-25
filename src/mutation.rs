@@ -1,7 +1,3 @@
-//! Check which deliberate changes to a trusted N-API port its recording can distinguish.
-//! Cargo and Node execute local code. The copies protect the working files from edits,
-//! not the host from untrusted code.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,7 +30,6 @@ pub enum Status {
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Mutant {
     pub label: String,
-    /// Digest of the complete replacement for src/port.rs.
     pub sha256: String,
     pub status: Status,
     pub detail: String,
@@ -66,7 +61,6 @@ pub struct Report {
     pub at: String,
     pub port: String,
     pub inputs: String,
-    /// Same digest as the original-side contract.
     pub sha256: String,
     pub cases: usize,
     pub detected: usize,
@@ -79,7 +73,6 @@ pub struct Report {
     pub hunt_inputs: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<String>,
-    /// Set only by the caller that persists the completed experiment.
     #[serde(default)]
     pub saved: bool,
 }
@@ -131,8 +124,6 @@ pub(crate) fn ensure_active() -> Result<()> {
     Ok(())
 }
 
-/// No lockfile, recovery or state writes in the real bridge. Verify the private
-/// copy against the manifest resolved at its original location (root may be relative).
 fn verify(copy: &Path, manifest: &Manifest, digest: &str) -> Result<usize> {
     ensure!(
         contract::fingerprint(copy, contract::FILES)? == digest,
@@ -158,8 +149,6 @@ fn verify(copy: &Path, manifest: &Manifest, digest: &str) -> Result<usize> {
     Ok(check.cases)
 }
 
-/// Shared dependencies are fine. A fresh bridge artifact is mandatory, including
-/// when Cargo's timestamp check sees two writes in the same clock tick.
 pub(crate) fn build(dir: &Path, target: &Path, manifest: &Manifest) -> Result<bool> {
     let lib = manifest.lib_name();
     let mut cmd = Command::new("cargo");
@@ -280,8 +269,6 @@ fn successful(actual: &Value) -> bool {
 }
 
 fn returned(expected: &Value, actual: &Value) -> bool {
-    // A class mismatch describes a whole scenario. An identical, recorded
-    // error at another step is harmless if the differing step returned.
     match (expected.as_array(), actual.as_array()) {
         (None, None) => successful(actual),
         (Some(want), Some(got)) => {
@@ -343,8 +330,6 @@ fn classify(diff: harness::DiffOutcome, cases: usize) -> Result<(Status, usize)>
     Ok((Status::Detected, diff.failed))
 }
 
-// Keep the original checks fixed even for a whole-file variant. A changed
-// declaration can make the batch generator stop discovering an index or rank.
 fn custom_batches(manifest: &Manifest, source: &str) -> Result<Vec<(String, bool)>> {
     let mut expected = Vec::new();
     if !manifest.batches.is_empty() {
@@ -379,7 +364,6 @@ impl Trial<'_> {
         let trial = harness::Scratch(dir);
         let dir = trial.path();
         crate::http::copy_tree(self.template, dir)?;
-        // A read-only checkout still permits editing our own private copy.
         let port = dir.join("src/port.rs");
         fs::remove_file(&port)?;
         fs::write(port, source)?;
@@ -514,9 +498,6 @@ impl<'a> Hunter<'a> {
     }
 }
 
-/// With no variants, make at most `limit` deterministic edits. Explicit files
-/// replace the complete port, one per trial. Never execute a variant until the
-/// unmodified bridge has been rebuilt and passed the very same replay.
 pub fn run(dir: &Path, limit: usize, variants: &[PathBuf], hunt: bool) -> Result<Report> {
     let dir = dir.canonicalize().context("locating the bridge")?;
     no_interrupted_recording(&dir)?;
@@ -599,12 +580,10 @@ pub fn run(dir: &Path, limit: usize, variants: &[PathBuf], hunt: bool) -> Result
         ensure_active()?;
         let changed = edit.apply(&source);
         let hash = digest(&changed);
-        // Removing either inversion from !!flag would produce the same trial.
         if !seen.insert(hash.clone()) {
             continue;
         }
         let result = trial.run(i + 1, &changed);
-        // A stopped child can also look like an inconclusive final trial.
         ensure_active()?;
         let (status, mismatches) = result
             .as_ref()
@@ -618,8 +597,6 @@ pub fn run(dir: &Path, limit: usize, variants: &[PathBuf], hunt: bool) -> Result
             Status::Surviving => "survived every recorded call".into(),
             Status::Invalid => "invalid, the changed code did not compile".into(),
             Status::Inconclusive => {
-                // A driver's failure can contain arguments, file names and
-                // arbitrary port output. Keep only the category in receipts.
                 let error = result.err().map(|e| e.to_string()).unwrap_or_default();
                 if error.contains(harness::DIFF_STOPPED) || error.contains("was stopped") {
                     "inconclusive, a command or case timed out".into()

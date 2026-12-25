@@ -1,6 +1,3 @@
-//! conf/globals.js (es2026, commonjs) and `addDeclaredGlobals` / `markExportedVariables` of
-//! lib/languages/js/source-code/source-code.js.
-
 use super::{ScopeManager, VarId};
 use crate::ast::Ast;
 use crate::directives;
@@ -90,7 +87,6 @@ const COMMONJS: &[(&str, &str)] = &[
     ("require", "readonly"),
 ];
 
-/// `applyInlineConfig`'s `inlineGlobals`: name, normalized value, comment indices, in order.
 pub fn inline_global_comments(sc: &SourceCode) -> Vec<(String, String, Vec<usize>)> {
     let mut out: Vec<(String, String, Vec<usize>)> = Vec::new();
     for c in directives::inline_config_nodes(sc) {
@@ -124,7 +120,6 @@ pub fn inline_global_comments(sc: &SourceCode) -> Vec<(String, String, Vec<usize
     out
 }
 
-/// `SourceCode#finalize`: `addDeclaredGlobals` then `markExportedVariables`.
 pub fn finalize(
     sm: &mut ScopeManager,
     ast: &Ast,
@@ -185,7 +180,6 @@ pub fn finalize(
     }
 }
 
-/// `GlobalScope#__addVariables`.
 fn add_globals(sm: &mut ScopeManager, ast: &Ast, names: &[String]) {
     let set: HashSet<&str> = names.iter().map(String::as_str).collect();
     for name in names {

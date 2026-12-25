@@ -1,17 +1,3 @@
-//! Line-oriented server around the port, for `../driver.mjs`.
-//!
-//! Request (one JSON object per line):
-//!   {"args": [CLI flags], "stdin": "...", "width": optional print width override,
-//!    "doc": bool, "fmt": bool}
-//! Response (one line):
-//!   {"status": "ok" | "cli" | "empty" | "bail" | "panic", "err"?: "...",
-//!    "doc"?: <doc>, "fmt"?: {"ok": "..."} | {"err": "..."}}
-//!
-//! `doc` is `text_to_doc` after `propagate_breaks`, in Prettier's wire JSON (the form
-//! `doc_printer_rs::port::from_value` reads), except that each `Shared` subtree is written once as
-//! `{"$def": k, "doc": ...}` and later as `{"$ref": k}`, so the driver can rebuild the sharing
-//! and nothing is expanded here.
-
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::rc::Rc;
@@ -20,9 +6,6 @@ use doc_printer_rs::port::{Align, Doc};
 use prettier_js_rs::Options;
 use serde_json::{Map, Value, json};
 
-/// Native docs hold Rust strings, which cannot hold lone surrogates, so every string is plain
-/// JSON. (This used to read U+10F800..U+10FFFF as lone surrogates, the old `from_value` encoding,
-/// which corrupted real characters in that range.)
 fn str_value(s: &str) -> Value {
     Value::String(s.to_string())
 }
@@ -164,7 +147,6 @@ impl Ser {
     }
 }
 
-/// What `prettier_js_rs::format` does to the text before `text_to_doc`.
 fn prepare(text: &str) -> String {
     let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
     if text.contains('\r') {

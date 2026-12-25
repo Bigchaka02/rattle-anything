@@ -1,6 +1,3 @@
-//! The Rust port of `src/index.js`'s `format` for JavaScript and TypeScript files the
-//! `prettier-js-rs` printer covers. Other files return an error naming what is not ported.
-
 #![forbid(unsafe_code)]
 
 pub use prettier_js_rs as printer;
@@ -8,7 +5,6 @@ use prettier_js_rs::Options;
 use prettier_js_rs::options::{EndOfLine, ProseWrap, QuoteProps, TrailingComma};
 use serde_json::Value;
 
-/// Port of `format` (`src/index.js:68`).
 pub async fn format(text: Value, options: Value) -> Result<Value, String> {
     let Some(text) = text.as_str() else {
         return Err("TypeError: text must be a string".into());

@@ -1,7 +1,3 @@
-//! The places in the repository that reading the source files does not cover, and that may still
-//! hold surface: UI files, `package.json` targets outside the inventory, files of another
-//! language, folders skipped by name under a source folder.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
@@ -9,20 +5,14 @@ use super::Family;
 use crate::lang::Lang;
 use crate::ts::discover::{FileKind, Package, Workspace};
 
-/// A place that is not covered, and the families it may hide.
 pub(super) struct Gap {
     pub families: Vec<Family>,
     pub site: String,
     pub reason: String,
 }
 
-/// The folders that nothing ever reads, not even to look for gaps.
 const NEVER: [&str; 2] = [".git", "node_modules"];
 
-/// Whether the walk of the repository `root` leaves out the folder `name` under `parent`: one of
-/// `NEVER`, or a `target` (the output of cargo or Maven). A `target` that TypeScript discovery
-/// reads as code is walked: one that is neither at the root nor beside a `package.json`
-/// (`ts::discover::skips`). `lang` is `None` while the language is not chosen yet.
 fn never(root: &Path, lang: Option<Lang>, parent: Option<&Path>, name: &str) -> bool {
     NEVER.contains(&name)
         || (name == "target"
@@ -30,10 +20,8 @@ fn never(root: &Path, lang: Option<Lang>, parent: Option<&Path>, name: &str) -> 
                 || crate::ts::discover::skips(root, parent, name)))
 }
 
-/// The code extensions that a `package.json` target reads.
 const CODE: [&str; 8] = ["js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx"];
 
-/// The output folders a compiled `main` points into, and that the source replaces.
 const OUTPUT_DIRS: [&str; 5] = ["dist", "build", "lib", "out", "cjs"];
 
 fn all() -> Vec<Family> {
@@ -50,8 +38,6 @@ fn example(files: &[String]) -> String {
     }
 }
 
-/// All the gaps of the repository `root`. `sources` are the inventoried files, `read` all those
-/// the registry read (the inventory and the closure of its imports).
 pub(super) fn find(
     root: &Path,
     lang: Lang,
@@ -80,9 +66,6 @@ pub(super) fn find(
     gaps
 }
 
-/// The configuration files (`next.config.js`, `vite.config.ts`) that discovery skips by name and
-/// that nothing read, sorted. Node runs them: they may read the environment. A hidden file
-/// (`.eslintrc.js`) is not walked and is not listed.
 pub(super) fn config_files(
     root: &Path,
     lang: Lang,
@@ -106,7 +89,6 @@ pub(super) fn config_files(
         .collect()
 }
 
-/// The folders that are symlinks under an inventoried folder: the walk does not follow them.
 fn symlinked_dirs(sources: &HashSet<String>, links: &[String], gaps: &mut Vec<Gap>) {
     let under_source = |dir: &str| match dir.rsplit_once('/') {
         Some((parent, _)) => {
@@ -129,9 +111,6 @@ fn symlinked_dirs(sources: &HashSet<String>, links: &[String], gaps: &mut Vec<Ga
     }
 }
 
-/// The code files that are symlinks: discovery lists only real files, so a link is read only if
-/// an import names it (the closure does follow it). Whether it points inside the repository or
-/// outside it, a link that nothing read hides every family.
 fn symlinked_files(
     root: &Path,
     lang: Lang,
@@ -161,7 +140,6 @@ fn symlinked_files(
     }
 }
 
-/// "1 .pyx file is" / "2 .pyx files are"; `kind` is the adjective with its trailing space, or "".
 fn files_are(n: usize, kind: &str) -> String {
     if n == 1 {
         format!("1 {kind}file is")
@@ -170,12 +148,10 @@ fn files_are(n: usize, kind: &str) -> String {
     }
 }
 
-/// `n` with `one` or `many`, no verb: "1 file", "2 files".
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// The `.pyx` files (Cython): no reader reads them.
 fn cython_files(root: &Path, lang: Lang, files: &[String], gaps: &mut Vec<Gap>) {
     let pyx: Vec<String> = files
         .iter()
@@ -195,8 +171,6 @@ fn cython_files(root: &Path, lang: Lang, files: &[String], gaps: &mut Vec<Gap>) 
     }
 }
 
-/// An importable `test/` or `testing/` subpackage that discovery classes as tests: if it does not
-/// look like a test suite and nothing read it, it hides surface.
 fn importable_tests(
     workspace: &Workspace,
     files: &[String],
@@ -270,7 +244,6 @@ fn ui_files(workspace: &Workspace, gaps: &mut Vec<Gap>) {
     }
 }
 
-/// The size, in bytes, of the biggest file of the repository: what sizes the computation's stack.
 pub(super) fn largest_file(root: &Path, lang: Option<Lang>) -> usize {
     use crate::walk::Entries;
     let top = root.to_path_buf();
@@ -295,18 +268,13 @@ pub(super) fn largest_file(root: &Path, lang: Option<Lang>) -> usize {
         .unwrap_or(0)
 }
 
-/// What the walk of the repository meets, relative to the root, sorted.
 #[derive(Default)]
 pub(super) struct RepoFiles {
-    /// The real files, outside folders that nothing reads.
     pub files: Vec<String>,
-    /// The folders that are symlinks: the walk does not follow them.
     pub dir_links: Vec<String>,
-    /// The files that are symlinks: discovery does not list them.
     pub file_links: Vec<String>,
 }
 
-/// All the files of the repository, outside folders that nothing reads, and the symlinks.
 pub(super) fn repo_files(root: &Path, lang: Lang) -> RepoFiles {
     use crate::walk::Entries;
     let top = root.to_path_buf();
@@ -323,10 +291,7 @@ pub(super) fn repo_files(root: &Path, lang: Lang) -> RepoFiles {
     .require_git(false)
     .entries();
     let mut out = RepoFiles::default();
-    // An unreadable entry (permissions, a race with a deletion) is nothing the registry can read
-    // either; discovery, which makes the inventory, stops on it.
     for entry in walker.flatten() {
-        // The walk starts at `root`: every entry is below it.
         let Ok(rel) = entry.path().strip_prefix(root) else {
             continue;
         };
@@ -335,8 +300,6 @@ pub(super) fn repo_files(root: &Path, lang: Lang) -> RepoFiles {
             Some(t) if t.is_file() => out.files.push(rel),
             Some(t) if t.is_symlink() && entry.path().is_dir() => out.dir_links.push(rel),
             Some(t) if t.is_symlink() && entry.path().is_file() => out.file_links.push(rel),
-            // An ordinary folder is walked; a broken link leads to nothing that Node or Python
-            // can load.
             _ => {}
         }
     }
@@ -353,9 +316,6 @@ fn extension(path: &str) -> &str {
         .map_or("", |(_, e)| e)
 }
 
-/// The first folder of the path that `lang`'s discovery skips by name (`lang::skips_dir`,
-/// discovery's own rule: for TypeScript a build-output name counts only at the root or beside a
-/// `package.json`).
 fn skipped_prefix(root: &Path, lang: Lang, path: &str) -> Option<String> {
     let parts: Vec<&str> = path.split('/').collect();
     let dirs = parts.len().saturating_sub(1);
@@ -411,7 +371,6 @@ fn skipped_dirs(
         }
         per.entry(dir).or_default().push(path.clone());
     }
-    // The parent folder directly holds an inventoried file.
     let holds_source = |parent: &str| {
         sources
             .iter()
@@ -443,14 +402,12 @@ fn skipped_dirs(
     }
 }
 
-/// The strings of an `exports` value, with the conditions they go through.
 fn strings(value: &serde_json::Value, out: &mut Vec<String>) {
     match value {
         serde_json::Value::String(s) => out.push(s.clone()),
         serde_json::Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
         serde_json::Value::Object(map) => {
             for (key, v) in map {
-                // Types do not run.
                 if key != "types" {
                     strings(v, out);
                 }
@@ -460,7 +417,6 @@ fn strings(value: &serde_json::Value, out: &mut Vec<String>) {
     }
 }
 
-/// Whether the source file the compiled `target` comes from is inventoried.
 fn inventoried(target: &str, sources: &HashSet<String>) -> bool {
     if sources.contains(target) {
         return true;
@@ -485,8 +441,6 @@ fn inventoried(target: &str, sources: &HashSet<String>) -> bool {
     })
 }
 
-/// The targets of each `package.json` (`bin`, `main`, `module`, `exports`) that no inventoried
-/// file covers.
 fn manifest_targets(
     root: &Path,
     workspace: &Workspace,
@@ -577,7 +531,6 @@ fn manifest_targets(
     }
 }
 
-/// Whether the repository declares a command in a `package.json` (`bin`).
 pub(super) fn declares_bin(root: &Path, workspace: &Workspace) -> bool {
     workspace.packages.iter().any(|package| {
         let manifest = crate::ts::discover::join(&package.dir, "package.json");
@@ -613,7 +566,6 @@ mod tests {
 
     #[test]
     fn config_files_are_the_unread_code_files_named_like_one() {
-        // `dist` at the root and `fixtures` anywhere are skipped folders; `src/build` is code.
         let files: Vec<String> = [
             "dist/y.config.js",
             "next.config.js",
@@ -641,8 +593,6 @@ mod tests {
         assert!(config_files(root, Lang::Python, &files, &read).is_empty());
     }
 
-    /// The rule is discovery's own (`ts::discover::skips`): a build-output name is skipped at the
-    /// root or beside a `package.json`, and is a folder of code anywhere else.
     #[test]
     fn the_first_skipped_folder_of_a_path_is_found() {
         let root = std::env::temp_dir().join(format!(
@@ -660,11 +610,9 @@ mod tests {
             Some("packages/x/dist")
         );
         assert_eq!(prefix("src/fixtures/a.ts").as_deref(), Some("src/fixtures"));
-        // No `package.json` beside it: `src/commands/build` is code, as discovery reads it.
         assert_eq!(prefix("src/build/a.ts"), None);
         assert_eq!(prefix("packages/y/dist/a.js"), None);
         assert_eq!(prefix("src/a.ts"), None);
-        // Python's list has no such exception: the name alone decides.
         assert_eq!(
             skipped_prefix(&root, Lang::Python, "pkg/build/a.py").as_deref(),
             Some("pkg/build")

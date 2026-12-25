@@ -1,4 +1,3 @@
-//! Opt-in response bindings for sequential HTTP recordings.
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
@@ -232,7 +231,6 @@ impl Bindings {
             self.0.insert(name.clone(), captured.clone());
         }
         let references = flow.references()?;
-        // Validate against the untouched response before replacing any fields.
         for (pointer, name) in &references {
             let actual = body
                 .pointer(pointer)
@@ -292,7 +290,6 @@ mod replay_tests {
         let refs = path_refs("/users/{{id}}#section").unwrap();
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].1, "id");
-        // A binding-looking sequence in the query is still refused, and the path itself is checked.
         assert!(path_refs("/search?q={{x}}").is_err());
         assert!(path_refs("/users/{{id").is_err());
         assert!(path_refs("/users/{{id}}x").is_err());

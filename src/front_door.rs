@@ -1,7 +1,3 @@
-//! The front door: `rust/app`, a Rust binary that owns a CLI's entry point from day one and runs
-//! the original for every command not ported yet, and `wire`, which hands commands to a unit's
-//! `port.rs` behind a kill switch.
-
 use crate::walk::Canonical;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -21,8 +17,6 @@ pub const KILL_SWITCH_PREFIX: &str = "RATTLE_ANYTHING_UNIT_";
 const SCHEMA: &str = "rattle-anything/front-door@1";
 const GLUE_MARKER: &str = "unimplemented!(\"glue for";
 
-/// How a unit is reached in a CLI, for the errors of `wire` and `lift`: whole commands, never
-/// call sites.
 pub(crate) const WHOLE_COMMANDS: &str = "`app wire` hands whole commands to a unit: \
     `units::dispatch` in rust/app/src/main.rs routes each one to the unit's glue \
     (rust/app/src/units/<unit>.rs), and the glue calls the unit's helpers in `<crate>::port`. A \
@@ -30,13 +24,11 @@ pub(crate) const WHOLE_COMMANDS: &str = "`app wire` hands whole commands to a un
     and cannot be wired on its own: wire that command to the unit and move its Rust code into the \
     glue, which may call any number of the unit's functions";
 
-/// The glue file still holds the stub `wire` wrote, however rustfmt wrapped it.
 pub(crate) fn is_stub(glue: &str) -> bool {
     let squash = |s: &str| s.split_whitespace().collect::<String>();
     squash(glue).contains(&squash(GLUE_MARKER))
 }
 
-/// `rust/app/rattle-anything.json`: the commands the front door routes and the units wired to them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct State {
     pub schema: String,
@@ -48,10 +40,8 @@ pub struct State {
     pub lifted: bool,
     #[serde(default, skip_serializing_if = "AppKind::is_cli")]
     pub kind: AppKind,
-    /// Servers: the requests recorded, as `METHOD /path`, to choose routes from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<String>,
-    /// Libraries: the public API, unit by unit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub api: Vec<crate::library::ApiUnit>,
 }
@@ -71,15 +61,10 @@ impl AppKind {
     }
 }
 
-/// The `app wire` command to run next for an app of this kind, with the repository as the person
-/// gave it: `app front-door` prints it after building the front door, and `app lift` when nothing
-/// is wired yet. `root` is the app's own name when no command was recorded, the name its root
-/// command is wired under.
 pub fn wire_hint(repo: &Path, kind: AppKind, root: Option<&str>) -> String {
     let repo = app::cli_path(repo);
     match (kind, root) {
         (AppKind::Library, _) => format!("rattle-anything app wire {repo} <unit crate>"),
-        // `cli_arg` quotes so that cmd keeps the route one argument too.
         (AppKind::Http, _) => format!(
             "rattle-anything app wire {repo} <unit> --route {}",
             app::cli_arg("GET /path/{param}")
@@ -100,29 +85,21 @@ pub struct WiredUnit {
     pub path: String,
     #[serde(default)]
     pub commands: Vec<String>,
-    /// Servers: the routes the unit answers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<String>,
     pub switch: String,
-    /// Libraries: the unit id the crate ports.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
-    /// Libraries: the shadow drop-in the original package imports in place of the unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shadow: Option<String>,
-    /// Libraries: exports that stay in the original language.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
 }
 
-/// `rust/app/rattle-anything.json`, where `app front-door` keeps the front door's state. One
-/// spelling for `load`, `save` and any command that only needs to know whether it is there.
 pub(crate) fn state_file(repo: &Path) -> PathBuf {
     repo.join(APP_DIR).join(STATE_FILE)
 }
 
-/// What a wire or a lift with nothing recorded says. One condition, one spelling: a lift with a
-/// front door but no cases, and a wire or a lift with neither, all name `app record`.
 pub(crate) fn no_recorded_cases(repo: &Path, as_given: &Path) -> String {
     format!(
         "no recorded cases in {}: run `rattle-anything app record {} -- <command>` first",
@@ -131,11 +108,6 @@ pub(crate) fn no_recorded_cases(repo: &Path, as_given: &Path) -> String {
     )
 }
 
-/// With no front door and nothing recorded, the front door is not the step that comes first: it
-/// needs the recording too, and refuses until there is one. Only a library needs neither, and
-/// there `State::load` names the front door, which is what builds it. `exists()` follows the
-/// link, so a state file that is a dangling symlink would read as absent and send a recorded app
-/// to `app record` (review of #1767).
 pub(crate) fn refuse_unrecorded(repo: &Path, as_given: &Path) -> Result<()> {
     let state_present = std::fs::symlink_metadata(state_file(repo)).is_ok();
     if !state_present && app::Config::load(repo)?.is_none() && !reads_as_a_library(repo) {
@@ -144,9 +116,6 @@ pub(crate) fn refuse_unrecorded(repo: &Path, as_given: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Whether `app front-door` would build a library for `repo`: the same reading it makes, the
-/// folder's shape and the exports it would wire. A library needs no recording, so a wire or a
-/// lift must not send it to `app record`.
 fn reads_as_a_library(repo: &Path) -> bool {
     crate::analyze::analyze(repo).is_ok_and(|report| {
         crate::whole_app::whole_app(repo, &report).shape == "library"
@@ -181,8 +150,6 @@ impl State {
     }
 }
 
-/// An exclusive lock on `rust/app` for one wire or lift at a time, released when dropped. It is
-/// kept outside the repository, where neither a build clean nor a missing `rust/app` touches it.
 pub(crate) struct WireLock(std::fs::File);
 
 impl WireLock {
@@ -250,7 +217,6 @@ fn package_name(name: &str) -> String {
     out
 }
 
-/// `RATTLE_ANYTHING_UNIT_<NAME>`, the variable that sends a unit back to the original.
 pub fn kill_switch(crate_name: &str) -> String {
     let name = crate_name.strip_suffix("-rs").unwrap_or(crate_name);
     format!(
@@ -287,11 +253,6 @@ pub(crate) fn ident(name: &str) -> String {
 
 type CommandFlags = BTreeMap<String, BTreeMap<String, Flag>>;
 
-/// The commands (first arguments of cases the original ran successfully, or an explicit list) and
-/// the flags seen with each; the key `""` holds root flags (for an app without commands, or cases
-/// whose first argument is not a command). When inference is active, a successful case whose first
-/// argument is neither a word nor a flag (`foo.bar[0]`, `./x.json`) shows that the first argument
-/// may be free text, so word candidates are dropped and explained in a note unless overridden.
 fn infer_cli(
     cases: &[(Vec<String>, bool)],
     explicit: &[String],
@@ -475,7 +436,6 @@ fn main() -> ExitCode {
 }
 ";
 
-/// The writer of the fallback journal, shared with the HTTP front door and with the tests.
 pub(crate) const JOURNAL_RS: &str = include_str!("front_door_journal.rs.in");
 
 fn original_rs(run: &[String]) -> String {
@@ -636,8 +596,6 @@ mod journal {{
     )
 }
 
-/// The end of a Rust raw string literal (`r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`)
-/// at `at`, or `None` when no raw string starts there.
 fn raw_string_end(chars: &[char], at: usize) -> Option<usize> {
     if at > 0 && (chars[at - 1].is_alphanumeric() || chars[at - 1] == '_') {
         return None;
@@ -671,7 +629,6 @@ fn raw_string_end(chars: &[char], at: usize) -> Option<usize> {
     Some(chars.len())
 }
 
-/// The end of a Rust char literal at `at`, or `None` for a lifetime or anything else.
 fn char_literal_end(chars: &[char], at: usize) -> Option<usize> {
     if chars.get(at).copied() != Some('\'') {
         return None;
@@ -719,9 +676,6 @@ fn string_end(chars: &[char], at: usize) -> usize {
     chars.len()
 }
 
-/// `text` with its comments blanked out (line and nested block comments), byte for byte, so a
-/// declaration in a comment is not read and every position still matches the text. String and
-/// char literals are kept as written, so a comment marker inside one is not a comment.
 fn blank_comments(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -777,9 +731,6 @@ fn blank_comments(text: &str) -> String {
     out
 }
 
-/// The module declarations at the top of a line (after attributes, which may span lines) in
-/// `text`, as `(module name, the declaration as written)`. Comments are not read; `r#name` is
-/// the module `name`; a trailing `// comment` stays with its declaration.
 fn module_declarations(text: &str) -> Vec<(String, String)> {
     static DECLARATION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
@@ -791,7 +742,6 @@ fn module_declarations(text: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
     for caps in DECLARATION.captures_iter(&code) {
         let whole = caps.get(0).expect("whole match");
-        // Walk back over the attributes attached to it: `#[...]` groups, brackets matched.
         let mut start = whole.start();
         loop {
             let before = code[..start].trim_end();
@@ -812,7 +762,6 @@ fn module_declarations(text: &str) -> Vec<(String, String)> {
                 None => break,
             }
         }
-        // Only a declaration that begins its line (or follows attributes that do).
         let line_start = code[..start].rfind('\n').map_or(0, |i| i + 1);
         if !code[line_start..start].trim().is_empty() {
             continue;
@@ -833,7 +782,6 @@ fn module_declarations(text: &str) -> Vec<(String, String)> {
     found
 }
 
-/// The module a generated line declares, when it is one.
 fn module_line(line: &str) -> Option<String> {
     module_declarations(line)
         .into_iter()
@@ -841,10 +789,6 @@ fn module_line(line: &str) -> Option<String> {
         .map(|(name, _)| name)
 }
 
-/// `generated` (the new `src/units/mod.rs`) with the helper modules of the `existing` one: the
-/// module declarations, with the attributes attached to them, of modules that are not a unit's
-/// glue. A rewrite of the file on every `wire` and on `lift` would otherwise delete a module
-/// written beside the glue, and the glue that uses it would stop compiling.
 pub(crate) fn keep_helper_modules(existing: &str, generated: &str, units: &[&str]) -> String {
     let declared: Vec<String> = module_declarations(generated)
         .into_iter()
@@ -950,8 +894,6 @@ pub(crate) fn rustfmt(file: &Path) {
         .output();
 }
 
-/// Set when rattle-anything builds a front door: the repository the original runs from, so a
-/// `rust/` that is a symlink to a folder elsewhere still finds it.
 pub(crate) const REPO_ENV: &str = "RATTLE_ANYTHING_REPO";
 
 pub(crate) fn cargo_build(app_dir: &Path, target_dir: Option<&Path>) -> Result<PathBuf> {
@@ -1010,8 +952,6 @@ fn cargo_build_command(app_dir: &Path, target_dir: Option<&Path>) -> Command {
     cmd
 }
 
-/// Runs the `cargo build` in `cmd` and returns the binary it built. A missing cargo is reported
-/// as such (with how to install it), not as a bare OS error.
 fn build_binary(cmd: &mut Command, app_dir: &Path) -> Result<PathBuf> {
     let out = crate::process::output(cmd, crate::process::BUILD)?;
     ensure!(
@@ -1057,11 +997,8 @@ fn build_and_replay(repo: &Path, state: &State) -> Result<ReplayOutcome> {
 
 pub struct FrontDoorOptions<'a> {
     pub repo: &'a Path,
-    /// Treat the repository as a library even when it has a `main` (a demo, a test runner).
     pub library: bool,
-    /// Build the front door and replay the recorded cases against it.
     pub check: bool,
-    /// Explicit CLI subcommands; skips command inference from recorded cases when non-empty.
     pub commands: &'a [String],
 }
 
@@ -1070,9 +1007,7 @@ pub struct FrontDoorOutcome {
     pub dir: PathBuf,
     pub binary: String,
     pub commands: Vec<String>,
-    /// Servers: the recorded requests, as `METHOD /path`.
     pub routes: Vec<String>,
-    /// Libraries: the public API, unit by unit.
     pub api: Vec<crate::library::ApiUnit>,
     pub flags: BTreeMap<String, BTreeMap<String, Flag>>,
     pub files: Vec<String>,
@@ -1085,8 +1020,6 @@ pub fn front_door(opts: &FrontDoorOptions) -> Result<FrontDoorOutcome> {
     front_door_as(opts, "--command")
 }
 
-/// `front_door`, naming `commands` as the caller spells it: `--command` on the command line,
-/// `commands` for the MCP tool.
 pub fn front_door_as(opts: &FrontDoorOptions, command_flag: &str) -> Result<FrontDoorOutcome> {
     let repo = crate::walk::resolve_root(opts.repo)?;
     let _lock = WireLock::take(&repo)?;
@@ -1447,21 +1380,15 @@ fn find_unit(repo: &Path, unit: &str) -> Result<PathBuf> {
 
 pub struct WireOptions<'a> {
     pub repo: &'a Path,
-    /// Unit crate folder, its name under `rust/`, or the unit id it was bridged from.
     pub unit: &'a str,
-    /// Commands the unit answers; kept from the last wire when empty.
     pub commands: &'a [String],
-    /// Servers: routes the unit answers (`GET /users/{id}`, `/path` for any method, `*` for
-    /// everything else); kept from the last wire when empty.
     pub routes: &'a [String],
-    /// Wire without running `gate` on the unit first (when it just passed).
     pub skip_gate: bool,
     pub check: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct WireOutcome {
-    /// Libraries: the drop-in the original package imports in place of the unit.
     pub shadow: Option<PathBuf>,
     pub unit: String,
     pub crate_dir: PathBuf,
@@ -1469,15 +1396,11 @@ pub struct WireOutcome {
     pub routes: Vec<String>,
     pub switch: String,
     pub glue: PathBuf,
-    /// The glue file still holds the generated stub.
     pub glue_pending: bool,
     pub gate: Option<bool>,
     pub replay: Option<ReplayOutcome>,
 }
 
-/// How `rust/app` depends on a unit: by path, and without the unit's Python module when it has
-/// one. Every PyO3 unit defines the same `PyInit__native`, so linking two of them into one
-/// binary fails on the duplicate symbol.
 fn unit_dependency(path: &str, crate_dir: &Path) -> InlineTable {
     let mut dep = InlineTable::new();
     dep.insert("path", path.into());
@@ -1496,7 +1419,6 @@ fn unit_dependency(path: &str, crate_dir: &Path) -> InlineTable {
     dep
 }
 
-/// Wires the unit and appends the change to the repository's audit log.
 pub fn wire(opts: &WireOptions) -> Result<WireOutcome> {
     let _lock = match opts.repo.canonical() {
         Ok(repo) => Some(WireLock::take(&repo)?),
@@ -1526,10 +1448,6 @@ fn wire_unit(opts: &WireOptions) -> Result<WireOutcome> {
             main.display()
         );
     }
-    // Read before anything is written, because this is what the `mod` lines are kept from: a
-    // missing file is a fresh app and has none yet, but a file that is there and cannot be read or
-    // decoded is not empty, and `keep_helper_modules` would keep nothing from it while the write
-    // below replaced it. A library never reaches this: it wires through `library_wire`.
     let units_path = app_dir.join("src/units/mod.rs");
     let existing_units = match std::fs::read_to_string(&units_path) {
         Ok(text) => text,
@@ -1712,16 +1630,11 @@ fn wire_unit(opts: &WireOptions) -> Result<WireOutcome> {
 mod tests {
     use super::*;
 
-    // Unix only: Windows searches the parent's PATH after the child's, so cargo would be found.
     #[cfg(unix)]
     #[test]
     fn a_cargo_build_without_cargo_on_path_names_cargo_and_doctor() {
-        // Issue #1585: it said only "running cargo: No such file or directory (os error 2)".
         let app_dir = Path::new("rust/app");
         let mut cmd = cargo_build_command(app_dir, None);
-        // A folder that does not exist, not a removed or empty PATH: without PATH the child
-        // searches the default /bin:/usr/bin, and an empty entry means the current folder, so a
-        // system cargo could still start (review of #1849).
         let nowhere = std::env::temp_dir().join(format!("ra-no-cargo-{}", std::process::id()));
         assert!(!nowhere.exists());
         cmd.env("PATH", &nowhere);
@@ -1748,7 +1661,6 @@ mod tests {
 
     #[test]
     fn the_wire_hint_has_a_form_for_each_kind_of_app() {
-        // Issue #1324: front-door and lift print these, so a copied command has every argument.
         let repo = Path::new("my app");
         let r = app::cli_path(repo);
         assert_eq!(
@@ -1762,7 +1674,6 @@ mod tests {
                 app::cli_arg("GET /path/{param}")
             )
         );
-        // With no recorded command, the root command is wired under the app's own name.
         assert_eq!(
             wire_hint(repo, AppKind::Cli, Some("my cli")),
             format!(
@@ -1798,11 +1709,9 @@ mod tests {
         ] {
             assert!(kept.contains(wanted), "{wanted:?} missing from\n{kept}");
         }
-        // Comments are not declarations, and a `mod` inside a function body is not a helper.
         for gone in ["obsolete", "also_gone", "not_top_level"] {
             assert!(!kept.contains(gone), "{gone} in\n{kept}");
         }
-        // A raw identifier is the module it names: `r#alpha` is the unit's `alpha`.
         assert_eq!(
             keep_helper_modules("mod r#alpha;\n", generated, &["alpha"]),
             generated
@@ -1814,7 +1723,6 @@ mod tests {
         let generated = "//! Generated.\n\nuse std::process::ExitCode;\n\nmod alpha;\nmod beta;\n\npub fn dispatch(c: &str) -> Option<ExitCode> {\n    None\n}\n";
         let existing = "//! Old.\n\nmod alpha;\nmod beta;\nmod gone;\nmod helper;\n#[cfg(test)]\nmod checks;\npub(crate) mod shared;\n\n// mod commented;\npub fn dispatch() {}\n";
         let kept = keep_helper_modules(existing, generated, &["alpha", "beta"]);
-        // The helpers come back, with their attributes; the unit modules are written once.
         for line in [
             "mod helper;",
             "#[cfg(test)]\nmod checks;",
@@ -1824,14 +1732,11 @@ mod tests {
         }
         assert_eq!(kept.matches("mod alpha;").count(), 1, "{kept}");
         assert!(!kept.contains("commented"), "{kept}");
-        // They sit with the other declarations, before the code.
         assert!(kept.find("mod helper;").unwrap() < kept.find("pub fn dispatch").unwrap());
-        // Nothing to keep: the generated text is unchanged.
         assert_eq!(
             keep_helper_modules("mod alpha;\n", generated, &["alpha"]),
             generated
         );
-        // A module that is now a unit is the unit's, not a helper.
         assert_eq!(
             keep_helper_modules("mod beta;\n", generated, &["alpha", "beta"]),
             generated
@@ -1858,7 +1763,6 @@ mod tests {
             allocator,
             "{ path = \"../x-rs\", default-features = false }"
         );
-        // A unit that has no such feature (Node, a hand-written crate) is linked as before.
         assert_eq!(
             dep("[package]\nname = \"x-rs\"\n"),
             "{ path = \"../x-rs\" }"
@@ -1897,7 +1801,6 @@ mod tests {
 
     #[test]
     fn a_free_text_first_argument_is_not_a_command() {
-        // `jp.py <expression>`: some expressions look like words, others do not.
         let (commands, flags, note) = infer_cli(
             &[
                 case(&["foo"], true),
@@ -2233,8 +2136,6 @@ mod tests {
 
     #[test]
     fn a_units_mod_that_does_not_read_is_refused_instead_of_written_over() {
-        // A file that is there but not UTF-8 read as "no file yet", so the write replaced it and
-        // the `mod` lines `keep_helper_modules` keeps were gone while wire reported it wired.
         let repo = wire_repo("wire-unreadable-units-mod", &["chat"], &["hello-rs"]);
         let mod_rs = repo.join(APP_DIR).join("src/units/mod.rs");
         let handwritten = b"mod helpers;\n\n// latin-1 caf\xe9 in a comment\n".to_vec();
@@ -2244,7 +2145,6 @@ mod tests {
         assert!(msg.contains("mod.rs"), "{msg}");
         assert!(msg.contains("rattle-anything app wire"), "{msg}");
         assert_eq!(std::fs::read(&mod_rs).unwrap(), handwritten, "{msg}");
-        // Refused before writing anything: the unit never reached the front door's state.
         assert!(State::load(&repo).unwrap().units.is_empty());
     }
 

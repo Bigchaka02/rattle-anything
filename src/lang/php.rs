@@ -1,7 +1,3 @@
-//! PHP: composer.json packages and PSR-4 roots, `require`/`use` imports, risks, the
-//! Composer-to-crate table, and exports (functions and public static methods) with native and
-//! phpdoc types mapped into the TS-like type dialect.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -30,14 +26,10 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     ".phpunit.cache",
 ];
 
-// ---- discovery -------------------------------------------------------------------------------
-
-/// Composer packages that are PHP itself or its extensions, not dependencies to port.
 fn is_platform(name: &str) -> bool {
     name == "php" || name.starts_with("ext-") || name.starts_with("lib-") || !name.contains('/')
 }
 
-/// `require` and `require-dev` package names, and the first PSR-4 / PSR-0 source folder.
 fn composer(text: &str) -> (Option<String>, Vec<String>, Vec<String>, Option<String>) {
     let Ok(doc) = serde_json::from_str::<Value>(text) else {
         return (None, Vec::new(), Vec::new(), None);
@@ -77,7 +69,6 @@ fn composer(text: &str) -> (Option<String>, Vec<String>, Vec<String>, Option<Str
     )
 }
 
-/// The PSR-4 / PSR-0 namespaces of `autoload` and `autoload-dev`: the project's own code.
 fn own_namespaces(text: &str) -> Vec<String> {
     let Ok(doc) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
@@ -205,9 +196,6 @@ fn join(dir: &str, rest: &str) -> String {
     }
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
-/// The pattern inside a PCRE string (`'/\w+/u'`, `"#a#i"`, `'~x~'`), without delimiters and flags.
 fn pcre_body(literal: &str) -> Option<&str> {
     let s = literal
         .strip_prefix('\'')
@@ -256,7 +244,6 @@ fn preg_pattern<'t>(node: Node<'t>, source: &'t str) -> Option<Node<'t>> {
         .and_then(|(name, val)| name.is_none().then_some(*val).flatten())
 }
 
-/// The path a `require`/`include` names: `'x.php'` or `__DIR__ . '/x.php'`.
 fn include_target(arg: Node, source: &str) -> Option<String> {
     let literal = |n: Node| -> Option<String> {
         matches!(n.kind(), "string" | "encapsed_string")
@@ -475,7 +462,6 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// Namespace roots of common Composer packages: `use GuzzleHttp\Client` needs `guzzlehttp/guzzle`.
 const NAMESPACE_PACKAGES: &[(&str, &str)] = &[
     ("GuzzleHttp", "guzzlehttp/guzzle"),
     ("Monolog", "monolog/monolog"),
@@ -499,8 +485,6 @@ const NAMESPACE_PACKAGES: &[(&str, &str)] = &[
     ("Brick\\Math", "brick/math"),
 ];
 
-/// The Composer package a namespace belongs to: `Symfony\Component\Yaml\Yaml` is
-/// `symfony/yaml`; otherwise from [`NAMESPACE_PACKAGES`], else the namespace root.
 fn package_of(spec: &str) -> String {
     if let Some(rest) = spec.strip_prefix("Symfony\\Component\\") {
         let component = rest.split('\\').next().unwrap_or(rest);
@@ -538,8 +522,6 @@ pub fn resolve(
         }
         return super::Resolution::Unresolved;
     }
-    // PSR-4: `App\Text\Slug` is `<src>/Text/Slug.php` for the `App\` prefix; the prefix is
-    // unknown here, so try each tail of the namespace under each package's source root.
     let parts: Vec<&str> = spec.split('\\').filter(|p| !p.is_empty()).collect();
     for p in &ws.packages {
         if parts.len() > 1
@@ -586,15 +568,10 @@ fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Rust counterparts of common Composer packages.
 pub fn lookup(package: &str) -> Option<CrateMatch> {
     crate::crates::find("php", package)
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// A PHP type (native or phpdoc: `?int`, `string|null`, `int[]`, `array<string, int>`,
-/// `list<string>`) in the dialect.
 pub fn php_to_ts(t: &str) -> String {
     let t = t.trim().trim_start_matches('\\');
     if let Some(inner) = t.strip_prefix('?') {
@@ -621,9 +598,6 @@ pub fn php_to_ts(t: &str) -> String {
             let args = split_top(inner, ',');
             return match args.as_slice() {
                 [v] => list_of(&php_to_ts(v)),
-                // PHP arrays are ordered maps, not lists: `[1 => 10, 2 => 20]` encodes as
-                // `{"1":10,"2":20}`. An array with a key type is a map at the wire, so only
-                // `array<T>`, `list<T>` and `T[]` become a list in the port.
                 [k, v] if matches!(php_to_ts(k).as_str(), "string" | "int") => {
                     format!("Record<{}, {}>", php_to_ts(k), php_to_ts(v))
                 }
@@ -650,8 +624,6 @@ fn list_of(inner: &str) -> String {
     }
 }
 
-/// A tag body split into its type and the rest: a type may hold a space (`array<string, int>`),
-/// so the split happens at the first space outside `<>`, `()`, `[]` and `{}`.
 fn type_and_rest(rest: &str) -> Option<(&str, &str)> {
     let rest = rest.trim_start();
     if rest.is_empty() {
@@ -725,7 +697,6 @@ fn split_top(text: &str, sep: char) -> Vec<String> {
     out
 }
 
-/// The phpdoc block right above `node`, one tag per entry (`@param string $s`).
 fn phpdoc(node: Node, source: &str) -> Vec<String> {
     let Some(prev) = node.prev_named_sibling().filter(|p| p.kind() == "comment") else {
         return Vec::new();
@@ -751,7 +722,6 @@ fn phpdoc(node: Node, source: &str) -> Vec<String> {
         .collect()
 }
 
-/// The dialect type of a literal default (`'-'`, `0`, `1_000`, `0xff`, `1.5`, `true`, `[]`).
 fn literal_type(value: &str) -> Option<&'static str> {
     let v = value.trim();
     if v.starts_with('"') || v.starts_with('\'') {
@@ -836,9 +806,6 @@ fn function_fn(
                     continue;
                 }
             }
-            // A parameter taken by reference changes the caller's variable: the port takes it
-            // by `&mut`, and `record` keeps its value after the call. Only the parsed
-            // `reference_modifier` counts: `&$` inside a default string is just text.
             if named_children(p)
                 .iter()
                 .any(|c| c.kind() == "reference_modifier")
@@ -891,10 +858,6 @@ fn function_fn(
         if yields {
             blocker.get_or_insert_with(|| "is a generator (`yield`)".into());
         }
-        // `func_get_args` and its friends read the extra arguments a PHP function accepts but
-        // a fixed-arity wrapper never passes: `add_all(1, 2, 3)` returns 6 in PHP and 3 through
-        // the port. A call inside a closure or arrow function reads that closure's own
-        // arguments, so it does not count here.
         syntax::walk(body, |n| {
             if n.kind() != "function_call_expression" {
                 return;
@@ -955,7 +918,6 @@ fn function_fn(
     })
 }
 
-/// PHP keywords are case-insensitive: `PRIVATE` is as private as `private`.
 fn modifiers(node: Node, source: &str) -> Vec<String> {
     named_children(node)
         .iter()
@@ -964,7 +926,6 @@ fn modifiers(node: Node, source: &str) -> Vec<String> {
         .collect()
 }
 
-/// A method the wrapper exports: public and static.
 fn is_public_static(node: Node, source: &str) -> bool {
     let mods = modifiers(node, source);
     !mods
@@ -973,11 +934,6 @@ fn is_public_static(node: Node, source: &str) -> bool {
         && mods.iter().any(|m| m.as_str() == "static")
 }
 
-/// Why a class cannot be replaced by a wrapper that only holds its public static methods. Private
-/// and protected members are left out, except the constructor: the wrapper has none, so a class
-/// the original made impossible to construct would become instantiable. A non-final class is left
-/// out too: the wrapper is final, and the protected members a subclass could use do not come
-/// along.
 fn class_reason(item: Node, class: &str, source: &str) -> Option<String> {
     let body = item.child_by_field_name("body")?;
     let (mut instance, mut public_property, mut static_property, mut public_const, mut trait_use) =
@@ -1048,8 +1004,6 @@ fn class_reason(item: Node, class: &str, source: &str) -> Option<String> {
     }
 }
 
-/// The local names of constants imported with `use const` (`LIMIT` for
-/// `use const PHP_INT_MAX as LIMIT`). The wrapper copies neither the import nor the constant.
 fn imported_constants(root: Node, source: &str) -> Vec<String> {
     fn clause_name(clause: Node, source: &str) -> Option<String> {
         let alias = clause
@@ -1163,13 +1117,11 @@ fn constant_default(f: &ExportedFn, declared: &[String], imported: &[String]) ->
     })
 }
 
-/// Whether a default expression mentions `name` as a whole identifier (not inside a string).
 fn mentions_identifier(code: &str, name: &str) -> bool {
     code.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '\\'))
         .any(|word| word.trim_start_matches('\\') == name)
 }
 
-/// The default expressions of a function or method declaration's parameters.
 fn parameter_defaults<'t>(node: Node<'t>) -> Vec<Node<'t>> {
     node.child_by_field_name("parameters")
         .map(named_children)
@@ -1179,7 +1131,6 @@ fn parameter_defaults<'t>(node: Node<'t>) -> Vec<Node<'t>> {
         .collect()
 }
 
-/// The default expressions of the public static methods the wrapper exports.
 fn public_static_defaults<'t>(item: Node<'t>, source: &str) -> Vec<Node<'t>> {
     let Some(body) = item.child_by_field_name("body") else {
         return Vec::new();
@@ -1191,9 +1142,6 @@ fn public_static_defaults<'t>(item: Node<'t>, source: &str) -> Vec<Node<'t>> {
         .collect()
 }
 
-/// The location-dependent magic constant a default expression uses (`__LINE__`, `__FILE__`,
-/// `__DIR__`). The wrapper is a different file at a different line, so the value would change.
-/// PHP magic constants are case-insensitive; the parser keeps the word inside a string out.
 fn location_magic(node: Node, source: &str) -> Option<&'static str> {
     const NAMES: [&str; 3] = ["__LINE__", "__FILE__", "__DIR__"];
     let mut found = None;
@@ -1229,9 +1177,6 @@ fn object_creation(default: Node, source: &str) -> Option<String> {
     creates.then(|| text(default, source).trim().to_string())
 }
 
-/// The first default of a public static method that creates an object, if any. The parser sees
-/// `new` as an `object_creation_expression`, so the word inside a string or a comment does not
-/// count; the wrapper copies neither the class import nor the constructor semantics.
 fn object_creation_default(item: Node, source: &str) -> Option<String> {
     public_static_defaults(item, source)
         .into_iter()
@@ -1244,8 +1189,6 @@ fn object_creation_function_default(item: Node, source: &str) -> Option<String> 
         .find_map(|default| object_creation(default, source))
 }
 
-/// The first default that names a class constant. The wrapper does not copy the file's class
-/// imports, so a `Config::LIMIT` default would resolve in the wrapper's namespace instead.
 fn class_constant_function_default(item: Node, source: &str) -> Option<String> {
     parameter_defaults(item).into_iter().find_map(|default| {
         let d = text(default, source);
@@ -1255,8 +1198,6 @@ fn class_constant_function_default(item: Node, source: &str) -> Option<String> {
     })
 }
 
-/// Why the file cannot be replaced by a wrapper that holds only the class: top-level code (a
-/// `define`, a `require`, a side effect) or another declaration would be dropped.
 fn file_class_reason(root: Node) -> Option<String> {
     let mut declarations = 0usize;
     let mut code = false;
@@ -1269,9 +1210,6 @@ fn file_class_reason(root: Node) -> Option<String> {
                     }
                 }
                 "declare_statement" => {
-                    // `declare_statement` has no `body` field: a block or a following statement
-                    // is an executable form, while `declare(strict_types=1);` is only the
-                    // directive and stays transparent.
                     if named_children(item)
                         .iter()
                         .any(|c| c.kind() != "declare_directive")
@@ -1348,9 +1286,6 @@ pub(crate) fn declared_types(source: &str) -> Vec<String> {
     types
 }
 
-/// PHP function imports apply from the declaration to the end of this namespace
-/// block. Names are case insensitive. A group prefix always names a namespace,
-/// so a grouped import cannot refer to a global argument reader.
 fn import_functions(item: Node, source: &str, imports: &mut HashMap<String, String>) {
     let mut declaration_functions = item
         .child_by_field_name("type")
@@ -1367,8 +1302,6 @@ fn import_functions(item: Node, source: &str, imports: &mut HashMap<String, Stri
         .into_iter()
         .filter(|c| c.kind() == "namespace_use_clause")
     {
-        // In ungrouped lists the parser attaches the declaration kind to
-        // the first clause. In a mixed group each clause has its own kind.
         let kind = clause
             .child_by_field_name("type")
             .map(|kind| text(kind, source).eq_ignore_ascii_case("function"));
@@ -1396,8 +1329,6 @@ fn import_functions(item: Node, source: &str, imports: &mut HashMap<String, Stri
     }
 }
 
-/// Unconditional namespace functions are visible even before their declaration.
-/// Only the names that could otherwise resolve to global argument readers matter.
 fn local_readers(root: Node, source: &str) -> HashMap<String, HashMap<String, String>> {
     let mut locals = HashMap::<String, HashMap<String, String>>::new();
     let mut namespace = String::new();
@@ -1439,9 +1370,6 @@ fn local_readers(root: Node, source: &str) -> HashMap<String, HashMap<String, St
 
 type ReaderBindings = HashMap<String, HashMap<String, String>>;
 
-/// The original PHP driver requires every file represented by an export or a
-/// kept function before it calls any of them. Do not assume that other files
-/// on disk, conditional declarations or a PSR-4 class map define functions.
 pub(crate) fn resolve_unit_readers(root: &Path, functions: &mut [ExportedFn]) {
     let mut readers = ReaderBindings::new();
     for f in functions.iter() {
@@ -1497,7 +1425,6 @@ pub(crate) fn resolve_unit_readers(root: &Path, functions: &mut [ExportedFn]) {
     }
 }
 
-/// Functions (`Ns\name(...)`) and public static methods of classes (`Ns\Class::name(...)`).
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     exports_with_readers(path, source, &ReaderBindings::new())
 }
@@ -1605,10 +1532,6 @@ fn exports_with_readers(path: &str, source: &str, loaded: &ReaderBindings) -> Ve
                         .filter(|m| is_public_static(*m, source))
                         .filter_map(|m| function_fn(path, &receiver, "::", &imports, m, source))
                         .collect();
-                    // The wrapper replaces the class's file and the class as a whole: top-level
-                    // code or another declaration, one method that cannot cross the bridge, or a
-                    // default that names a class constant or an imported constant, depends on the
-                    // file or line, or creates an object keeps all of them in PHP.
                     let class_constant_default = methods.iter().find_map(|f| {
                         f.params.iter().find_map(|p| {
                             let d = p.default.as_deref()?;
@@ -1706,8 +1629,6 @@ fn exports_with_readers(path: &str, source: &str, loaded: &ReaderBindings) -> Ve
     out
 }
 
-/// Qualify static method names as `Class::method` when multiple exports in a unit share the bare
-/// method name; unique methods keep their bare name so existing recordings stay valid.
 pub fn qualify_clashing_methods(exports: &mut [ExportedFn]) {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for f in exports.iter() {
@@ -1767,7 +1688,6 @@ mod tests {
 
     #[test]
     fn a_phpdoc_type_with_a_space_keeps_its_arguments() {
-        // `array<string, int>` holds a space: splitting the tag on whitespace cut it in half.
         assert_eq!(
             type_and_rest("array<string, int> $counts"),
             Some(("array<string, int>", "$counts"))
@@ -1833,8 +1753,6 @@ eval('1;');
 
     #[test]
     fn a_phpdoc_param_or_return_with_a_space_in_its_type_is_read_whole() {
-        // `@param array<string, int> $counts` holds a space inside the type: splitting the tag on
-        // whitespace cut it to `array<string,` and the parameter came out `unknown`.
         let src = "<?php\n/**\n * @param array<string, int> $counts\n * @return array<string, int>\n */\nfunction double_counts(array $counts): array { return $counts; }\n";
         let fns = exports("src/counts.php", src);
         assert_eq!(fns.len(), 1);
@@ -1851,7 +1769,6 @@ eval('1;');
         let why = fns[0].blocker.clone().unwrap_or_default();
         assert!(why.contains("func_get_args"), "{why}");
 
-        // A closure reads its own arguments, so it does not make the outer function refuse.
         let src = "<?php\nfunction first(int $a): int {\n    $rest = fn () => func_num_args();\n    return $a + count($rest());\n}\n";
         let fns = exports("src/first.php", src);
         assert_eq!(fns.len(), 1, "{fns:?}");
@@ -1972,7 +1889,6 @@ namespace B {
             .map(|p| (p.name.as_str(), p.ts_type.as_str()))
             .collect();
         assert_eq!(params, [("v", "int"), ("lo", "int"), ("hi", "int")]);
-        // The prototype is pasted into the wrapper: a `//` left in it would comment out the rest.
         let prototype = fns[0].prototype.as_deref().unwrap();
         assert!(
             !prototype.contains("//") && !prototype.contains("/*"),
@@ -1982,8 +1898,6 @@ namespace B {
 
     #[test]
     fn a_comment_inside_a_parameter_is_left_out_of_the_prototype() {
-        // tree-sitter-php puts a comment between the type and the name inside the parameter
-        // node, below the list, where a filter over the list's own children does not see it.
         let src = "<?php\nfunction clamp(int /* value */ $v, int // low\n $lo): int { return max($v, $lo); }\n";
         let fns = exports("src/clamp.php", src);
         assert_eq!(fns.len(), 1, "{fns:?}");
@@ -2007,7 +1921,6 @@ namespace B {
         assert_eq!(php_to_ts("array<int>"), "int[]");
         assert_eq!(php_to_ts("list<int>"), "int[]");
         assert_eq!(php_to_ts("array<string, int>"), "Record<string, int>");
-        // `[1 => 10, 2 => 20]` is a map on the wire, so it must not decode into a Vec.
         assert_eq!(php_to_ts("array<int, int>"), "Record<int, int>");
         assert_eq!(php_to_ts("list<float>"), "number[]");
         assert_eq!(php_to_ts("list<int|string>"), "(int | string)[]");
@@ -2043,8 +1956,6 @@ namespace B {
         assert!(fns[1].blocker.as_deref().unwrap().contains("generator"));
         assert!(fns[2].blocker.as_deref().unwrap().contains("...$args"));
         assert_eq!(fns[3].params[1].ts_type, "number");
-        // The class shares a file with top-level code and other declarations, so the file
-        // reason is the one that keeps it.
         assert!(
             fns[3]
                 .blocker
@@ -2747,9 +2658,6 @@ use Other\Three;
 
     #[test]
     fn a_builtin_type_survives_a_nullable_mark_and_a_union_or_intersection() {
-        // `?` at the front and `|` or `&` between parts are the only things stripped, and the
-        // parts may carry spaces and any case. Parentheses are trimmed from each part's ends, so
-        // a parenthesized union of built-ins is plain too.
         for plain in [
             "int",
             "?int",
@@ -2766,8 +2674,6 @@ use Other\Three;
         ] {
             assert!(plain_type(plain), "{plain}");
         }
-        // One class name anywhere makes the whole type unknown: `(A&B)|null` is split on the `&`
-        // inside the parentheses, so `A` and `B` are read as parts of their own.
         for known in ["User", "\\App\\User", "(A&B)|null", "int|User"] {
             assert!(!plain_type(known), "{known}");
         }
@@ -2785,7 +2691,6 @@ use Other\Three;
         ] {
             assert!(bare_array(bare), "{bare}");
         }
-        // A key type, another built-in or a class name is more than a bare array.
         for typed in ["array<string>", "array|string", "int", "User"] {
             assert!(!bare_array(typed), "{typed}");
         }
@@ -2793,7 +2698,6 @@ use Other\Three;
 
     #[test]
     fn a_literal_default_names_its_dialect_type() {
-        // Quotes come first, so a numeric-looking string stays a string.
         assert_eq!(literal_type("'-'"), Some("string"));
         assert_eq!(literal_type("\"x\""), Some("string"));
         assert_eq!(literal_type("'0'"), Some("string"));
@@ -2811,7 +2715,6 @@ use Other\Three;
         assert_eq!(literal_type("1_000.5"), Some("number"));
         assert_eq!(literal_type("-1_000.5"), Some("number"));
         assert_eq!(literal_type("[]"), Some("unknown[]"));
-        // A class constant, a global constant, a bare name or malformed underscores are not literals.
         assert_eq!(literal_type("self::X"), None);
         assert_eq!(literal_type("PHP_EOL"), None);
         assert_eq!(literal_type("_100"), None);
@@ -2836,14 +2739,12 @@ use Other\Three;
         let str_src = "<?php\nnamespace Acme\\Clash;\nfinal class Str {\n    public static function length(string $s): int { return strlen($s); }\n    public static function count(string $s): int { return strlen($s); }\n}\n";
         let arr_src = "<?php\nnamespace Acme\\Clash;\nfinal class Arr {\n    public static function length(string $s): int { return str_word_count($s); }\n}\n";
 
-        // Unique within a single file keeps the bare name.
         let single = exports("src/Str.php", str_src);
         assert_eq!(
             single.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
             ["length", "count"]
         );
 
-        // Across files in the same unit, only the clashing name gets qualified.
         let mut combined = single;
         combined.extend(exports("src/Arr.php", arr_src));
         qualify_clashing_methods(&mut combined);
@@ -2852,7 +2753,6 @@ use Other\Three;
             ["Str::length", "count", "Arr::length"]
         );
 
-        // Top-level function + static method with the same bare name.
         let mut mixed = exports(
             "src/funcs.php",
             "<?php\nfunction normalize(string $s): string { return $s; }\n",

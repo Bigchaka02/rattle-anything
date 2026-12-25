@@ -1,11 +1,3 @@
-//! Where a mismatch starts, which mismatches are the same difference, and mismatches without
-//! their values.
-//!
-//! `locate_value` finds the first place a unit's expected and actual results part (the channel,
-//! the JSON path, the kind of difference and, for text, the character); `group_mismatches` and
-//! `replay_groups` count the cases that differ the same way under a short stable id; the
-//! `redact_*` functions replace arguments and outputs with types, lengths and hashes.
-
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
@@ -14,21 +6,13 @@ use serde_json::{Value, json};
 use crate::app::{Failure, ReplayOutcome};
 use crate::harness::DiffOutcome;
 
-/// Characters of context kept on each side of the first difference.
 const CONTEXT: usize = 16;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct At {
-    /// `return`, `throw`, `return vs throw`, `engine limit`, `call N`, or a replay field
-    /// (`status`, `body`, ...).
     pub channel: String,
-    /// JSON path of the first difference, `$` for the whole value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    /// `value`, `type`, `missing key`, `extra key`, `length`, `text`, `lines added`,
-    /// `lines missing`, `trailing newline`, `binary`, `no response`, `marker not revived`,
-    /// `object read as a marker`, what ran out at an `engine limit` (`stack overflow`,
-    /// `out of memory`, `string too long`), or `<expected>→<actual>` for a status.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<usize>,
@@ -44,12 +28,8 @@ pub struct At {
     pub expected_len: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actual_len: Option<usize>,
-    /// A few characters around the difference on each side, the differing one in `⟨⟩`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<Context>,
-    /// The likely cause, when the values show one: `float rounding`, `int vs float`, `number as
-    /// text`, `null vs undefined`, `undefined vs missing`, `whitespace`, `letter case`, `unicode`,
-    /// `error class` or `error message`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
 }
@@ -74,7 +54,6 @@ impl At {
         }
     }
 
-    /// `return $.rest (value)`: where and what kind, and the likely cause when there is one.
     pub fn label(&self) -> String {
         let mut out = self.channel.clone();
         if let Some(path) = &self.path {
@@ -83,8 +62,6 @@ impl At {
         format!("{out} ({})", kind_text(&self.kind, self.cause.as_deref()))
     }
 
-    /// `at return $.rest, char 3: expected "…ab⟨c⟩…", got "…ab⟨d⟩…"`, or the label and the
-    /// shape when there is no context.
     pub fn describe(&self) -> String {
         let place = match &self.path {
             Some(path) => format!("{} {path}", self.channel),
@@ -110,7 +87,6 @@ impl At {
         }
     }
 
-    /// Where and what kind, with line, column, types and lengths: no values.
     pub fn shape(&self) -> String {
         let mut out = self.label();
         if let Some(line) = self.line {
@@ -134,10 +110,8 @@ impl At {
     }
 }
 
-/// The cause of a mismatch where both sides failed the same way and only the error text differs.
 pub const WORDING: &str = "error wording only";
 
-/// Cases among `groups` that differ only in the error text.
 pub fn wording_cases(groups: &[Group]) -> usize {
     groups
         .iter()
@@ -146,9 +120,6 @@ pub fn wording_cases(groups: &[Group]) -> usize {
         .sum()
 }
 
-/// Whether the port's error class `got` stands for the recorded `want`, as the drivers decide:
-/// the same class, or for a JS class that is not built in (one the glue cannot raise), a plain
-/// `Error` or the built-in class it extends (`base`).
 fn class_agrees(want: &str, base: Option<&str>, got: Option<&str>) -> bool {
     const JS_BUILT_IN: [&str; 8] = [
         "Error",
@@ -165,7 +136,6 @@ fn class_agrees(want: &str, base: Option<&str>, got: Option<&str>) -> bool {
         || (got == Some("Error") && !JS_BUILT_IN.contains(&want) && !want.contains(['.', ':']))
 }
 
-/// `value` or `value, float rounding`.
 fn kind_text(kind: &str, cause: Option<&str>) -> String {
     match cause {
         Some(cause) => format!("{kind}, {cause}"),
@@ -178,8 +148,6 @@ fn is_undefined(v: &Value) -> bool {
         .is_some_and(|o| o.len() == 1 && o.contains_key("$undefined"))
 }
 
-/// Why two strings that differ might: only in whitespace, only in letter case, or at a character
-/// outside ASCII.
 pub(crate) fn string_cause(expected: &str, actual: &str) -> Option<&'static str> {
     if expected.split_whitespace().eq(actual.split_whitespace()) {
         return Some("whitespace");
@@ -194,20 +162,15 @@ pub(crate) fn string_cause(expected: &str, actual: &str) -> Option<&'static str>
     differs_outside_ascii.then_some("unicode")
 }
 
-/// A number written as a wire marker: `{"$float": "21.0"}`, `{"$int": "..."}` past 2^53, and
-/// `{"$num": "NaN"}` for NaN, the infinities and -0, which JSON cannot hold. A `$num` is a float.
 fn number_marker(value: &Value) -> Option<(&'static str, f64)> {
     let map = value.as_object().filter(|m| m.len() == 1)?;
     let (key, text) = map.iter().next()?;
     let text = text.as_str()?;
     match key.as_str() {
-        // The Python driver writes `$float` only for a float with a whole value; any other
-        // text under that key is a dictionary of the original's own.
         "$float" => {
             let x: f64 = text.parse().ok()?;
             (x.fract() == 0.0).then_some(("float", x))
         }
-        // `$num` holds only the values JSON cannot: NaN, the infinities and -0.
         "$num" => match text {
             "NaN" => Some(("float", f64::NAN)),
             "Infinity" => Some(("float", f64::INFINITY)),
@@ -220,9 +183,6 @@ fn number_marker(value: &Value) -> Option<(&'static str, f64)> {
     }
 }
 
-/// `{"$num": ...}`: NaN, an infinity or -0. Against another number it differs in value, never by
-/// int against float or by rounding, since its integer twin does not exist (`-0` and `0` are equal
-/// as numbers but are not the same value).
 fn non_finite_or_negative_zero(value: &Value) -> bool {
     value
         .as_object()
@@ -253,8 +213,6 @@ fn float_rounding(x: f64, y: f64) -> Option<&'static str> {
     ((x - y).abs() <= 4.0 * f64::EPSILON * scale).then_some("float rounding")
 }
 
-/// Why two different scalar values might differ: a float off by a few ULPs in its last digits,
-/// an integer against the same float, a number against its text, or null against undefined.
 fn value_cause(expected: &Value, actual: &Value) -> Option<&'static str> {
     if number_marker(expected).is_some() || number_marker(actual).is_some() {
         if non_finite_or_negative_zero(expected) || non_finite_or_negative_zero(actual) {
@@ -316,7 +274,6 @@ fn key_path(path: &str, key: &str) -> String {
     }
 }
 
-/// The char and byte index where two texts first part.
 fn first_difference(expected: &str, actual: &str) -> (usize, usize) {
     let mut a = actual.chars();
     for (i, (byte, e)) in expected.char_indices().enumerate() {
@@ -350,7 +307,6 @@ fn around(text: &str, at: usize) -> String {
     out
 }
 
-/// The first difference between two texts, as a `kind` at a character.
 pub(crate) fn text_at(kind: &str, expected: &str, actual: &str) -> At {
     let (char, byte) = first_difference(expected, actual);
     let before = &expected[..byte];
@@ -376,7 +332,6 @@ pub(crate) fn text_at(kind: &str, expected: &str, actual: &str) -> At {
     }
 }
 
-/// What each wire marker (`{"$bigint": "12"}`) stands for in the original.
 const MARKERS: [(&str, &str); 10] = [
     ("$undefined", "undefined"),
     ("$num", "number"),
@@ -390,7 +345,6 @@ const MARKERS: [(&str, &str); 10] = [
     ("$typed", "typed array"),
 ];
 
-/// The value a one-key wire marker object stands for (`bigint` for `{"$bigint": "0"}`).
 fn marker(v: &Value) -> Option<&'static str> {
     let map = v.as_object().filter(|m| m.len() == 1)?;
     let key = map.keys().next()?;
@@ -400,14 +354,11 @@ fn marker(v: &Value) -> Option<&'static str> {
         .map(|(_, stands_for)| *stands_for)
 }
 
-/// A plain object the codec escaped because it has a marker's shape: `{"$object": {"$bigint": "0"}}`.
 fn escaped_marker(v: &Value) -> Option<&'static str> {
     let map = v.as_object().filter(|m| m.len() == 1)?;
     marker(map.get("$object")?)
 }
 
-/// One side is a wire marker and the other the plain object with its shape: the glue passed the
-/// marker on as an object instead of turning it into the value (or the other way round).
 fn marker_mixup(expected: &Value, actual: &Value, path: &str) -> Option<At> {
     let (kind, expected_type, actual_type) = match (
         marker(expected),
@@ -459,8 +410,6 @@ fn walk(expected: &Value, actual: &Value, path: &str, wild: bool) -> Option<At> 
             ..at(if same_kind { "value" } else { "type" })
         });
     }
-    // Before the number-against-object check: `{"$num": "NaN"}` against the escaped
-    // `{"$object": {"$num": "NaN"}}` is a marker the glue passed on, not a type difference.
     if expected != actual
         && let Some(found) = marker_mixup(expected, actual, path)
     {
@@ -546,12 +495,10 @@ fn walk(expected: &Value, actual: &Value, path: &str, wild: bool) -> Option<At> 
     }
 }
 
-/// The first difference inside two JSON values, rooted at `$`, with no channel.
 pub fn locate_in(expected: &Value, actual: &Value) -> At {
     locate_in_with(expected, actual, true)
 }
 
-/// Structured responses keep their original keys, even in literal mode.
 pub(crate) fn locate_in_with(expected: &Value, actual: &Value, wild: bool) -> At {
     walk(expected, actual, "$", wild).unwrap_or_else(|| At {
         path: Some("$".into()),
@@ -563,7 +510,6 @@ fn is_error(step: &Value) -> bool {
     step.get("error").is_some()
 }
 
-// The values have already compared equal apart from object key order.
 pub(crate) fn same_object_order(expected: &Value, actual: &Value) -> bool {
     match (expected, actual) {
         (Value::Object(e), Value::Object(a)) => e
@@ -577,8 +523,6 @@ pub(crate) fn same_object_order(expected: &Value, actual: &Value) -> bool {
     }
 }
 
-/// Error classes that mean the original's runtime ran out of a resource, not that its code
-/// decided to throw, with what ran out.
 const LIMIT_TYPES: [(&str, &str); 9] = [
     ("RecursionError", "stack overflow"),
     ("SystemStackError", "stack overflow"),
@@ -591,7 +535,6 @@ const LIMIT_TYPES: [(&str, &str); 9] = [
     ("InsufficientMemoryException", "out of memory"),
 ];
 
-/// Error messages that mean the same, for runtimes that throw a general class.
 const LIMIT_MESSAGES: [(&str, &str); 8] = [
     ("Maximum call stack size exceeded", "stack overflow"),
     ("maximum recursion depth exceeded", "stack overflow"),
@@ -603,9 +546,6 @@ const LIMIT_MESSAGES: [(&str, &str); 8] = [
     ("Allowed memory size of", "out of memory"),
 ];
 
-/// What ran out when a recorded result is an error from the original's runtime reaching a limit
-/// (`RangeError: Maximum call stack size exceeded`, `RecursionError`, out of memory): the stack
-/// depth or memory of the machine it was recorded on, which a port need not share.
 pub fn engine_limit(result: &Value) -> Option<&'static str> {
     let error = result.get("error")?;
     let text = error.as_str().unwrap_or_default();
@@ -629,8 +569,6 @@ pub fn engine_limit(result: &Value) -> Option<&'static str> {
         .map(|(_, what)| *what)
 }
 
-/// The first difference between a unit's recorded result and the port's: `{ok}` and `{error}`
-/// results, or a class scenario's list of steps.
 pub fn locate_value(expected: &Value, actual: &Value) -> At {
     let at = locate_result(expected, actual);
     match engine_limit(expected) {
@@ -662,8 +600,6 @@ fn comparison_values(mismatch: &Value) -> (&Value, &Value) {
     )
 }
 
-/// Whether the original hit an engine limit ([`engine_limit`]) in a recorded result, or in any
-/// call of a class scenario's steps.
 pub fn hit_engine_limit(expected: &Value) -> bool {
     match expected {
         Value::Array(steps) => steps.iter().any(|s| engine_limit(s).is_some()),
@@ -698,7 +634,6 @@ fn locate_result(expected: &Value, actual: &Value) -> At {
             .get("panic")
             .and_then(Value::as_str)
             .is_some_and(|text| !text.contains("Rust panic:"));
-    // The result agrees: the call differed in what it did besides returning.
     let result_agrees = match (e_ok, a_ok, e_err, a_err) {
         (Some(e), Some(a), _, _) => e == a,
         (_, _, Some(_), Some(_)) => true,
@@ -720,8 +655,6 @@ fn locate_result(expected: &Value, actual: &Value) -> At {
                     ..locate_in(e.unwrap_or(&Value::Null), a.unwrap_or(&Value::Null))
                 };
             }
-            // Value equality ignores object key order. Prefer a structural difference in
-            // another effect, then report order if it is the only difference.
             if reordered.is_none()
                 && let (Some(e), Some(a)) = (e, a)
                 && !same_object_order(e, a)
@@ -796,7 +729,6 @@ fn locate_result(expected: &Value, actual: &Value) -> At {
     }
 }
 
-/// Adds `at`, the first difference, to every mismatch.
 pub fn annotate(outcome: &mut DiffOutcome) {
     for m in &mut outcome.mismatches {
         if m.get("at").is_some() {
@@ -810,9 +742,6 @@ pub fn annotate(outcome: &mut DiffOutcome) {
     }
 }
 
-/// Puts on each mismatch the `from` of the recorded case it is about: where that case came from
-/// (`generated` for a line without one, when the recording kept sources). Read from the crate's
-/// `cases.jsonl`; a mismatch whose case is not found is left as it is.
 pub fn attach_sources(mismatches: &mut [Value], crate_dir: &std::path::Path) {
     if mismatches.is_empty() {
         return;
@@ -859,8 +788,6 @@ pub fn attach_sources(mismatches: &mut [Value], crate_dir: &std::path::Path) {
     }
 }
 
-/// A difference many cases share: the same function, channel, path (indices dropped), kind and
-/// likely cause.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Group {
     pub id: String,
@@ -870,16 +797,13 @@ pub struct Group {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     pub kind: String,
-    /// The likely cause the cases share ([`At::cause`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
     pub cases: usize,
-    /// One case that differs this way: a unit's mismatch, or an app case's name.
     pub example: Value,
 }
 
 impl Group {
-    /// `count: return $ (value)`.
     pub fn label(&self) -> String {
         let mut out = String::new();
         if let Some(f) = &self.function {
@@ -892,8 +816,6 @@ impl Group {
         format!("{out} ({})", kind_text(&self.kind, self.cause.as_deref()))
     }
 
-    /// `e.g. count([1,2]) at return $, ...`: the group's example case, with where it came from.
-    /// A redacted example names its case by hash; an app case by its name.
     pub fn example_line(&self) -> String {
         let e = &self.example;
         if let Some(name) = e.as_str() {
@@ -924,7 +846,6 @@ impl Group {
     }
 }
 
-/// `text`, cut to `max` characters with `…` when longer.
 fn shorten(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
@@ -934,8 +855,6 @@ fn shorten(text: &str, max: usize) -> String {
     out
 }
 
-/// `$.items[2].name` as `$.items[].name`: the same difference at another index is the same.
-/// Digits inside a quoted key (`$["a[3]"]`) are part of the key and stay.
 fn without_indices(path: &str) -> String {
     let mut out = String::new();
     let mut chars = path.chars().peekable();
@@ -985,7 +904,6 @@ fn group_id(function: Option<&str>, at: &At, path: Option<&str>) -> String {
     format!("{:016x}", fnv(key.as_bytes()))[..8].to_string()
 }
 
-/// A difference's group id and its path with indices dropped.
 fn group_key(function: Option<&str>, at: &At) -> (String, Option<String>) {
     let path = at.path.as_deref().map(without_indices);
     (group_id(function, at, path.as_deref()), path)
@@ -1034,7 +952,6 @@ fn at_of(m: &Value) -> At {
     })
 }
 
-/// The distinct differences among a unit's mismatches, most cases first.
 pub fn group_mismatches(mismatches: &[Value]) -> Vec<Group> {
     let mut b = Builder { groups: Vec::new() };
     for (i, m) in mismatches.iter().enumerate() {
@@ -1043,14 +960,12 @@ pub fn group_mismatches(mismatches: &[Value]) -> Vec<Group> {
     b.finish()
 }
 
-/// The id of the group a unit's mismatch belongs to, as [`group_mismatches`] gives it.
 pub fn group_of(m: &Value) -> String {
     let at = at_of(m);
     let path = at.path.as_deref().map(without_indices);
     group_id(m["fn"].as_str(), &at, path.as_deref())
 }
 
-/// The first `n` mismatches of the group `id`.
 pub fn examples<'a>(mismatches: &'a [Value], id: &str, n: usize) -> Vec<&'a Value> {
     mismatches
         .iter()
@@ -1059,8 +974,6 @@ pub fn examples<'a>(mismatches: &'a [Value], id: &str, n: usize) -> Vec<&'a Valu
         .collect()
 }
 
-/// The first `first` mismatches and up to `per_group` more of each group, in their order, each
-/// with the id of its group: what `last-diff.json` keeps, so every difference can be looked at.
 pub fn sampled(mismatches: &[Value], first: usize, per_group: usize) -> Vec<Value> {
     let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut out = Vec::new();
@@ -1079,7 +992,6 @@ pub fn sampled(mismatches: &[Value], first: usize, per_group: usize) -> Vec<Valu
     out
 }
 
-/// The distinct differences among an app replay's failing cases, most cases first.
 pub fn replay_groups(failures: &[Failure]) -> Vec<Group> {
     let mut b = Builder { groups: Vec::new() };
     for (i, f) in failures.iter().enumerate() {
@@ -1110,13 +1022,10 @@ fn canonical(v: &Value) -> Value {
     }
 }
 
-/// FNV-64 of the value's JSON with sorted keys.
 pub fn hash(v: &Value) -> String {
     format!("{:016x}", fnv(canonical(v).to_string().as_bytes()))
 }
 
-/// A hash for strings, arrays and objects; a small number or a boolean is too easy to guess
-/// from its hash, so those keep only their type.
 fn hashable(v: &Value) -> Option<String> {
     matches!(v, Value::String(_) | Value::Array(_) | Value::Object(_)).then(|| hash(v))
 }
@@ -1161,8 +1070,6 @@ pub(crate) fn redact_path(path: &str) -> String {
     out
 }
 
-/// A mismatch as its shape: the function, a hash of the arguments, hashes of the results, where
-/// they part, and where the case came from without its test name.
 pub fn redact_mismatch(m: &Value) -> Value {
     let mut out = json!({ "fn": m["fn"], "case": hash(&m["args"]) });
     if m["known_failure"] == true {
@@ -1186,7 +1093,6 @@ pub fn redact_mismatch(m: &Value) -> Value {
     out
 }
 
-/// A diff with no argument or output values left in it.
 pub fn redact_diff(outcome: &mut DiffOutcome) {
     for m in &mut outcome.mismatches {
         *m = redact_mismatch(m);
@@ -1229,7 +1135,6 @@ fn is_request(args: &[String]) -> bool {
         && args[0].chars().all(|c| c.is_ascii_uppercase())
 }
 
-/// A replay with no outputs, arguments or request paths left in it: each problem is its shape.
 pub fn redact_replay(outcome: &mut ReplayOutcome) {
     for f in &mut outcome.failures {
         f.args = if is_request(&f.args) {
@@ -1248,8 +1153,6 @@ pub fn redact_replay(outcome: &mut ReplayOutcome) {
             };
         }
     }
-    // A group names the same place a failure does: `group_mismatches` and `replay_groups`
-    // keep the raw path, so redacting only the failures would print the key here.
     for g in &mut outcome.groups {
         g.path = g.path.as_deref().map(redact_path);
     }
@@ -1313,8 +1216,6 @@ mod tests {
         assert_eq!(at.path.as_deref(), Some("$"));
     }
 
-    /// Maskito port: the binary wire handed back `{"$bigint":"0"}` as a plain object, and `diff`
-    /// called it `return $.$bigint (missing key)`, which sent the agent to its port, not the glue.
     #[test]
     fn a_marker_the_glue_passed_on_as_an_object_is_named() {
         let at = locate_value(
@@ -1342,8 +1243,6 @@ mod tests {
         assert_eq!(at.label(), "return $.$bigint (value)");
     }
 
-    /// Maskito port: the original recursed until V8 threw `Maximum call stack size exceeded` on
-    /// one generated input; that difference is the engine's, and is named as its own kind.
     #[test]
     fn an_engine_limit_of_the_original_is_its_own_kind() {
         let stack =
@@ -1531,16 +1430,12 @@ mod tests {
 
     #[test]
     fn first_difference_names_the_char_and_byte_where_texts_part() {
-        // Equal texts part at the end of `expected`.
         assert_eq!(first_difference("hello", "hello"), (5, 5));
         assert_eq!(first_difference("", ""), (0, 0));
         assert_eq!(first_difference("héllo", "héllo"), (5, 6));
-        // `é` and `è` are char 1, byte 1: `h` before them is one byte.
         assert_eq!(first_difference("héllo", "hèllo"), (1, 1));
-        // After the two-byte `é`, char and byte indexes differ.
         assert_eq!(first_difference("héllo", "héXlo"), (2, 3));
         assert_eq!(first_difference("abc", "xbc"), (0, 0));
-        // Each text a prefix of the other parts where the shorter ends.
         assert_eq!(first_difference("ab", "abc"), (2, 2));
         assert_eq!(first_difference("abc", "ab"), (2, 2));
         assert_eq!(first_difference("hé", "héllo"), (2, 3));
@@ -1564,7 +1459,6 @@ mod tests {
         assert_eq!(without_indices("$.items[2].name"), "$.items[].name");
         assert_eq!(without_indices("$[0].a[12]"), "$[].a[]");
         assert_eq!(without_indices("$.a"), "$.a");
-        // `[3]` inside a quoted key is part of the key, not an index.
         assert_eq!(without_indices(r#"$["a[3]"]"#), r#"$["a[3]"]"#);
         assert_eq!(without_indices(r#"$["a[3]"].b[1]"#), r#"$["a[3]"].b[]"#);
         assert_eq!(without_indices(r#"$["a\"[7]"][0]"#), r#"$["a\"[7]"][]"#);
@@ -1819,9 +1713,6 @@ mod tests {
 
     #[test]
     fn marker_shaped_user_objects_are_not_numbers() {
-        // `$float` is a Python marker only for a whole float, and `$num` only for NaN, the
-        // infinities and -0. Other text under those keys is user data, so a difference in it
-        // is a string difference at the key, not a number difference at the object.
         let at = locate_value(
             &json!({ "ok": { "$float": "1.5" } }),
             &json!({ "ok": { "$float": "1.6" } }),
@@ -1836,15 +1727,12 @@ mod tests {
         );
         assert_eq!(at.path.as_deref(), Some("$.$num"));
         assert_eq!(at.expected_type.as_deref(), Some("string"));
-        // A non-whole `$float` is not a number, so infinity does not look like rounding.
         assert_eq!(cause(json!({ "$float": "inf" }), json!(1.5)), None);
         assert_eq!(cause(json!({ "$num": "1.5" }), json!(1.6)), None);
     }
 
     #[test]
     fn nan_infinity_and_negative_zero_are_numbers_not_objects() {
-        // `{"$num": ...}` is how a recording holds NaN, the infinities and -0. It used to be read
-        // as an object: "expected object, got float", or a walk into the marker (`$.$num`).
         let infinity_vs_float = locate_value(
             &json!({ "ok": { "$num": "Infinity" } }),
             &json!({ "ok": { "$float": "1.0" } }),
@@ -1861,8 +1749,6 @@ mod tests {
             &json!({ "ok": { "$num": "-Infinity" } }),
         );
         assert_eq!(both_markers.label(), "return $ (value)");
-        // -0 and 0 compare equal as numbers, but the original returned -0: no int-vs-float cause,
-        // its own one.
         let negative_zero = locate_value(&json!({ "ok": { "$num": "-0" } }), &json!({ "ok": 0 }));
         assert_eq!(negative_zero.label(), "return $ (value, -0 vs 0)");
         assert_eq!(
@@ -1875,7 +1761,6 @@ mod tests {
             &json!({ "ok": { "a": 1, "b": 0 } }),
         );
         assert_eq!(reordered.label(), "return $ (key order)");
-        // A `$num` the glue passed on as an object keeps its own diagnosis.
         let not_revived = locate_value(
             &json!({ "ok": { "$num": "NaN" } }),
             &json!({ "ok": { "$object": { "$num": "NaN" } } }),

@@ -1,16 +1,3 @@
-//! The calls the maskito number and date masks make most often (as counted
-//! in the port of a number transform: thousand separator ' ', two fraction
-//! digits, value "1234567.891"), timed one by one.
-//!
-//!   cargo run --release --example speed              # ns per call
-//!   cargo run --release --example speed -- instr     # instructions per call (callgrind)
-//!   cargo run --release --example speed -- startup   # instructions of a first compile
-//!
-//! `instr` runs this binary under `valgrind --tool=callgrind` twice per
-//! case, with two iteration counts, and divides the difference of the two
-//! totals by the difference in calls: what is left is the cost of one call,
-//! without process start, compilation or the first call's allocations.
-
 use std::hint::black_box;
 use std::process::Command;
 use std::time::Instant;
@@ -19,13 +6,9 @@ use js_compat::jsre::{self, RegExp};
 
 #[derive(Clone, Copy)]
 enum Op {
-    /// No call (the harness alone).
     Nothing,
-    /// `re.exec(input)`.
     Exec,
-    /// `input.match(re)`.
     Match,
-    /// `input.replace(re, text)`.
     Replace(&'static str),
 }
 
@@ -117,7 +100,6 @@ fn utf16(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-/// A compiled case: the regex, the inputs and the replacement.
 struct Ready {
     re: RegExp,
     inputs: Vec<Vec<u16>>,
@@ -146,7 +128,6 @@ impl Ready {
         }
     }
 
-    /// One call on each input.
     #[inline(never)]
     fn round(&mut self) {
         for input in &self.inputs {
@@ -161,10 +142,6 @@ impl Ready {
         }
     }
 }
-
-// One function per call, as a caller would make it (the `try_` functions,
-// as the maskito port calls them): the result is read and dropped inside,
-// so its cost counts.
 
 #[inline(never)]
 fn call_exec(re: &mut RegExp, input: &[u16]) -> usize {
@@ -183,7 +160,6 @@ fn call_match(re: &mut RegExp, input: &[u16]) -> usize {
     }
 }
 
-/// What the harness costs without a call: subtracted from `instr`.
 #[inline(never)]
 fn call_nothing(_re: &mut RegExp, input: &[u16]) -> usize {
     input.len()
@@ -256,7 +232,6 @@ fn time_compile(case: &Case) -> f64 {
     best
 }
 
-/// Instructions callgrind counts for `speed count <case> <rounds>`.
 fn instructions(exe: &str, args: &[String]) -> Option<u64> {
     let out = Command::new("valgrind")
         .args(["--tool=callgrind", "--callgrind-out-file=/dev/null"])
@@ -286,8 +261,6 @@ fn main() {
             }
         }
         Some("count") => {
-            // count <case> <rounds> [nothing]: compile the case, then call
-            // it (or only run the harness).
             let i: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
             let rounds: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
             let Some(case) = CASES.get(i) else { return };
@@ -300,7 +273,6 @@ fn main() {
             }
         }
         Some("compile") => {
-            // compile <case> <times>
             let i: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
             let times: u32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
             let Some(case) = CASES.get(i) else { return };
@@ -339,7 +311,6 @@ fn main() {
             }
         }
         Some("startup") => {
-            // The first compile pays for any table built on first use.
             let base = instructions(&exe, &["compile".into(), "0".into(), "0".into()]);
             for (i, case) in CASES.iter().enumerate() {
                 let once = instructions(&exe, &["compile".into(), i.to_string(), "1".into()]);

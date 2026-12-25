@@ -1,5 +1,3 @@
-//! `src/language-json/parser-json.js` and `printer-estree-json.js`.
-
 use crate::comments::Comment;
 use crate::doc::*;
 use crate::node::*;
@@ -59,7 +57,6 @@ fn assert_json_node(n: &Value) -> bool {
     }
 }
 
-/// `parseJson`: the root `JsonRoot` node and the comments, positions in `text`.
 pub fn parse(text: &str, parser: Parser) -> R<(Value, Vec<Comment>)> {
     if parser == Parser::Jsonc
         && let Some(only_comments) = parse_only_comments(text)
@@ -173,7 +170,6 @@ fn js_number(v: &Value) -> String {
     }
 }
 
-/// `printer-estree-json.js`, for the `json-stringify` parser.
 pub fn print_stringify(root: &Value) -> R {
     let node = root.get("node").unwrap_or(root);
     Ok(concat(vec![print_node(node, false)?, hardline()]))
@@ -261,7 +257,6 @@ fn print_node(node: &Value, is_key: bool) -> R {
                 Value::Null => "null".to_string(),
                 Value::Bool(b) => b.to_string(),
                 Value::String(text) => js_string(text),
-                // `JSON.stringify(String(node.value))`: `String(Infinity)` is "Infinity".
                 Value::Number(_) if is_key => js_string(
                     &value
                         .as_f64()

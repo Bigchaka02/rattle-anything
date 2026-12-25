@@ -1,6 +1,3 @@
-//! `bench <inputs.jsonl> <names.txt> [iterations]`: the port's `verify_and_fix` in process on
-//! the same cases as `bench/linter-node.mjs`; per-file microseconds (median) as JSON lines.
-
 use std::io::BufRead;
 
 fn main() {

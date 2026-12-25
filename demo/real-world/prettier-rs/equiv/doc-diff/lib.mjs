@@ -1,11 +1,6 @@
-// Shared pieces of the Doc-level differential check: CLI flags -> Prettier options, Prettier's
-// propagateBreaks, rebuilding the port's doc from its wire form, and the canonicaliser that both
-// docs go through before they are compared. See README.md for what each normalisation is and why
-// it cannot change printed output.
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-// Reads a required environment variable, or stops with a message saying what it must point to.
 export function requireEnv(name, what) {
   const v = process.env[name];
   if (!v) {
@@ -66,14 +61,11 @@ export function language(args) {
   return "yaml";
 }
 
-// Prettier's text preparation (normalizeInputAndOptions): drop a BOM, CRLF/CR -> LF.
 export function prepareText(text) {
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   return text.includes("\r") ? text.replaceAll(/\r\n?/g, "\n") : text;
 }
 
-// src/document/utils.js propagateBreaks, verbatim in behaviour (visited set on groups,
-// conditional groups never broken by propagation).
 export function propagateBreaks(doc) {
   const visited = new Set();
   const stack = [];
@@ -104,7 +96,6 @@ export async function prettierDoc(stdin, opts) {
   return doc;
 }
 
-// The port's wire form -> JS objects shaped like Prettier's, with $def/$ref sharing restored.
 export function fromWire(v) {
   const defs = new Map();
   const rec = (v) => {
@@ -115,7 +106,6 @@ export function fromWire(v) {
     if ("$num" in v) return Number(v.$num === "-Infinity" ? -Infinity : v.$num === "Infinity" ? Infinity : NaN);
     if ("$ref" in v) return defs.get(v.$ref);
     if ("$def" in v) {
-      // A shared subtree cannot contain itself, so building it before registering is safe.
       const d = rec(v.doc);
       defs.set(v.$def, d);
       return d;
@@ -131,13 +121,6 @@ export function wireString(v) {
   return typeof v === "string" ? v : v && v.$utf16 ? String.fromCharCode(...v.$utf16) : v;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Canonicaliser. One `Canon` per case; both docs of the case go through the same instance so
-// node numbers are comparable. Each canonical node / list is interned to a small integer
-// (hash-consing), memoised per object, so shared subtrees cost once and equal docs get equal
-// root numbers. `strict` turns off every normalisation except array flattening, shared-subtree
-// expansion, group-id renumbering and `break` truthiness.
-// ---------------------------------------------------------------------------------------------
 const ALIGN_NORM = process.env.ALIGN_NORM === "1";
 const isAscii = (s) => /^[\x00-\x7f]*$/.test(s);
 
@@ -157,15 +140,10 @@ export class Canon {
     return n;
   }
 
-  // Returns the list number of the root doc. Group ids are renumbered per doc.
-  // `rebind`: number each referenced group definition separately and bind each reference to the
-  // latest definition of that id before it (else the first after it), as if ids were unique
-  // symbols. Diagnostic only: it hides id collisions, which the printer does see.
   root(doc, strict, rebind = false) {
     const refs = new Set();
     const seen = new Set();
     const walk = (d, f) => {
-      // Visits every distinct object once, children in printing order.
       const stack = [d];
       while (stack.length) {
         const x = stack.pop();
@@ -203,8 +181,6 @@ export class Canon {
         if (x.type === "group" && x.id && refs.has(x.id)) events.push({ x, id: x.id, def: true });
         if ((x.type === "if-break" || x.type === "indent-if-break") && x.groupId) events.push({ x, id: x.groupId, def: false });
       });
-      // A definition is identified by its contents (canonical form without ids), so a
-      // group copied rather than shared (conditionalGroup states) stays one definition.
       this.strict = strict;
       this.memoItems = new Map();
       this.memoNode = new Map();
@@ -249,7 +225,6 @@ export class Canon {
     return this.intern(["L", ...this.items(d)]);
   }
 
-  // The flat item list of a doc in sequence position: strings and node numbers.
   items(d) {
     if (typeof d === "string") return d === "" && !this.strict ? [] : [d];
     if (d === undefined || d === null) return [];
@@ -262,8 +237,6 @@ export class Canon {
       for (const c of d) for (const it of this.items(c)) this.push(out, it);
     } else if (!this.strict && d.type === "label") out = this.items(d.contents);
     else if (!this.strict && d.type === "break-parent") out = [];
-    // align 0 / "" unwrapping (and negative n -> -1) is off: it hid the port printer handling
-    // align("") differently from Prettier. ALIGN_NORM=1 restores it for comparison.
     else if (ALIGN_NORM && !this.strict && d.type === "align" && (d.n === 0 || d.n === "")) out = this.items(d.contents);
     else out = [this.node(d)];
     this.memoItems.set(d, out);
@@ -333,7 +306,6 @@ export class Canon {
     return n;
   }
 
-  // Expands a list number back to readable JSON (for reports), up to `budget` nodes.
   expand(listId, budget = { n: 20000 }) {
     const node = (n) => {
       if (--budget.n < 0) return "…";
@@ -362,7 +334,6 @@ export class Canon {
   }
 }
 
-// First place two expanded canonical docs differ.
 export function firstDiff(a, b, p = "$") {
   if (typeof a !== typeof b || Array.isArray(a) !== Array.isArray(b)) return { path: p, a, b };
   if (typeof a !== "object" || a === null) return a === b ? null : { path: p, a, b };
@@ -386,7 +357,6 @@ export function short(v, n = 300) {
   return s === undefined ? "undefined" : s.length > n ? s.slice(0, n) + "…" : s;
 }
 
-// The port, as a long-lived child process answering one JSON line per request.
 export class Port {
   constructor() {
     this.bin = path.join(TARGET_DIR, "release/doc-diff-rs");
@@ -395,7 +365,6 @@ export class Port {
   start() {
     this.child = spawn(this.bin, [], { stdio: ["pipe", "pipe", "inherit"] });
     this.queue = [];
-    // Split on "\n" only: readline also splits on U+2028/U+2029, which JSON leaves unescaped.
     let buf = [];
     this.child.stdout.on("data", (chunk) => {
       let start = 0;

@@ -1,12 +1,3 @@
-//! Kotlin: Gradle Kotlin DSL modules, imports, risks, the artifact-to-crate table, and the
-//! JVM-visible functions a Kotlin file exposes.
-//!
-//! Kotlin has no `static` keyword, but it has two ways to produce a JVM static method:
-//! a top-level function (compiled into `<File>Kt`) and `@JvmStatic` in an `object` or a
-//! `companion object`. Both are exported here with a Java-shaped `prototype`, so the
-//! existing Java JNI codegen, batch codegen, reflection driver and shadow generation can
-//! be reused without changes. A Java wrapper can call a Kotlin static method directly.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -34,8 +25,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "bin",
     ".kotlin",
 ];
-
-// ---- discovery -------------------------------------------------------------------------------
 
 fn detect_src_root(root: &Path, dir: &str) -> String {
     for candidate in [
@@ -70,7 +59,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
         {
             return true;
         }
-        // `src/main/kotlin/build/` can be a real package; other `build/` folders are output.
         e.file_name() == "build"
             && e.path()
                 .strip_prefix(&root_buf)
@@ -184,9 +172,6 @@ fn join(dir: &str, rest: &str) -> String {
     }
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
-/// Imports of the hash collections, matched whole: `LinkedHashMap` keeps insertion order.
 const HASH_IMPORTS: [&str; 4] = [
     "java.util.HashMap",
     "java.util.HashSet",
@@ -194,7 +179,6 @@ const HASH_IMPORTS: [&str; 4] = [
     "kotlin.collections.HashSet",
 ];
 
-/// Calls that build a collection iterated in hash order.
 const HASH_BUILDERS: [&str; 4] = ["HashMap", "HashSet", "hashMapOf", "hashSetOf"];
 
 pub fn scan(source: &str) -> FileFacts {
@@ -297,9 +281,6 @@ pub fn scan(source: &str) -> FileFacts {
                 if super::is_singleton_call(&call) {
                     add(&mut facts, Risk::AppState, node);
                 }
-                // `hashSetOf<String>()`, `HashMap()`, `java.util.HashSet(xs)`: Kotlin has them
-                // without an import, so the call is what to look for. A callee with a call in it
-                // (`hashSetOf<Int>().toList`) is another call on the result, counted once already.
                 let name = if call.contains('(') {
                     ""
                 } else {
@@ -331,7 +312,6 @@ pub fn resolve(
     ws: &Workspace,
     dirs: &super::java::DirIndex,
 ) -> super::Resolution {
-    // `import a.b.C as Alias` keeps the dotted path, not the local alias.
     let spec = spec.split(" as ").next().unwrap_or(spec).trim();
     let wildcard = spec.ends_with(".*");
     let first = spec.split('.').next().unwrap_or("");
@@ -346,7 +326,6 @@ pub fn resolve(
             if let Some(i) = index.get(file.as_str()) {
                 return Some(*i);
             }
-            // Kotlin `package a.b` maps to a folder; find any file in that folder.
             let dir = join(&pkg.src_root, p);
             if let Some(&(_, i)) = dirs.0.get(dir.as_str()) {
                 return Some(i);
@@ -357,7 +336,6 @@ pub fn resolve(
     if let Some(i) = find(&path, &ws.packages) {
         return super::Resolution::File(i);
     }
-    // A class import can also resolve to a file in its parent package.
     if !wildcard
         && let Some((parent, _)) = path.rsplit_once('/')
         && let Some(i) = find(parent, &ws.packages)
@@ -375,9 +353,6 @@ pub fn lookup(name: &str) -> Option<CrateMatch> {
     crate::crates::find("kotlin", key)
 }
 
-// ---- types -----------------------------------------------------------------------------------
-
-/// Split a generic argument list at top-level commas.
 fn split_top(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -410,12 +385,10 @@ fn strip_kw<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
     }
 }
 
-/// A Kotlin type in the TS-like dialect (return position), or why the bridge cannot carry it.
 pub fn kotlin_to_ts(t: &str) -> Result<String, String> {
     kotlin_to_ts_inner(t, false)
 }
 
-/// A Kotlin parameter type in the TS-like dialect: covariant `out T` projections read as `T`.
 pub fn kotlin_to_ts_param(t: &str) -> Result<String, String> {
     kotlin_to_ts_inner(t, true)
 }
@@ -493,16 +466,11 @@ fn kotlin_to_ts_inner(t: &str, in_param: bool) -> Result<String, String> {
             }
             format!("Record<string, {}>", arg(1)?)
         }
-        // The TS side could map these (`int[]`/`number[]`), but the Java wire only converts element
-        // arrays of int, long, double and boolean: `java_ty` returns None for byte, short and float, so
-        // the generated glue would have no call wrapper for the unit.
         "ByteArray" | "ShortArray" | "FloatArray" => {
             return Err(format!(
                 "uses `{head}`, which the Java wire cannot carry yet"
             ));
         }
-        // Kotlin compiles a function that takes or returns an unsigned type under a mangled JVM
-        // name, which the Java wire does not call.
         "UInt" | "ULong" | "UShort" | "UByte"
             if qualified == head || qualified.strip_prefix("kotlin.") == Some(head) =>
         {
@@ -526,10 +494,6 @@ fn kotlin_to_ts_inner(t: &str, in_param: bool) -> Result<String, String> {
     })
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// A Kotlin type as a Java type the generated wrappers can declare and reflection can read.
-/// `None` when the type has no Java counterpart in the bridged subset.
 fn kotlin_to_java(t: &str) -> Option<String> {
     kotlin_to_java_inner(t, false)
 }
@@ -601,7 +565,6 @@ fn kotlin_to_java_inner(t: &str, in_param: bool) -> Option<String> {
             format!("Map<{}, {}>", arg(0)?, arg(1)?)
         }
         "Array" => {
-            // Java arrays are covariant (`String[]`, not `(? extends String)[]`).
             let raw = args.first()?;
             let elem = if in_param {
                 strip_kw(raw.trim(), "out").unwrap_or(raw)
@@ -621,8 +584,6 @@ fn kotlin_to_java_inner(t: &str, in_param: bool) -> Option<String> {
     })
 }
 
-/// Packages that Kotlin or its JVM type mappings use for types carried as JSON values.
-/// Refused types are deliberately absent so their more specific reasons remain unchanged.
 fn kotlin_type_packages(head: &str) -> Option<&'static [&'static [&'static str]]> {
     const KOTLIN: &[&[&str]] = &[&["kotlin"]];
     const KOTLIN_OR_JAVA_LANG: &[&[&str]] = &[&["kotlin"], &["java", "lang"]];
@@ -644,8 +605,6 @@ fn kotlin_type_packages(head: &str) -> Option<&'static [&'static [&'static str]]
     }
 }
 
-/// Accept an unqualified name, or compare every package segment after trimming edge trivia.
-/// A backticked segment (`` `kotlin` ``) names the same package as the plain identifier.
 fn in_kotlin_type_package(qualified: &str, packages: &'static [&'static [&'static str]]) -> bool {
     qualified.rsplit_once('.').is_none_or(|(prefix, _)| {
         packages.iter().any(|package| {
@@ -657,7 +616,6 @@ fn in_kotlin_type_package(qualified: &str, packages: &'static [&'static [&'stati
     })
 }
 
-/// One package segment without edge trivia or its Kotlin backtick escape.
 fn package_segment(s: &str) -> &str {
     let s = s.trim();
     s.strip_prefix('`')
@@ -706,10 +664,6 @@ fn modifier_words(mods: &str) -> impl Iterator<Item = &str> {
     .filter(|w| !w.is_empty())
 }
 
-/// The text of `node` with each comment node inside it replaced by a space, so
-/// `kotlin/* note */.String` reads as `kotlin .String`. A line comment's node ends before its
-/// line break, so the break stays and the comment cannot swallow the next line; string
-/// contents are never comments in the tree, so they are kept as written.
 fn without_comments(node: Node<'_>, source: &str) -> String {
     let mut comments = Vec::new();
     syntax::walk(node, |c| {
@@ -732,8 +686,6 @@ fn without_comments(node: Node<'_>, source: &str) -> String {
 }
 
 fn type_text(node: Node<'_>, source: &str) -> String {
-    // Collapse whitespace runs while keeping spaces between words (`out T`, `in T`, `->`),
-    // dropping spaces next to punctuation (`<`, `>`, `,`, `.`, `?`, `[`, `]`, `(`, `)`).
     let mut out = String::new();
     let mut pending_space = false;
     for ch in without_comments(node, source).chars() {
@@ -755,9 +707,6 @@ fn type_text(node: Node<'_>, source: &str) -> String {
     out
 }
 
-/// Type nodes in the Kotlin grammar: a bare `type`, plus the named variants the grammar
-/// wraps around it (`user_type`, `nullable_type`, ...). Parameters and return types carry no
-/// `type` field, so they are found by kind.
 fn is_type_node(kind: &str) -> bool {
     matches!(
         kind,
@@ -770,8 +719,6 @@ fn is_type_node(kind: &str) -> bool {
     )
 }
 
-/// Only lambdas with one implicit argument bind it. In particular, run and
-/// apply use receivers, and an explicit empty parameter list binds nothing.
 fn implicit_argument(lambda: Node, source: &str) -> bool {
     let mut cursor = lambda.walk();
     if lambda
@@ -794,8 +741,6 @@ fn implicit_argument(lambda: Node, source: &str) -> bool {
     let Some(callee) = named_children(call).into_iter().next() else {
         return false;
     };
-    // The trailing lambda in repeat(n) { ... } attaches to a call_expression.
-    // A local declaration or a non-standard import can change its arity.
     let target = if callee.kind() == "call_expression" {
         named_children(callee).into_iter().next().unwrap_or(callee)
     } else {
@@ -825,8 +770,6 @@ fn implicit_argument(lambda: Node, source: &str) -> bool {
         }
         _ => {}
     }
-    // A bare map or a method on an unknown receiver may take () -> T.
-    // Infer the collection overload only for a known collection receiver.
     if callee.kind() != "navigation_expression" {
         return false;
     }
@@ -919,8 +862,6 @@ fn implicit_argument(lambda: Node, source: &str) -> bool {
         )
 }
 
-/// Use lexical ranges, so a lambda parameter or block-local property hides a
-/// file property only during that binding's lifetime.
 fn local_bindings(root: Node, source: &str) -> Vec<(String, std::ops::Range<usize>)> {
     let mut bindings = Vec::new();
     syntax::walk(root, |node| {
@@ -961,23 +902,13 @@ fn local_bindings(root: Node, source: &str) -> Vec<(String, std::ops::Range<usiz
     bindings
 }
 
-/// The mutable global state a Kotlin file declares: a top-level `var`, and a `var` inside an
-/// `object` (a singleton) or a `companion object`. Both are one value the original owns and
-/// changes, which a port cannot share with it (issue #745's remaining part).
-///
-/// A file-level `val` and an `object`'s `val` are not state: they cannot change after the file
-/// initialises them.
 struct MutableState {
-    /// A top-level `var`, or an `object`'s `var` (with the object that owns it so a bare name only
-    /// counts inside that object).
     vars: Vec<MutVar>,
 }
 
 struct MutVar {
-    /// The name as written, and `Object.name` for the qualified form.
     name: String,
     qualified: String,
-    /// The `object` that owns it, when it is not a top-level `var`.
     owner: Option<String>,
 }
 
@@ -994,7 +925,6 @@ impl MutableState {
                             owner: None,
                         });
                         if let Some(pkg) = package {
-                            // Kotlin also resolves a top-level property by its fully qualified name.
                             vars.push(MutVar {
                                 qualified: format!(
                                     "{pkg}.{}",
@@ -1019,12 +949,6 @@ impl MutableState {
         self.vars.is_empty()
     }
 
-    /// Why a function that reads or writes this state stays in the original, in the shared
-    /// `reads app state (…)` form the other languages use.
-    ///
-    /// A parameter hides the file's value for the whole body; a local declaration hides it from its
-    /// own line onwards. `owner` is the `object` the function is declared in, where the object's own
-    /// `var`s are reachable by bare name.
     fn touched_by(&self, function: Node<'_>, source: &str, owner: Option<&str>) -> Option<String> {
         if self.is_empty() {
             return None;
@@ -1047,7 +971,6 @@ impl MutableState {
                     let Some(receiver) = written.split_once('.').map(|(r, _)| r) else {
                         return;
                     };
-                    // `this.token` inside `object Config` is that object's own variable.
                     if receiver == "this"
                         && let Some(field) = written.split_once('.').map(|(_, f)| f)
                         && let Some(var) = self.vars.iter().find(|v| {
@@ -1057,8 +980,6 @@ impl MutableState {
                         hit = Some(super::reads_app_state(&format!("`{}`", var.qualified)));
                         return;
                     }
-                    // `local.token` is not the object's variable when `local` is a parameter or a
-                    // local declared above it.
                     if hides(receiver, node.start_byte()) {
                         return;
                     }
@@ -1067,11 +988,9 @@ impl MutableState {
                     }
                 }
                 "identifier" => {
-                    // A declaration's own name is not a read of a same-named property.
                     if is_declaration_name(node) || is_call_name(node) {
                         return;
                     }
-                    // A selector inside `x.name` is not a bare reference to `name`.
                     if node
                         .parent()
                         .is_some_and(|p| p.kind() == "navigation_expression")
@@ -1099,7 +1018,6 @@ impl MutableState {
     }
 }
 
-/// The name a `property_declaration` declares: its `variable_declaration`'s first identifier.
 fn property_name(property: Node<'_>, source: &str) -> Option<String> {
     for child in named_children(property) {
         if child.kind() != "variable_declaration" {
@@ -1110,8 +1028,6 @@ fn property_name(property: Node<'_>, source: &str) -> Option<String> {
             .find(|c| matches!(c.kind(), "identifier" | "simple_identifier"))
             .map(|n| text(n, source).to_string());
     }
-    // With an annotation the grammar nests the declaration differently; the name is still the first
-    // identifier that is not inside the annotation.
     let mut found = None;
     syntax::walk(property, |n| {
         if found.is_some() || n.kind() == "annotation" {
@@ -1124,7 +1040,6 @@ fn property_name(property: Node<'_>, source: &str) -> Option<String> {
     found
 }
 
-/// Whether `node` is what a call calls: `count()` is a function, not a read of a `var count`.
 fn is_call_name(node: Node<'_>) -> bool {
     node.parent().is_some_and(|parent| {
         matches!(parent.kind(), "call_expression")
@@ -1134,8 +1049,6 @@ fn is_call_name(node: Node<'_>) -> bool {
     })
 }
 
-/// Whether `node` is the name a declaration gives its subject: `fun count()`, `var count`, or a
-/// parameter. Reading such a name is not a read of a property that happens to share it.
 fn is_declaration_name(node: Node<'_>) -> bool {
     let Some(parent) = node.parent() else {
         return false;
@@ -1144,7 +1057,6 @@ fn is_declaration_name(node: Node<'_>) -> bool {
         "function_declaration" | "parameter" => parent
             .child_by_field_name("name")
             .is_some_and(|name| name == node),
-        // `variable_declaration` carries no `name` field: its first identifier is the name.
         "variable_declaration" => named_children(parent)
             .into_iter()
             .find(|c| matches!(c.kind(), "identifier" | "simple_identifier"))
@@ -1214,8 +1126,6 @@ fn object_path(node: Node<'_>, source: &str) -> Option<String> {
     }
 }
 
-/// The `object` a container declares its functions in, when it is one: `object Config { fun f() }`
-/// reaches `Config`'s own `var`s by bare name.
 fn owner_of(container: Node<'_>, source: &str) -> Option<String> {
     match container.kind() {
         "object_declaration" | "companion_object" => object_path(container, source),
@@ -1223,8 +1133,6 @@ fn owner_of(container: Node<'_>, source: &str) -> Option<String> {
     }
 }
 
-/// Whether a `property_declaration` declares a `var`: the keyword comes after any modifiers and
-/// annotations, so the whole line is checked, and a lone `val` is what says it cannot change.
 fn is_var(property: Node<'_>, source: &str) -> bool {
     let line = text(property, source).lines().next().unwrap_or_default();
     let words: Vec<&str> = line
@@ -1234,15 +1142,10 @@ fn is_var(property: Node<'_>, source: &str) -> bool {
     words.contains(&"var") && !words.contains(&"val")
 }
 
-/// The name a `property_declaration`, `variable_declaration` or `parameter` declares: its `name`
-/// field when the grammar sets one, else the first identifier below it (`var topCount = 0` keeps
-/// the name in a `variable_declaration`, not in a field).
 fn declared_name(node: Node<'_>, source: &str) -> Option<String> {
     if let Some(name) = node.child_by_field_name("name") {
         return Some(text(name, source).to_string());
     }
-    // `@JvmField var count = 0`: the first identifier of the line is inside the annotation, so the
-    // name comes from the declaration itself. Modifiers and annotations carry no name.
     for child in named_children(node) {
         if matches!(child.kind(), "annotation" | "modifiers") {
             continue;
@@ -1325,8 +1228,6 @@ impl JvmOverloadsResolver {
     }
 }
 
-/// Class aliases name the class (`Random as R`). Imported members keep the
-/// declaring class (`java.lang.System.getenv as env` becomes `System.getenv`).
 fn platform_imports(root: Node, source: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for import in named_children(root) {
@@ -1370,8 +1271,6 @@ pub(super) fn platform_import_aliases(source: &str) -> Vec<(String, String)> {
         .map_or_else(Vec::new, |tree| platform_imports(tree.root_node(), source))
 }
 
-/// Resolve aliases at their use site. The same binding check drives file
-/// risks, per-export effects and the qualified dependency graph.
 struct PlatformImports {
     names: HashMap<String, String>,
     shadows: Vec<(String, std::ops::Range<usize>)>,
@@ -1434,9 +1333,6 @@ struct CollectCtx<'a> {
     aliases: &'a [super::TypeAlias],
     classifiers: &'a [(String, Option<usize>)],
     package: Option<&'a str>,
-    /// Every property of the file: its name, its owning object or class (if any), and its
-    /// declaration, getter included. A function that names one runs the getter or the
-    /// initializer, so its effects are the function's.
     properties: &'a [Property<'a>],
 }
 
@@ -1583,8 +1479,6 @@ fn alias_target_shadowing_classifier(
     })
 }
 
-// A class in a later parameter or the return type also keeps callers in Kotlin.
-// A wire-only reason (for instance UInt) must not hide that state dependency.
 fn type_blocker(blocker: &mut Option<String>, reason: String) {
     if blocker.is_none()
         || (super::holds_state(&reason) && !blocker.as_deref().is_some_and(super::holds_state))
@@ -1600,8 +1494,6 @@ struct Property<'tree> {
     declaration: Node<'tree>,
 }
 
-/// Follow reads of properties through initializers and getters. Keep the syntax
-/// nodes, so a reached call enters the same dependency graph as a direct call.
 fn property_reads<'a, 'tree>(
     body: Node<'tree>,
     source: &str,
@@ -1636,9 +1528,6 @@ fn property_reads<'a, 'tree>(
             {
                 return;
             }
-            // A package-qualified top-level property has no owner. An unrelated
-            // receiver never falls back to that property. The class name also
-            // addresses members of its companion, including named companions.
             let wanted = match receiver {
                 None | Some("this") => scope,
                 Some(r) if Some(r) == package => None,
@@ -1725,8 +1614,6 @@ fn collect(
     out: &mut Vec<ExportedFn>,
 ) {
     let children = named_children(container);
-    // `class_member_declaration` is a hidden supertype in this grammar, so the concrete
-    // declarations appear directly under `class_body`.
     let members: Vec<Node> = children
         .iter()
         .flat_map(|n| {
@@ -1740,8 +1627,6 @@ fn collect(
             }
         })
         .collect();
-    // A top-level `function_declaration` is its own container; an `object` or `class_body`
-    // holds its functions as members.
     let candidates: Vec<Node> = if container.kind() == "function_declaration" {
         vec![container]
     } else {
@@ -1765,7 +1650,6 @@ fn collect(
         };
         let name = text(name_node, source).to_string();
         let mut blocker = None;
-        // `fun Foo.bar()` needs a dispatched receiver; the JVM owner would not be the file class.
         if source
             .get(function.start_byte()..name_node.start_byte())
             .unwrap_or_default()
@@ -1947,8 +1831,6 @@ fn collect(
         let mut code = ctx
             .imports
             .expand(text(function, source), function.start_byte());
-        // A getter has its own scope. A mutation of a getter local must never
-        // be reported as a write to a same-named argument of its caller.
         let (mutates, mut prints) =
             crate::ts::exports::observed_effects(super::Lang::Kotlin, &params, &code);
         for p in &properties {
@@ -1958,7 +1840,6 @@ fn collect(
                 &ctx.imports
                     .expand(text(declaration, source), declaration.start_byte()),
             );
-            // Getter output happens on access. A property initializer runs at load.
             for getter in named_children(declaration)
                 .into_iter()
                 .filter(|n| n.kind() == "getter")
@@ -1975,9 +1856,6 @@ fn collect(
             }
         }
         let calls = dependencies;
-        // A port would read the machine it runs on, as in Java (issue #1409).
-        // Prefer state-holding reasons over annotation/signature blockers (except OVERLOADED) so
-        // callers inherit app-state blockers via `state_through_calls`.
         let state_blocker = super::reads_clock(&calls)
             .or_else(|| super::reads_default_locale(&calls))
             .or_else(|| super::reads_singleton(&calls))
@@ -2025,8 +1903,6 @@ fn collect(
     }
 }
 
-/// The functions a declaration's body calls: `name`, or `Owner.name` through an object or class
-/// (`Config.instance()`). A call on the result of another call names no export and is left out.
 fn calls(function: Node, source: &str, imports: &PlatformImports) -> Vec<String> {
     let mut out = Vec::new();
     syntax::walk(function, |node| {
@@ -2055,7 +1931,6 @@ fn calls(function: Node, source: &str, imports: &PlatformImports) -> Vec<String>
     out
 }
 
-/// `@file:JvmName("Utils")`, which renames the class a file's top-level functions live on.
 fn file_jvm_name(root: Node<'_>, source: &str) -> Option<String> {
     named_children(root)
         .into_iter()
@@ -2069,7 +1944,6 @@ fn file_jvm_name(root: Node<'_>, source: &str) -> Option<String> {
         })
 }
 
-/// Whether `name` can be a Java class name, so a wrapper can declare it.
 fn is_java_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -2078,8 +1952,6 @@ fn is_java_identifier(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
-/// JVM-visible functions of a Kotlin file, with Java-shaped prototypes so the Java JNI
-/// codegen can be reused unchanged.
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     if !path.ends_with(".kt") {
         return Vec::new();
@@ -2152,8 +2024,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     let file_name = path.rsplit('/').next().unwrap_or(path);
     let stem = file_name.strip_suffix(".kt").unwrap_or(file_name);
     let top_class = file_jvm_name(root, source).unwrap_or_else(|| {
-        // Kotlin capitalizes the file's first letter for the default JVM facade:
-        // `app.kt` in package `p` becomes `p.AppKt`, not `p.appKt`.
         let mut chars = stem.chars();
         let head = chars
             .next()
@@ -2184,7 +2054,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     for child in named_children(root) {
         match child.kind() {
             "function_declaration" => {
-                // Top-level function: JVM owner is `<File>Kt`, or `@file:JvmName`.
                 collect(
                     child,
                     source,
@@ -2218,8 +2087,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
                     if member.kind() == "class_body" {
                         for decl in named_children(member) {
                             if decl.kind() == "object_declaration" {
-                                // A nested object has its own JVM class; only a companion
-                                // object's statics live on the enclosing class.
                                 if let Some(nested) = decl.child_by_field_name("name") {
                                     collect(
                                         decl,
@@ -2245,8 +2112,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
             _ => {}
         }
     }
-    // The reflection driver keys methods by name alone: an overload would pick an arbitrary
-    // signature. Block every export sharing a name, not just the later declaration.
     let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for f in &out {
         *counts.entry(f.name.clone()).or_default() += 1;
@@ -2268,7 +2133,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     out
 }
 
-/// The declaring JVM class and method name of an export, e.g. `("com.x.TextKt", "slugify")`.
 pub fn receiver(f: &ExportedFn) -> (String, String) {
     crate::lang::java::receiver(f)
 }
@@ -2801,7 +2665,6 @@ fun plainName(): String? = null
 
     #[test]
     fn this_state_and_calls_are_told_apart_from_plain_reads() {
-        // Third review of #1065: `this.token` inside the object, and `count()` not being a read.
         let source = "package a\n\
              \n\
              var count = 0\n\
@@ -2832,8 +2695,6 @@ fun plainName(): String? = null
 
     #[test]
     fn a_package_qualified_name_and_a_annotation_resolve_to_the_same_var() {
-        // The three points of #1065's second review: `a.count`, a function named like a var, and a
-        // name taken from an annotation instead of the declaration.
         let source = "package a\n\
              \n\
              var count = 0\n\
@@ -2861,7 +2722,6 @@ fun plainName(): String? = null
 
     #[test]
     fn state_is_matched_the_way_kotlin_scopes_it() {
-        // The six points of #1065's review, one case each.
         let source = "package a\n\
              \n\
              var topCount = 0\n\
@@ -2912,8 +2772,6 @@ fun plainName(): String? = null
 
     #[test]
     fn a_function_that_touches_a_top_level_or_object_var_stays_in_kotlin() {
-        // Issue #745, remaining part: Kotlin top-level and `object` vars (amended by the
-        // maintainer's update on the issue).
         let source = "package a\n\
              \n\
              var topCount = 0\n\
@@ -2952,7 +2810,6 @@ fun plainName(): String? = null
 
     #[test]
     fn a_function_that_reads_the_default_locale_stays_in_kotlin() {
-        // Issue #1409: the same calls Java keeps, on the same JVM.
         let source = "import java.time.ZoneId\n\
              import java.util.Locale\n\
              \n\
@@ -3035,7 +2892,6 @@ fun stamp(n: Long): Long = System.nanoTime() + n
 
     #[test]
     fn a_primitive_array_is_named_with_the_reason_the_wire_gives() {
-        // int, long, double and boolean element arrays are what the Java wire converts.
         for (kotlin, ts) in [
             ("IntArray", "int[]"),
             ("LongArray", "int[]"),
@@ -3044,14 +2900,11 @@ fun stamp(n: Long): Long = System.nanoTime() + n
         ] {
             assert_eq!(kotlin_to_ts(kotlin), Ok(ts.to_string()), "{kotlin}");
         }
-        // The other three are refused, and the reason names the wire rather than a "class".
         for kotlin in ["ByteArray", "ShortArray", "FloatArray"] {
             let reason = kotlin_to_ts(kotlin).unwrap_err();
             assert!(reason.contains("Java wire"), "{kotlin}: {reason}");
             assert!(!reason.contains("uses the class"), "{kotlin}: {reason}");
         }
-        // Unsigned types are refused for the wire too, not as a class: a caller that passes an
-        // `Int` is still bridged.
         for kotlin in ["UInt", "ULong", "UShort", "UByte"] {
             let reason = kotlin_to_ts(kotlin).unwrap_err();
             assert!(
@@ -3061,7 +2914,6 @@ fun stamp(n: Long): Long = System.nanoTime() + n
             assert!(!crate::lang::is_uses_class(&reason), "{kotlin}: {reason}");
             assert!(!reason.contains("uses the class"), "{kotlin}: {reason}");
         }
-        // `CharArray` is UTF-16 code units, like `Char`, and keeps that reason.
         let reason = kotlin_to_ts("CharArray").unwrap_err();
         assert!(reason.contains("UTF-16"), "CharArray: {reason}");
         assert!(!reason.contains("uses the class"), "CharArray: {reason}");
@@ -3450,7 +3302,6 @@ fun target(n: UInt, x: Widget): Int = 0
 
     #[test]
     fn out_projections_map_in_params_and_in_or_return_projections_stay_refused() {
-        // Return position refuses `out T`, `in T`, and `*`.
         assert!(
             kotlin_to_ts("List<out CharSequence>")
                 .unwrap_err()
@@ -3470,7 +3321,6 @@ fun target(n: UInt, x: Widget): Int = 0
         assert!(kotlin_to_java("List<in String>").is_none());
         assert!(kotlin_to_java("List<*>").is_none());
 
-        // Parameter position unwraps `out T` to `T` and maps to Java `? extends T` (or `T[]` for arrays).
         assert_eq!(
             kotlin_to_ts_param("List<out CharSequence>").unwrap(),
             "string[]"

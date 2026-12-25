@@ -1,14 +1,3 @@
-//! Code generation for a bridge crate: port stubs from TS signatures, and the binding layer
-//! (`lib.rs`, `index.cjs`) from the port's Rust signatures.
-//!
-//! The binding layer follows `port.rs`, not the TS: change a port's types, run
-//! `rattle-anything refresh`, and the bindings and loader follow. Values cross three ways:
-//!
-//! - native: strings, numbers, booleans and lists or options of those, with no extra cost;
-//! - JSON text: anything structured, as one string each way (`JSON.parse` is fast in V8), with
-//!   markers for what JSON lacks (`undefined`, NaN, lone surrogates; see `js.rs`);
-//! - UTF-16 units: a `Vec<u16>` return, for strings that may hold lone surrogates.
-
 use crate::MIN_RUST;
 use std::fmt::Write as _;
 
@@ -16,20 +5,16 @@ use crate::bridge::{Kind, Manifest, RType, param_type, snake_case};
 use crate::ts::exports::{ExportedFn, LocalType};
 use crate::ts::shape::Shape;
 
-/// A port function, as declared in `port.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortFn {
     pub js_name: String,
     pub rust_name: String,
     pub params: Vec<(String, String)>,
-    /// The success type, `()` for none.
     pub ret: String,
-    /// Returns `Result<T, String>`; an `Err` becomes a thrown JS error.
     pub fallible: bool,
     pub is_async: bool,
 }
 
-/// A port class: a struct with `new` and methods taking `&self` or `&mut self`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PortClass {
     pub js_name: String,
@@ -38,44 +23,31 @@ pub struct PortClass {
     pub methods: Vec<(PortFn, bool)>,
 }
 
-/// What `port.rs` offers to JS. `methods` pairs each method with whether it takes `&mut self`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PortApi {
     pub functions: Vec<PortFn>,
     pub classes: Vec<PortClass>,
-    /// Every `pub struct` of `port.rs` (a batch uses `<Name>Index` when the port defines one).
     pub structs: Vec<String>,
-    /// The structs whose `impl` has a `pub fn rank` (an index that ranks by itself).
     pub ranked: Vec<String>,
-    /// The functions, by Rust name, that a `/// Port of` line names.
     pub doc_named: Vec<String>,
-    /// Whether `port.rs` mentions `serde_json` or `Value`.
     pub uses_json_value: bool,
 }
 
 impl PortFn {
-    /// The port takes a parameter by `&mut` (an argument the original changes in place) or a
-    /// `stdout: &mut String` (what the original prints): the bindings hand both back to the
-    /// caller, and the call is not wired, batched or checked by its return value alone.
     pub fn has_effects(&self) -> bool {
         self.params
             .iter()
             .any(|(_, t)| t.trim_start().starts_with("&mut "))
     }
 
-    /// Whether a `(name, type)` pair is the sink the port writes what the original prints to.
-    /// It is the port's parameter, not the caller's: the bindings fill it themselves.
     pub fn is_stdout_sink(name: &str, ty: &str) -> bool {
         name == "stdout" && ty.trim() == "&mut String"
     }
 
-    /// The port writes what the original prints to `stdout: &mut String`.
     pub fn prints(&self) -> bool {
         self.params.iter().any(|(n, t)| Self::is_stdout_sink(n, t))
     }
 
-    /// The parameters the caller passes, as `(name, type without `&mut`, changed in place)`:
-    /// the `stdout` sink is the port's, not the caller's.
     pub fn visible(&self) -> Vec<(&str, &str, bool)> {
         self.params
             .iter()
@@ -89,7 +61,6 @@ impl PortFn {
 }
 
 impl PortApi {
-    /// Every function and method, for dependency and wire checks.
     pub fn all(&self) -> impl Iterator<Item = &PortFn> {
         self.functions.iter().chain(
             self.classes.iter().flat_map(|c| {
@@ -107,7 +78,6 @@ impl PortApi {
     }
 }
 
-/// How a Rust type crosses the bridge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
     Native,
@@ -126,9 +96,6 @@ pub fn wire(ty: &str) -> Wire {
     }
 }
 
-// ---- port.rs stubs ---------------------------------------------------------------------------
-
-/// `port.rs` with one stub per export, typed from the TS signature.
 pub fn port_rs(m: &Manifest) -> String {
     let mut out = format!(
         "//! The port of `{}`, in Rattle's Rust dialect.\n//!\n\
@@ -147,7 +114,6 @@ pub fn port_rs(m: &Manifest) -> String {
                 let ty = go_unsigned(m, p.native_type.as_deref())
                     .or_else(|| swift_unsigned(m, p.native_type.as_deref()))
                     .unwrap_or_else(|| port_param_type(m, p).rust());
-                // An argument the original changes in place is `&mut`: the caller sees the change.
                 let by = if f.mutates.contains(&p.name) {
                     "&mut "
                 } else {
@@ -287,23 +253,18 @@ pub fn port_rs(m: &Manifest) -> String {
     out
 }
 
-/// The port type of a Go `uint64`, `uint` or `uintptr`: the dialect calls every Go integer `int`,
-/// which is `i64` in the port and cannot hold the upper half of their range.
 fn go_unsigned(m: &Manifest, go_type: Option<&str>) -> Option<String> {
     matches!(m.language, crate::lang::Lang::Go)
         .then(|| go_type.and_then(crate::codegen_go::unsigned_port_type))
         .flatten()
 }
 
-/// The port type of a Swift `UInt` or `UInt64`: the dialect calls every Swift integer `int`, which is
-/// `i64` in the port and cannot hold the upper half of their range (issue #1045).
 fn swift_unsigned(m: &Manifest, swift_type: Option<&str>) -> Option<String> {
     matches!(m.language, crate::lang::Lang::Swift)
         .then(|| swift_type.and_then(crate::codegen_swift::unsigned_port_type))
         .flatten()
 }
 
-/// [`go_unsigned`] for a function with one result; several results cross as one JSON value.
 fn go_unsigned_result(m: &Manifest, f: &crate::ts::exports::ExportedFn) -> Option<String> {
     match crate::codegen_go::results(f).0.as_slice() {
         [result] => go_unsigned(m, Some(result)),
@@ -311,8 +272,6 @@ fn go_unsigned_result(m: &Manifest, f: &crate::ts::exports::ExportedFn) -> Optio
     }
 }
 
-/// A parameter's type in the port. Python parameters with a literal default (`sep="-"`) are
-/// plain values: PyO3 fills in the default, and an explicit `None` stays an error, as in Python.
 fn port_param_type(m: &Manifest, p: &crate::ts::exports::Param) -> RType {
     if matches!(
         m.language,
@@ -331,7 +290,6 @@ fn port_param_type(m: &Manifest, p: &crate::ts::exports::Param) -> RType {
     }
 }
 
-/// Parameters of a method stub, and a line marking them used.
 fn stub_params(m: &Manifest, params: &[crate::ts::exports::Param]) -> (String, String) {
     let list = params
         .iter()
@@ -354,11 +312,6 @@ pub fn is_async(f: &ExportedFn) -> bool {
     f.is_async || f.returns.trim().starts_with("Promise<")
 }
 
-// ---- reading port.rs -------------------------------------------------------------------------
-
-/// The functions and classes `port.rs` offers. A function's JS name comes from its
-/// `/// Port of `name`` doc line (else its Rust name in camelCase); a class is a `pub struct`
-/// documented `/// Port of class `Name``, with an `impl` holding `new` and its methods.
 pub fn parse_port(source: &str) -> PortApi {
     let lines: Vec<&str> = source.lines().collect();
     let functions = functions_in(&lines, "");
@@ -382,7 +335,6 @@ pub fn parse_port(source: &str) -> PortApi {
         ranked: Vec::new(),
         uses_json_value: mentions_json_value(source),
     };
-    // `impl Name {` ... `}` at column 0: does it define `pub fn rank`?
     for (i, line) in lines.iter().enumerate() {
         let Some(rest) = line.strip_prefix("impl ") else {
             continue;
@@ -410,7 +362,6 @@ pub fn parse_port(source: &str) -> PortApi {
         let Some(js_name) = doc_name(&lines[..i], "Port of class `") else {
             continue;
         };
-        // The `impl Name {` block, up to its closing `}` at column 0.
         let Some(start) = lines
             .iter()
             .position(|l| l.trim_end() == format!("impl {rust_name} {{"))
@@ -456,7 +407,6 @@ pub fn parse_port(source: &str) -> PortApi {
             });
         }
     }
-    // The type names the port declares itself: structs, enums and aliases.
     let own: Vec<String> = lines
         .iter()
         .filter_map(|line| {
@@ -484,8 +434,6 @@ pub fn parse_port(source: &str) -> PortApi {
     api
 }
 
-/// Type names a port may import instead of spelling out. The bindings repeat a port's types
-/// in files that have none of its `use` lines, so they need the path.
 const IMPORTABLE: [(&str, &str); 4] = [
     ("Value", "serde_json::Value"),
     ("RegExp", "crate::js::RegExp"),
@@ -493,8 +441,6 @@ const IMPORTABLE: [(&str, &str); 4] = [
     ("PathBuf", "std::path::PathBuf"),
 ];
 
-/// `ty` with each bare [`IMPORTABLE`] name given its path. A name already behind a path
-/// (`serde_json::Value`) and a name the port defines itself (`own`) stay as written.
 fn with_paths(ty: &str, own: &[String]) -> String {
     let mut out = String::new();
     let mut word = String::new();
@@ -530,8 +476,6 @@ fn doc_name(before: &[&str], prefix: &str) -> Option<String> {
         })
 }
 
-/// `pub fn` items at one indentation level. In an `impl`, `Port of `Class.method`` names the
-/// method `method`. Each comes with whether such a line names it.
 fn functions_in(lines: &[&str], indent: &str) -> Vec<(PortFn, bool)> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -545,7 +489,6 @@ fn functions_in(lines: &[&str], indent: &str) -> Vec<(PortFn, bool)> {
             i += 1;
             continue;
         };
-        // The signature runs to the `{` that opens the body, possibly over several lines.
         let mut signature = rest.to_string();
         let mut j = i;
         while !balanced_open_brace(&signature) && j + 1 < lines.len() {
@@ -564,7 +507,6 @@ fn functions_in(lines: &[&str], indent: &str) -> Vec<(PortFn, bool)> {
     out
 }
 
-/// Whether the text reaches the body's `{` outside parentheses and angle brackets.
 fn balanced_open_brace(text: &str) -> bool {
     let mut depth = 0i32;
     let mut previous = ' ';
@@ -573,7 +515,6 @@ fn balanced_open_brace(text: &str) -> bool {
         previous = c;
         match c {
             '(' | '<' | '[' => depth += 1,
-            // `->` is not a closing bracket.
             '>' if arrow => {}
             ')' | '>' | ']' => depth -= 1,
             '{' if depth == 0 => return true,
@@ -659,8 +600,6 @@ fn split_top(text: &str) -> Vec<&str> {
     out
 }
 
-/// The Rust name of a napi binding. napi-derive builds helper identifiers from it, so a raw
-/// identifier such as `r#move` becomes `move_`; `js_name` keeps the JavaScript name.
 fn napi_fn_name(rust_name: &str) -> String {
     match rust_name.strip_prefix("r#") {
         Some(name) => format!("{name}_"),
@@ -668,11 +607,6 @@ fn napi_fn_name(rust_name: &str) -> String {
     }
 }
 
-/// The Rust struct name of a class. A class named like a standard type, or like a type the wasm
-/// `lib.rs` takes from the wasm-bindgen prelude, would hide it for the rest of the file
-/// (`Box::into_raw`, `Result<T, String>`, `JsError::new`), so it gets a `Class` suffix; `js_name`
-/// keeps the JavaScript name and `/// Port of class` the original. Another class of the unit that already
-/// has the new name (`BoxClass` next to `Box`) pushes it on to `BoxClassClass`.
 fn class_rust_name(m: &Manifest, js: &str) -> String {
     let mut rust = js.to_string();
     if matches!(
@@ -687,28 +621,18 @@ fn class_rust_name(m: &Manifest, js: &str) -> String {
     rust
 }
 
-/// The `fn`s `lib.rs` defines next to the bindings: the panic and run helpers `codegen.rs` writes
-/// (`run`, `run_async`, `panic_message`) and the binary wire `codegen_tswire` appends
-/// (`rattle_anything_wire_init`/`_flush` for napi, `rattle_anything_wire_memory`/`_in`/`_out` for
-/// wasm, and `wire_io` for both). Read out of the very text that goes into `lib.rs`, so a helper
-/// added there is reserved without a second list to keep in sync.
 fn runtime_fn_names(runtime: &str) -> Vec<&str> {
     runtime
         .lines()
         .filter_map(|line| {
             let line = line.strip_prefix("pub ").unwrap_or(line);
             let line = line.strip_prefix("async ").unwrap_or(line);
-            // `fn run<T>(` and `fn wire_io(f: …` alike; a nested `fn` is indented, so it does
-            // not reach this.
             let rest = line.strip_prefix("fn ")?;
             Some(&rest[..rest.find(['<', '(']).unwrap_or(rest.len())])
         })
         .collect()
 }
 
-/// The Rust name of an export's binding. `lib.rs` has helpers of its own (see `runtime_fn_names`)
-/// and, for every export `x`, `x_wire` and (wasm) `x_inner`; a binding that would repeat one of
-/// them, or another export's name, gets a trailing `_`. `js_name` keeps the JavaScript name.
 fn binding_name(api: &PortApi, kind: Kind, f: &PortFn, runtime: &[&str]) -> String {
     let others = || api.functions.iter().filter(|g| g.rust_name != f.rust_name);
     let taken = |n: &str| {
@@ -750,8 +674,6 @@ fn camel_case(name: &str) -> String {
     out
 }
 
-// ---- lib.rs ----------------------------------------------------------------------------------
-
 pub struct Modules {
     pub utf16: bool,
     pub js: bool,
@@ -782,8 +704,6 @@ pub fn lib_rs(m: &Manifest, api: &PortApi, modules: &Modules) -> String {
         }
     }
     out.push_str(&runtime);
-    // `bridge.rs` appends the wire runtime after the bindings, in this same module: its
-    // functions are reserved too. Only read here; appending it twice would repeat them.
     let wire = match m.kind {
         Kind::Napi | Kind::Wasm => crate::codegen_tswire::napi_rs(m, api),
         _ => String::new(),
@@ -813,21 +733,16 @@ pub fn lib_rs(m: &Manifest, api: &PortApi, modules: &Modules) -> String {
     out
 }
 
-/// Whether `None` from the port must reach JS as `null` rather than `undefined`: the source
-/// declares `T | null` and not `undefined`, through aliases and `Promise` as the binary wire reads
-/// them (`OptJs`), so both paths of one function agree.
 fn none_is_null(returns: Option<&str>, types: &[LocalType]) -> bool {
     let Some(returns) = returns else { return false };
     let mut members = Vec::new();
     flatten_union(&crate::ts::shape::parse(returns), types, 0, &mut members);
-    // A member left unresolved (an import, `any`, too deep) may be `undefined`: keep `undefined`.
     members.iter().any(|m| matches!(m, Shape::Null))
         && !members
             .iter()
             .any(|m| matches!(m, Shape::Undefined | Shape::Any | Shape::Ref(..)))
 }
 
-/// The members of a union, with named types resolved from `types` and nested unions flattened.
 fn flatten_union(s: &Shape, types: &[LocalType], depth: usize, out: &mut Vec<Shape>) {
     match s {
         _ if depth > 6 => out.push(Shape::Any),
@@ -854,7 +769,6 @@ pub(crate) fn uses_json_value(api: &PortApi, ty: &str) -> bool {
     api.uses_json_value || mentions_json_value(ty)
 }
 
-/// The body of a binding: decode structured arguments, call, encode the result.
 pub(crate) fn body(
     api: &PortApi,
     f: &PortFn,
@@ -865,7 +779,6 @@ pub(crate) fn body(
 ) -> String {
     let mut body = String::new();
     for (n, t) in &f.params {
-        // The port's own type names may only resolve inside `port.rs`: let inference pick the type.
         if wire(t) == Wire::Json {
             let helper = if uses_json_value(api, t) {
                 "from_json"
@@ -882,7 +795,6 @@ pub(crate) fn body(
         if f.is_async { ".await" } else { "" },
         if f.fallible { "?" } else { "" }
     );
-    // A unit result: call it, then return `()` (`let out = ()` is a clippy error).
     if !constructor && f.ret.trim() == "()" {
         let _ = writeln!(body, "        {call};\n        Ok(())");
         return body;
@@ -899,7 +811,6 @@ pub(crate) fn body(
             }
         }
         (false, Wire::Units, Kind::Napi) => "Ok(napi::bindgen_prelude::Uint16Array::new(out))",
-        // napi turns `None` into `null` itself.
         (false, Wire::Native, Kind::Napi) if option_inner(&f.ret).is_some() && none_is_null => {
             "Ok(out)"
         }
@@ -926,8 +837,6 @@ fn binding_ret(f: &PortFn, kind: Kind, none_is_null: bool) -> String {
     match (wire(&f.ret), kind) {
         (Wire::Json, _) => "String".to_string(),
         (Wire::Units, Kind::Napi) => "napi::bindgen_prelude::Uint16Array".to_string(),
-        // napi turns `None` into `null`, right for a source declared `T | null`; otherwise
-        // `undefined`, as JS code returning nothing gives.
         (Wire::Native, Kind::Napi) if option_inner(&f.ret).is_some() && !none_is_null => {
             format!(
                 "napi::bindgen_prelude::Either<{}, ()>",
@@ -938,7 +847,6 @@ fn binding_ret(f: &PortFn, kind: Kind, none_is_null: bool) -> String {
     }
 }
 
-/// `T` of `Option<T>`.
 fn option_inner(ty: &str) -> Option<String> {
     let ty: String = ty.chars().filter(|c| !c.is_whitespace()).collect();
     ty.strip_prefix("Option<")?
@@ -1017,7 +925,6 @@ fn bind_class(out: &mut String, api: &PortApi, kind: Kind, c: &PortClass) {
             }
             out.push_str("}\n");
         }
-        // PyO3 bindings come from `codegen_py`.
         Kind::Wasm | Kind::Pyo3 | Kind::CAbi | Kind::Ffi => {
             let inner = format!("{snake}_new_inner");
             let allow = if needs_snake_allow(&inner) {
@@ -1130,8 +1037,6 @@ fn dedent(text: &str) -> String {
         .collect()
 }
 
-/// A Rust value as the `serde_json::Value` JS reads back (`index.cjs` revives its markers): a
-/// number keeps NaN, infinities and -0, `None` is `null` or `undefined` as the source declares.
 fn js_value(ty: &str, x: &str, none_is_null: bool) -> String {
     let t: String = ty.chars().filter(|c| !c.is_whitespace()).collect();
     match t.as_str() {
@@ -1164,11 +1069,6 @@ fn fresh_local(taken: &mut Vec<String>, want: &str) -> String {
     name
 }
 
-/// The binding of a function whose port changes arguments in place or prints. Every argument
-/// comes in as it would for a plain function; the result is one JSON text,
-/// `{"ret": .., "after": {"<position>": ..}, "error": null | "..", "stdout": ".."}`, which
-/// `index.cjs` unpacks: it writes each changed argument back into the caller's object, prints
-/// `stdout`, then returns `ret` or throws `error`.
 fn bind_effects(out: &mut String, kind: Kind, f: &PortFn, name: &str, none_is_null: bool) {
     let visible = f.visible();
     let mut taken: Vec<String> = visible.iter().map(|(n, _, _)| (*n).to_string()).collect();
@@ -1365,9 +1265,7 @@ fn bind(
             }
             out.push_str("}\n");
         }
-        // PyO3 bindings come from `codegen_py`.
         Kind::Wasm | Kind::Pyo3 | Kind::CAbi | Kind::Ffi => {
-            // `?` needs a function boundary: the body lives in a private helper.
             let inner = format!("{}_inner", f.rust_name.trim_start_matches("r#"));
             let allow = if needs_snake_allow(&inner) {
                 "#[allow(non_snake_case)]\n"
@@ -1395,15 +1293,10 @@ fn bind(
     }
 }
 
-/// Whether a generated helper name needs a narrow exception from Rust's snake-case lint.
-/// rustc ignores leading and trailing underscores (`__foo_inner` passes), so only a `__`
-/// between them trips the lint; an `allow` there would clash with a crate's `forbid`.
 pub(crate) fn needs_snake_allow(name: &str) -> bool {
     name.trim_matches('_').contains("__")
 }
 
-/// napi: a panic must not unwind into Node (it aborts the process, and in shadow mode the
-/// app), and `Err` becomes a JS error.
 const NAPI_RUN: &str = r#"
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
@@ -1433,8 +1326,6 @@ async fn run_async<T>(f: impl std::future::Future<Output = Result<T, String>>) -
     }
 }
 "#;
-
-// ---- index.cjs -------------------------------------------------------------------------------
 
 fn spec(f: &PortFn) -> (String, &'static str) {
     let args: Vec<&str> = f
@@ -1474,16 +1365,12 @@ pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
             format!("  {}: [{args}, {ret}, {}],", f.js_name, f.is_async)
         })
         .collect();
-    // Functions the port runs for their effect on the arguments and the output: structured
-    // arguments by position, the positions changed in place, and whether the call is async.
     let effects: Vec<String> = api
         .functions
         .iter()
         .filter(|f| f.has_effects())
         .map(|f| {
             let visible = f.visible();
-            // The structured arguments as `prepare` wants them (one 0/1 per argument), and the
-            // positions of the arguments changed in place.
             let structured: Vec<&str> = visible
                 .iter()
                 .map(|(_, t, _)| if wire(t) == Wire::Json { "1" } else { "0" })
@@ -1525,10 +1412,6 @@ pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
         })
         .collect();
     if functions.is_empty() && classes.is_empty() && effects.is_empty() {
-        // The binary wire sends a BigInt, `Map`, `Set`, bytes or a `Date` whose methods were
-        // replaced as the JSON text the JSON path would, through the codec's `enc`, `MARKERS` and
-        // `revive`: a crate whose exports all take native types still wires them, and a call with
-        // such a value threw `ReferenceError: enc is not defined` (review of the Maskito port).
         if crate::codegen_tswire::uses_wire(m, api) {
             return format!("{load}{CODEC_CJS}\nmodule.exports = native\n");
         }
@@ -1757,10 +1640,6 @@ const COMPILE_ONCE_CJS: &str = r#"for (const [name, [at, compile, call, structur
 }
 "#;
 
-/// The last layer of `index.cjs`: errors keep their JS class (`TypeError: x` from Rust throws a
-/// `TypeError`), panics carry `code: 'RUST_PANIC'`, async exports reject instead of throwing, and
-/// a string a Rust `String` cannot hold (a lone surrogate) is refused instead of altered.
-/// The parameters a Rust `String` holds, by position: a lone surrogate is refused there.
 pub(crate) fn string_params(f: &PortFn) -> Vec<usize> {
     f.params
         .iter()
@@ -1795,7 +1674,6 @@ pub(crate) fn changed_params<'a>(
     }
 }
 
-/// `wired` functions already check their arguments and errors in their wire wrapper.
 pub fn guard_cjs(api: &PortApi, wired: &[String]) -> String {
     if api.functions.is_empty() && api.classes.is_empty() {
         return String::new();
@@ -1896,8 +1774,6 @@ for (const [name, [isAsync, strings]] of Object.entries(guards)) {
     ? { [name]: async function (...a) { check(a); try { return await f(...a) } catch (e) { throw jsError(e) } } }[name]
     : { [name]: function (...a) { check(a); try { return f(...a) } catch (e) { throw jsError(e) } } }[name]
 }
-// Classes: [constructor string arguments, { method: [async, string arguments] }]. The methods are
-// guarded on the prototype and `new` through a proxy, so `instanceof` and subclasses still work.
 for (const [name, [ctorStrings, methods]] of Object.entries(guardedClasses)) {
   const Native = module.exports[name]
   if (typeof Native !== 'function') continue
@@ -1923,10 +1799,6 @@ for (const [name, [ctorStrings, methods]] of Object.entries(guardedClasses)) {
 
 const CODEC_CJS: &str = r#"
 // Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
-// or bytes, and Rust strings no lone surrogates: those travel as one-key marker objects
-// (`{"$undefined": true}`, `{"$num": "NaN"}`, `{"$map": [[k, v]]}`, `{"$bytes": [...]}`, a RegExp
-// as `{"$regexp": {"source": "a+", "flags": "g"}}`, ...),
-// the same markers recordings use. Plain marker-shaped objects are escaped under `$object`.
 const MARKERS = ['$undefined', '$utf16', '$num', '$bigint', '$date', '$regexp', '$bytes', '$buffer', '$map', '$set', '$object']
 const single = (v, key) => Object.keys(v).length === 1 && key in v
 const looksLikeMarker = v => {
@@ -1971,7 +1843,6 @@ const revive = v => Array.isArray(v) ? v.map(revive)
       : single(v, '$set') ? new Set(v.$set.map(revive))
       : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])))
     : v
-// Most results carry no marker: skip the walk unless the text has one.
 const decode = text => {
   const value = JSON.parse(text)
   return text.includes('"$') ? revive(value) : value
@@ -1984,10 +1855,6 @@ const fromUnits = (units) => {
 }
 "#;
 
-/// How a call that changes its arguments or prints reaches the caller. The binding returns what
-/// the port did as one JSON text; each argument it changed is written back into the caller's own
-/// object (nested objects keep their identity where the shape did not change), what it printed
-/// goes to `process.stdout`, then the result is returned or the error thrown.
 const EFFECTS_CJS: &str = r#"const kindOf = v => Array.isArray(v) ? 'array' : v instanceof Map ? 'map' : v instanceof Set ? 'set'
   : v instanceof Date ? 'date' : ArrayBuffer.isView(v) ? 'typed'
   : v !== null && typeof v === 'object' ? 'object' : 'value'
@@ -2042,9 +1909,7 @@ for (const [name, [structured, changed, isAsync]] of Object.entries(effects)) {
 "#;
 
 const WRAP_CJS: &str = r#"const convert = result => result === 'json' ? decode : result === 'units' ? fromUnits : x => x
-// An omitted structured argument is `undefined`, not a missing value.
 const prepare = (a, structured) => Array.from({ length: Math.max(a.length, structured.length) }, (_, i) => structured[i] ? encode(a[i]) : a[i])
-// Functions: [structured arguments, result kind, async].
 for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
   const call = native[name]
   const out = convert(result)
@@ -2052,7 +1917,6 @@ for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
     ? async (...a) => out(await call(...prepare(a, structured)))
     : (...a) => out(call(...prepare(a, structured)))
 }
-// Classes: a JS class around the native one, converting arguments and results.
 const INNER = Symbol('native')
 for (const [name, [ctor, methods]] of Object.entries(classes)) {
   const Native = native[name]
@@ -2064,8 +1928,6 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
   module.exports[name] = Wrapped
 }
 "#;
-
-// ---- js.rs -----------------------------------------------------------------------------------
 
 pub const JS_RS: &str = concat!(
     r#"//! JS values that JSON cannot express, and the JSON transport of the bindings.
@@ -2142,7 +2004,6 @@ fn is_json_marker_key_token(key_token: &str) -> bool {
 struct JsonMarkerEscaper<'a> {
     bytes: &'a [u8],
     pos: usize,
-    /// Output offsets of the objects to wrap under `$object`, spliced in at the end.
     wraps: Vec<usize>,
 }
 
@@ -2293,7 +2154,6 @@ fn escape_json_markers(text: &str) -> String {
     wrapped
 }
 
-/// Reads a structured argument sent by `index.cjs`.
 pub fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     if text == "{\"$undefined\":true}" {
         if let Ok(value) = serde_json::from_str::<T>(text) {
@@ -2308,7 +2168,6 @@ pub fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String
     Ok(value)
 }
 
-/// Reads a typed structured argument sent by `index.cjs`, unwrapping `$object` marker escapes.
 pub fn from_plain_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     if text == "{\"$undefined\":true}" {
         return serde_json::from_str::<T>("null").map_err(|e| format!("TypeError: {e}"));
@@ -2320,12 +2179,10 @@ pub fn from_plain_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, 
     serde_json::from_value(value).map_err(|e| format!("TypeError: {e}"))
 }
 
-/// Writes a structured result for `index.cjs`.
 pub fn to_json<T: serde::Serialize>(value: &T) -> Result<String, String> {
     serde_json::to_string(value).map_err(|e| e.to_string())
 }
 
-/// Writes a typed structured result for `index.cjs`, escaping marker-shaped objects under `$object`.
 pub fn to_plain_json<T: serde::Serialize>(value: &T) -> Result<String, String> {
     let text = serde_json::to_string(value).map_err(|e| e.to_string())?;
     if !text.contains("\"$") && !text.contains("\\u0024") {
@@ -2334,19 +2191,16 @@ pub fn to_plain_json<T: serde::Serialize>(value: &T) -> Result<String, String> {
     Ok(escape_json_markers(&text))
 }
 
-/// JS `undefined` inside a structured value: `{ a: undefined }` is not `{ a: null }`.
 pub fn undefined() -> serde_json::Value {
     serde_json::json!({ "$undefined": true })
 }
 
-/// Whether a structured value received from JS was `undefined`.
 pub fn is_undefined(value: &serde_json::Value) -> bool {
     value.as_object().is_some_and(|o| {
         o.len() == 1 && o.get("$undefined") == Some(&serde_json::Value::Bool(true))
     })
 }
 
-/// A JS string from UTF-16 code units: a plain string when well-formed, else a marker that
 /// `index.cjs` turns into the exact JS string, lone surrogates included.
 pub fn utf16_string(units: &[u16]) -> serde_json::Value {
     match String::from_utf16(units) {
@@ -2355,7 +2209,6 @@ pub fn utf16_string(units: &[u16]) -> serde_json::Value {
     }
 }
 
-/// The UTF-16 code units of a string received from JS, plain or marked.
 pub fn string_units(value: &serde_json::Value) -> Option<Vec<u16>> {
     match value {
         serde_json::Value::String(s) => Some(s.encode_utf16().collect()),
@@ -2369,7 +2222,6 @@ pub fn string_units(value: &serde_json::Value) -> Option<Vec<u16>> {
     }
 }
 
-/// A JS number inside a structured value. JSON has no NaN, Infinity or -0: those cross as
 /// `{"$num": "NaN"}` and friends, which `index.cjs` turns back into numbers.
 pub fn number(n: f64) -> serde_json::Value {
     if n.is_nan() {
@@ -2424,7 +2276,6 @@ impl<'de> serde::Deserialize<'de> for RegExp {
     }
 }
 
-/// A number received from JS inside a structured value, plain or marked.
 pub fn as_number(value: &serde_json::Value) -> Option<f64> {
     match value {
         serde_json::Value::Number(n) => n.as_f64(),
@@ -2443,13 +2294,8 @@ pub fn as_number(value: &serde_json::Value) -> Option<f64> {
     include_str!("js_number.rs")
 );
 
-// ---- Cargo.toml ------------------------------------------------------------------------------
-
-/// Dependencies the bindings need, as `(name, TOML value)`. `js` is whether the crate has
-/// `src/js.rs`: `bridge` writes it when a function takes JSON, and keeps one that is already there.
 pub fn required_deps(kind: Kind, api: &PortApi, js: bool) -> Vec<(&'static str, String)> {
     let wire = kind == Kind::Napi && api.functions.iter().any(|f| !f.is_async);
-    // PyO3 uses the record codec for exception messages too, even when the port only uses Strings.
     let json = api.needs_json() || wire || js || kind == Kind::Pyo3;
     let any_async = api.all().any(|f| f.is_async);
     let mut deps = Vec::new();
@@ -2469,13 +2315,11 @@ pub fn required_deps(kind: Kind, api: &PortApi, js: bool) -> Vec<(&'static str, 
             }
         }
         Kind::Pyo3 => {
-            // abi3: one build for every Python from 3.9 on.
             deps.push((
                 "pyo3",
                 r#"{ version = "0.30", features = ["extension-module", "abi3-py39"] }"#.into(),
             ));
         }
-        // The C ABI needs no binding crate.
         Kind::CAbi | Kind::Ffi => {}
         Kind::Wasm => {
             deps.push(("wasm-bindgen", r#""0.2""#.into()));
@@ -2484,14 +2328,10 @@ pub fn required_deps(kind: Kind, api: &PortApi, js: bool) -> Vec<(&'static str, 
             }
         }
     }
-    // `serde` itself is used only by `src/js.rs`. The binary wire needs `serde_json` alone, and an
-    // unused `serde` is a warning on every build, clippy and gate run.
     if js || api.needs_json() {
         deps.push(("serde", r#""1""#.into()));
     }
     if json {
-        // JS objects keep insertion order; serde_json sorts keys unless told otherwise. Its
-        // default float parser can be off by one ULP; `float_roundtrip` makes it exact.
         deps.push((
             "serde_json",
             r#"{ version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }"#.into(),
@@ -2500,13 +2340,10 @@ pub fn required_deps(kind: Kind, api: &PortApi, js: bool) -> Vec<(&'static str, 
     deps
 }
 
-/// Enable the shared `PyInit__native` entry point only when building a unit's own extension.
 pub const PYTHON_MODULE: &str = "python-module";
-/// Rattle stops at an overflow, so a build with rustc has to notice one too.
 pub(crate) const OVERFLOW: &str = "overflow-checks = true\n";
 const PYTHON_MODULE_FEATURE: &str = "\n[features]\npython-module = []\n";
 
-/// Older units have an unconditional module and no feature for Cargo to select.
 pub(crate) fn has_python_module_feature(cargo: &toml_edit::DocumentMut) -> bool {
     cargo
         .get("features")
@@ -2515,7 +2352,6 @@ pub(crate) fn has_python_module_feature(cargo: &toml_edit::DocumentMut) -> bool 
 }
 
 pub fn cargo_toml(m: &Manifest, api: &PortApi) -> String {
-    // A new crate gets `src/js.rs` exactly when a function takes JSON.
     let deps: String = required_deps(m.kind, api, api.needs_json())
         .iter()
         .map(|(name, value)| format!("{name} = {value}\n"))
@@ -2535,7 +2371,6 @@ pub fn cargo_toml(m: &Manifest, api: &PortApi) -> String {
     )
 }
 
-/// Adds missing required dependencies to an existing Cargo.toml, keeping everything else.
 pub fn ensure_deps(cargo: &str, kind: Kind, api: &PortApi, js: bool) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = cargo.parse().map_err(|e| format!("Cargo.toml: {e}"))?;
     let deps = doc
@@ -2552,7 +2387,6 @@ pub fn ensure_deps(cargo: &str, kind: Kind, api: &PortApi, js: bool) -> Result<S
             None => {
                 deps.insert(name, wanted);
             }
-            // napi needs the `async` feature once an async function appears.
             Some(_) if name == "napi" && value.contains("async") => {
                 deps.insert(name, wanted);
             }
@@ -2566,9 +2400,6 @@ pub fn ensure_deps(cargo: &str, kind: Kind, api: &PortApi, js: bool) -> Result<S
     Ok(doc.to_string())
 }
 
-/// The bindings load from a `cdylib`, which `app lift` takes out of a unit's `crate-type` when it
-/// makes the unit a plain library: put it back, keeping the kinds the crate has (`rlib` when it
-/// sets none, which is what `rust/app` links against).
 fn add_cdylib(doc: &mut toml_edit::DocumentMut) -> Result<(), String> {
     let lib = doc
         .entry("lib")
@@ -2590,7 +2421,6 @@ fn add_cdylib(doc: &mut toml_edit::DocumentMut) -> Result<(), String> {
     Ok(())
 }
 
-/// Match the regenerated module guard and migrate the old default without changing other features.
 fn add_python_module_feature(doc: &mut toml_edit::DocumentMut) -> Result<(), String> {
     let features = doc
         .entry("features")
@@ -2769,7 +2599,6 @@ mod tests {
         }
     }
 
-    /// The `lib.rs` of a crate with these exports, wire functions included.
     fn bindings(kind: Kind, names: &[&str]) -> String {
         let m = fn_manifest(kind, names);
         let api = parse_port(&port_rs(&m));
@@ -2850,7 +2679,6 @@ mod tests {
 
     #[test]
     fn only_a_double_underscore_inside_a_name_needs_the_lint_allowance() {
-        // rustc's snake-case check ignores leading and trailing underscores.
         for name in ["__area_inner", "__area_wire", "area__", "area_inner"] {
             assert!(!needs_snake_allow(name), "{name}");
         }
@@ -2898,7 +2726,6 @@ mod tests {
         assert_eq!(lib.matches("#[allow(non_snake_case)]").count(), 2, "{lib}");
     }
 
-    /// Two bindings with one `js_name` overwrite each other in the module.
     fn assert_no_js_name_twice(lib: &str) {
         let mut seen = std::collections::HashSet::new();
         for part in lib.split("js_name = \"").skip(1) {
@@ -2907,7 +2734,6 @@ mod tests {
         }
     }
 
-    /// Every `fn` at the top level of `lib.rs`, in order.
     fn top_level_fns(lib: &str) -> Vec<String> {
         lib.lines()
             .filter_map(|line| {
@@ -2923,7 +2749,6 @@ mod tests {
             .collect()
     }
 
-    /// Every `fn` at the top level of `lib.rs` twice is a compile error.
     fn assert_no_fn_defined_twice(lib: &str) {
         let mut seen = std::collections::HashSet::new();
         for name in top_level_fns(lib) {
@@ -2931,12 +2756,8 @@ mod tests {
         }
     }
 
-    /// The binary wire is appended to `lib.rs` after the bindings, in the same module: an export
-    /// named like one of its functions must not repeat it (`E0428` twice, then `E0061`).
     #[test]
     fn a_binding_does_not_take_the_name_of_a_wire_runtime_function() {
-        // The `fn`s `lib.rs` defines beside the bindings, per kind, as `NAPI_RUN`,
-        // `NAPI_RUN_ASYNC` and `codegen_tswire`'s `WIRE_NAPI_RS`/`WIRE_WASM_RS` declare them.
         let runtime: [(Kind, &[&str], &str); 2] = [
             (
                 Kind::Napi,
@@ -2949,7 +2770,6 @@ mod tests {
                 ],
                 "number",
             ),
-            // wasm gets the wire only for a structured argument or result.
             (
                 Kind::Wasm,
                 &[
@@ -3002,8 +2822,6 @@ mod tests {
                 );
             }
         }
-        // `run_async` is written only for a crate with an async export, so only that crate
-        // reserves it.
         let api = parse_port(
             "/// Port of `runAsync`.\npub async fn run_async() -> Result<f64, String> {\n    Ok(0.0)\n}\n",
         );
@@ -3018,7 +2836,6 @@ mod tests {
             top_level_fns(&lib).contains(&"run_async_".to_string()),
             "`run_async` not renamed in\n{lib}"
         );
-        // Negative control: an ordinary export keeps its name.
         let lib = bindings(Kind::Napi, &["call", "fetch"]);
         assert!(
             lib.contains("#[napi(js_name = \"call\")]\npub fn call("),
@@ -3151,7 +2968,6 @@ mod tests {
         assert!(!none_is_null(Some("string | null | undefined"), &none));
         assert!(!none_is_null(Some("string"), &none));
         assert!(!none_is_null(None, &none));
-        // The wire resolves aliases and unwraps `Promise`; the other path must too.
         let types = crate::ts::exports::local_types(
             "a.ts",
             "type Maybe = string | null\n\
@@ -3164,10 +2980,8 @@ mod tests {
         assert!(!none_is_null(Some("Loose"), &types));
         assert!(!none_is_null(Some("Promise<string | undefined>"), &types));
         assert!(!none_is_null(Some("Unknown"), &types));
-        // A member that does not resolve may be `undefined`: keep the old answer.
         assert!(!none_is_null(Some("string | null | Unknown"), &types));
         assert!(!none_is_null(Some("Promise<Maybe | Unknown>"), &types));
-        // So may one past the depth limit.
         let chain = (0..8)
             .map(|i| format!("type D{i} = D{}\n", i + 1))
             .chain(["type D8 = string | null\n".to_string()])
@@ -3201,7 +3015,6 @@ mod tests {
         assert_eq!(locate.params[0].1, "std::path::PathBuf");
         assert_eq!(locate.params[1].1, "Vec<std::path::PathBuf>");
         assert_eq!(locate.ret, "Option<std::path::PathBuf>");
-        // Spelled with its path already, or defined by the port: left alone.
         let spelled = parse_port(
             "/// Port of `a`.\npub fn a(p: std::path::PathBuf) -> Result<(), String> {\n    todo!()\n}\n",
         );
@@ -3214,8 +3027,6 @@ mod tests {
 
     #[test]
     fn type_names_a_port_imports_are_read_with_their_paths() {
-        // The bindings repeat these types in another file, which has none of the port's
-        // `use` lines.
         let api = parse_port(
             "use std::collections::HashMap;\nuse serde_json::Value;\n\n\
              /// Port of `merge`.\n\
@@ -3234,7 +3045,6 @@ mod tests {
         );
         assert_eq!(merge.ret, "Vec<serde_json::Value>");
 
-        // A type the port defines under one of those names is the port's own.
         let own = parse_port(
             "pub struct Value {\n    pub n: i64,\n}\n\n\
              /// Port of `wrap`.\npub fn wrap(n: i64) -> Result<Value, String> {\n    todo!()\n}\n",
@@ -3247,7 +3057,6 @@ mod tests {
             assert_eq!(own.functions[0].ret, "Value", "{declared}");
         }
 
-        // `::` may have whitespace after it: the name behind it already has its path.
         let spaced = parse_port(
             "/// Port of `keep`.\npub fn keep(x: serde_json:: Value) -> Result<serde_json ::Value, String> {\n    todo!()\n}\n",
         );
@@ -3273,12 +3082,10 @@ mod tests {
         assert!(!out.contains("default ="));
         let generated = cargo_toml(&manifest(Kind::Pyo3, vec![], vec![]), &fns);
         assert!(generated.contains("python-module = []") && !generated.contains("default ="));
-        // Run again, and on a crate that already has it: nothing is added twice.
         assert_eq!(
             ensure_deps(&out, Kind::Pyo3, &fns, fns.needs_json()).unwrap(),
             out
         );
-        // Features the crate has of its own stay.
         let own = format!(
             "{older}\n[features]\ndefault = [\"fast\", \"python-module\"]\nfast = []\npython-module = [\"other\"]\nother = []\n"
         );
@@ -3286,7 +3093,6 @@ mod tests {
         assert!(out.contains("default = [\"fast\"]"));
         assert!(out.contains("python-module = [\"other\"]"));
         assert_eq!(ensure_deps(&out, Kind::Pyo3, &fns, false).unwrap(), out);
-        // Other kinds have no module to switch off.
         assert!(
             !ensure_deps(older, Kind::Napi, &fns, fns.needs_json())
                 .unwrap()
@@ -3308,18 +3114,15 @@ mod tests {
                 })
                 .unwrap_or_default()
         };
-        // What `app lift` leaves: no `[lib]` at all.
         let lifted = "[package]\nname = \"x\"\n\n[dependencies]\n";
         for kind in [Kind::Pyo3, Kind::Napi, Kind::Wasm] {
             let out = ensure_deps(lifted, kind, &fns, fns.needs_json()).unwrap();
             assert_eq!(crate_type(&out), ["cdylib", "rlib"], "{out}");
-            // Run again: nothing changes.
             assert_eq!(
                 ensure_deps(&out, kind, &fns, fns.needs_json()).unwrap(),
                 out
             );
         }
-        // Kinds the crate sets stay, and a crate that has cdylib is left as it is.
         let own = "[package]\nname = \"x\"\n\n[lib]\ncrate-type = [\"staticlib\"]\n";
         let out = ensure_deps(own, Kind::Pyo3, &fns, fns.needs_json()).unwrap();
         assert_eq!(crate_type(&out), ["cdylib", "staticlib"]);
@@ -3343,15 +3146,12 @@ mod tests {
 
     #[test]
     fn a_napi_crate_gets_serde_only_when_a_function_takes_json() {
-        // `js`: the crate has `src/js.rs`, which a new crate gets exactly when `needs_json()`.
         let names = |api: &PortApi, js: bool| -> Vec<&'static str> {
             required_deps(Kind::Napi, api, js)
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect()
         };
-        // Numbers and strings cross the binary wire: `serde_json` for the wire, and nothing
-        // uses `serde` itself, which would be an unused dependency on every build.
         let plain = parse_port(
             "/// Port of `add`.\npub fn add(a: f64, b: f64) -> Result<f64, String> {\n    Ok(a + b)\n}\n",
         );
@@ -3359,14 +3159,11 @@ mod tests {
         let plain_deps = names(&plain, plain.needs_json());
         assert!(plain_deps.contains(&"serde_json"), "{plain_deps:?}");
         assert!(!plain_deps.contains(&"serde"), "{plain_deps:?}");
-        // The same port in a crate that already has `src/js.rs` (`bridge` keeps it, and it uses
-        // `serde`): without `serde` the crate would not compile.
         let kept_js = names(&plain, true);
         assert!(
             kept_js.contains(&"serde") && kept_js.contains(&"serde_json"),
             "{kept_js:?}"
         );
-        // A JSON parameter gets `src/js.rs`, which uses `serde`.
         let json = parse_port(
             "/// Port of `f`.\npub fn f(v: serde_json::Value) -> Result<serde_json::Value, String> {\n    Ok(v)\n}\n",
         );
@@ -3376,7 +3173,6 @@ mod tests {
             json_deps.contains(&"serde") && json_deps.contains(&"serde_json"),
             "{json_deps:?}"
         );
-        // An async-only napi crate has no wire and no JSON: neither is added.
         let only_async = parse_port(
             "/// Port of `a`.\npub async fn a(x: f64) -> Result<f64, String> {\n    Ok(x)\n}\n",
         );
@@ -3722,7 +3518,6 @@ impl Holder {
             let m = manifest(kind, Vec::new(), Vec::new());
             let lib = lib_rs(&m, &api, &modules);
 
-            // Effects locals must never shadow caller parameters (`ret`, `error`, `after`, `out`).
             let effect_block = lib
                 .split("/// `effectParams`.")
                 .nth(1)
@@ -3771,7 +3566,6 @@ impl Holder {
                 "{effect_block}"
             );
 
-            // Non-colliding effects keep ordinary local names.
             let normal_block = lib
                 .split("/// `normalEffect`.")
                 .nth(1)
@@ -3783,7 +3577,6 @@ impl Holder {
                 "{normal_block}"
             );
 
-            // Generated class method receiver must not shadow or duplicate a parameter named `inner`.
             assert!(!lib.contains("let inner = &mut self.inner;"), "{lib}");
             assert!(!lib.contains("(inner: &mut port::Holder, inner:"), "{lib}");
             if kind == Kind::Napi {
@@ -3828,9 +3621,6 @@ impl Holder {
 
     #[test]
     fn print_only_effects_binding_does_not_declare_unused_mut() {
-        // `gate` runs clippy `-D warnings` on the port's bindings, so a function that only
-        // prints (`stdout: &mut String`, no `&mut` argument) must not declare the `after`
-        // map `mut`: nothing is ever inserted into it (#2403).
         let port_src = "\
 /// Port of `greet`.
 pub fn greet(name: String, stdout: &mut String) -> i32 {
@@ -3860,7 +3650,6 @@ pub fn greet(name: String, stdout: &mut String) -> i32 {
                 block.contains("let after = serde_json::Map::new();"),
                 "{block}"
             );
-            // The envelope keeps `after`, so the driver's unpack of changed arguments is unchanged.
             assert!(block.contains("\"after\": after,"), "{block}");
         }
     }

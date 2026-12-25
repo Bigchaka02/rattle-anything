@@ -1,6 +1,3 @@
-//! Dumps the code path analysis steps of recorded cases: `cpa_events <list> <app-cases dir> <out dir>`
-//! reads the case names in `<list>` and writes `<out dir>/<name>.txt` for each case that parses.
-
 use eslint_linter_rs::source::{ParseOptions, SourceCode, SourceType};
 
 fn main() {

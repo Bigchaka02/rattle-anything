@@ -1,14 +1,3 @@
-// Doc-level differential check, one shard of the corpus.
-//
-//   node driver.mjs base  <inputs.jsonl> <out.jsonl> <shard>/<shards> [name-regex]
-//   node driver.mjs sweep <inputs.jsonl> <out.jsonl> <shard>/<shards> [name-regex]
-//
-// base: for every case, the port's doc and Prettier's doc at the case's own options, compared
-//   after canonicalisation, plus both final strings.
-// sweep: for every case the port formats, both docs at a list of print widths (see widthsFor), and
-//   for every case whose Prettier doc changes with the width, both final strings at every width
-//   0..200.
-// The work runs in a worker thread with a large stack (deep docs).
 import { Worker, isMainThread, workerData } from "node:worker_threads";
 import fs from "node:fs";
 
@@ -46,7 +35,6 @@ if (isMainThread) {
     }
   };
 
-  // Compares both docs of one case at one set of options. Returns the record fields.
   async function compareDocs(c, opts, width, canon) {
     const req = { args: c.args, stdin: c.stdin, doc: true, fmt: false };
     if (width !== undefined) req.width = width;
@@ -74,14 +62,8 @@ if (isMainThread) {
   }
 
   const widthsFor = (lang, stdin) => {
-    // JS/TS: the only printWidth read is isLoneShortArgument (`len <= printWidth * 0.25`, integer
-    // len), so the doc is constant on [4k, 4k+3]; every 4th width covers 0..203, and 1e6 the
-    // "everything is short" end. Markdown also prints table cells with printDocToString at the
-    // real width, so a table means every width; a code fence embeds JS. Other languages read no
-    // width: a spread of widths checks that empirically.
     const step4 = Array.from({ length: 51 }, (_, i) => i * 4);
     if (lang === "js" || lang === "ts") return [...step4, 1e6];
-    // Markdown without a table or a code fence has no width read; it gets the spread below.
     if (lang === "markdown" && stdin.includes("|")) return [...Array(201).keys(), 1e6];
     if (lang === "markdown" && /```|~~~/.test(stdin)) return [...step4, 1e6];
     return [0, 1, 2, 3, 5, 10, 20, 40, 60, 79, 80, 81, 100, 120, 160, 200, 1e6];
@@ -126,8 +108,6 @@ if (isMainThread) {
           emit({ name: c.name, lang, skip: "large" });
           continue;
         }
-        // SWEEP_ALL=1: every width 0..200 for every case, and the widths where Prettier's doc
-        // changes (`pChangesAt`), to check the step-4 argument in widthsFor.
         const widths = process.env.SWEEP_ALL ? [...Array(201).keys(), 1e6] : widthsFor(lang, c.stdin);
         let prevP;
         const rec = { name: c.name, lang, widths: widths.length, docMismatchWidths: [], pDistinct: 0, rDistinct: 0 };

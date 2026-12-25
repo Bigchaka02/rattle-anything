@@ -1,4 +1,3 @@
-//! Convert a complete saved gate verdict. Never rerun the gate or copy its diagnostics.
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -59,8 +58,6 @@ struct Check {
     _fix: Option<String>,
 }
 
-// Serde also accepts positional arrays for structs. A gate and its checks are objects.
-// Do not echo the offending value from a deserialization error to the CI log.
 fn object<'a, T: Deserialize<'a>>(input: &'a str) -> Result<T> {
     ensure!(
         input.trim_start().starts_with('{'),
@@ -109,8 +106,6 @@ fn checks(input: &str) -> Result<Vec<Check>> {
         "gate verdict disagrees with the checks"
     );
 
-    // Only require checks the gate always emits on that path. A failed
-    // build can prevent replay, and lifted crates have no bindings.
     let failed = |name: &str| report.failed.iter().any(|check| check == name);
     let mut required = vec!["fmt", "clippy", "cargo test", "unsafe", "ported"];
     if names.contains("lifted") {
@@ -124,8 +119,6 @@ fn checks(input: &str) -> Result<Vec<Check>> {
     } else {
         required.extend(["runtime", "spawns", "tests", "error cases", "panics"]);
         required.extend(["build", "coverage"]);
-        // When cases are absent the gate reports a behavior failure even
-        // after a failed build. A successful replay still requires a build.
         if failed("build") {
             ensure!(
                 !names.contains("api") && (!names.contains("behavior") || failed("behavior")),
@@ -137,8 +130,6 @@ fn checks(input: &str) -> Result<Vec<Check>> {
                 required.push("api");
             }
         }
-        // Even an unsuccessful replay emits api. Missing cases can
-        // produce a failed behavior check without a recording or replay.
         if names.contains("api") {
             required.push("recording");
         }
@@ -161,8 +152,6 @@ fn checks(input: &str) -> Result<Vec<Check>> {
             .passing
             .checked_add(p.known_failing)
             .and_then(|n| n.checked_add(p.failing));
-        // Only unlisted failures count against behavior. Listed failures
-        // prevent held-out comparisons, but still produce a held-out check.
         ensure!(
             names.contains("api")
                 && total == Some(p.total)
@@ -185,7 +174,6 @@ fn checks(input: &str) -> Result<Vec<Check>> {
             );
         }
     } else if let Some(raw) = report.behavior {
-        // Without a progress summary no known failures explain a shortfall.
         let behavior: Count = object(raw.get())?;
         ensure!(
             names.contains("api")
@@ -198,7 +186,6 @@ fn checks(input: &str) -> Result<Vec<Check>> {
     if let Some(raw) = report.held_out {
         let h: HeldOutCounts = object(raw.get())?;
         let total = h.compared().context("invalid held-out total")?;
-        // Missing exports can fail this check even with zero mismatches.
         ensure!(
             names.contains("held-out")
                 && h.requested > 0
@@ -221,7 +208,6 @@ pub(crate) fn write(path: &Path) -> Result<()> {
         .context("reading gate JSON")?;
     ensure!(input.len() as u64 <= LIMIT, "gate JSON exceeds 8 MiB");
 
-    // Validate the entire report before emitting even a partial test suite.
     let checks = checks(rattle_anything::lang::without_bom(&input))?;
     let failures = checks.iter().filter(|c| !c.passed).count();
     let skipped = |c: &Check| c.outcome.is_some_and(Outcome::skipped);

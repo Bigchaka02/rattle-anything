@@ -1,7 +1,3 @@
-/// JS `Array.prototype.sort(compare)`, as V8 runs it: V8's TimSort, step for step, with a
-/// comparator result of NaN read as 0. With a consistent comparator any stable sort agrees with JS;
-/// with one that returns NaN or contradicts itself, this gives the order V8 gives, and never
-/// panics.
 pub fn sort<T>(items: &mut [T], mut compare: impl FnMut(&T, &T) -> f64) {
     let n = items.len();
     if n < 2 {

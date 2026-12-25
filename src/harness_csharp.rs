@@ -1,7 +1,3 @@
-//! The C# side of record, build, diff and bench. A generated console project compiles the unit's
-//! project sources with a driver that calls the static methods by reflection: the originals to
-//! record, and the P/Invoke wrapper over the Rust library to diff.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -44,7 +40,6 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// `net<major>.0` of the installed SDK.
 fn framework() -> Result<String> {
     static FRAMEWORK: OnceLock<Option<String>> = OnceLock::new();
     FRAMEWORK
@@ -61,7 +56,6 @@ fn framework() -> Result<String> {
         .context("`dotnet --version` did not answer: the .NET SDK is needed to record and diff C#")
 }
 
-/// The non-test sources of the projects holding the unit's exports, and the first project file.
 fn sources(m: &Manifest) -> Result<(Vec<PathBuf>, Option<String>)> {
     let ws = crate::lang::csharp::discover(&m.root)?;
     let mut packages: Vec<usize> = Vec::new();
@@ -90,13 +84,11 @@ fn sources(m: &Manifest) -> Result<(Vec<PathBuf>, Option<String>)> {
     Ok((files, project))
 }
 
-/// A built driver: its assembly, and whether it calls the Rust wrapper.
 struct Driver {
     dll: PathBuf,
     rust: bool,
 }
 
-/// The C# wrapper of the crate, or an error that names the file and the crate to refresh.
 fn wrapper(crate_dir: &Path, m: &Manifest) -> Result<PathBuf> {
     let rel = crate::codegen_csharp::wrapper_path(m);
     let path = crate_dir.join(&rel);
@@ -109,7 +101,6 @@ fn wrapper(crate_dir: &Path, m: &Manifest) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
-/// Builds the driver (with the wrapper when `rust`).
 fn prepare(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Driver> {
     let dir = crate_dir
         .join(WORK_DIR)

@@ -1,10 +1,3 @@
-//! The Rust port of `src/index.ts`.
-//!
-//! Replace each `unimplemented!` with the port of the source function. Return `Err` where
-//! the source throws or raises: the caller gets an error there too. After changing a
-//! signature, run `rattle-anything refresh` to regenerate the bindings. `rattle-anything diff` checks
-//! behavior against what the source recorded.
-
 #![forbid(unsafe_code)]
 
 use crate::js::{math_round, number_to_string};
@@ -18,7 +11,6 @@ const W: f64 = D * 7.0;
 const Y: f64 = D * 365.25;
 const MO: f64 = Y / 12.0;
 
-/// Port of `ms` (`src/index.ts:50`).
 pub fn ms(value: Value, options: Option<Value>) -> Result<Value, String> {
     if let Value::String(text) = &value {
         return Ok(number_value(parse(text.clone())?));
@@ -31,7 +23,6 @@ pub fn ms(value: Value, options: Option<Value>) -> Result<Value, String> {
     ))
 }
 
-/// Port of `parse` (`src/index.ts:71`).
 pub fn parse(str: String) -> Result<f64, String> {
     let units = str.encode_utf16().count();
     if units == 0 || units > 100 {
@@ -60,7 +51,6 @@ pub fn parse(str: String) -> Result<f64, String> {
     Ok(n * factor)
 }
 
-/// Port of `parseStrict` (`src/index.ts:156`).
 pub fn parse_strict(value: Value) -> Result<f64, String> {
     match value {
         Value::String(text) => parse(text),
@@ -70,7 +60,6 @@ pub fn parse_strict(value: Value) -> Result<f64, String> {
     }
 }
 
-/// Port of `format` (`src/index.ts:225`).
 pub fn format(ms: f64, options: Option<Value>) -> Result<String, String> {
     if !ms.is_finite() {
         return Err("Value provided to ms.format() must be of type number.".into());
@@ -82,7 +71,6 @@ pub fn format(ms: f64, options: Option<Value>) -> Result<String, String> {
     })
 }
 
-/// `options?.long`, truthy as JS sees it.
 fn is_long(options: Option<&Value>) -> bool {
     options.is_some_and(|o| match o {
         Value::Object(map) if !is_marker(o) => map.get("long").is_some_and(truthy),
@@ -90,7 +78,6 @@ fn is_long(options: Option<&Value>) -> bool {
     })
 }
 
-/// `format` over many values for `FormatBatch`: reads `options` once instead of once per value.
 pub struct FormatIndex {
     items: Vec<f64>,
 }
@@ -115,8 +102,6 @@ impl FormatIndex {
     }
 }
 
-/// `-?\d*\.?\d+ *(unit)?` matched against the whole string, as the original's regex does:
-/// the number text and the unit text (empty when there is none).
 fn split(text: &str) -> Option<(&str, &str)> {
     let bytes = text.as_bytes();
     let mut i = usize::from(bytes.first() == Some(&b'-'));
@@ -179,7 +164,6 @@ fn fmt_long(ms: f64) -> String {
     format!("{} ms", number_to_string(ms))
 }
 
-/// A number from the bridge: plain, or a `{"$num": ...}` marker for NaN, ±Infinity and -0.
 fn number_of(v: &Value) -> Option<f64> {
     if let Some(n) = v.as_f64() {
         return Some(n);
@@ -193,7 +177,6 @@ fn number_of(v: &Value) -> Option<f64> {
     }
 }
 
-/// A number as the bridge carries it: JSON has no NaN, ±Infinity or -0.
 fn number_value(n: f64) -> Value {
     if n.is_nan() {
         json!({ "$num": "NaN" })
@@ -211,7 +194,6 @@ fn is_marker(v: &Value) -> bool {
         .is_some_and(|m| m.len() == 1 && m.keys().next().is_some_and(|k| k.starts_with('$')))
 }
 
-/// JavaScript truthiness of a value from the bridge.
 fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,

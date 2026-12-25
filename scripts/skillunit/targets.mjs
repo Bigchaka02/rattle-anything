@@ -1,5 +1,3 @@
-// Raúl Jiménez's target blocks. SkillUnit owns only these paragraphs. Check
-// every replacement against CLI help and source before emitting the Markdown.
 import assert from 'node:assert/strict';
 import { unit } from 'skillunit/node-test';
 import { bits, bound, checks, errorStatus } from './checks.mjs';

@@ -1,9 +1,3 @@
-//! The conditions of a source file, and a copy of the file that reports what each one did.
-//!
-//! The copy keeps every token of the original and only puts calls around expressions, so
-//! `a > b` becomes `t(4, (v(4, 0, (a)) > v(4, 1, (b))))`. It is run to choose inputs and to count
-//! outcomes, never to record: `cases.jsonl` always comes from the original file.
-
 use std::collections::HashSet;
 
 use oxc_ast::ast::{
@@ -34,26 +28,16 @@ pub enum Test {
     Le,
     Gt,
     Ge,
-    /// The left side in the right one.
     In,
     StartsWith,
     EndsWith,
-    /// The first operand holds the second.
     Holds,
-    /// A regular expression and a text, in either order.
     Matches,
-    /// Every character of the text is of one class (`isdigit`).
     Class(String),
     Truthy,
-    /// The value before `??` is there.
     Present,
-    /// A `case` with its value when it is a plain literal, and the site whose operand is the
-    /// value switched on.
     Case(Option<String>, Option<usize>),
-    /// A branch with no condition of its own: `default`, with the site of the value switched on,
-    /// and `catch`.
     Branch(Option<usize>),
-    /// Holds the value switched on. It has no outcome.
     Subject,
 }
 
@@ -68,7 +52,6 @@ pub struct Site {
 }
 
 impl Site {
-    /// The outcomes the site can have: `true` and `false`, or only `true` for a branch.
     pub fn outcomes(&self) -> &'static [bool] {
         match self.test {
             Test::Subject => &[],
@@ -140,7 +123,6 @@ fn may_show(part: Kind, inner: &str) -> bool {
     }
 }
 
-/// A literal of the source, without what it holds when that may be a secret.
 fn literal(text: &str, kind: Kind, secret: bool) -> String {
     let open = text.find(['\'', '"', '`', '/']).unwrap_or(0);
     let quotes = if text[open..].starts_with("\"\"\"") || text[open..].starts_with("'''") {
@@ -161,8 +143,6 @@ fn literal(text: &str, kind: Kind, secret: bool) -> String {
 }
 
 impl Copy<'_> {
-    /// The source from `start` to `end` on one line, without comments and without texts that may
-    /// be secrets, and whether the code names one. `on`: what a `case` is compared with does.
     fn shown(&self, start: usize, end: usize, on: bool) -> (String, bool) {
         let first = self.parts.partition_point(|p| p.start < start);
         let mut inside: Vec<Part> = Vec::new();
@@ -260,8 +240,6 @@ impl Copy<'_> {
     }
 }
 
-/// The instrumented copy of `text` and its sites, numbered from `first`. `None` when the file did
-/// not parse: nothing is known about its conditions then.
 pub fn copy(language: Lang, file: &str, text: &str, first: usize) -> Option<(String, Vec<Site>)> {
     match language {
         Lang::Ts => js(file, text, first),
@@ -621,7 +599,6 @@ fn python(file: &str, text: &str, first: usize) -> Option<(String, Vec<Site>)> {
 
 struct Python<'t> {
     copy: Copy<'t>,
-    /// Nodes whose value is only tested for truth, so a `bool` can stand in for it.
     only_tested: HashSet<usize>,
 }
 

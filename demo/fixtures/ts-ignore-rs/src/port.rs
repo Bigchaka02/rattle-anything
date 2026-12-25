@@ -1,5 +1,3 @@
-//! The Rust port of `src/ignores.ts`.
-
 #![forbid(unsafe_code)]
 
 use ignore::gitignore::GitignoreBuilder;
@@ -29,7 +27,6 @@ fn in_crate_syntax(pattern: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// Port of `ignores` (`src/ignores.ts:3`).
 pub fn ignores(patterns: Vec<String>, path: String) -> Result<bool, String> {
     let error = |e: ignore::Error| format!("Error: {e}");
     let mut builder = GitignoreBuilder::new("");

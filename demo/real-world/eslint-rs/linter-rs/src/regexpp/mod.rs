@@ -1,5 +1,3 @@
-//! Port of @eslint-community/regexpp 4.12.3 (index.js).
-
 pub mod data;
 pub mod parser;
 pub mod validator;

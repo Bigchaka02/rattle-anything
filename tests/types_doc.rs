@@ -1,7 +1,3 @@
-//! `docs/types.md` lists, per language, what a source type becomes in `port.rs` and why a type is
-//! refused. Every row is checked here against the mappings `bridge` uses, so the tables cannot
-//! drift from the code.
-
 use std::collections::HashMap;
 
 use rattle_anything::bridge::{RType, js_only_reason, param_type};
@@ -13,7 +9,6 @@ use rattle_anything::ts::jsdoc;
 
 const DOC: &str = include_str!("../docs/types.md");
 
-/// The sections with a table, by heading.
 const LANGUAGES: &[&str] = &[
     "TypeScript",
     "JavaScript",
@@ -29,13 +24,8 @@ const LANGUAGES: &[&str] = &[
     "Swift",
 ];
 
-/// What the port makes of a type: its Rust type, or the reason it is refused. The reason is
-/// `None` where it is given outside the type mapping (C and PowerShell parameters), so the row's
-/// note is not compared.
 type Port = Result<String, Option<String>>;
 
-/// A dialect type as `bridge` takes it: refused for the reasons every language shares, else the
-/// Rust type `port.rs` declares.
 fn bridged(dialect: Result<String, String>) -> Port {
     bridged_from(dialect, "")
 }
@@ -61,10 +51,6 @@ fn port(language: &str, source: &str) -> Port {
                 .strip_prefix('{')
                 .and_then(|s| s.strip_suffix('}'))
                 .expect("a JSDoc type is written in braces");
-            // Each row is a `@param` tag on an untyped parameter, made into a parameter as
-            // `exports.rs` does: `{T=}` makes it optional, and `{...T}` goes on a rest parameter
-            // (`...xs`), which keeps the function. A type the JSDoc reader cannot turn into a TS
-            // type leaves the parameter untyped.
             if jsdoc.starts_with("...") {
                 let source =
                     format!("/** @param {{{jsdoc}}} xs */\nexport function f(...xs) {{}}\n");
@@ -99,19 +85,16 @@ fn port(language: &str, source: &str) -> Port {
                 .expect("a PowerShell type is written in brackets");
             powershell::ps_to_ts(ty).map_or(Err(None), |t| bridged(Ok(t)))
         }
-        // A Swift `UInt`/`UInt64` is `int` to the dialect and `u64` in the port, as Go's `uint64` is.
         "Swift" => bridged(swift::swift_to_ts(source))
             .map(|rust| swift_unsigned_port(source).unwrap_or(rust)),
         other => panic!("no mapping for the section `{other}`"),
     }
 }
 
-/// The text of each code span in a table cell.
 fn code(cell: &str) -> Vec<&str> {
     cell.split('`').skip(1).step_by(2).collect()
 }
 
-/// A cell's text as a reason reads, for comparing: no backticks, single spaces.
 fn plain(text: &str) -> String {
     text.replace('`', "")
         .split_whitespace()
@@ -119,7 +102,6 @@ fn plain(text: &str) -> String {
         .join(" ")
 }
 
-/// The cells of a table row, with `\|` read as a `|` inside a cell.
 fn cells(row: &str) -> Vec<String> {
     let row = row.trim().trim_start_matches('|').trim_end_matches('|');
     row.replace("\\|", "\0")
@@ -128,7 +110,6 @@ fn cells(row: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every table row, as (section, source cell, port cell, notes cell).
 fn rows() -> Vec<(String, String, String, String)> {
     let mut section = String::new();
     let mut out = Vec::new();

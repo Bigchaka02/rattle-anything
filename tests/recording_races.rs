@@ -1,7 +1,3 @@
-//! `record` and the commands that read the recording, run next to each other: one holds the
-//! recording while it works, a recording is judged by the original as it was when the drivers
-//! started, and a failed `record` leaves the old recording and its settings as they were.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -15,7 +11,6 @@ use rattle_anything::recording;
 
 const CLI: &str = env!("CARGO_BIN_EXE_rattle-anything");
 
-/// A Python unit `calc.py` with `source`, bridged into `<root>/port`.
 fn bridged(name: &str, source: &str) -> (PathBuf, PathBuf) {
     let root = std::env::temp_dir().join(format!(
         "rattle-anything-race-{name}-{}",
@@ -56,7 +51,6 @@ fn options<'a>(crate_dir: &'a Path, inputs: Option<&'a Path>) -> RecordOptions<'
     }
 }
 
-/// Whether `run` is still going after up to two seconds.
 fn still_waiting<T>(run: &std::thread::JoinHandle<T>) -> bool {
     for _ in 0..100 {
         if run.is_finished() {
@@ -206,7 +200,6 @@ fn a_case_over_the_size_limit_is_dropped_by_name_and_never_written() {
         .map_or(0, |m| m.len());
     let allowed = record(&["--allow-dropped", "1"]);
     let cases = std::fs::read_to_string(crate_dir.join(harness::CASES)).unwrap_or_default();
-    // Unset, the limit is 64 MiB: a result one byte over it is left out too.
     let over_default = root.join("over-default.jsonl");
     std::fs::write(
         &over_default,
@@ -250,7 +243,6 @@ fn a_case_over_the_size_limit_leaves_no_state_behind() {
     if !common::have("python3") {
         return;
     }
-    // A class attribute is module state that `bridge` does not see.
     let (root, crate_dir) = bridged(
         "too-large-state",
         "class _Box:\n    n = 0\n\n\ndef pad(width: int) -> str:\n    _Box.n += 1\n    return \"1\" * width\n\n\ndef count() -> int:\n    return _Box.n\n",

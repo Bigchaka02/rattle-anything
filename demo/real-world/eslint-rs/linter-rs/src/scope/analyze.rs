@@ -1,6 +1,3 @@
-//! eslint-scope 9.1.2: `Referencer`, `PatternVisitor`, `Scope#__close` and friends, with the
-//! options ESLint passes (`ignoreEval`, ecmaVersion latest, no implied strict).
-
 use super::{
     DefType, Definition, Implicit, READ, RW, Reference, Scope, ScopeId, ScopeManager, ScopeType,
     VarId, Variable, WRITE,

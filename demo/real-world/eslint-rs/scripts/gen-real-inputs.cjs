@@ -1,6 +1,5 @@
 "use strict";
 
-// node gen-real-inputs.cjs <rules.txt> <out.jsonl> <label>=<dir> [<label>=<dir> ...]
 
 const fs = require("node:fs");
 const path = require("node:path");

@@ -1,6 +1,3 @@
-// Picks findings to minimize: up to K per (category, idem, lang) bucket, shortest input first,
-// soundness findings also by Prettier's error message; skipping the expected `nonidem_same_as_prettier` class unless --all.
-// Usage: node select.mjs FINDINGS.jsonl... [--k 6] > picked.jsonl
 import fs from "node:fs";
 const argv = process.argv.slice(2);
 const ki = argv.indexOf("--k");
@@ -19,7 +16,6 @@ for (const f of files)
   }
 for (const [k, xs] of Object.entries(buckets)) {
   xs.sort((a, b) => a.stdin.length - b.stdin.length);
-  // spread picks over distinct option sets
   const picked = [], seen = new Set();
   for (const x of xs) {
     const key = x.name.split("~")[0] + " " + x.args.slice(2).join(" ");

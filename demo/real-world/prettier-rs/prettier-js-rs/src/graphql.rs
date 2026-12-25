@@ -1971,7 +1971,6 @@ impl Printer<'_> {
     }
 }
 
-/// Prettier's `graphql` parser and printer: the doc for `text`, or why this port cannot print it.
 pub fn print(text: &str, opts: &Options) -> R {
     let Some((root, comments, count)) = parse(text) else {
         return bail("graphql parse error");

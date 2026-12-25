@@ -1,11 +1,3 @@
-//! A hotpath (https://hotpath.rs) workload for the port: every case of `cases.jsonl`, checked
-//! against the recording, then `bench.mjs`'s search over 50,000 strings.
-//!
-//! ```sh
-//! cargo run --release --example hotpath_benchmark --features hotpath       # time per function
-//! cargo run --release --example hotpath_benchmark --features hotpath-alloc # allocations
-//! ```
-
 use relevance_rs::port::{RelevanceIndex, relevance};
 use serde_json::{Value, json};
 
@@ -48,7 +40,6 @@ fn main() {
     }
 }
 
-/// The result `relevance` gave against the case's `ok` or `error`, bit for bit.
 fn same(got: &Result<f64, String>, case: &Value) -> bool {
     let want = match (&case["ok"], &case["error"]) {
         (Value::Number(n), _) => Ok(n.as_f64().expect("a number")),
@@ -63,13 +54,11 @@ fn same(got: &Result<f64, String>, case: &Value) -> bool {
     };
     match (got, want) {
         (Ok(g), Ok(w)) => g.to_bits() == w.to_bits(),
-        // The bridge sends the error class apart from the message.
         (Err(g), Err(w)) => g.strip_prefix("TypeError: ").unwrap_or(g) == w,
         _ => false,
     }
 }
 
-/// `bench.mjs`'s list: 50,000 strings of 2 to 6 words, from the same generator and seed.
 fn bench_list() -> Vec<String> {
     let words: Vec<&str> = "the of and a to in is you that it he was for on are as with his they \
         at be this have from or one had by word but not what all were we when your can said there \

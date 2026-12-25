@@ -6,7 +6,6 @@ import { CHECKOUT_URL, LAUNCH, PRO, TEAM_SEAT } from '../lib/pro'
 declare const axe: typeof import('axe-core')
 const require = createRequire(import.meta.url)
 
-// Exercise the production build without contacting checkout, analytics or email services.
 test.beforeEach(async ({ page, baseURL }) => {
   await page.route('**/*', (route) =>
     new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort(),

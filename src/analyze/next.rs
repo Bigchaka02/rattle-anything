@@ -12,7 +12,6 @@ pub struct Next {
     pub undecided: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub look_at: Vec<String>,
-    /// Populated for unit recommendations, including deferred candidates.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<Plan>,
 }
@@ -176,7 +175,6 @@ fn pick(
     for evidence in &plan.checks {
         let local = u.id == evidence.unit;
         match evidence.kind {
-            // Local import diagnostics below already include concrete names.
             Check::UnknownPackage | Check::Unresolved if local => continue,
             Check::Caution if local || plan.checks.len() > 1 => continue,
             _ => {}

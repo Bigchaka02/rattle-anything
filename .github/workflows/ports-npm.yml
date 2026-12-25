@@ -1,9 +1,6 @@
 name: Ports on npm
 
-# Builds the Prettier and ESLint front doors on every platform and packs them with
-# `rattle-anything package` into npm tarballs (uploaded as an artifact). Nothing is published.
 
-# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
   workflow_dispatch:
 

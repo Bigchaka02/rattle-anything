@@ -1,10 +1,3 @@
-//! The binary wire for TypeScript/JavaScript: generated JS encoders write arguments into a
-//! buffer registered once with the Rust module, the Rust side reads them in place, and the
-//! result comes back the same way. No JSON text, no per-property napi calls.
-//!
-//! When an argument does not have the declared shape at run time, that call falls back to the
-//! JSON bridge, so behavior on unexpected inputs stays exactly as before.
-
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
@@ -13,7 +6,6 @@ use crate::ts::exports::{ExportedFn, LocalType};
 use crate::ts::shape::{self, Shape};
 use crate::wire::{Ty, rust_read_args, rust_write, schema_expr};
 
-/// The wire type of a TS shape. Shapes the wire does not model travel as tagged values.
 fn shape_ty(s: &Shape, types: &[LocalType], depth: usize) -> Ty {
     if depth > 6 {
         return Ty::Dyn;
@@ -113,7 +105,6 @@ fn js_key(k: &str) -> String {
     serde_json::to_string(k).unwrap_or_else(|_| "\"\"".into())
 }
 
-/// JS statements writing `x` as `t`; `return false` when `x` does not have the shape.
 fn js_enc(x: &str, t: &Ty, d: usize) -> String {
     match t {
         Ty::Num => format!("if (typeof {x} !== 'number') return false\nwF64({x})\n"),
@@ -140,8 +131,6 @@ fn js_enc(x: &str, t: &Ty, d: usize) -> String {
             js_enc(&format!("v{d}"), value, d + 1)
         ),
         Ty::Obj(fields) => {
-            // Keys in the object's own order (a port may pass the object through); a key the
-            // type does not list sends the call through JSON.
             let required = fields
                 .iter()
                 .filter(|(_, ft)| {
@@ -192,7 +181,6 @@ fn plain_object_guard(x: &str) -> String {
     )
 }
 
-/// JS statements decoding a value of `t` into the variable `target`.
 fn js_dec(target: &str, t: &Ty, d: usize) -> String {
     match t {
         Ty::Num => format!("{target} = rF64()\n"),
@@ -233,18 +221,13 @@ fn js_dec(target: &str, t: &Ty, d: usize) -> String {
     }
 }
 
-/// The JS runtime: registered buffers, writers, readers, tagged values.
 const WIRE_NAPI_CJS: &str = r#"
 // The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
-// from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
-// Its own ArrayBuffer: Bun (JavaScriptCore) may relocate a small typed array whose `.buffer`
-// nobody read, and Rust then reads a length of 0 and reports `wire data ended early`.
 const wLen = new Uint32Array(new ArrayBuffer(8))
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
 native.rattleAnythingWireInit(wIn, wOut, wLen)
 const regrow = () => native.rattleAnythingWireInit(wIn, wOut, wLen)
-// Runs a wire function; a result larger than `wOut` is fetched once `wOut` has grown.
 const wireCall = fn => {
   if (wLen[1] !== 1) regrow()
   wLen[0] = at
@@ -267,12 +250,10 @@ const wireCall = fn => {
 
 const WIRE_WASM_CJS: &str = r#"
 // The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
-// wasm memory in one step; results are read where the Rust side left them.
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
 const mem = native.rattleAnythingWireMemory()
 let wOut = new Uint8Array(mem.buffer), ov = new DataView(mem.buffer)
 const regrow = () => {}
-// Growing wasm memory replaces its buffer: views are made again when that happened.
 const views = () => {
   if (wOut.buffer !== mem.buffer) {
     wOut = new Uint8Array(mem.buffer)
@@ -310,12 +291,7 @@ const wUnits = s => {
   for (let i = 0; i < s.length; i++) { iv.setUint16(at, s.charCodeAt(i), true); at += 2 }
 }
 const wStr = s => { wU8(4); wUnits(s) }
-// A bigint, RegExp, Map, Set or bytes has no tag of its own: it goes as the JSON text the JSON path sends
-// for it (tag 8), so the rest of the call stays binary.
 const wJson = v => { wU8(8); wUnits(JSON.stringify(enc(v))); return true }
-// A Date goes as its time value (tag 9), and Rust gives the port the marker `enc` makes of it,
-// `toISOString()` or 'Invalid'. Only while `getTime` and `toISOString` are V8's own, as they were
-// when this file loaded: a Date whose methods were replaced goes as JSON text, through `enc`.
 const ownCode = f => typeof f === 'function' && /\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(f))
 const DATE_TIME = ownCode(Date.prototype.getTime) ? Date.prototype.getTime : null
 const DATE_ISO = ownCode(Date.prototype.toISOString) ? Date.prototype.toISOString : null
@@ -338,7 +314,6 @@ const wDyn = v => {
       if (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) return false
       {
         const keys = Object.keys(v)
-        // A plain object shaped like a marker goes through JSON, which escapes it.
         if (keys.length === 1 && MARKERS.includes(keys[0])) return false
         wU8(7); wU32(keys.length)
         for (const k of keys) { wUnits(k); if (!wDyn(v[k])) return false }
@@ -363,7 +338,6 @@ const rUnits = (wellFormed) => {
   p += 2 * n
   return s
 }
-// Tag 1: a string from Rust (well-formed); 4: raw code units, lone surrogates included.
 const rStr = () => rUnits(rU8() === 1)
 const rDyn = () => {
   switch (rU8()) {
@@ -375,10 +349,7 @@ const rDyn = () => {
     case 5: return rUnits(false)
     case 6: { const n = rU32(); const a = new Array(n); for (let i = 0; i < n; i++) a[i] = rDyn(); return a }
     case 7: { const n = rU32(); const o = {}; for (let i = 0; i < n; i++) { const k = rUnits(false); put(o, k, rDyn()) } return o }
-    // A bigint, Date, Map, Set, bytes or escaped object: JSON text with its markers.
     case 8: return revive(JSON.parse(rStr()))
-    // A Date whose marker text was `toISOString()` of this time value, or 'Invalid' (NaN). Rust
-    // sends no other text this way: `revive` would have made `new Date(text)` of it, the same Date.
     case 9: return new Date(rF64())
   }
 }
@@ -388,7 +359,6 @@ const put = (o, k, v) => {
 }
 "#;
 
-/// The napi side: buffer registration and the call helper.
 const WIRE_NAPI_RS: &str = r#"
 // ---- the binary wire ------------------------------------------------------------------------
 
@@ -404,7 +374,6 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
@@ -428,7 +397,6 @@ pub fn rattle_anything_wire_init(
     });
 }
 
-/// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
@@ -445,8 +413,6 @@ pub fn rattle_anything_wire_flush() -> f64 {
     })
 }
 
-/// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>) -> napi::Result<f64> {
     WIRE.with(|cell| {
         let mut guard = cell.borrow_mut();
@@ -492,7 +458,6 @@ fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), St
 }
 "#;
 
-/// The wasm side: buffers in wasm memory, and the call helper.
 const WIRE_WASM_RS: &str = r#"
 // ---- the binary wire ------------------------------------------------------------------------
 
@@ -501,13 +466,11 @@ thread_local! {
     static WIRE_OUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// This module's memory, where `index.cjs` reads and writes the wire buffers.
 #[wasm_bindgen(js_name = "rattleAnythingWireMemory")]
 pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
-/// The address of an argument buffer of `len` bytes.
 #[wasm_bindgen(js_name = "rattleAnythingWireIn")]
 pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
@@ -517,13 +480,11 @@ pub fn rattle_anything_wire_in(len: u32) -> u32 {
     })
 }
 
-/// The address of the last result.
 #[wasm_bindgen(js_name = "rattleAnythingWireOut")]
 pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
-/// Reads `len` argument bytes, runs `f`, and keeps its result for `rattleAnythingWireOut`.
 fn wire_io(len: u32, f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>) -> Result<u32, JsError> {
     let input = WIRE_IN.with(|b| std::mem::take(&mut *b.borrow_mut()));
     let mut w = wire::Writer::default();
@@ -540,31 +501,25 @@ fn wire_io(len: u32, f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Res
 }
 "#;
 
-/// One wire function: its export, parameter and result types, and the generated code.
 struct WireFn<'m> {
     export: &'m ExportedFn,
     port: &'m PortFn,
     params: Vec<Ty>,
     result: Option<Ty>,
     rust: String,
-    /// The name `native` exports the wire function under: `<js>Wire`, unless an export has it.
     wire_js: String,
 }
 
-/// The types in scope in `file`: its own and those it imports.
 pub(crate) fn types_for(m: &Manifest, file: &str) -> Vec<LocalType> {
     let text = std::fs::read_to_string(m.root.join(file)).unwrap_or_default();
     crate::bridge::types_in_scope(&m.root, file, &text)
 }
 
-/// The functions that cross the wire: synchronous, with a structured parameter or result, and
-/// port types that fit the wire types.
 fn wire_fns<'m>(m: &'m Manifest, api: &'m PortApi) -> Vec<WireFn<'m>> {
     let mut out = Vec::new();
     let mut scopes: std::collections::HashMap<&str, Vec<LocalType>> =
         std::collections::HashMap::new();
     for f in &api.functions {
-        // A function that changes arguments or prints answers with more than a result.
         if f.is_async || f.has_effects() {
             continue;
         }
@@ -626,19 +581,10 @@ fn wire_fns<'m>(m: &'m Manifest, api: &'m PortApi) -> Vec<WireFn<'m>> {
             })
             .collect();
         let result = (f.ret != "()").then(|| shape_ty(&shape::parse(&e.returns), types, 0));
-        // `wire::rust_read` reads through `r` and `rust_write` writes through `w`. The reader
-        // is bound when the call has arguments and the writer when it has a result, so an
-        // unused one stays `_r`/`_w` and does not warn. A port parameter named the same would
-        // hide the reader or the writer for the rest of the body (`let w: f64 = r.f64()?;`
-        // followed by `w.f64(*out)`), so such a parameter is bound as `<name>_` and the call
-        // passes it under that name; a name another parameter already has pushes it on.
         let (reader, writer) = (
             if f.params.is_empty() { "_r" } else { "r" },
             if result.is_some() { "w" } else { "_w" },
         );
-        // Rust reads `r#_w_` and `_w_` as the same binding, so the comparison strips the raw
-        // prefix: otherwise a parameter declared `r#_w_` would collide with a local another
-        // parameter pushed out to `_w_` (review of #1831).
         let bare = |t: &str| t.strip_prefix("r#").unwrap_or(t).to_string();
         let mut locals: Vec<String> = Vec::with_capacity(f.params.len());
         for (name, _) in &f.params {
@@ -679,9 +625,6 @@ fn wire_fns<'m>(m: &'m Manifest, api: &'m PortApi) -> Vec<WireFn<'m>> {
                 let Some(w) = rust_write(t, &f.ret, "out", &schema, 0) else {
                     continue;
                 };
-                // A typed result crosses the JSON path through `to_plain_json`, which escapes an
-                // object shaped like a marker: the wire keeps it a plain object too (review of
-                // the Maskito port).
                 let w = if crate::codegen::uses_json_value(api, &f.ret) {
                     w
                 } else {
@@ -741,8 +684,6 @@ const WASM_HELPER_JS_NAMES: [&str; 3] = [
     "rattleAnythingWireOut",
 ];
 
-/// The JS names of the wire runtime helpers, kept apart from every module export: a user export
-/// with the same name would otherwise share the JS export name with the runtime helper.
 fn helper_js_names(m: &Manifest, api: &PortApi) -> Vec<String> {
     let bases: &[&str] = if m.kind == crate::bridge::Kind::Wasm {
         &WASM_HELPER_JS_NAMES
@@ -770,8 +711,6 @@ fn helper_js_names(m: &Manifest, api: &PortApi) -> Vec<String> {
         .collect()
 }
 
-/// Applies the chosen helper JS names to a runtime template. Only the template is rewritten,
-/// before export wrappers are appended, so export code keeps its own names.
 fn name_runtime(mut runtime: String, bases: &[&str], names: &[String]) -> String {
     for (base, name) in bases.iter().zip(names) {
         if base != name {
@@ -781,8 +720,6 @@ fn name_runtime(mut runtime: String, bases: &[&str], names: &[String]) -> String
     runtime
 }
 
-/// Rust code for `lib.rs` (napi): the wire runtime and one function per wire export; empty
-/// when no function uses the wire.
 pub fn napi_rs(m: &Manifest, api: &PortApi) -> String {
     let fns = wire_fns(m, api);
     if fns.is_empty() {
@@ -806,8 +743,6 @@ pub fn napi_rs(m: &Manifest, api: &PortApi) -> String {
     out
 }
 
-/// The functions `index.cjs` sends over the wire: their wrapper also refuses lone surrogates and
-/// keeps JS error classes, in place of the guard layer.
 pub fn wired(m: &Manifest, api: &PortApi) -> Vec<String> {
     if !matches!(
         m.kind,
@@ -821,7 +756,6 @@ pub fn wired(m: &Manifest, api: &PortApi) -> Vec<String> {
         .collect()
 }
 
-/// Whether the crate has wire functions (and needs `src/wire.rs`).
 pub fn uses_wire(m: &Manifest, api: &PortApi) -> bool {
     matches!(
         m.kind,
@@ -829,8 +763,6 @@ pub fn uses_wire(m: &Manifest, api: &PortApi) -> bool {
     ) && !wire_fns(m, api).is_empty()
 }
 
-/// JS for `index.cjs`, after the exports are set: the runtime, and each wire function in front
-/// of its JSON version.
 pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
     let fns = wire_fns(m, api);
     if fns.is_empty() {
@@ -870,15 +802,6 @@ pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
                 )
             })
             .collect();
-        // The wrapper takes its name from the property it is assigned to, not from a binding of
-        // its own: named after its export (`function call (a0)`), that binding is the only one in
-        // the body's own scope and it hid the block's `json`, `call`, `encode` and `decode` and
-        // the runtime's `busy`, `wireCall`, `illFormed` and `jsError` for the whole body.
-        // `call(n)` generated `wireCall(call)` with `call` the wrapper itself, so every call threw
-        // `Failed to convert napi value Undefined into rust type f64`, and `illFormed(s)` threw
-        // `Maximum call stack size exceeded` for every string, because its own lone-surrogate
-        // guard called the wrapper. A computed key keeps `Function#name` (and quotes
-        // `__proto__`, which a literal key would not make a property).
         let _ = write!(
             out,
             "\n// `{js}`: binary wire; the JSON version handles inputs of other shapes.\n{{\n\
@@ -965,9 +888,6 @@ mod tests {
 
     #[test]
     fn the_argument_length_has_an_array_buffer_of_its_own() {
-        // `wIn` and `wOut` are registered after their `.buffer` is read for the DataViews above;
-        // `wLen` never was, and Bun (JavaScriptCore) may then move the small typed array, so Rust
-        // read a length of 0 and every call failed with `wire data ended early`.
         assert!(
             WIRE_NAPI_CJS.contains("const wLen = new Uint32Array(new ArrayBuffer(8))"),
             "the loader must give `wLen` its own ArrayBuffer"
@@ -1002,11 +922,6 @@ mod tests {
         assert!(enc.contains("if (r0 !== 1) return false"), "{enc}");
     }
 
-    /// `wire::rust_read` reads through `r` and `rust_write` through `w`. A port parameter of
-    /// either name hid them for the rest of the body: `area(w: number, h: number)` generated
-    /// `let w: f64 = r.f64()?;` and then `w.f64(*out)`, which `cargo check` refused with
-    /// `E0599: no method named f64 found for type f64`, and a parameter after one named `r`
-    /// read from that `f64`.
     #[test]
     fn a_parameter_named_like_the_reader_or_writer_gets_another_binding() {
         let fun = |name: &str, params: &[&str]| ExportedFn {
@@ -1035,7 +950,6 @@ mod tests {
             exports: vec![
                 fun("area", &["w", "h"]),
                 fun("spread", &["r", "n"]),
-                // A parameter that already has the pushed-on name moves it on again.
                 fun("pick", &["w", "w_"]),
             ],
             classes: Vec::new(),
@@ -1051,8 +965,6 @@ mod tests {
         };
         let api = crate::codegen::parse_port(&crate::codegen::port_rs(&m));
         let lib = napi_rs(&m, &api);
-        // The whole binding and the call, indentation included: a `w_` anywhere else (the
-        // JSON binding keeps `w: f64`) does not satisfy this.
         for body in [
             "        let w_: f64 = r.f64()?;\n        let h: f64 = r.f64()?;\n        let out = &port::area(w_, h)?;\n",
             "        let r_: f64 = r.f64()?;\n        let n: f64 = r.f64()?;\n        let out = &port::spread(r_, n)?;\n",
@@ -1065,16 +977,6 @@ mod tests {
         }
     }
 
-    /// `index.cjs` writes one wrapper per wire function, and the runtime it reads from is made of
-    /// the block's `json`, `call`, `encode` and `decode` and the module's `busy`, `wireCall`,
-    /// `illFormed` and `jsError`. A wrapper named after its export put that name in the body's own
-    /// scope, over all of them: `call(n)` generated `wireCall(call)` with `call` the wrapper
-    /// itself (every call threw `Failed to convert napi value Undefined into rust type f64`),
-    /// `illFormed(s)` threw `Maximum call stack size exceeded` for every string through its own
-    /// guard, and `json(v)` recursed in `return json(...arguments)` whenever the wire could not
-    /// encode `v`. The wrapper is defined under a computed key instead — `{ ['call']: function
-    /// (a0) { ... } }['call']`, the shape a batch constructor already uses — so it keeps its name
-    /// for `Function#name` without a binding that could hide those.
     #[test]
     fn a_wrapper_is_not_named_after_its_export() {
         let fun = |name: &str, params: &[(&str, &str)]| ExportedFn {
@@ -1105,7 +1007,6 @@ mod tests {
                 fun("decode", &[("n", "number")]),
                 fun("wireCall", &[("n", "number")]),
                 fun("json", &[("n", "number")]),
-                // A string argument puts `illFormed` in the body; `s` is the port's `String`.
                 fun("illFormed", &[("s", "string")]),
                 fun("plain", &[("n", "number")]),
             ],
@@ -1122,8 +1023,6 @@ mod tests {
         };
         let api = crate::codegen::parse_port(&crate::codegen::port_rs(&m));
         let js = index_cjs(&m, &api);
-        // The whole assignment, indentation included: nothing else in `index.cjs` names a
-        // function, so a name here is this wrapper's.
         for name in ["call", "decode", "wireCall", "json", "illFormed", "plain"] {
             assert!(
                 js.contains(&format!(
@@ -1136,7 +1035,6 @@ mod tests {
                 "{name} still binds its own name: {js}"
             );
         }
-        // The names the body reads are still the runtime's, not the export's.
         assert!(js.contains("\nconst call = native.callWire\n"), "{js}");
         assert!(
             js.contains("if (encode(a0) && wireCall(call)) return decode()"),
@@ -1148,10 +1046,6 @@ mod tests {
         );
     }
 
-    /// Review of the Maskito port: napi wires every synchronous export, and a parameter typed
-    /// `any` whose port type is native (`f64`) needs no JSON wrapper, so `index.cjs` left out the
-    /// codec while the wire called `enc`, `MARKERS` and `revive`; a `Date` argument threw
-    /// `ReferenceError: enc is not defined`.
     #[test]
     fn the_codec_the_wire_calls_is_in_index_cjs_when_no_export_needs_the_json_path() {
         let m = Manifest {

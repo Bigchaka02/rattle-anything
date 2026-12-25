@@ -1,12 +1,3 @@
-//! The packages that a file imports and that the detector cannot classify.
-//!
-//! The rule is inverted: an external package that is not from the standard library, not read or
-//! reported by the detector, and not known to declare nothing, is filed in
-//! `Surface::unknown_packages`; the registry makes a site of it. A package missing from the
-//! `KNOWN_INERT` list costs a site, one listed wrongly would cost a silence: when in doubt, a
-//! package is not in it.
-
-/// `sys.stdlib_module_names` of Python 3.13.
 const STDLIB: &[&str] = &[
     "__future__",
     "_abc",
@@ -300,7 +291,6 @@ const STDLIB: &[&str] = &[
     "zoneinfo",
 ];
 
-/// The packages that the detector reads or reports with a site of its own.
 const HANDLED: &[&str] = &[
     "click",
     "rich_click",
@@ -314,16 +304,6 @@ const HANDLED: &[&str] = &[
     "flask_restplus",
 ];
 
-/// Common packages that declare no command, flag or route, and do not read the environment for
-/// the application. Never here: a name that speaks of environment or configuration, a web
-/// framework, a router or a framework extension, an argument parser, a server or a library that
-/// opens one (`zmq`, `trio`, `anyio`), a plugin or configuration loader (`docutils`,
-/// `matplotlib`), a database client or an SDK that takes its target or its credentials from the
-/// environment when the application does not pass them (`psycopg2` and `PGHOST`, `pymongo`,
-/// `paramiko` and `SSH_AUTH_SOCK`, `pandas` or `pyarrow` on `s3://`), a library that draws a
-/// path, a language or a time zone from the environment that the application sees
-/// (`platformdirs`, `babel`, `tzlocal`, the data folder of `nltk` or `sklearn`). A dependency's
-/// own surface (proxy variables of `requests`, `NO_COLOR` of `rich`) is not part of it.
 const KNOWN_INERT: &[&str] = &[
     "numpy",
     "scipy",
@@ -533,8 +513,6 @@ const KNOWN_INERT: &[&str] = &[
     "sqlparse",
 ];
 
-/// The head module is to be reported: not standard, not read by the detector, not known inert.
-/// `others` are the package lists that the detector already handles elsewhere.
 pub(super) fn is_unknown(head: &str, others: &[&[&str]]) -> bool {
     !head.is_empty()
         && !STDLIB.contains(&head)
@@ -543,7 +521,6 @@ pub(super) fn is_unknown(head: &str, others: &[&[&str]]) -> bool {
         && !others.iter().any(|list| list.contains(&head))
 }
 
-/// The head module is a module of the Python 3.13 standard library.
 pub(super) fn is_stdlib(head: &str) -> bool {
     STDLIB.contains(&head)
 }

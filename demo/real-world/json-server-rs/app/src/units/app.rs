@@ -1,9 +1,3 @@
-//! Glue from the front door to `app-rs`: the request as Node would hand it to tinyhttp, the
-//! database file kept in step with the disk, and the answer as Node would send it.
-//!
-//! Reads run side by side; a write has the data alone. The file's lock is always taken before
-//! the data's, so the two never wait on each other in a circle.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -29,7 +23,6 @@ fn store(st: &State) -> MutexGuard<'_, Option<Store>> {
     st.store.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Opens the database before the server listens, and prints what `bin.ts` prints once it does.
 pub fn banner() -> String {
     let st = state();
     match &st.options {
@@ -65,7 +58,6 @@ fn state() -> &'static State {
     })
 }
 
-/// Takes the file's new contents when someone else changed it.
 fn reload(st: &State) {
     let mut guard = store(st);
     let Some(store) = guard.as_mut() else { return };
@@ -84,7 +76,6 @@ fn reload(st: &State) {
     service.prototype = None;
 }
 
-/// Answers one request in Rust.
 pub async fn answer(req: Request) -> Response {
     let (parts, body) = req.into_parts();
     let body = axum::body::to_bytes(body, usize::MAX)
@@ -141,7 +132,6 @@ pub async fn answer(req: Request) -> Response {
         .unwrap_or_else(|_| Response::new(Body::empty()))
 }
 
-/// `route` is the route as wired (`GET /users/{id}`, or `*`), `params` its path parameters.
 pub async fn handle(_route: &str, _params: HashMap<String, String>, req: Request) -> Response {
     answer(req).await
 }

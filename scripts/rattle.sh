@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# Rattle without its full bootstrap, which takes a 12-core machine four to six hours.
-#
-#   scripts/rattle.sh stage1          builds the first stage, a compiler with no optimizer or prover.
-#                                     It runs on x86-64 and ARM Linux. What it makes is for x86-64.
-#   scripts/rattle.sh check CRATE     shows what Rattle's reference front end says about a port
-#   scripts/rattle.sh check FILE.rs   the same for a file of Rust that uses only std
-#
-# RATTLE_HOME is the `rattle/` folder of a checkout. JOBS is how many jobs run at once, each with up
-# to 4 GiB. Both commands go on from where the last run stopped. See docs/rattle-compiler.md.
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
-usage() { sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0"; exit 2; }
+usage() {
+  cat >&2 <<'EOF'
+Rattle without its full bootstrap, which takes a 12-core machine four to six hours.
+
+  scripts/rattle.sh stage1          builds the first stage, a compiler with no optimizer or prover.
+                                    It runs on x86-64 and ARM Linux. What it makes is for x86-64.
+  scripts/rattle.sh check CRATE     shows what Rattle's reference front end says about a port
+  scripts/rattle.sh check FILE.rs   the same for a file of Rust that uses only std
+
+RATTLE_HOME is the `rattle/` folder of a checkout. JOBS is how many jobs run at once, each with up
+to 4 GiB. Both commands go on from where the last run stopped. See docs/rattle-compiler.md.
+EOF
+  exit 2
+}
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 command=${1:-}
@@ -23,8 +27,8 @@ home=$(realpath "$RATTLE_HOME")
 free=$(awk '/^MemAvailable/ { print int($2 / 4.3e6) }' /proc/meminfo)
 fit=$((free < 1 ? 1 : free < $(nproc) ? free : $(nproc)))
 export JOBS=${JOBS:-$fit}
+export SOURCE_BYTES=${SOURCE_BYTES:-64000}
 
-# AnTT runs both commands. Rattle's own way to build it is for x86-64 alone, as its allocator is.
 ensure_antt() {
   [ ! -x "$home/build/cargo/release/antt" ] || return 0
   command -v rustup > /dev/null || die "install rustup first: https://rustup.rs"
@@ -52,7 +56,6 @@ stage1() {
   sha256sum build/stage1/bootstrap
 }
 
-# Writes the port of a crate, as `build` stages it, or a single file to $1.
 staged() {
   local target
   if [ -f "$2" ]; then
@@ -62,7 +65,6 @@ staged() {
   fi
   [ -f "$2/src/port.rt" ] || die "$2 has no src/port.rt"
   target=$(mktemp -d)
-  # A script answers for the compiler, with rustc. Only what is staged for it matters here.
   mkdir -p "$target/home" "$target/cache"
   ln -s "$home/library" "$target/home/library"
   RATTLE_HOME=$target/home RATTLE=$here/tests/fixtures/rattle-by-rustc.sh XDG_CACHE_HOME=$target/cache \
@@ -70,9 +72,7 @@ staged() {
   mkdir -p "$1"
   cp -r "$target"/rattle/*/src/. "$1"
   rm -rf "$target"
-  # That script leaves a copy for rustc beside each `.rt` file. The other `.rs` files are helpers.
   find "$1" -type f -name '*.rt' -exec sh -c 'for it; do rm -f "${it%.rt}.rs"; done' _ {} +
-  # What the reference lacks: a C boundary, `Sized` as a bound, and other tools' attributes.
   find "$1" -type f -name '*.rs' -exec sh -c 'for it; do { echo "#![dialect(Rust)]"; sed "/^#\[cfg(test)\]/,\$d" "$it"; } > "${it%.rs}.rt"; rm "$it"; done' _ {} +
   sed -i 's/^#\[unsafe(no_mangle)\]$//; s/^pub extern "C" fn/pub fn/; s/^pub trait Wire: Sized {/pub trait Wire {/' "$1"/{lib,wire}.rt
   find "$1" -type f -name '*.rt' -exec sed -Ei 's/^( *)#!?\[(clippy|diagnostic)::.*\]$/\1/; s/^( *)#!?\[[a-z_]+::skip\]$/\1/' {} +
@@ -87,7 +87,6 @@ check() {
   flock 9
   rm -rf "$work/in/port"
   staged "$work/in/port" "$1"
-  # The reference has no comparison of two types either, so the stand-in goes without its own.
   { echo '#![dialect(Rust)]'; sed '/^\/\/ Not for `str`/,/^static NULL/{/^static NULL/!d}' "$here/src/rattle/json.rs.in"; } > "$work/in/serde_json/lib.rt"
 
   for name in "${library[@]}"; do
@@ -97,7 +96,6 @@ check() {
     )" | xargs
   done > "$work/library"
   export WORK=$work ANTT_CACHE_DIR=$work/antt-cache PATH=$home/build/cargo/release:$PATH
-  # The front end is all that is wanted: this stops before the backend, once every item is translated.
   sed "s|^here=.* manifest=|here=$home/reference/stage0 manifest=|; /^# search LOW HIGH/i exit 0" "$home/reference/stage0/stage0.sh" > "$work/front.sh"
   grep -q '^exit 0$' "$work/front.sh" || die "Rattle's stage0.sh has changed: read it, and correct $0"
   if [ ! -f "$work/done" ]; then
@@ -106,7 +104,6 @@ check() {
     touch "$work/done"
   fi
 
-  # What an earlier port left goes, and the library's results stay.
   find "$work" -maxdepth 1 -type f -newer "$work/done" ! -name lock ! -name front.sh ! -name library -delete
   find "$work/src" -type f -newer "$work/done" -delete
   rm -rf "$work/pieces" "$work/Ends" # The ends of the batches, which count every crate.

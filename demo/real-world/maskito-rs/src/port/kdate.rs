@@ -1,5 +1,3 @@
-//! `maskitoDate`, `maskitoDateRange`, `maskitoDateTime` and their parse/stringify functions.
-
 use std::rc::Rc;
 
 use super::core::{self, Expr, Item, Mask, Options, Post, State};
@@ -11,7 +9,6 @@ use super::kproc;
 use super::ktime::{self, TimeRaw};
 use super::kutil::{self, Seg, Segs};
 
-/// `MaskitoDateParams` as the adapter accepts them.
 #[derive(Clone, Debug, Default)]
 pub struct DateRaw {
     pub mode: Option<S>,
@@ -20,7 +17,6 @@ pub struct DateRaw {
     pub max: Option<f64>,
 }
 
-/// `maskitoWithDateDefaults(params)`.
 #[derive(Clone, Debug)]
 pub struct DateCfg {
     pub mode: S,
@@ -46,12 +42,10 @@ pub fn with_date_defaults(raw: &DateRaw) -> DateCfg {
     }
 }
 
-/// `mode.split('/').join(separator)`.
 fn template_of(mode: &[u16], separator: &[u16]) -> S {
     jstr::join(&jstr::split(mode, w!("/")), separator)
 }
 
-/// `Array.from(template).map((char) => separator.includes(char) ? char : /\d/)`.
 fn date_mask(template: &[u16], separator: &[u16]) -> Vec<Item> {
     jstr::code_points(template)
         .into_iter()
@@ -65,7 +59,6 @@ fn date_mask(template: &[u16], separator: &[u16]) -> Vec<Item> {
         .collect()
 }
 
-/// `maskitoDate(params)`.
 pub fn date_options(raw: &DateRaw) -> JsResult<Options> {
     let cfg = with_date_defaults(raw);
     let template = template_of(&cfg.mode, &cfg.separator);
@@ -89,7 +82,6 @@ pub fn date_options(raw: &DateRaw) -> JsResult<Options> {
     })
 }
 
-/// `MaskitoDateRangeParams` as the adapter accepts them.
 #[derive(Clone, Debug, Default)]
 pub struct DateRangeRaw {
     pub mode: Option<S>,
@@ -97,17 +89,14 @@ pub struct DateRangeRaw {
     pub range_separator: Option<S>,
     pub min: Option<f64>,
     pub max: Option<f64>,
-    /// `minLength` and `maxLength`: `None` when not given, else the keys given.
     pub min_length: Option<Vec<(Seg, f64)>>,
     pub max_length: Option<Vec<(Seg, f64)>>,
 }
 
-/// `isEmpty(entity)`.
 fn is_empty(length: &Option<Vec<(Seg, f64)>>) -> bool {
     length.as_ref().is_none_or(Vec::is_empty)
 }
 
-/// `{day = 0, month = 0, year = 0}` of a length.
 fn length_parts(length: &Option<Vec<(Seg, f64)>>) -> (f64, f64, f64) {
     let get = |k: Seg| {
         length
@@ -118,7 +107,6 @@ fn length_parts(length: &Option<Vec<(Seg, f64)>>) -> (f64, f64, f64) {
     (get(Seg::Day), get(Seg::Month), get(Seg::Year))
 }
 
-/// `maskitoDateRange(params)`.
 pub fn date_range_options(raw: &DateRangeRaw) -> JsResult<Options> {
     let cfg = with_date_defaults(&DateRaw {
         mode: raw.mode.clone(),
@@ -185,7 +173,6 @@ pub fn date_range_options(raw: &DateRangeRaw) -> JsResult<Options> {
     })
 }
 
-/// `createMinMaxRangeLengthPostprocessor({dateModeTemplate, rangeSeparator, minLength, maxLength, max})`.
 fn min_max_range_length(
     template: S,
     range_separator: S,
@@ -236,7 +223,6 @@ fn min_max_range_length(
     })
 }
 
-/// `createSwapDatesPostprocessor({dateModeTemplate, rangeSeparator})`.
 fn swap_dates(template: S, range_separator: S) -> Post {
     Box::new(move |state: State, _| {
         let date_strings =
@@ -268,7 +254,6 @@ fn swap_dates(template: S, range_separator: S) -> Post {
     })
 }
 
-/// `MaskitoDateTimeParams` as the adapter accepts them.
 #[derive(Clone, Debug, Default)]
 pub struct DateTimeRaw {
     pub date_mode: Option<S>,
@@ -278,8 +263,6 @@ pub struct DateTimeRaw {
     pub date_time_separator: Option<S>,
     pub day_period: Option<(S, S)>,
     pub min: Option<f64>,
-    /// Whether `min` is an own key: `{...dateParams, ...timeParams}` takes it from the params
-    /// even when it is `undefined`.
     pub has_min_key: bool,
     pub max: Option<f64>,
 }
@@ -313,13 +296,11 @@ fn date_time_cfg(raw: &DateTimeRaw) -> DateTimeCfg {
     }
 }
 
-/// `splitDateTimeString(dateTime, dateModeTemplate)`.
 pub fn split_date_time_string(value: &[u16], template: &[u16]) -> (S, S) {
     let letters = template
         .iter()
         .filter(|&&c| c == u16::from(b'd') || c == u16::from(b'm') || c == u16::from(b'y'))
         .count();
-    // `(\d[^\d]*){0,letters - 1}\d?`, greedy from the start.
     let mut i = 0;
     let mut reps = 0;
     while reps + 1 < letters && i < value.len() && kutil::is_digit(value[i]) {
@@ -341,7 +322,6 @@ pub fn split_date_time_string(value: &[u16], template: &[u16]) -> (S, S) {
     (date, rest[separator..].to_vec())
 }
 
-/// `isDateTimeStringComplete(value, {dateMode, timeMode, timeSeparators, dateTimeSeparator})`.
 fn is_date_time_string_complete(value: &[u16], cfg: &DateTimeCfg) -> bool {
     let time_template = kutil::time_mode_template(&cfg.time.mode, &cfg.time.separators);
     if (value.len()) < cfg.template.len() + time_template.len() + cfg.date_time_separator.len() {
@@ -356,7 +336,6 @@ fn is_date_time_string_complete(value: &[u16], cfg: &DateTimeCfg) -> bool {
         .all(|s| !kutil::all_zeroes(s))
 }
 
-/// `maskitoDateTime(params)`.
 pub fn date_time_options(raw: &DateTimeRaw) -> JsResult<Options> {
     let cfg = date_time_cfg(raw);
     let mut mask = date_mask(&cfg.template, &cfg.date.separator);
@@ -411,7 +390,6 @@ pub fn date_time_options(raw: &DateTimeRaw) -> JsResult<Options> {
     })
 }
 
-/// `createMinMaxDateTimePostprocessor(...)`.
 fn min_max_date_time(cfg: DateTimeCfg, min: f64, max: f64) -> Post {
     Box::new(move |state: State, _| {
         let value = &state.value;
@@ -467,7 +445,6 @@ fn min_max_date_time(cfg: DateTimeCfg, min: f64, max: f64) -> Post {
     })
 }
 
-/// `maskitoParseDate(value, params)`: the time value, or `None` for `null`.
 pub fn parse_date(value: &[u16], raw: &DateRaw) -> Option<f64> {
     let cfg = with_date_defaults(raw);
     let letters = cfg
@@ -486,7 +463,6 @@ pub fn parse_date(value: &[u16], raw: &DateRaw) -> Option<f64> {
     })
 }
 
-/// `maskitoStringifyDate(date, params)`.
 pub fn stringify_date(date: f64, raw: &DateRaw) -> JsResult<S> {
     let cfg = with_date_defaults(raw);
     let (month, day, year) = jdate::en_us_parts(kutil::clamp_date(date, cfg.min, cfg.max))?;
@@ -503,7 +479,6 @@ pub fn stringify_date(date: f64, raw: &DateRaw) -> JsResult<S> {
     )
 }
 
-/// `maskitoParseDateTime(value, params)`.
 pub fn parse_date_time(value: &[u16], raw: &DateTimeRaw) -> JsResult<Option<f64>> {
     let cfg = date_time_cfg(raw);
     let mut parts = jstr::split(value, &cfg.date_time_separator).into_iter();
@@ -548,7 +523,6 @@ fn time_raw(raw: &DateTimeRaw, cfg: &DateTimeCfg) -> TimeRaw {
     }
 }
 
-/// `maskitoStringifyDateTime(date, params)`.
 pub fn stringify_date_time(date: f64, raw: &DateTimeRaw) -> JsResult<S> {
     let cfg = date_time_cfg(raw);
     let validated = kutil::clamp_date(date, cfg.date.min, cfg.date.max);

@@ -1,6 +1,3 @@
-//! JS bindings for `src/index.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod js;
@@ -10,7 +7,6 @@ pub mod wire;
 #[allow(unused_imports)]
 use serde_json::Value;
 
-/// Batches allocate on all cores at once; mimalloc keeps that from serializing.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -35,7 +31,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
     }
 }
 
-/// `ms`.
 #[napi(js_name = "ms")]
 pub fn ms(value: String, options: String) -> napi::Result<String> {
     run(move || {
@@ -46,7 +41,6 @@ pub fn ms(value: String, options: String) -> napi::Result<String> {
     })
 }
 
-/// `parse`.
 #[napi(js_name = "parse")]
 pub fn parse(str: String) -> napi::Result<f64> {
     run(move || {
@@ -55,7 +49,6 @@ pub fn parse(str: String) -> napi::Result<f64> {
     })
 }
 
-/// `parseStrict`.
 #[napi(js_name = "parseStrict")]
 pub fn parse_strict(value: String) -> napi::Result<f64> {
     run(move || {
@@ -65,7 +58,6 @@ pub fn parse_strict(value: String) -> napi::Result<f64> {
     })
 }
 
-/// `format`.
 #[napi(js_name = "format")]
 pub fn format(ms: f64, options: String) -> napi::Result<String> {
     run(move || {
@@ -75,7 +67,6 @@ pub fn format(ms: f64, options: String) -> napi::Result<String> {
     })
 }
 
-/// Strings joined into one, with the UTF-16 end offset of each (what JS `slice` takes).
 #[napi(object)]
 pub struct JoinedStrings {
     pub text: String,
@@ -102,7 +93,6 @@ fn joined(out: Vec<String>) -> JoinedStrings {
     }
 }
 
-/// Splits `text` at UTF-16 end offsets. A lone surrogate arrived as U+FFFD, one unit as before.
 fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     let ascii = text.is_ascii()
         && ends.last().is_none_or(|&e| e as usize == text.len())
@@ -130,8 +120,6 @@ fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     out
 }
 
-/// The items of `ParseBatch` as the port takes them; the port runs per item. Define
-/// `pub struct ParseIndex` in `port.rs` (with `new` and `run`) to prepare items once.
 pub struct ParseDefaultIndex {
     items: Vec<String>,
 }
@@ -152,8 +140,6 @@ impl ParseDefaultIndex {
     }
 }
 
-/// `parse` over many `str` values kept in Rust: `run` maps them all in one call, on all cores;
-/// `rank` returns the indexes of results >= `min`, best first.
 #[napi(js_name = "ParseBatch")]
 pub struct ParseBatch {
     inner: ParseDefaultIndex,
@@ -168,7 +154,6 @@ impl ParseBatch {
         }
     }
 
-    /// `new` for items sent as one joined string and their UTF-16 end offsets.
     #[napi(factory, js_name = "fromJoined")]
     pub fn from_joined(text: String, ends: napi::bindgen_prelude::Uint32Array) -> Self {
         Self {
@@ -176,14 +161,12 @@ impl ParseBatch {
         }
     }
 
-    /// The result for every item, in order.
     #[napi]
     pub fn run(&self) -> napi::Result<napi::bindgen_prelude::Float64Array> {
         let out = run(|| self.inner.run())?;
         Ok(napi::bindgen_prelude::Float64Array::new(out))
     }
 
-    /// Indexes of the items whose result is at least `min`, highest result first.
     #[napi]
     pub fn rank(&self, min: f64) -> napi::Result<napi::bindgen_prelude::Uint32Array> {
         let out = run(|| self.inner.run())?;
@@ -193,15 +176,12 @@ impl ParseBatch {
             .map(|(i, r)| (r, u32::try_from(i).unwrap_or(u32::MAX)))
             .filter(|(r, _)| *r >= min)
             .collect();
-        // Stable: equal results keep the items' order, as JS `sort` and Python `sorted` do.
         hits.sort_by(|a, b| b.0.total_cmp(&a.0));
         let order: Vec<u32> = hits.into_iter().map(|(_, i)| i).collect();
         Ok(napi::bindgen_prelude::Uint32Array::new(order))
     }
 }
 
-/// `format` over many `ms` values kept in Rust: `run` maps them all in one call, on all cores;
-/// `rank` returns the indexes of results >= `min`, best first.
 #[napi(js_name = "FormatBatch")]
 pub struct FormatBatch {
     inner: port::FormatIndex,
@@ -216,7 +196,6 @@ impl FormatBatch {
         }
     }
 
-    /// `new` for items sent as one `Float64Array`.
     #[napi(factory, js_name = "fromFloat64")]
     pub fn from_float64(items: napi::bindgen_prelude::Float64Array) -> Self {
         Self {
@@ -224,22 +203,18 @@ impl FormatBatch {
         }
     }
 
-    /// The result for every item, in order.
     #[napi]
     pub fn run(&self, options: Option<Value>) -> napi::Result<Vec<String>> {
         let out = run(|| self.inner.run(options))?;
         Ok(out)
     }
 
-    /// `run` with the results joined into one string and their UTF-16 end offsets.
     #[napi(js_name = "runJoined")]
     pub fn run_joined(&self, options: Option<Value>) -> napi::Result<JoinedStrings> {
         let out = run(|| self.inner.run(options))?;
         Ok(joined(out))
     }
 }
-
-// ---- the binary wire ------------------------------------------------------------------------
 
 type WireBuffers = (
     napi::bindgen_prelude::Uint8Array,
@@ -253,7 +228,6 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
@@ -263,7 +237,6 @@ pub fn rattle_anything_wire_init(
     WIRE.with(|w| *w.borrow_mut() = Some((input, output, len)));
 }
 
-/// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
@@ -280,8 +253,6 @@ pub fn rattle_anything_wire_flush() -> f64 {
     })
 }
 
-/// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
 ) -> napi::Result<f64> {
@@ -298,7 +269,6 @@ fn wire_io(
         let result = run(|| f(&mut wire::Reader::new(&input[..len]), &mut w));
         let keep = |w: wire::Writer| SCRATCH.with(|s| *s.borrow_mut() = w.0);
         match result {
-            // A result of another shape than the TS type: JS runs the call through JSON.
             Err(e) if e.reason.starts_with(wire::MISMATCH) => {
                 keep(w);
                 return Ok(f64::NAN);
@@ -333,7 +303,6 @@ fn wire_io(
 static S_MS_0: wire::Schema = wire::Schema::Dyn;
 static S_MS_OUT: wire::Schema = wire::Schema::Dyn;
 
-/// `ms` over the binary wire.
 #[napi(js_name = "msWire")]
 pub fn ms_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -345,7 +314,6 @@ pub fn ms_wire() -> napi::Result<f64> {
     })
 }
 
-/// `parse` over the binary wire.
 #[napi(js_name = "parseWire")]
 pub fn parse_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -358,7 +326,6 @@ pub fn parse_wire() -> napi::Result<f64> {
 
 static S_PARSE_STRICT_0: wire::Schema = wire::Schema::Dyn;
 
-/// `parseStrict` over the binary wire.
 #[napi(js_name = "parseStrictWire")]
 pub fn parse_strict_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -369,7 +336,6 @@ pub fn parse_strict_wire() -> napi::Result<f64> {
     })
 }
 
-/// `format` over the binary wire.
 #[napi(js_name = "formatWire")]
 pub fn format_wire() -> napi::Result<f64> {
     wire_io(|r, w| {

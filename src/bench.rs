@@ -417,7 +417,6 @@ fn counting(
     }
 }
 
-/// Port-only timings use the extension's allocator; allocation counts need the counter instead.
 fn port_allocator_args(
     kind: crate::bridge::Kind,
     mode: Counting,

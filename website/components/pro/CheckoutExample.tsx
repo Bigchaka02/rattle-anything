@@ -1,4 +1,3 @@
-// Synthetic checkout from the v6.0.0 walkthrough. Amounts are shipping fees in USD.
 const orders = [
   { subtotal: 49, original: 5, port: 5, fixed: 5 },
   { subtotal: 50, original: 0, port: 5, fixed: 0 },

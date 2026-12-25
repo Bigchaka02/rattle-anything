@@ -1,5 +1,3 @@
-//! lib/rules/no-unassigned-vars.js
-
 use super::common::no_options;
 use crate::ast::NodeId;
 use crate::linter::Cx;

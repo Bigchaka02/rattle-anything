@@ -47,7 +47,6 @@ aho-corasick = "1"
 regex-syntax = "0.8"
 prost = "0.14"
 serde = { version = "1", features = ["derive"] }
-# float_roundtrip: recorded floats must survive parsing bit for bit.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
 sha2 = "0.11"
 syn = { version = "3", features = ["full", "visit"] }
@@ -63,7 +62,6 @@ tree-sitter-powershell = "0.26.6"
 tree-sitter-python = "0.25.0"
 tree-sitter-ruby = "0.23.1"
 tree-sitter-swift = "0.7.4"
-# XID_Continue: which characters continue an identifier, for the float tolerance.
 unicode-ident = "1"
 
 [target.'cfg(unix)'.dependencies]

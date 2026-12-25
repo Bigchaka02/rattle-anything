@@ -1,6 +1,3 @@
-//! `bin.ts`'s command line: `node:util` `parseArgs` with its options, `--help`, `--version`,
-//! the checks on the file, and what it prints when the server starts.
-
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
@@ -16,18 +13,15 @@ Options:
   --version          Show version number
 ";
 
-/// What the command line asks for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
     pub file: PathBuf,
-    /// `parseInt(port)`: `None` when it is not a number.
     pub port: Option<u16>,
     pub port_text: String,
     pub host: String,
     pub static_dirs: Vec<PathBuf>,
 }
 
-/// What to do instead of serving: print and exit with this code.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exit {
     pub stdout: String,
@@ -80,7 +74,6 @@ fn missing(option: &str) -> Exit {
     }
 }
 
-/// Parses the arguments after the program name, with `PORT` and `HOST` from the environment.
 pub fn parse(
     args: &[String],
     env_port: Option<String>,
@@ -182,7 +175,6 @@ pub fn parse(
     })
 }
 
-/// The checks `bin.ts` makes on the file before it opens it.
 pub fn check_file(options: &Options) -> Result<(), Exit> {
     let file = &options.file;
     if !file.exists() {
@@ -210,7 +202,6 @@ pub fn check_file(options: &Options) -> Result<(), Exit> {
     Ok(())
 }
 
-/// `logRoutes`.
 pub fn routes(options: &Options, keys: &[&String]) -> String {
     let mut out = format!("{}\n", bold("Endpoints:"));
     if keys.is_empty() {
@@ -231,7 +222,6 @@ pub fn routes(options: &Options, keys: &[&String]) -> String {
     out
 }
 
-/// What `bin.ts` prints once the server listens.
 pub fn banner(options: &Options, keys: &[&String]) -> String {
     const KAOMOJIS: [&str; 4] = ["♡⸜(˶˃ ᵕ ˂˶)⸝♡", "♡( ◡‿◡ )", "( ˶ˆ ᗜ ˆ˵ )", "(˶ᵔ ᵕ ᵔ˶)"];
     let nanos = std::time::SystemTime::now()

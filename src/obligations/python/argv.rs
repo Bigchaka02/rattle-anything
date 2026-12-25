@@ -1,9 +1,3 @@
-//! `sys.argv` read by hand: a site that is not enumerated, unless a parser consumes it.
-//!
-//! `parser.parse_args(sys.argv[1:])` gives the arguments to the parser, which the detector
-//! already reads; `sys.argv[0]` is the program name. Everything else (`sys.argv[1]`,
-//! `len(sys.argv)`, a loop over `sys.argv`) reads arguments that cannot be enumerated.
-
 use std::collections::HashSet;
 
 use tree_sitter::Node;
@@ -14,29 +8,20 @@ use super::{Ctx, Value, Var};
 use crate::lang::syntax::{line, text};
 use crate::obligations::Family;
 
-/// What the detector has seen of `sys.argv`.
 #[derive(Default)]
 pub(super) struct State {
-    /// The lines of the reads by hand.
     sites: Vec<u32>,
-    /// The variables that receive `sys.argv`, with the line: a site, unless a parser reads them.
     pending: Vec<(String, u32)>,
-    /// The names passed to a parser.
     consumed: HashSet<String>,
 }
 
-/// What a read of `sys.argv` becomes.
 enum Use {
-    /// The program name, or the arguments given to a parser.
     Ignored,
-    /// A read by hand.
     Site,
-    /// The arguments are stored under this name: a site if no parser reads that name.
     Named(String),
 }
 
 impl<'t> Ctx<'t> {
-    /// A reference to `sys.argv` (or to `argv` after `from sys import argv`).
     pub(super) fn argv_reference(&mut self, node: Node<'t>) {
         let at = line(node);
         match self.argv_use(node) {
@@ -80,8 +65,6 @@ impl<'t> Ctx<'t> {
         Use::Site
     }
 
-    /// The arguments passed to a call: a parser consumes them, a function of the file stores
-    /// them under the name of its parameter, any other call reads them its own way.
     fn argv_argument(&self, parent: Node<'t>, current: Node<'t>) -> Use {
         let (list, keyword) = if parent.kind() == "keyword_argument" {
             let Some(list) = parent.parent() else {
@@ -115,8 +98,6 @@ impl<'t> Ctx<'t> {
         name.map_or(Use::Site, Use::Named)
     }
 
-    /// The call gives its arguments to a parser: `x.parse_args(...)`, `cli.main(args=...)` or the
-    /// call of a click command or a typer app.
     fn parser_call(&self, call: Node<'t>) -> bool {
         if let Some((_, method)) = method_call(call, self.source)
             && is_parse_method(&method)
@@ -133,7 +114,6 @@ impl<'t> Ctx<'t> {
         })
     }
 
-    /// A parser call: the names it receives are no longer reads by hand.
     pub(super) fn argv_parse_call(&mut self, call: Node<'t>) {
         if !self.parser_call(call) {
             return;
@@ -163,7 +143,6 @@ impl<'t> Ctx<'t> {
         self.argv.consumed.extend(names);
     }
 
-    /// The first line where `sys.argv` is read by hand, once the consumed names are removed.
     pub(super) fn argv_finish(&mut self) {
         let state = std::mem::take(&mut self.argv);
         let pending = state
@@ -186,7 +165,6 @@ fn named<'t>(target: Option<Node<'t>>, ctx: &Ctx<'t>) -> Use {
     }
 }
 
-/// `sys.argv[0]`: the program name, not an argument.
 fn is_program_name(subscript: Node, source: &str) -> bool {
     subscript
         .child_by_field_name("subscript")

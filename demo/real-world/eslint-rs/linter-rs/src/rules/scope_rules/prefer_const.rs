@@ -1,5 +1,3 @@
-//! lib/rules/prefer-const.js
-
 use crate::ast::{Ast, NodeId};
 use crate::linter::Cx;
 use crate::rule::{fixer, Report};

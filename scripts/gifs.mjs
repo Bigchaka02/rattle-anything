@@ -1,6 +1,3 @@
-// Renders the README GIFs in docs/assets/gif/*.html to docs/assets/*.gif: each page exposes
-// `frameCount` and `render(i)`; frames are screenshotted and joined with ffmpeg.
-// Run from the repository root: node scripts/gifs.mjs [name...]
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'

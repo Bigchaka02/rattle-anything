@@ -1,7 +1,3 @@
-//! The delivery budget end to end, through the binary: a result over the budget comes back as its
-//! summary with `delivery` facts, the complete result is kept, and `result` pages it back exactly,
-//! through the MCP server and through the CLI, each answer held to the budget.
-
 mod common;
 
 use std::io::Write as _;
@@ -12,7 +8,6 @@ use serde_json::{Value, json};
 
 const BUDGET: usize = 6_000;
 
-/// A repository with 40 units of two exports each: about 29 KB of `analyze` JSON.
 fn repo(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("ra-delivery-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -36,7 +31,6 @@ fn repo(name: &str) -> PathBuf {
     root
 }
 
-/// The CLI with its user cache in `home`, so kept results stay in the test's folder on every OS.
 fn cli(home: &Path) -> Command {
     let mut cmd = common::cli();
     cmd.env("HOME", home)
@@ -60,7 +54,6 @@ fn json_of(cmd: &mut Command) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// Every answer of the MCP server to `calls`, in order, after `initialize`.
 fn mcp(home: &Path, calls: &[Value]) -> Vec<Value> {
     let mut child = cli(home)
         .arg("mcp")
@@ -108,7 +101,6 @@ fn an_oversized_mcp_result_is_summarized_and_paged_back_exactly() {
     assert_eq!(summary["isError"], false, "{summary}");
     let s = &summary["structuredContent"];
     assert_eq!(s["schema"], "rattle-anything/analyze-summary@1");
-    // The budget holds for what the model reads: the text block is the compact JSON.
     let text = summary["content"][0]["text"].as_str().unwrap();
     assert_eq!(text, serde_json::to_string(s).unwrap());
     assert!(text.len() <= BUDGET, "{} bytes", text.len());
@@ -117,12 +109,10 @@ fn an_oversized_mcp_result_is_summarized_and_paged_back_exactly() {
     let delivery = &s["delivery"];
     assert_eq!(delivery["complete_bytes"], compact(complete));
     assert_eq!(delivery["budget_bytes"], BUDGET);
-    // Every unit row points at its own unit in the complete report.
     for row in s["units"].as_array().unwrap() {
         let at = row["at"].as_str().unwrap();
         assert_eq!(complete.pointer(at).unwrap()["id"], row["id"], "{at}");
     }
-    // `next` is the call that pages what was left out; following it to the end gives every unit.
     let mut call = delivery["next"]["arguments"].clone();
     assert_eq!(delivery["next"]["tool"], "result");
     let mut units = Vec::new();
@@ -155,7 +145,6 @@ fn an_oversized_mcp_result_is_summarized_and_paged_back_exactly() {
 fn the_cli_keeps_complete_by_default_and_follows_the_budget_on_auto() {
     let root = repo("cli");
     let home = root.join("home");
-    // Scripts reading `--json` see the complete report, as before.
     let complete = json_of(cli(&home).args(["analyze", "--json"]).arg(&root));
     assert_eq!(complete["schema"], "rattle-anything/analyze@1");
     assert!(compact(&complete) > BUDGET);
@@ -167,7 +156,6 @@ fn the_cli_keeps_complete_by_default_and_follows_the_budget_on_auto() {
     assert_eq!(auto["schema"], "rattle-anything/analyze-summary@1");
     assert!(compact(&auto) <= BUDGET, "{} bytes", compact(&auto));
     let id = auto["delivery"]["result_id"].as_str().unwrap();
-    // The CLI's `result` reads what the summary kept, filtered by a field.
     let unit = complete["units"][7]["id"].as_str().unwrap().to_string();
     let found = json_of(cli(&home).args([
         "result",
@@ -179,7 +167,6 @@ fn the_cli_keeps_complete_by_default_and_follows_the_budget_on_auto() {
     ]));
     assert_eq!(found["total"], 1);
     assert_eq!(found["items"][0]["value"], complete["units"][7]);
-    // `--detail` describes JSON output; the Markdown plan has no budget.
     let refused = cli(&home)
         .args(["analyze", "--detail", "summary"])
         .arg(&root)
@@ -200,7 +187,6 @@ fn obligations_summaries_list_each_family_and_result_filters_one() {
             .arg(&root),
     );
     assert_eq!(summary["schema"], "rattle-anything/obligations-summary@1");
-    // The families and their counts survive whole.
     assert_eq!(summary["families"].as_array().unwrap().len(), 6);
     let id = summary["delivery"]["result_id"].as_str().unwrap();
     let exports = json_of(cli(&home).args([
@@ -220,7 +206,6 @@ fn obligations_summaries_list_each_family_and_result_filters_one() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Put a known result in the same private cache used by the CLI and MCP.
 fn keep(home: &Path, value: &Value) -> String {
     use sha2::{Digest, Sha256};
     let bytes = serde_json::to_vec(value).unwrap();

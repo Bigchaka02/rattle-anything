@@ -1,11 +1,4 @@
-//! UTF-16 offsets. Prettier and postcss index JavaScript strings, so every offset the CSS port
-//! stores on a node, adds a length to, or compares is a UTF-16 code-unit index, as in Prettier.
-//! The parsers below work in bytes; their positions are converted here, once, when a node is
-//! built, and converted back only where the original text is read (`Idx::slice`, `Idx::byte`).
-
-/// Byte <-> UTF-16 index for one string. Only non-ASCII characters are recorded.
 pub struct Idx {
-    /// Byte start, UTF-16 start, byte length and UTF-16 length of each non-ASCII character.
     wide: Vec<(usize, usize, usize, usize)>,
     len_b: usize,
     len_u: usize,
@@ -40,7 +33,6 @@ impl Idx {
         }
     }
 
-    /// The UTF-16 index of byte offset `b`. A byte inside a character counts that character.
     pub fn b2u(&self, b: usize) -> i64 {
         let k = self.wide.partition_point(|w| w.0 < b);
         if k == 0 {
@@ -53,8 +45,6 @@ impl Idx {
         (us + ul + (b - bs - bl)) as i64
     }
 
-    /// The UTF-16 index of a tokenizer position: a character boundary, or the last byte of a
-    /// character for an inclusive end, which JavaScript gives as that character's last unit.
     pub fn pos(&self, b: usize) -> i64 {
         let k = self.wide.partition_point(|w| w.0 < b);
         if k > 0 {
@@ -66,8 +56,6 @@ impl Idx {
         self.b2u(b)
     }
 
-    /// The byte offset of UTF-16 index `u` (clamped to the string), or `None` when `u` falls
-    /// between the two halves of a surrogate pair, which only JavaScript can split.
     pub fn byte(&self, u: i64) -> Option<usize> {
         let u = u.clamp(0, self.len_u as i64) as usize;
         let k = self.wide.partition_point(|w| w.1 <= u);
@@ -84,7 +72,6 @@ impl Idx {
         Some((bs + bl + (u - us - ul)).min(self.len_b))
     }
 
-    /// `text.slice(a, b)` in JavaScript, for the string this index was built from.
     pub fn slice<'t>(&self, text: &'t str, a: i64, b: Option<i64>) -> Option<&'t str> {
         let len = self.len_u as i64;
         let a = a.clamp(0, len);

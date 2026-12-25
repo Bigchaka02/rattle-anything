@@ -1,37 +1,3 @@
-//! Line wildcards: an expected file of a recorded case that holds a `...` line, which `replay`
-//! reads as "any number of lines". Such a file does not say what the original writes; a port that
-//! writes nothing more passes. The person who put it there must know, and say so in an ADR.
-//!
-//! The expected files examined are exactly the ones `replay` compares with `text_matches`, and
-//! this module does not redo `replay`'s logic to find them: the list of fields
-//! (`app::CLI_TEXT_FIELDS`, `http::HTTP_TEXT_FIELDS`), the source of each
-//! (`app::expected_source`: the `.toml` key first, otherwise the file `<name>.<field>`;
-//! `http::expected_file`), the `<name>.out` folder (`app::out_dir_name`) and the `binary` flag
-//! are defined next to `replay`, which reads them too. Adding a field to these lists adds it
-//! here.
-//! - a CLI case: `stdout`, `stderr` and `effects`, and every file of `<name>.out/`, except a
-//!   float file; when the `.toml` key exists it is the one that counts and the neighbouring file
-//!   is not read, as in `replay`;
-//! - an HTTP case: `<name>.body` and `<name>.effects` (headers are compared line by line, with no
-//!   wildcard).
-//!
-//! A file marked `binary`, or whose lines are compared in any order (`unordered` in the
-//! configuration), or that is not UTF-8, is compared without a wildcard.
-//! `app::reads_line_wildcards` answers the first two cases, and the `...` word is defined next to
-//! the comparator (`app::has_line_wildcard`): here they are only called.
-//!
-//! A CLI case that `app record` wrote (an entry in `rattle-anything.cases.json`) reads its
-//! wildcards only in the fields the recording made wild (`wild`): elsewhere a `...` line is text
-//! the original printed, compared as written, and it does not block. A case with no entry
-//! (written by hand, or from an older recording) reads them everywhere. `app::wild_in` answers
-//! this, for `replay` as here. An HTTP case always reads them.
-//!
-//! Whatever is opened goes through the repository's file guard (`evidence::open`), and nothing
-//! other than what `replay` reads is opened. A file that is not opened (a link that leaves the
-//! repository, a named pipe) may hold a wildcard: that is a blocker in its own right, never a
-//! silence, and it cannot be waived, since nothing says what would be waived. What `replay`
-//! ignores (a `<name>.out` that is a plain file, or a link to a file) does not block.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -44,18 +10,13 @@ use super::super::evidence::{Opened, OpenedBytes, Sources, list, open, open_byte
 use super::super::stays_inside;
 use super::fnv16;
 
-/// The maximum depth of a `<name>.out` folder; beyond it, the folder is refused.
 const MAX_DEPTH: usize = 32;
 
-/// A blocker: an expected file with a wildcard, or a file that could not be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Found {
-    /// `wildcard:<case>#<field>@<content hash>`, or `wildcard:unread:<path>`.
     pub id: String,
-    /// `cli:<name>` or `http:<name>`; the path of a file that could not be tied to a case.
     pub case: String,
     pub field: String,
-    /// Why the file is not opened, when that is the case.
     pub unread: Option<String>,
 }
 
@@ -79,14 +40,8 @@ impl Found {
     }
 }
 
-/// What a reading of the cases needs to know about the recording's configuration: the same
-/// `Normalizers` that `replay` builds, so the same answers to "is this order free?" and "is this
-/// file a float file?". A configuration that is missing or does not build exempts nothing: it
-/// only removes files from the examination.
 struct Rules {
     norm: Option<app::Normalizers>,
-    /// What `app record` kept of each CLI case (`rattle-anything.cases.json`): the fields where
-    /// `replay` reads its wildcards. A case with no entry reads them everywhere.
     recorded: BTreeMap<String, app::CaseEntry>,
 }
 
@@ -101,8 +56,6 @@ impl Rules {
         }
     }
 
-    /// Does `replay` read `...` as a wildcard in this field of this CLI case? The answer is that
-    /// of `app::wild_in`, which `replay` calls too.
     fn wild_in(&self, name: &str, field: &str) -> bool {
         app::wild_in(self.recorded.get(name), field)
     }
@@ -118,9 +71,6 @@ impl Rules {
     }
 }
 
-/// The expected files of the cases of `sources` that have a line wildcard, or that were not
-/// opened, sorted by id. Without a readable configuration nothing is exempted from the search:
-/// the configuration only removes files from the examination.
 pub(super) fn scan(root: &Path, sources: &Sources) -> Vec<Found> {
     let rules = Rules::new(root, sources);
     let mut found: Vec<Found> = Vec::new();
@@ -130,8 +80,6 @@ pub(super) fn scan(root: &Path, sources: &Sources) -> Vec<Found> {
     for request in &sources.http {
         scan_http(root, &rules, &request.name, &mut found);
     }
-    // A case `.toml` or a case folder that was not opened: its expected files are the ones
-    // `replay` would read.
     for refused in &sources.refused {
         let (path, why) = refused.split_once(": ").unwrap_or((refused, "not opened"));
         if path == CASES_DIR || path.starts_with(&format!("{CASES_DIR}/")) {
@@ -153,7 +101,6 @@ fn scan_cli(root: &Path, rules: &Rules, name: &str, found: &mut Vec<Found>) {
             found.push(Found::unread(&case, "case", &toml, why));
             return;
         }
-        // The case vanished between two reads: it will not replay either.
         Opened::Absent => return,
     };
     let doc: DocumentMut = match text.parse() {
@@ -218,7 +165,6 @@ fn scan_http(root: &Path, rules: &Rules, name: &str, found: &mut Vec<Found>) {
         if literals.contains(field) {
             continue;
         }
-        // The effects of an HTTP case are compared as text, even in a case marked binary.
         let binary = binary_applies && http::response_is_binary(&doc);
         if applies(rules, binary, name, field) {
             let file = format!("{dir}/{}", http::expected_file(name, field));
@@ -227,10 +173,6 @@ fn scan_http(root: &Path, rules: &Rules, name: &str, found: &mut Vec<Found>) {
     }
 }
 
-/// The entries of `rattle-anything.cases.json`, read under the repository's file guard and with
-/// `replay`'s reader (`CaseMeta::parse`). A file that is missing, refused or unreadable gives no
-/// entry: every case then reads its wildcards everywhere, which removes nothing from the
-/// examination (and `replay` stops by itself on a file it cannot read).
 fn recorded(root: &Path) -> BTreeMap<String, app::CaseEntry> {
     match open(root, &format!("{CASES_DIR}/{}", app::META_FILE)) {
         Opened::Text(text) => app::CaseMeta::parse(&text)
@@ -240,18 +182,10 @@ fn recorded(root: &Path) -> BTreeMap<String, app::CaseEntry> {
     }
 }
 
-/// Will `compare` read the wildcard in this field of the case `name`, given `binary` and
-/// `unordered`? For a CLI case, `Rules::wild_in` also says whether `app record` made wildcards
-/// of this field.
 fn applies(rules: &Rules, binary: bool, name: &str, field: &str) -> bool {
     app::reads_line_wildcards(binary, rules.unordered(name, field))
 }
 
-/// The files of `<name>.out/`: `replay` compares them as text (never `binary`), except those the
-/// configuration declares as float files. It does not follow a link inside this folder, and it
-/// reads `<name>.out` only if it is a folder (`is_dir`, a link to a folder counts): a plain file,
-/// a link to a file or a broken link is not read by `replay`, so it does not block. A link that
-/// leaves the repository stays refused, whatever its target: nothing says what would be waived.
 fn scan_out(root: &Path, rules: &Rules, name: &str, case: &str, found: &mut Vec<Found>) {
     let dir = format!("{CASES_DIR}/{}", app::out_dir_name(name));
     match std::fs::symlink_metadata(root.join(&dir)) {
@@ -283,8 +217,6 @@ fn scan_out(root: &Path, rules: &Rules, name: &str, case: &str, found: &mut Vec<
     });
     for rel in files {
         let inside = rel.strip_prefix(&format!("{dir}/")).unwrap_or(&rel);
-        // The field name is the one `replay` gives the file: its path in the folder, written
-        // the way the machine writes paths.
         let field = app::file_field(&inside.split('/').collect::<PathBuf>());
         if rules.not_text(inside)
             || !applies(rules, false, name, &field)
@@ -296,8 +228,6 @@ fn scan_out(root: &Path, rules: &Rules, name: &str, case: &str, found: &mut Vec<
     }
 }
 
-/// The plain files under `dir`, in a fixed order. A folder that does not resolve under the root,
-/// or that is too deep, is refused; a link in the folder is not followed, as in `replay`.
 fn walk(
     root: &Path,
     dir: &str,
@@ -331,8 +261,6 @@ fn examine_file(root: &Path, case: &str, field: &str, rel: &str, found: &mut Vec
     }
 }
 
-/// The expected content of a field: a line wildcard in UTF-8 is an item; what is not UTF-8 is
-/// compared by bytes.
 fn examine(case: &str, field: &str, bytes: &[u8], found: &mut Vec<Found>) {
     if let Ok(text) = std::str::from_utf8(bytes)
         && app::has_line_wildcard(text)
@@ -404,7 +332,6 @@ mod tests {
         let found = scan(&root, &sources);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].field, "stdout");
-        // The id follows the content `replay` compares: the text of the key.
         assert_eq!(
             found[0].id,
             Found::wildcard("cli:a", "stdout", b"a\n...\n").id
@@ -413,8 +340,6 @@ mod tests {
 
     #[test]
     fn a_recorded_case_reads_the_wildcard_only_where_the_recording_made_it() {
-        // In a case that `app record` wrote, `replay` reads `...` as a wildcard only in the
-        // fields of its `wild` list; elsewhere it is the original's text, compared as written.
         let root = scratch("recorded");
         for name in ["hand", "rec"] {
             write(&root, &format!("rust/app-cases/{name}.toml"), CASE);
@@ -450,7 +375,6 @@ mod tests {
         expected.extend(["cli:rec#out/sub/b.txt", "cli:rec#stderr"].map(String::from));
         assert_eq!(fields(&root), expected);
 
-        // An entry with an empty `wild` list: the case reads no wildcard.
         write(
             &root,
             &meta_file,
@@ -458,7 +382,6 @@ mod tests {
         );
         assert_eq!(fields(&root), Vec::<String>::new());
 
-        // An entries file that cannot be read removes nothing from the examination.
         write(&root, &meta_file, "{ not json");
         let mut all = everywhere("hand").to_vec();
         all.extend(everywhere("rec"));
@@ -468,8 +391,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn entries_behind_a_link_that_leaves_the_repository_exempt_nothing() {
-        // `rattle-anything.cases.json` linked outside the repository is not opened: its entries
-        // remove no field from the examination.
         let root = scratch("recorded-link");
         let outside = scratch("recorded-link-outside");
         write(&root, "rust/app-cases/a.toml", CASE);
@@ -497,14 +418,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_written_file_whose_name_is_not_utf8_blocks_instead_of_being_skipped() {
-        // `replay` reads this file and would read the wildcard in it; its name cannot be written
-        // in a text path, so the whole folder is an unopened item.
         use std::os::unix::ffi::OsStrExt;
         let root = scratch("not-utf8");
         write(&root, "rust/app-cases/a.toml", CASE);
         write(&root, "rust/app-cases/a.out/ok.txt", "plain\n");
         let odd = std::ffi::OsStr::from_bytes(b"\xff.txt");
-        // A file system that refuses this name (APFS) cannot hold the case.
         if std::fs::write(root.join("rust/app-cases/a.out").join(odd), "...\n").is_err() {
             return;
         }
@@ -541,9 +459,6 @@ mod tests {
             .iter()
             .map(|f| (f.case.clone(), f.field.clone()))
             .collect();
-        // `b` is binary: its streams are bytes, but its `.out` files would not be (it has none
-        // here). `u` keeps its stderr; its stdout and `o.txt` are unordered and `f.bin` is a
-        // float file.
         assert_eq!(
             got,
             [("cli:u".to_string(), "stderr".to_string())],
@@ -596,8 +511,6 @@ mod tests {
 
     #[test]
     fn effects_written_in_the_case_toml_are_swept_and_the_key_wins_over_the_file() {
-        // Reproduction of the finding: `replay` reads `effects` in the case `.toml`, and does not
-        // open the neighbouring file when the key exists.
         let root = scratch("effects-key");
         write(
             &root,
@@ -612,12 +525,10 @@ mod tests {
             found[0].id,
             Found::wildcard("cli:c1", "effects", b"a\n...\nb\n").id
         );
-        // A key with a wildcard and a file without one: `replay` reads the key.
         write(&root, "rust/app-cases/c1.effects", "plain\n");
         let found = scan(&root, &Sources::read(&root).unwrap());
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].field, "effects");
-        // A key without a wildcard and a file with one: `replay` does not read the file.
         write(
             &root,
             "rust/app-cases/c1.toml",
@@ -630,8 +541,6 @@ mod tests {
 
     #[test]
     fn every_field_replay_compares_with_the_wildcard_is_swept() {
-        // The shared lists (`app::CLI_TEXT_FIELDS`, `http::HTTP_TEXT_FIELDS`) are what `replay`
-        // compares: a field added to them that the sweep does not read fails here.
         for field in app::CLI_TEXT_FIELDS {
             let inline = scratch(&format!("every-cli-key-{field}"));
             write(
@@ -673,7 +582,6 @@ mod tests {
     fn an_out_that_replay_does_not_read_does_not_block_and_a_link_out_still_does() {
         let root = scratch("out-kinds");
         write(&root, "rust/app-cases/a.toml", CASE);
-        // A plain file in place of the folder: `replay` ignores it.
         write(&root, "rust/app-cases/a.out", "...\n");
         let found = scan(&root, &Sources::read(&root).unwrap());
         assert!(found.is_empty(), "{found:?}");
@@ -693,14 +601,12 @@ mod tests {
         let found = scan(&root, &Sources::read(&root).unwrap());
         assert!(found.is_empty(), "a link to a file: {found:?}");
 
-        // A broken link: `replay` finds no folder.
         std::fs::remove_file(root.join("rust/app-cases/a.out")).unwrap();
         std::os::unix::fs::symlink(root.join("nowhere"), root.join("rust/app-cases/a.out"))
             .unwrap();
         let found = scan(&root, &Sources::read(&root).unwrap());
         assert!(found.is_empty(), "a broken link: {found:?}");
 
-        // A link to a folder of the repository: `replay` reads it.
         std::fs::remove_file(root.join("rust/app-cases/a.out")).unwrap();
         write(&root, "rust/elsewhere/f.txt", "x\n...\n");
         std::os::unix::fs::symlink(
@@ -712,7 +618,6 @@ mod tests {
         let got: Vec<&str> = found.iter().map(|f| f.field.as_str()).collect();
         assert_eq!(got, ["out/f.txt"], "{found:?}");
 
-        // A link to a folder or a file outside the repository: refused, never read.
         let outside = scratch("out-links-outside");
         write(&outside, "f.txt", "...\n");
         for target in [outside.clone(), outside.join("f.txt")] {

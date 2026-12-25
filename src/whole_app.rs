@@ -1,8 +1,3 @@
-//! `analyze --whole-app`: what a whole-app port needs on top of the unit plan. The app's entry
-//! points and shape, every external dependency (imported or declared) with its Rust crate, the
-//! port order as pieces (units that import each other move together), and the decisions to put
-//! to the user in the grilling round.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -18,28 +13,17 @@ use crate::ts::discover::Workspace;
 
 #[derive(Debug, Serialize)]
 pub struct WholeApp {
-    /// `cli`, `server` or `library`: what the front door has to be.
     pub shape: &'static str,
     pub entry_points: Vec<EntryPoint>,
-    /// Every external dependency, imported by a unit or only declared in a manifest.
     pub dependencies: Vec<Dependency>,
-    /// The port order: one piece per unit, or one for units that import each other.
     pub pieces: Vec<Piece>,
-    /// Questions for the user, numbered, each with a recommended answer.
     pub decisions: Vec<Decision>,
 }
 
-/// The whole-app section of the report when there is no whole app to port, in place of the
-/// empty one. The heading stays, so the report keeps its shape, and one sentence says what is
-/// missing instead of three empty ones: a table with no row, a "Pieces" heading with nothing
-/// under it, and a shape decision whose "entered through {}" slot is empty.
 pub const NOTHING_TO_PORT: &str = "\n## Whole app\n\nNothing to port: the plan found no entry \
 point, no dependency and no unit to order, so there is no whole app to plan yet.\n";
 
 impl WholeApp {
-    /// Nothing to report: no entry point, no dependency and no piece. A package with no main
-    /// and no server still names itself as the library's entry point, so this is the app the
-    /// plan could not read any code of at all.
     pub fn nothing_to_report(&self) -> bool {
         self.entry_points.is_empty() && self.dependencies.is_empty() && self.pieces.is_empty()
     }
@@ -47,32 +31,22 @@ impl WholeApp {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EntryPoint {
-    /// `cli`, `server` or `library`.
     pub kind: &'static str,
     pub path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// What gave it away: a manifest field, or the code at `path:line`.
     pub evidence: String,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Dependency {
-    /// The manifest's spelling when the library is declared, else the one the code imports.
     pub name: String,
-    /// Every spelling of the library, sorted: the names the code imports and the manifest
-    /// declares that the crate table resolves to the same row (`yaml`, `pyyaml`).
     pub names: Vec<String>,
-    /// Listed in a manifest (package.json, pyproject, go.mod, Gemfile, pom.xml, ...), under any
-    /// of `names`.
     pub declared: bool,
-    /// Units that import it.
     pub used_by: usize,
     pub crates: Option<&'static str>,
-    /// `good`, `partial`, `none`, or `unknown` when no table knows it.
     pub fit: &'static str,
     pub note: &'static str,
-    /// Test, build or lint tooling: with no unit importing it, the port asks nothing about it.
     #[serde(skip)]
     pub tooling: bool,
 }
@@ -82,7 +56,6 @@ pub struct Piece {
     pub wave: usize,
     pub units: Vec<String>,
     pub loc: usize,
-    /// The units import each other: port them together.
     pub tangled: bool,
 }
 
@@ -130,9 +103,6 @@ fn read(root: &Path, file: &str) -> String {
     crate::lang::without_bom(&text).to_string()
 }
 
-/// A source file's text as `analyze` decodes it (UTF-16 by byte-order mark, lossy otherwise): the
-/// entry-point scan must see the same text as the report. Structured manifests keep the strict
-/// UTF-8 `read` above (TOML/JSON manifest parsing does not accept UTF-16).
 fn read_code(root: &Path, file: &str) -> String {
     let text = crate::analyze::read_source(&root.join(file))
         .map(|(text, _)| text)
@@ -140,20 +110,15 @@ fn read_code(root: &Path, file: &str) -> String {
     crate::lang::without_bom(&text).to_string()
 }
 
-/// Whether a .csproj (without its comments) sets `<OutputType>` to `Exe`; MSBuild reads the
-/// value without regard to case.
 fn output_type_is_exe(csproj: &str) -> bool {
     Regex::new(r#"(?i)<OutputType(?:\s(?:[^>"']|"[^"]*"|'[^']*')*)?>\s*Exe\s*</OutputType\s*>"#)
         .is_ok_and(|re| re.is_match(csproj))
 }
 
-/// Whether a project file names the SDK `Microsoft.NET.Sdk.<name>`, and not a longer name that
-/// starts with it: `Microsoft.NET.Sdk.WebAssembly` builds for the browser.
 fn uses_sdk(csproj: &str, name: &str) -> bool {
     Regex::new(&format!(r"Microsoft\.NET\.Sdk\.{name}\b")).is_ok_and(|re| re.is_match(csproj))
 }
 
-/// Whether a folder's own Go files are a `main` package: `cmd/internal` holds helpers.
 fn is_go_command(dir: &Path) -> bool {
     std::fs::read_dir(dir)
         .into_iter()
@@ -166,8 +131,6 @@ fn is_go_command(dir: &Path) -> bool {
         .any(|source| crate::lang::go::package_name(&source).as_deref() == Some("main"))
 }
 
-/// What a script entry of pyproject.toml runs: a string, or the `reference` (`callable` in older
-/// Poetry) of a table.
 fn script_target(item: &toml_edit::Item) -> &str {
     item.as_str()
         .or_else(|| {
@@ -180,7 +143,6 @@ fn script_target(item: &toml_edit::Item) -> &str {
         .unwrap_or_default()
 }
 
-/// Entry points named by the manifests.
 fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     let mut out = Vec::new();
     if let Ok(pkg) = serde_json::from_str::<Value>(&read(root, "package.json")) {
@@ -257,7 +219,6 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     }
     if lang == Lang::Php {
         if let Ok(doc) = serde_json::from_str::<Value>(&read(root, "composer.json")) {
-            // Composer takes one `bin` as a string or several as an array.
             let bins: Vec<&str> = match &doc["bin"] {
                 Value::String(one) => vec![one.as_str()],
                 Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
@@ -286,8 +247,6 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     }
     if lang == Lang::Csharp {
         for project in csproj_files(root) {
-            // A commented-out `<OutputType>` or SDK is not the project's.
-            // A commented-out `<OutputType>` or SDK is not the project's.
             let text = crate::lang::syntax::without_xml_comments(&read(root, &project));
             let dir = project
                 .rsplit_once('/')
@@ -306,7 +265,6 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
                     evidence: format!("`{project}` uses the web SDK"),
                 });
             } else if uses_sdk(&text, "Worker") {
-                // The SDK sets `OutputType` to `Exe`, so the project file does not say it.
                 out.push(EntryPoint {
                     kind: "cli",
                     path: dir,
@@ -335,7 +293,6 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
             r"(?m)^[^#\n]*executables\s*=\s*(?:\[([^\]]*)\]|%w(?:\[([^\]]*)\]|\(([^)]*)\)|\{([^}]*)\}|<([^>]*)>|\|([^|]*)\|))",
         )
         .expect("valid regex");
-        // RubyGems looks in `bin` unless the gemspec sets `bindir`.
         let bindir = Regex::new(r#"(?m)^[^#\n]*\.bindir\s*=\s*['"]([^'"]+)['"]"#)
             .expect("valid regex")
             .captures(&gemspec)
@@ -365,7 +322,6 @@ fn manifest_entries(root: &Path, lang: Lang) -> Vec<EntryPoint> {
     out
 }
 
-/// The first match that starts in real code, not inside a comment or string literal.
 fn match_in_code<'a>(re: &Regex, text: &'a str, code: &str) -> Option<regex::Match<'a>> {
     re.find_iter(text).find(|m| {
         let matched = &text[m.start()..m.end()];
@@ -452,7 +408,6 @@ fn main_in_code<'a>(
     Some((found.start(), found.as_str()))
 }
 
-/// Entry points found in the code: a `main`, or a server starting.
 fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
     let server = Regex::new(SERVER).expect("valid regex");
     let main = main_pattern(report.language).map(|p| {
@@ -466,16 +421,11 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
     files.dedup();
     let mut out = Vec::new();
     for file in files {
-        // Go requires UTF-8 (`analyze` reads Go sources strictly and warns "unable to read …
-        // as UTF-8"); other languages are decoded the same way `analyze` decodes them.
         let text = if report.language == Lang::Go {
             read(root, file)
         } else {
             read_code(root, file)
         };
-        // Blank comments and string contents while keeping byte offsets and line breaks, then
-        // reject a regex match that starts in a blanked region. The raw text still supplies the
-        // match, so patterns that name a string literal (`if __name__ == "__main__"`) still work.
         let code = crate::lang::effects::blank(report.language, &text);
         let line_of = |at: usize| text[..at].matches('\n').count() + 1;
         if report.language == Lang::Go && !code.contains("package main") {
@@ -502,7 +452,6 @@ fn code_entries(root: &Path, report: &Report) -> Vec<EntryPoint> {
     out
 }
 
-/// Project files under `root`, relative to it, outside build output.
 fn csproj_files(root: &Path) -> Vec<String> {
     crate::walk::filtered(root, |e| {
         !matches!(
@@ -522,9 +471,6 @@ fn csproj_files(root: &Path) -> Vec<String> {
     .collect()
 }
 
-/// Dependencies the manifests declare (runtime ones, not dev or test), as each language's
-/// `discover` reads them. A package's dependency on another package of the same workspace is
-/// not an external one.
 pub fn declared(root: &Path, lang: Lang) -> BTreeSet<String> {
     let ws = match lang {
         Lang::Ts => crate::ts::discover::discover(root),
@@ -1180,10 +1126,8 @@ mod tests {
         assert_eq!(kinds(&project("<OutputType>Exe</OutputType>")), ["cli"]);
         assert_eq!(kinds(&project("<OutputType>exe</OutputType>")), ["cli"]);
         assert_eq!(kinds(&project("<OutputType> EXE </OutputType>")), ["cli"]);
-        // Only in a comment: a library.
         assert!(kinds(&project("<!-- <OutputType>Exe</OutputType> -->")).is_empty());
         assert!(kinds(&project("<OutputType>Library</OutputType>")).is_empty());
-        // The web SDK named only in a comment is not a server either.
         let commented_web =
             r#"<Project Sdk="Microsoft.NET.Sdk"><!-- Microsoft.NET.Sdk.Web --></Project>"#;
         assert!(kinds(commented_web).is_empty());
@@ -1290,16 +1234,12 @@ mod tests {
         let report = crate::analyze::analyze(&root).unwrap();
         let plan = whole_app(&root, &report);
         assert!(plan.nothing_to_report(), "{plan:?}");
-        // One sentence stands in for the whole section: no table header, no heading with
-        // nothing under it.
         assert!(
             NOTHING_TO_PORT.contains("## Whole app"),
             "{NOTHING_TO_PORT}"
         );
         assert!(!NOTHING_TO_PORT.contains("| ---"), "{NOTHING_TO_PORT}");
 
-        // Any part with something in it keeps the section: `ruby-gems` declares a dependency
-        // and no entry point, and `python` has all three.
         for dir in ["ruby-gems", "python"] {
             let root = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures")
@@ -1579,8 +1519,6 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
 
     #[test]
     fn a_utf16_source_file_still_names_its_entry_point() {
-        // analyze decodes UTF-16 by its byte-order mark (PowerShell saves scripts that way);
-        // whole_app reading the same file must find the entry point too.
         let dir = repo(&[("tool.ps1", "")]);
         let source = "param([string]$Name)\nWrite-Output $Name\n";
         let mut bytes = vec![0xff, 0xfe];
@@ -1601,8 +1539,6 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
     }
     #[test]
     fn a_utf16_go_file_is_not_a_cli_entry() {
-        // Go requires UTF-8; analyze reports "unable to read main.go as UTF-8", so whole_app must
-        // not decode the file and classify it as a CLI entry either.
         let dir = repo(&[("main.go", "")]);
         let source = "package main\nfunc main() {}\n";
         let mut bytes = vec![0xff, 0xfe];
@@ -1620,7 +1556,6 @@ extra = { callable = "demo.extra:main", extras = ["x"] }
 
     #[test]
     fn a_utf16_pyproject_is_not_a_cli_manifest() {
-        // TOML is UTF-8; a UTF-16 pyproject.toml is not a valid manifest and must not add scripts.
         let dir = repo(&[(
             "src/lib.py",
             "def add(a: int, b: int) -> int:\n    return a + b\n",

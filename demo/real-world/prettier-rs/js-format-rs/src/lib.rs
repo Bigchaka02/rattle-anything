@@ -1,6 +1,3 @@
-//! JS bindings for `src/index.js`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod js;
@@ -37,7 +34,6 @@ async fn run_async<T>(f: impl std::future::Future<Output = Result<T, String>>) -
     }
 }
 
-/// `format`.
 #[napi(js_name = "format")]
 pub async fn format(text: String, options: String) -> napi::Result<String> {
     run_async(async move {

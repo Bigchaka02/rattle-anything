@@ -1,8 +1,3 @@
-//! The obligations cover the code `analyze` plans (#2789): a private package, a file the plan
-//! leaves out, is not listed, and `--package`, `--include` and `--exclude` scope the ledger as they
-//! scope the plan. `rust/obligations-source.toml` holds the same three for the commands that read
-//! the ledger without options: `obligations --check`, `app lift` and the `app record` summary.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,7 +9,6 @@ const GREET: &str = "export:cli/main.js#greet";
 const SAMPLE: &str = "export:research/sample.mjs#sample";
 const WORDS: &str = "export:research/sample.mjs#words";
 
-/// The repository of the issue: a published CLI and a private package of data scripts.
 struct Repo(PathBuf);
 
 impl Repo {

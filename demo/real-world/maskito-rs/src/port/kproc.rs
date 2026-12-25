@@ -1,16 +1,8 @@
-//! The processors of `@maskito/kit` that more than one mask uses, as they run in
-//! `maskitoTransform` (action `validation`, empty `data`).
-//!
-//! A preprocessor that only changes `data` in that action is left out where it is used: `data`
-//! never reaches the element state, and every regex such a processor builds on the way is one an
-//! earlier processor of the same mask has already built from the same params.
-
 use super::core::{Post, Pre, PreState, State};
 use super::err::JsResult;
 use super::jstr::{self, S, u};
 use super::kutil::{self, Seg, Segs};
 
-/// `createFullWidthToHalfWidthPreprocessor()`.
 pub fn full_width_to_half_width() -> Pre {
     Box::new(|mut pre: PreState, _| {
         pre.element_state.value = kutil::to_half_width_number(&pre.element_state.value);
@@ -18,7 +10,6 @@ pub fn full_width_to_half_width() -> Pre {
     })
 }
 
-/// `createColonConvertPreprocessor()`.
 pub fn colon_convert() -> Pre {
     Box::new(|mut pre: PreState, _| {
         pre.element_state.value = kutil::to_half_width_colon(&pre.element_state.value);
@@ -26,7 +17,6 @@ pub fn colon_convert() -> Pre {
     })
 }
 
-/// `createZeroPlaceholdersPreprocessor(postfix)`: selected digits become zeros.
 pub fn zero_placeholders(postfix: S) -> Pre {
     Box::new(move |mut pre: PreState, _| {
         let State { value, selection } = &pre.element_state;
@@ -57,7 +47,6 @@ pub fn zero_placeholders(postfix: S) -> Pre {
     })
 }
 
-/// `maskitoPrefixPostprocessorGenerator(prefix)`.
 pub fn prefix_post(prefix: S) -> Post {
     if prefix.is_empty() {
         return super::core::identity_post();
@@ -65,7 +54,6 @@ pub fn prefix_post(prefix: S) -> Post {
     Box::new(move |state: State, initial: &State| Ok(add_prefix(state, initial, &prefix)))
 }
 
-/// The body of the prefix postprocessor, for a prefix that is not empty.
 pub fn add_prefix(state: State, initial: &State, prefix: &[u16]) -> State {
     let State { value, selection } = state;
     if jstr::starts_with(&value, prefix)
@@ -74,7 +62,6 @@ pub fn add_prefix(state: State, initial: &State, prefix: &[u16]) -> State {
         return State { value, selection };
     }
     let (from, to) = selection;
-    // `Array.from(prefix)` walks code points while `modifiedValue[i]` reads a code unit.
     let mut modified = value.clone();
     for (i, c) in jstr::code_points(prefix).into_iter().enumerate() {
         let i = i as i64;
@@ -94,10 +81,6 @@ pub fn add_prefix(state: State, initial: &State, prefix: &[u16]) -> State {
     }
 }
 
-/// `maskitoPostfixPostprocessorGenerator(postfix)`.
-///
-/// Its two regexes are the escaped postfix (`postfix$`) and the alternation of the postfix's
-/// leading code units (`(p0|p0p1|...)$`): literal text, so they are matched as text here.
 pub fn postfix_post(postfix: S) -> Post {
     if postfix.is_empty() {
         return super::core::identity_post();
@@ -145,7 +128,6 @@ fn add_postfix(state: State, initial: &State, postfix: &[u16]) -> State {
     }
 }
 
-/// `createFirstDateEndSeparatorPreprocessor(...)`: what it does to the element state.
 pub fn first_date_end_separator(template: S, first_date_end_separator: S) -> Pre {
     Box::new(move |mut pre: PreState, _| {
         let value = &pre.element_state.value;
@@ -155,7 +137,6 @@ pub fn first_date_end_separator(template: S, first_date_end_separator: S) -> Pre
             return Ok(pre);
         }
         let rest = &value[complete.len()..];
-        // `rest.replace(/^\D*/, separator)`.
         let run = rest
             .iter()
             .position(|&c| kutil::is_digit(c))
@@ -172,11 +153,9 @@ pub fn first_date_end_separator(template: S, first_date_end_separator: S) -> Pre
     })
 }
 
-/// How a mask splits its value into dates, and joins the validated dates back.
 pub type SplitFn = Box<dyn Fn(&[u16]) -> JsResult<(Vec<S>, S)>>;
 pub type UniteFn = Box<dyn Fn(&[S], &[u16]) -> S>;
 
-/// `createDateSegmentsZeroPaddingPostprocessor({dateModeTemplate, dateSeparator, splitFn, uniteFn})`.
 pub fn date_segments_zero_padding(
     template: S,
     separator: S,
@@ -223,7 +202,6 @@ fn jnum_units(n: f64) -> S {
     super::jnum::to_units(n)
 }
 
-/// `createMinMaxDatePostprocessor({dateModeTemplate, min, max, dateSeparator, rangeSeparator})`.
 pub fn min_max_date(
     template: S,
     min: f64,

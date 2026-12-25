@@ -1,11 +1,4 @@
 #!/bin/sh
-# scripts/setup.sh <work dir>
-# Clones ESLint v10.15.0 and the three real repositories, installs ESLint's production
-# dependencies, and builds the app folder the cases are recorded in:
-#   <work>/eslint         the clone (with wrappers/eslint-stdin.js)
-#   <work>/eslint-app     node_modules/eslint (the original) and rust/app -> this folder's app
-#   <work>/real/{ms,Fuse,json-server}
-#   <work>/deps           `globals`, which ESLint's rule tests import
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$1

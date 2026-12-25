@@ -1,15 +1,7 @@
-//! The PowerShell side of the JSON dispatcher: a wrapper script with the original functions,
-//! each calling `rattle_anything_call` through P/Invoke methods that Reflection.Emit declares when
-//! the wrapper loads (no C# compiler, no `Add-Type`), and the driver `record`, `diff` and `bench`
-//! run in `pwsh`.
-
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
 
-/// Encodes and decodes values as the other bridges do (`$num` markers for NaN, the infinities
-/// and -0), and makes one call into a library. Kept in one script variable so that a module that
-/// exports every function does not export these too.
 const CODEC_PS1: &str = r#"if ($null -eq $script:RattleAnythingCodec) {
     $script:RattleAnythingCodec = @{}
     $script:RattleAnythingCodec.Options = [System.Text.Json.JsonSerializerOptions]::new()
@@ -311,7 +303,6 @@ pub fn wrapper(m: &Manifest) -> String {
     out
 }
 
-/// Each export's parameter names in order, so the driver can pass recorded arguments by name.
 pub fn targets(m: &Manifest) -> serde_json::Value {
     serde_json::Value::Object(
         m.exports
@@ -400,9 +391,6 @@ function RattleAnythingInvoke($Command, $Splat) {
     } catch {
         $result['error'] = & $codec.String $_.Exception.Message
         $result['error_type'] = & $codec.String $_.Exception.GetType().FullName
-        # The engine fills `CommandName` when it looks a command up and finds none; a unit that
-        # throws `CommandNotFoundException` itself leaves it empty, so that one is behavior. A
-        # unit that fills it by hand fails closed too: the message names the command it claims.
         if ($_.Exception.GetType().FullName -ceq 'System.Management.Automation.CommandNotFoundException' -and
             $_.CategoryInfo.Category -eq [System.Management.Automation.ErrorCategory]::ObjectNotFound -and
             -not [string]::IsNullOrEmpty($_.Exception.CommandName)) {
@@ -665,13 +653,11 @@ mod tests {
 
         let ps = wrapper(&m);
 
-        // Header and loader
         assert!(
             ps.contains("if ($null -eq $script:RattleAnything_calc_tools)"),
             "{ps}"
         );
 
-        // Two-parameter export
         assert!(ps.contains("function add {"), "{ps}");
         assert!(ps.contains("    param([int]$a, [int]$b)"), "{ps}");
         assert!(
@@ -687,7 +673,6 @@ mod tests {
             "{ps}"
         );
 
-        // No-parameter export (prototype falls back to param())
         assert!(ps.contains("function version {"), "{ps}");
         assert!(ps.contains("    param()"), "{ps}");
         assert!(

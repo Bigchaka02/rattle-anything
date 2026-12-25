@@ -1,6 +1,3 @@
-//! `Linter#verify` and `Linter#verifyAndFix` (lib/linter/linter.js) for one JavaScript file
-//! and a flat config made of CLI options.
-
 use crate::core_rules::{CORE_RULES, REPLACED, RULE_TYPES};
 use crate::directives::{self, ApplyOptions, DType, Directive, Parent};
 use crate::levn;
@@ -81,7 +78,6 @@ fn missing_rule_message(rule_id: &str) -> String {
     }
 }
 
-/// Everything a running rule can reach: `context`, `sourceCode`, the report.
 pub struct Cx<'a> {
     pub sc: &'a SourceCode,
     pub def: &'static RuleDef,
@@ -595,7 +591,6 @@ pub fn should_fix(p: &Problem, o: &Options) -> bool {
     true
 }
 
-/// `SourceCodeFixer.applyFixes`.
 pub fn apply_fixes(
     text: &str,
     messages: Vec<Problem>,

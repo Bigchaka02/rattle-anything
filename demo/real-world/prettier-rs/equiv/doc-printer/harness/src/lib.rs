@@ -1,12 +1,7 @@
-//! Exposes `doc_printer_rs::port` to Node for the bounded-exhaustive equivalence checks.
-//! Results are encoded as `["ok", formatted, cursorNodeStart|null, cursorNodeText|null]` or
-//! `["err", message]` so the JS side can compare them with Prettier's output as plain strings.
-
 use doc_printer_rs::port;
 use napi_derive::napi;
 use serde_json::Value;
 
-/// Parses JSON without serde_json's 128-level recursion limit (Prettier docs nest deeper).
 fn parse<T: serde::de::DeserializeOwned>(text: &str) -> T {
     let mut de = serde_json::Deserializer::from_str(text);
     de.disable_recursion_limit();
@@ -33,9 +28,6 @@ fn encode(r: std::thread::Result<Result<Value, String>>) -> Value {
     }
 }
 
-/// Prints one doc (JSON) under each options object in `options` (a JSON array) through the
-/// port's public entry point `print_doc_to_string`, which re-reads the doc and re-propagates
-/// breaks for every call, exactly like Prettier's `printDocToString`.
 #[napi(js_name = "printMany")]
 pub fn print_many(doc: String, options: String) -> String {
     let doc: Value = parse(&doc);
@@ -52,7 +44,6 @@ pub fn print_many(doc: String, options: String) -> String {
     serde_json::to_string(&out).expect("encode")
 }
 
-/// Batched form: `docs` is a JSON array of docs; returns one result array per doc.
 #[napi(js_name = "printBatch")]
 pub fn print_batch(docs: String, options: String) -> String {
     let docs: Vec<Value> = parse(&docs);
@@ -77,7 +68,6 @@ pub fn print_batch(docs: String, options: String) -> String {
     serde_json::to_string(&out).expect("encode")
 }
 
-/// `string_width` of every Unicode scalar value, indexed by code point (surrogates get -1).
 #[napi(js_name = "widthAllScalars")]
 pub fn width_all_scalars() -> Vec<f64> {
     (0u32..=0x10FFFF)
@@ -88,7 +78,6 @@ pub fn width_all_scalars() -> Vec<f64> {
         .collect()
 }
 
-/// `string_width` of each string.
 #[napi(js_name = "widths")]
 pub fn widths(texts: Vec<String>) -> Vec<f64> {
     texts.iter().map(|t| port::string_width(t)).collect()
@@ -123,16 +112,11 @@ fn print_options(v: &Value) -> port::PrintOptions {
     }
 }
 
-/// Number of native docs of `size` (decimal string; it can pass 2^53).
 #[napi(js_name = "nativeCount")]
 pub fn native_count(size: u32) -> String {
     NATIVE.with(|e| e.borrow_mut().count(size as usize).to_string())
 }
 
-/// Native docs `start..start+count` of `size` (decimal strings), each printed natively under
-/// `optsIndent` (docs with indentation) or `optsPlain`. Returns one entry per doc:
-/// `null` when the group-id symmetry filter skips it, else `{doc, indent, rust}` with `doc` the
-/// Prettier doc JSON (`$def`/`$ref` for shared nodes) and `rust` one result per option set.
 #[napi(js_name = "nativeBatch")]
 pub fn native_batch(
     size: u32,
@@ -182,9 +166,6 @@ pub fn native_batch(
     serde_json::to_string(&out).expect("encode")
 }
 
-/// `from_value(to_value(d)) == d` for native doc `i` of `size`: is the JSON the exhaustive JSON
-/// check reads an exact image of the native doc? (Sharing is not compared: `from_value` has no
-/// `$def`.)
 #[napi(js_name = "nativeRoundTrip")]
 pub fn native_round_trip(size: u32, start: String, count: u32) -> Vec<String> {
     let start: u128 = start.parse().expect("start");

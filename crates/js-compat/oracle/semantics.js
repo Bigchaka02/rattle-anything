@@ -1,11 +1,3 @@
-// The Node side of tests/node_oracle.rs for the string, number, Date and json modules: reads
-// cases (JSON lines) on stdin and writes one result line per case.
-//
-//   TZ=America/New_York node oracle/semantics.js < cases.jsonl > node.jsonl
-//
-// A case is {id, op, a}. Strings are arrays of UTF-16 code units, numbers the hex of their bits
-// (`{"f": "3ff0000000000000"}`), `null` an argument left out. A result is {id, r} or
-// {id, err: [constructor name, message]}; a number in a result is the hex of its bits, or "NaN".
 'use strict';
 
 const readline = require('readline');

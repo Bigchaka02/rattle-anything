@@ -1,14 +1,9 @@
-//! `src/language-js/print/module.js`.
-
 use crate::value::Value;
 
 use crate::doc::*;
 use crate::node::*;
 use crate::printer::{Args, Printer, R, bail};
 
-/// `getTextWithoutComments`. Prettier splices each comment out with offsets relative to `start`
-/// in the text as spliced so far, in UTF-16 units; a comment that ends exactly at `start` gives a
-/// negative offset, and `String#slice` then counts it from the end. That case is ported as is.
 pub fn text_without_comments(p: &Printer<'_>, start: usize, end: usize) -> String {
     let straddles = p
         .comments

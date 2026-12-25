@@ -1,6 +1,3 @@
-//! Inputs around the constants of a unit (`score >= 90` gives 89, 90 and 91), and every call of a
-//! function whose declared domain is small. Nothing here runs the original or the port.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oxc_ast::ast::{
@@ -35,12 +32,9 @@ pub enum Literal {
     Text(String),
 }
 
-/// What a constant is used for, the most telling use first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Role {
-    /// Compared with the length of a string or a list.
     Length,
-    /// Compared with the code point of a character (`ord(c) < 32`): the characters around it.
     CodePoint,
     Compared,
     Other,
@@ -50,16 +44,13 @@ pub enum Role {
 pub struct Constant {
     pub literal: Literal,
     pub role: Role,
-    /// The 1-based lines of the original it is on. Empty for one only the port has.
     pub lines: Vec<u32>,
-    /// Read from the port, not from the original.
     pub port: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Constants {
     pub found: Vec<Constant>,
-    /// Literals seen but not read: integers beyond 64 bits, texts with escapes.
     pub unread: usize,
     index: HashMap<String, usize>,
 }
@@ -105,7 +96,6 @@ impl Constants {
     }
 }
 
-/// The constants of an original's source file.
 pub fn of_source(language: Lang, file: &str, text: &str) -> Result<Constants, String> {
     match language {
         Lang::Ts => of_js(file, text),
@@ -288,7 +278,6 @@ fn of_python(text: &str) -> Result<Constants, String> {
     Ok(out)
 }
 
-/// `None` for a literal no input should come from: a docstring, an error's text, a type hint.
 fn python_role(node: tree_sitter::Node, source: &str) -> Option<Role> {
     let mut role = Role::Other;
     let mut direct = true;
@@ -339,10 +328,6 @@ fn python_call(node: tree_sitter::Node, source: &str, name: &str) -> bool {
             .is_some_and(|f| syntax::text(f, source) == name)
 }
 
-/// A name its function (or the module) assigns from `ord(...)`: `ucs` in `ucs < 32` after
-/// `ucs = ord(wc) if wc else 0`. Only an assignment of that same scope counts, not one in a nested
-/// function or class, and only when the value is the call (or a branch of a conditional is):
-/// `total = sum(ord(c) for c in s)` is not a code point.
 fn bound_to_ord(side: tree_sitter::Node, source: &str) -> bool {
     if side.kind() != "identifier" {
         return false;
@@ -365,7 +350,6 @@ fn bound_to_ord(side: tree_sitter::Node, source: &str) -> bool {
     found
 }
 
-/// The function or class a node belongs to, or the module.
 fn python_scope(node: tree_sitter::Node) -> tree_sitter::Node {
     let mut scope = node;
     while let Some(parent) = scope.parent() {
@@ -377,7 +361,6 @@ fn python_scope(node: tree_sitter::Node) -> tree_sitter::Node {
     scope
 }
 
-/// `ord(c)`, in parentheses or as a branch of a conditional (`ord(wc) if wc else 0`).
 fn ord_value(node: tree_sitter::Node, source: &str) -> bool {
     match node.kind() {
         "parenthesized_expression" => syntax::named_children(node)
@@ -420,8 +403,6 @@ fn python_text(node: tree_sitter::Node, source: &str) -> Option<String> {
     Some(out)
 }
 
-/// The constants of the port (`src/port.rs`). Only for `fuzz` and held-out: a recording must not
-/// depend on the port.
 pub fn of_port(text: &str) -> Result<Constants, String> {
     let file = syn::parse_file(text)
         .map_err(|e| format!("the port did not parse, so its constants are not used: {e}"))?;
@@ -546,7 +527,6 @@ impl<'ast> syn::visit::Visit<'ast> for RustReader {
     }
 }
 
-/// The types an export's parameters can name, as `record` resolves them.
 pub fn types_of(manifest: &Manifest, file: &str) -> anyhow::Result<Vec<LocalType>> {
     if manifest.language == Lang::Python {
         return crate::harness::python_types_cached(&manifest.root, file, &mut BTreeMap::new());
@@ -559,32 +539,20 @@ pub struct Request<'a> {
     pub manifest: &'a Manifest,
     pub export: &'a ExportedFn,
     pub types: &'a [LocalType],
-    /// The text of `src/port.rs`, whose constants count too. Always `None` in `record`.
     pub port: Option<&'a str>,
-    /// Argument lists the other arguments are taken from. One that does not fit the declared
-    /// types is not used.
     pub bases: &'a [Value],
-    /// Whether texts of the source may become inputs. A text can be a path or a command, so only
-    /// for a unit without recorded effects.
     pub texts: bool,
-    /// With 0 the inputs depend on the source alone. Otherwise it picks which are kept when there
-    /// are more than `cases`.
     pub salt: u64,
     pub cases: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Boundaries {
-    /// One array of arguments for each call.
     pub args: Vec<Value>,
-    /// Distinct constants read.
     pub constants: usize,
-    /// Constants with at least one input in `args`.
     pub used: usize,
-    /// Inputs left out because of `cases`.
     pub left_out: usize,
     pub unread: usize,
-    /// Why constants are missing: a language or a file that could not be read.
     pub notes: Vec<String>,
 }
 
@@ -621,7 +589,6 @@ enum Kind {
     Int,
     BigInt,
     Text,
-    /// A list, with an item to fill it with.
     List(Value),
 }
 
@@ -631,7 +598,6 @@ struct Place {
     kind: Kind,
 }
 
-/// Inputs for one export around the constants of its file, and of the port when given.
 pub fn for_export(r: &Request) -> Boundaries {
     let mut out = Boundaries::default();
     if !matches!(r.manifest.language, Lang::Ts | Lang::Python) {
@@ -788,7 +754,6 @@ fn has_required(args: &[Value], params: &[Param]) -> bool {
     args.len() >= required(params)
 }
 
-/// How many leading parameters a call cannot leave out.
 pub(crate) fn required(params: &[Param]) -> usize {
     params
         .iter()
@@ -914,7 +879,6 @@ fn find_places(
     }
 }
 
-/// A plain value of the type, for a list with no item to copy.
 fn filler(shape: &Shape, types: &[LocalType], depth: usize) -> Value {
     if depth > MAX_DEPTH {
         return Value::Null;
@@ -965,7 +929,6 @@ pub(crate) fn at<'v>(value: &'v Value, path: &[Step]) -> Option<&'v Value> {
     })
 }
 
-/// A value for a parameter no base gives: one of its listed values, else a plain one.
 fn plain(r: &Request, p: &Param) -> Value {
     if let Some([first, ..]) = r.manifest.domain.values(&r.export.name, &p.name) {
         return first.clone();
@@ -998,7 +961,6 @@ fn with(r: &Request, args: &[Value], path: &[Step], value: Value) -> Vec<Value> 
     out
 }
 
-/// A float as the record codec writes it.
 pub(crate) fn float(x: f64) -> Value {
     if x == 0.0 && x.is_sign_negative() {
         json!({ "$num": "-0" })
@@ -1007,7 +969,6 @@ pub(crate) fn float(x: f64) -> Value {
     }
 }
 
-/// The values around `c` for a place, the three nearest to the boundary first.
 fn values(c: &Constant, kind: &Kind, here: Option<&Value>, texts: bool) -> Vec<Value> {
     match (kind, &c.literal) {
         (Kind::Num, Literal::Int(n)) => floats(*n as f64),
@@ -1078,9 +1039,6 @@ fn floats(x: f64) -> Vec<Value> {
         .collect()
 }
 
-/// Every call of the declared domain, when each parameter is a boolean, a union of literals,
-/// `null`, `undefined` or a list of the manifest's domain and there are at most [`MAX_DOMAIN`]
-/// calls. Otherwise why not. The domain is the declared one: a caller may still pass other values.
 pub fn complete_domain(
     manifest: &Manifest,
     f: &ExportedFn,
@@ -1839,7 +1797,6 @@ mod tests {
             let one = char::from_u32(n).unwrap().to_string();
             assert!(texts.contains(&one.as_str()), "{n:#x}: {texts:?}");
         }
-        // A code point is no length: no text of 31 to 33 characters comes from 32.
         assert!(
             !texts.iter().any(|t| (31..=33).contains(&t.chars().count())),
             "{texts:?}"
@@ -1848,8 +1805,6 @@ mod tests {
 
     #[test]
     fn a_code_point_name_is_read_in_its_own_scope_from_the_call_itself() {
-        // Review of #2769: a sum of code points is no code point, and an `ord` assignment in a
-        // nested function, a method or a function below does not reach the comparison.
         let source = "def total(s, c):\n    total = sum(ord(x) for x in s)\n    if total > 100:\n        return 1\n    def helper(x):\n        n = ord(x)\n        return n\n    n = s.count(c)\n    if n < 70:\n        return 2\n    p = (ord(c))\n    return p == 0x41\n\n\nclass Table:\n    k = ord(\"a\")\n\n    def lookup(self, c):\n        k = ord(c)\n        return k\n\n\ndef scan(c):\n    k = ord(c)\n    return k\n\n\nk = 3\nif k < 90:\n    k = 4\n";
         let c = of_source(Lang::Python, "unit.py", source).unwrap();
         for (n, r) in [

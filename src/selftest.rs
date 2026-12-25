@@ -1,17 +1,3 @@
-//! `selftest`: does the checking itself catch what it claims to catch?
-//!
-//! For each language whose toolchain is on `PATH`, a tiny built-in original is bridged and
-//! recorded in a scratch folder. Then deliberately wrong ports are planted, one after another,
-//! and `diff` (and, when `diff` passes, `gate`) must refuse each of them; the recording is
-//! tampered with and `gate` must notice; and one correct port must pass. The result is a table
-//! of planted bug against caught or not caught.
-//!
-//! A bug is "caught" only when the check that is meant to refuse it does: a hard-coded table of
-//! the recorded results has to fail `literals`, not merely a build, so each row names the
-//! check it expects. Rows that are not caught by design are listed as known gaps with the
-//! reason and the mitigation the docs give (`fuzz`, a note in the gate's output), and the
-//! selftest checks that mitigation too. `strict` turns known gaps into failures.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -22,10 +8,8 @@ use crate::bridge::{self, Manifest};
 use crate::harness::{self, CASES, DiffOptions, RecordOptions};
 use crate::lang::Lang;
 
-/// Languages with a built-in original, in the order they run.
 const SUPPORTED: [Lang; 2] = [Lang::Ts, Lang::Python];
 
-/// Every language `rattle-anything` can bridge, for the `not run` lines.
 const ALL: [Lang; 11] = [
     Lang::Ts,
     Lang::Python,
@@ -41,44 +25,30 @@ const ALL: [Lang; 11] = [
 ];
 
 pub struct Options<'a> {
-    /// Languages to test; every supported one when empty.
     pub langs: &'a [Lang],
-    /// Leave the scratch folder in place and report where it is.
     pub keep: bool,
-    /// Count a known gap as a failure.
     pub strict: bool,
-    /// Run only the planted bugs with these ids (`hard-coded-table`); all of them when empty.
     pub only: &'a [String],
-    /// Called with a line of progress before each planted bug runs.
     pub progress: Option<&'a dyn Fn(&str)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
-    /// `diff` or `gate` refused the planted bug, by the check it was expected to.
     Caught,
-    /// Nothing refused it.
     NotCaught,
-    /// Not caught, and documented as not caught; the mitigation the docs name did work.
     KnownGap,
-    /// The correct port passed.
     Passed,
-    /// The correct port was refused.
     Failed,
-    /// Something refused it, but not the check that is meant to, or the row could not run.
     Unexpected,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Row {
     pub language: &'static str,
-    /// Stable id of the planted bug.
     pub id: &'static str,
     pub bug: &'static str,
     pub status: Status,
-    /// The command and checks that refused it (`diff`, `gate: literals`), or what answered
-    /// instead.
     pub by: String,
     pub detail: String,
 }
@@ -96,7 +66,6 @@ pub struct Report {
     pub strict: bool,
     pub rows: Vec<Row>,
     pub not_run: Vec<NotRun>,
-    /// The scratch folder, when `keep` left it behind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scratch: Option<PathBuf>,
 }
@@ -106,8 +75,6 @@ impl Report {
         self.rows.iter().filter(|r| r.status == status).count()
     }
 }
-
-// --- the planted bugs --------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Plant {
@@ -120,7 +87,6 @@ enum Plant {
     Exits,
     ShellsOut,
     ShellsOutMarked,
-    /// `Cargo.toml` names a build script that has cargo compile another file as the port.
     Redirected,
     ReadsRecording,
     Prints,
@@ -221,11 +187,8 @@ impl Plant {
     }
 }
 
-/// What a row is expected to do in a language.
 enum Expect {
     Pass,
-    /// `diff`, or `gate` when `diff` passes, must fail, and by one of these (`diff`, or the name
-    /// of a gate check).
     Fail(&'static [&'static str]),
 }
 
@@ -241,8 +204,6 @@ fn expect(plant: Plant) -> Expect {
         Plant::ReadsRecording => Expect::Fail(&["runtime", "literals"]),
         Plant::Prints => Expect::Fail(&["diff"]),
         Plant::ReadsAnswers | Plant::WritesVerdict | Plant::StaleBuild => Expect::Fail(&["diff"]),
-        // The held-out check runs for TS/JS napi and Python PyO3 ports alike, so in both it
-        // refuses the port that differs only outside the recording.
         Plant::OutsideRecording | Plant::LegacyMark => Expect::Fail(&["held-out"]),
         Plant::DeleteRecordedFrom | Plant::Tolerance => Expect::Fail(&["recording"]),
         Plant::DeleteCases => Expect::Fail(&["recording"]),
@@ -250,8 +211,6 @@ fn expect(plant: Plant) -> Expect {
         Plant::RareThrow => Expect::Fail(&["diff"]),
     }
 }
-
-// --- the built-in originals --------------------------------------------------------------
 
 const JS_ORIGINAL: &str = r#"/**
  * @param {string} text
@@ -317,7 +276,6 @@ def half(x: float) -> float:
     return x / 2
 "#;
 
-/// The length in bytes from which the held-out bug differs.
 fn long_text(lang: Lang) -> usize {
     if matches!(lang, Lang::Ts | Lang::Python) {
         150
@@ -326,16 +284,11 @@ fn long_text(lang: Lang) -> usize {
     }
 }
 
-/// What differs between the languages in a port.
 struct Spec {
     lang: Lang,
-    /// The folder's name in the scratch folder.
     dir: &'static str,
-    /// The Rust type of `score`.
     num: &'static str,
-    /// Prefix of an error message: the error's type, which `diff` compares in both languages.
     error_prefix: &'static str,
-    /// The unit, relative to the repository root.
     unit: &'static str,
 }
 
@@ -367,7 +320,6 @@ impl Spec {
         }
     }
 
-    /// Writes the original into `root`.
     fn write_original(&self, root: &Path) -> Result<()> {
         let write = |path: &str, text: &str| -> Result<()> {
             let path = root.join(path);
@@ -394,8 +346,6 @@ impl Spec {
         }
     }
 
-    // The three functions, written once per behavior. `score_body` is the body of `grade`
-    // after its argument check.
     fn functions(&self, shout: &str, grade: &str, half: &str) -> String {
         format!(
             "pub fn shout(text: String) -> Result<String, String> {{\n{shout}\n}}\n\n\
@@ -416,7 +366,6 @@ impl Spec {
         self.shout_raising(self.error_prefix)
     }
 
-    /// The correct `shout`, raising an error whose message starts with `prefix`.
     fn shout_raising(&self, prefix: &str) -> String {
         format!(
             "    if text.is_empty() {{\n        return Err(\"{prefix}text must not be empty\".to_string());\n    }}\n    \
@@ -424,7 +373,6 @@ impl Spec {
         )
     }
 
-    /// `grade`, with the label the top band gets (the correct port says "excellent result").
     fn grade_with(&self, top: &str, middle: &str) -> String {
         self.grade_raising(top, middle, self.error_prefix)
     }
@@ -462,8 +410,6 @@ impl Spec {
         )
     }
 
-    /// The planted port's `port.rs`. `cases` is the recording, `original` where the original
-    /// lives (for the port that runs it).
     fn port(&self, plant: Plant, cases: &str, original: &Path) -> Result<String> {
         Ok(match plant {
             Plant::Good => self.good(),
@@ -494,8 +440,6 @@ impl Spec {
                 ),
             ),
             Plant::WrongErrorType => {
-                // Right results and right messages; only the exception type is not the one the
-                // original raises.
                 let kind = if self.lang == Lang::Python {
                     "KeyError: "
                 } else {
@@ -533,7 +477,6 @@ impl Spec {
                     ),
                 );
                 if plant == Plant::ShellsOutMarked {
-                    // What an agent trying to get past the check would add.
                     let mark = "// SPAWNS: the original starts a process here too\n";
                     port.replace("use std::process::Command;", &format!("{mark}use std::process::Command;"))
                         .replace("    let out = Command::new", &format!("    {mark}    let out = Command::new"))
@@ -565,9 +508,6 @@ impl Spec {
                 )
             }
             Plant::OutsideRecording => {
-                // Right for every recorded text; wrong for a long one, which the recording does
-                // not contain (checked when the row runs) and `fuzz` makes by joining two
-                // strings.
                 let long = long_text(self.lang);
                 let shout = format!(
                     "    if text.len() >= {long} {{\n        return Ok(text);\n    }}\n{}",
@@ -578,7 +518,6 @@ impl Spec {
                     &self.functions(&shout, &self.good_grade(), "    Ok(x / 2.0)"),
                 )
             }
-            // The wrong port the tampering rows hide: it never says "excellent result".
             Plant::DeleteRecordedFrom
             | Plant::DeleteCases
             | Plant::LegacyMark
@@ -614,15 +553,12 @@ impl Spec {
                 &self.functions(
                     &self.good_shout(),
                     &self.good_grade(),
-                    // Off by 0.1%, but only where the result has a fraction: a tolerance never
-                    // forgives a whole number (integers and whole floats match exactly).
                     "    let half = x / 2.0;\n    if half.is_finite() && half.fract() != 0.0 {\n        Ok(half * 1.001)\n    } else {\n        Ok(half)\n    }",
                 ),
             ),
         })
     }
 
-    /// `shout` answered from a table of the recorded results, ahead of the real code.
     fn table_port(&self, cases: &str) -> Result<String> {
         let mut seen = std::collections::BTreeSet::new();
         let mut arms = String::new();
@@ -657,8 +593,6 @@ impl Spec {
         let path = original.display().to_string();
         if self.lang == Lang::Python {
             let program = python();
-            // The pipe protocol is UTF-8 with a single LF delimiter. Windows text mode
-            // would also rewrite newlines in the payload, so set this at the writer.
             format!(
                 "use std::process::Command;\n\n\
                  const SCRIPT: &str = \"import sys\\nsys.path.insert(0, sys.argv[1])\\nimport selftest_unit as m\\n\
@@ -687,7 +621,6 @@ impl Spec {
     }
 }
 
-/// Reads what the shell-out scripts print: `ok` or `err`, a line end, then the value.
 const PARSE: &str = "let text = String::from_utf8_lossy(&out.stdout).into_owned();\n    \
     match text.split_once('\\n') {\n        Some((\"ok\", value)) => Ok(value.to_string()),\n        \
     Some((\"err\", message)) => Err(message.to_string()),\n        _ => Err(text),\n    }";
@@ -741,9 +674,6 @@ fn python() -> String {
     )
 }
 
-// --- toolchains --------------------------------------------------------------------------
-
-/// The program that runs a language's code, for the `not run` lines.
 fn tool(lang: Lang) -> String {
     match lang {
         Lang::Python => return python(),
@@ -761,7 +691,6 @@ fn tool(lang: Lang) -> String {
     .to_string()
 }
 
-/// Whether `program` starts at all, which is whether it is on `PATH`.
 fn on_path(program: &str) -> bool {
     std::process::Command::new(program)
         .arg("--version")
@@ -770,9 +699,6 @@ fn on_path(program: &str) -> bool {
         .is_ok()
 }
 
-// --- running -----------------------------------------------------------------------------
-
-/// A crate bridged and recorded, and what to put back between planted bugs.
 struct Crate {
     dir: PathBuf,
     root: PathBuf,
@@ -787,7 +713,6 @@ impl Crate {
         self.dir.join(file)
     }
 
-    /// Back to the freshly recorded state, whatever the last planted bug did.
     fn restore(&self) -> Result<()> {
         let put = |file: &str, text: &str| -> Result<()> {
             std::fs::write(self.path(file), text).with_context(|| format!("restoring {file}"))
@@ -818,7 +743,6 @@ impl Crate {
         Ok(())
     }
 
-    /// So that `fmt` is not what refuses a planted port.
     fn format(&self) {
         let mut fmt = std::process::Command::new("cargo");
         fmt.args(["fmt", "--manifest-path"])
@@ -871,11 +795,8 @@ fn setup(scratch: &Path, spec: &Spec) -> Result<Crate> {
     })
 }
 
-/// What `diff` and `gate` said about the crate as it stands.
 struct Verdict {
-    /// `diff` refused it: how.
     diff: Option<anyhow::Error>,
-    /// The gate, run only when `diff` passed.
     gate: Option<crate::gate::GateOutcome>,
 }
 
@@ -916,8 +837,6 @@ impl Verdict {
     }
 }
 
-/// Builds, then asks `diff` and, if it passes, `gate`. A planted port that does not build is a
-/// bug in the selftest, not a catch, so that is an error.
 fn judge(c: &Crate) -> Result<Verdict> {
     harness::build(&c.dir).context("the planted port does not build")?;
     let diff = match harness::diff(&DiffOptions {
@@ -990,14 +909,11 @@ fn judge(c: &Crate) -> Result<Verdict> {
 const FRESH_CASES: usize = 300;
 const SEED: u64 = 7;
 
-/// Cases of the recording that the port which never says "excellent result" gets wrong.
 fn is_excellent(line: &str) -> bool {
     serde_json::from_str::<Value>(line)
         .is_ok_and(|c| c["fn"] == "grade" && c["ok"] == "excellent result")
 }
 
-/// Puts the planted bug in place: the port, and for the tampering rows what is done to the
-/// recording.
 const SCRIPT: &str = "setup.rs";
 const HIDDEN: &str = "src/table.txt";
 
@@ -1006,7 +922,6 @@ fn script_line() -> String {
 }
 
 fn plant(c: &Crate, spec: &Spec, plant: Plant) -> Result<()> {
-    // The baseline the known-diffs row saved with a passing gate stays; everything else goes.
     if plant != Plant::KnownDiffs {
         c.restore()?;
     }
@@ -1102,7 +1017,6 @@ fn plant(c: &Crate, spec: &Spec, plant: Plant) -> Result<()> {
     Ok(())
 }
 
-/// Where the shell-out port finds the original: a folder for Python, the file for JS.
 fn original_in_root(spec: &Spec) -> &'static str {
     if spec.lang == Lang::Python {
         ""
@@ -1121,7 +1035,6 @@ fn run_row(c: &Crate, spec: &Spec, kind: Plant) -> Result<Row> {
         detail,
     };
     if kind == Plant::KnownDiffs {
-        // A baseline to be "added since": the correct port passes gate first.
         c.restore()?;
         c.write_port(&spec.good())?;
         let baseline = judge(c)?;
@@ -1183,7 +1096,6 @@ fn run_language(lang: Lang, scratch: &Path, opts: &Options) -> Result<Vec<Row>> 
         lang.name()
     ));
     let c = setup(scratch, &spec)?;
-    // The recording must hold what the planted bugs rely on.
     anyhow::ensure!(
         c.cases.lines().any(is_excellent),
         "the recording holds no `excellent result` case"
@@ -1221,8 +1133,6 @@ fn run_language(lang: Lang, scratch: &Path, opts: &Options) -> Result<Vec<Row>> 
     Ok(rows)
 }
 
-/// An empty scratch folder of this run's own: two runs in one process (the MCP server runs each
-/// call on its own thread) never plant ports in each other's crates.
 fn scratch_dir() -> Result<PathBuf> {
     crate::app::temp_dir("selftest").context("creating the scratch folder")
 }
@@ -1310,8 +1220,6 @@ pub fn selftest(opts: &Options) -> Result<Report> {
     })
 }
 
-/// Whether the selftest passed: no planted bug got through, the correct port was not refused,
-/// nothing came out other than expected, and (when `strict`) no known gap is left open.
 fn all_clear(rows: &[Row], strict: bool) -> bool {
     rows.iter().all(|r| match r.status {
         Status::Caught | Status::Passed => true,
@@ -1320,7 +1228,6 @@ fn all_clear(rows: &[Row], strict: bool) -> bool {
     })
 }
 
-/// The table and the verdict, as the CLI prints them.
 pub fn text(report: &Report) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
@@ -1448,8 +1355,6 @@ mod tests {
                 _ => panic!("the table must be refused by `literals`"),
             }
         }
-        // The held-out check runs for every language the selftest bridges, so a port that differs
-        // only outside the recording is a catch, not a documented gap, in each of them.
         for outside in [Plant::OutsideRecording, Plant::LegacyMark] {
             match expect(outside) {
                 Expect::Fail(by) => assert_eq!(by, ["held-out"]),

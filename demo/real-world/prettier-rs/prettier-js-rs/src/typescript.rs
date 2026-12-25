@@ -1,7 +1,3 @@
-//! `src/language-js/print/typescript.js`, `type-annotation.js`, `type-parameters.js`,
-//! `interface.js`, `enum.js`, `mapped-type.js`, `cast-expression.js` and the TypeScript tokens of
-//! `misc.js`.
-
 use crate::value::Value;
 
 use crate::comments::Flags;

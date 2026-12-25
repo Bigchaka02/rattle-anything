@@ -1,18 +1,11 @@
-//! The Rust port of `packages/core/src/contracts.ts`.
-//!
-//! `toWireDiagnostic` (takes a callback) and `envelope` (generic data) stay in TS.
-
 #![forbid(unsafe_code)]
 
 use serde_json::{Value, json};
 
 use crate::js;
 
-/// Port of `toWireRange` (`packages/core/src/contracts.ts:42`): 1-based lines and columns of an
-/// offset range. Offsets and columns are UTF-16 code units, as in JS.
 pub fn to_wire_range(text: Option<String>, start: f64, end: f64) -> Value {
     let units: Vec<u16> = text.unwrap_or_default().encode_utf16().collect();
-    // `createLineIndex`: the offset after each `\n`.
     let mut starts = vec![0.0];
     starts.extend(
         units

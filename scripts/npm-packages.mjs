@@ -106,8 +106,6 @@ try {
     }
   }
 
-  // Only print paths after the swap. The release workflow uses --bundle
-  // and captures a single path, while split builds list every package.
   if (!bundle) {
     for (const { key } of inputs) console.log(path.join(outDir, `rattle-anything-${key}`))
   }

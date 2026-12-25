@@ -1,6 +1,3 @@
-// Long-lived Prettier oracle. Reads JSON lines {id, args, text} on stdin, writes
-// {id, ok, out} or {id, ok:false, err} on stdout. `args` are Prettier CLI flags as in the
-// corpus; they are turned into the options object the CLI would pass to `prettier.format`.
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -35,7 +32,6 @@ export function argsToOptions(args) {
   return o;
 }
 
-// Split on "\n" only: readline also splits on U+2028/U+2029, which JSON leaves unescaped.
 async function* lines() {
   let buf = "";
   process.stdin.setEncoding("utf8");
@@ -52,8 +48,6 @@ for await (const line of lines()) {
   let res;
   try {
     const out = await prettier.format(req.text, argsToOptions(req.args));
-    // Prettier slices by UTF-16 unit and can split a surrogate pair; Rust strings cannot hold a
-    // lone surrogate, so send U+FFFD in its place and flag it.
     res = out.isWellFormed() ? { id: req.id, ok: true, out } : { id: req.id, ok: true, out: out.toWellFormed(), loneSurrogate: true };
   } catch (e) {
     res = { id: req.id, ok: false, err: String(e?.message ?? e).slice(0, 300) };

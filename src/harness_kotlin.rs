@@ -1,11 +1,3 @@
-//! The Kotlin side of record, build, diff and bench.
-//!
-//! Mirrors the Java harness, but compiles the original Kotlin sources with `kotlinc` into a
-//! fat jar (`-include-runtime`, so the Kotlin stdlib is on the runtime classpath) and then
-//! compiles the generated Java reflection driver and wrappers against that jar. Kotlin
-//! static methods are callable from Java, so the same `rattleanything.RattleAnythingDriver`
-//! is used for record, diff and bench.
-
 use crate::walk::Canonical;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -57,9 +49,6 @@ fn files_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The `CLASSPATH` variable's entries: the classes a unit imports from outside its tree, which a
-/// Gradle or Maven module compiles against. Made absolute, since kotlinc, javac and java run in a
-/// scratch folder; a `lib/*` entry keeps its `*`.
 fn user_classpath() -> Vec<PathBuf> {
     std::env::var_os("CLASSPATH")
         .map(|v| {
@@ -71,8 +60,6 @@ fn user_classpath() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Classpath for a generated driver run: generated classes, the original Kotlin fat jar when
-/// recording (the Rust side needs no Kotlin sources), and the unit's own dependencies.
 struct Classpath {
     classes: PathBuf,
     original_jar: Option<PathBuf>,
@@ -106,8 +93,6 @@ fn needs_android_sdk(path: &Path) -> bool {
         })
 }
 
-// RATTLE_ANYTHING_KOTLINC_ARGS is a list of literal compiler arguments, not
-// shell syntax. Spaces are preserved. A value cannot contain a semicolon.
 fn extra_kotlinc_args(value: Option<OsString>) -> Result<Vec<OsString>> {
     let Some(value) = value else {
         return Ok(Vec::new());
@@ -126,9 +111,6 @@ fn extra_kotlinc_args(value: Option<OsString>) -> Result<Vec<OsString>> {
         .collect())
 }
 
-// All three tools accept one double-quoted argument per line. Preserve the
-// existing Windows path conversion for kotlinc only. Arbitrary compiler
-// options and JVM properties can contain literal backslashes.
 fn write_args<'a>(
     cmd: &mut Command,
     path: &Path,
@@ -158,8 +140,6 @@ fn write_args<'a>(
     Ok(())
 }
 
-// kotlinc.bat reaches cmd.exe's 8191-character limit well before the
-// Win32 process limit. Reserve room for the wrapper and its JVM arguments.
 fn compiler_args(
     cmd: &mut Command,
     work: &Path,
@@ -175,8 +155,6 @@ fn compiler_args(
     write_args(cmd, &work.join("kotlinc-args.txt"), all, args.len())
 }
 
-// Neither java nor javac goes through the Kotlin batch wrapper. Only
-// Windows needs a spill here. Unix callers can pass native non-UTF-8 paths.
 fn java_command(program: &str, args: &[OsString]) -> Result<(Command, Option<Scratch>)> {
     let mut cmd = Command::new(program);
     if cfg!(windows) && args.iter().map(|a| a.len() + 3).sum::<usize>() > 28_000 {
@@ -190,12 +168,8 @@ fn java_command(program: &str, args: &[OsString]) -> Result<(Command, Option<Scr
 
 fn java_argfile(cmd: &mut Command, args: &[OsString]) -> Result<Scratch> {
     if cmd.get_program() == "javac" {
-        // -encoding only selects the source encoding. Set the compiler
-        // JVM's default charset before javac reads the UTF-8 argument file.
         cmd.arg("-J-Dfile.encoding=UTF-8");
     } else {
-        // The Windows java launcher decodes these bytes in its native code
-        // page, independently of -Dfile.encoding. Never guess at a path.
         anyhow::ensure!(
             args.iter().all(|arg| arg.as_encoded_bytes().is_ascii()),
             "long Windows java commands need ASCII arguments: shorten CLASSPATH \
@@ -207,8 +181,6 @@ fn java_argfile(cmd: &mut Command, args: &[OsString]) -> Result<Scratch> {
     Ok(dir)
 }
 
-// kotlinc can succeed without writing the requested output, for example
-// with -help or a second -d. Never put the previous original on the classpath.
 fn fresh_jar(jar: &Path, compile: impl FnOnce() -> Result<()>) -> Result<()> {
     match std::fs::remove_file(jar) {
         Ok(()) => {}
@@ -226,8 +198,6 @@ fn fresh_jar(jar: &Path, compile: impl FnOnce() -> Result<()>) -> Result<()> {
     Ok(())
 }
 
-/// Compiles the support driver and either the original Kotlin sources (`rust: false`) or
-/// the generated Java JNI wrappers (`rust: true`).
 fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
     let crate_dir = crate_dir.canonical()?;
     let work = crate_dir.join(WORK_DIR);
@@ -264,9 +234,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
             .filter(|f| f.kind == crate::ts::discover::FileKind::Source)
             .map(|f| m.root.join(&f.path))
             .collect();
-        // Compile the unit being ported plus its local dependencies: an `app/Api.kt` may
-        // import `util/Helpers.kt` outside the unit. Keep Android-only sources (Activities,
-        // Compose, androidx imports) out, since they need an SDK classpath the host lacks.
         let unit = m.root.join(&m.unit);
         let sources: Vec<PathBuf> = all
             .iter()
@@ -280,8 +247,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
             OsString::from("-d"),
             jar.clone().into_os_string(),
         ];
-        // The classes the unit imports from outside its tree, as a Gradle module compiles
-        // against its dependencies.
         if !user.is_empty() {
             kotlinc_args.push(OsString::from("-cp"));
             kotlinc_args.push(std::env::join_paths(&user).context("building Java classpath")?);
@@ -338,14 +303,10 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Classpath> {
     })
 }
 
-/// Whether kotlinc failed on types it could not find, as a Gradle or Maven module compiled
-/// without its dependencies does.
 fn missing_classes(kotlinc: &str) -> bool {
     kotlinc.contains("error: unresolved reference")
 }
 
-/// Java class files for a dexed on-device run: the support driver plus either the original
-/// Kotlin fat jar (`rust: false`) or the generated JNI wrappers (`rust: true`).
 pub(crate) fn android_classes(
     crate_dir: &Path,
     m: &Manifest,
@@ -416,8 +377,6 @@ pub fn record(
     std::fs::create_dir_all(crate_dir.join(WORK_DIR))?;
     let out = crate_dir.join(CASES);
     let _lock = crate::harness_c::driver_lock(crate_dir)?;
-    // The watchdog runs each part to completion before constructing the
-    // next command. Keep this part's argument file alive until then.
     let mut argfile = None;
     crate::harness::record_cases(
         cases,
@@ -660,14 +619,12 @@ mod tests {
     fn needs_android_sdk_cases() {
         let dir = crate::app::temp_dir("kotlin-android-sdk").unwrap();
 
-        // A file under src/androidTest/ is true even with no imports
         let android_test_dir = dir.join("src").join("androidTest");
         std::fs::create_dir_all(&android_test_dir).unwrap();
         let test_file = android_test_dir.join("EmptyTest.kt");
         std::fs::write(&test_file, "class EmptyTest\n").unwrap();
         assert!(needs_android_sdk(&test_file));
 
-        // import androidx.core.Foo is true
         let androidx_file = dir.join("AndroidX.kt");
         std::fs::write(
             &androidx_file,
@@ -676,7 +633,6 @@ mod tests {
         .unwrap();
         assert!(needs_android_sdk(&androidx_file));
 
-        // Indented import android.os.Bundle is true
         let indented_file = dir.join("Indented.kt");
         std::fs::write(
             &indented_file,
@@ -685,7 +641,6 @@ mod tests {
         .unwrap();
         assert!(needs_android_sdk(&indented_file));
 
-        // import com.google.android. is true
         let gms_file = dir.join("Gms.kt");
         std::fs::write(
             &gms_file,
@@ -694,7 +649,6 @@ mod tests {
         .unwrap();
         assert!(needs_android_sdk(&gms_file));
 
-        // import kotlin.math.abs is false
         let kotlin_file = dir.join("Math.kt");
         std::fs::write(
             &kotlin_file,
@@ -703,7 +657,6 @@ mod tests {
         .unwrap();
         assert!(!needs_android_sdk(&kotlin_file));
 
-        // A comment that mentions import android. mid-line is false
         let comment_file = dir.join("Comment.kt");
         std::fs::write(
             &comment_file,
@@ -712,7 +665,6 @@ mod tests {
         .unwrap();
         assert!(!needs_android_sdk(&comment_file));
 
-        // A path that does not exist is false
         let nonexistent = dir.join("does_not_exist.kt");
         assert!(!needs_android_sdk(&nonexistent));
 

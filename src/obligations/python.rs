@@ -1,11 +1,3 @@
-//! Surface detector for Python: commands, flags, routes and environment variables.
-//!
-//! The file is read with tree-sitter, never with regular expressions, so neither a string nor a
-//! comment can pass for code. Names go through the file's `import`s (`import os as o` then
-//! `o.getenv("X")`), and variables that hold an argument parser or a web application are followed
-//! within the file. Every site that is seen but cannot be enumerated is put in `unresolved`: the
-//! registry fails on the safe side.
-
 mod argparse;
 mod argv;
 mod ast;
@@ -38,7 +30,6 @@ use super::Family;
 use super::surface::{Found, Surface, UnresolvedInFile};
 use crate::lang::syntax::{self, named_children, text};
 
-/// Argument parsers without a detector: their import alone is an unenumerated site.
 const OTHER_PARSERS: &[&str] = &[
     "docopt",
     "fire",
@@ -58,13 +49,10 @@ const OTHER_PARSERS: &[&str] = &[
     "hydra",
 ];
 
-/// Libraries that read the environment without a way to enumerate its variables.
 const ENV_HELPERS: &[&str] = &[
     "environs", "decouple", "dotenv", "envparse", "environ", "dynaconf",
 ];
 
-/// Standard library modules none of whose objects is an argument parser: a variable that receives
-/// one is not a parser.
 const NON_PARSER_MODULES: &[&str] = &[
     "csv",
     "json",
@@ -99,8 +87,6 @@ const NON_PARSER_MODULES: &[&str] = &[
     "queue",
 ];
 
-/// Standard library modules whose `from m import *` binds nothing that declares a command, a flag
-/// or a route, or reads the environment for the application.
 const STAR_INERT_STDLIB: &[&str] = &[
     "math",
     "cmath",
@@ -135,7 +121,6 @@ const STAR_INERT_STDLIB: &[&str] = &[
     "contextlib",
 ];
 
-/// Built-in functions that build an ordinary value.
 const PLAIN_BUILDERS: &[&str] = &[
     "dict",
     "list",
@@ -150,7 +135,6 @@ const PLAIN_BUILDERS: &[&str] = &[
     "frozenset",
 ];
 
-/// Web frameworks without a detector.
 const OTHER_SERVERS: &[&str] = &[
     "tornado",
     "bottle",
@@ -165,7 +149,6 @@ const OTHER_SERVERS: &[&str] = &[
     "pecan",
 ];
 
-/// Modules that define routes a detector can read.
 const ROUTE_MODULES: &[&str] = &[
     "flask",
     "fastapi",
@@ -175,12 +158,10 @@ const ROUTE_MODULES: &[&str] = &[
     "quart",
 ];
 
-/// The surface declared by a Python file (`path` relative to the repository, `/` separators).
 pub(super) fn surface(path: &str, source: &str) -> Surface {
     surface_in(path, source, crate::lang::python::parse(source).as_ref())
 }
 
-/// `surface` on a tree the caller already parsed from `source`.
 pub(super) fn surface_in(path: &str, source: &str, tree: Option<&tree_sitter::Tree>) -> Surface {
     let Some(tree) = tree else {
         return Surface::default();
@@ -198,14 +179,9 @@ pub(super) fn surface_in(path: &str, source: &str, tree: Option<&tree_sitter::Tr
     ctx.out
 }
 
-/// The command that owns an argument parser, as written in this file.
 #[derive(Clone, Debug, PartialEq)]
 struct Cmd {
-    /// The command path, subcommands separated by a space; `None` for the root.
     path: Option<String>,
-    /// `false` when the attachment is not determined in this file: a parser received from
-    /// elsewhere or a command name that is not a literal. The path is then relative, and a site
-    /// says so.
     certain: bool,
 }
 
@@ -217,7 +193,6 @@ impl Cmd {
         }
     }
 
-    /// A parser that comes from elsewhere (parameter, import): its place is not known here.
     fn elsewhere() -> Self {
         Self {
             path: None,
@@ -243,7 +218,6 @@ impl Cmd {
         }
     }
 
-    /// A subcommand whose name is not a literal.
     fn unnamed(&self) -> Self {
         Self {
             path: self.path.clone(),
@@ -252,30 +226,21 @@ impl Cmd {
     }
 }
 
-/// What a variable of the file holds.
 #[derive(Clone, Debug)]
 enum Var {
-    /// An argparse parser, with the identity of the call that built it (`parsers` table).
     Parser(Cmd, usize),
     Subparsers(Cmd),
-    /// A click command or group: the index in the `click` table.
     Click(usize),
-    /// A Typer application, with the key under which it is declared (empty as long as the
-    /// constructor call is not stored in a variable).
     Typer(String),
-    /// A web application or router, with its library.
     Web(&'static str),
 }
 
-/// What is known about an expression that should hold a followed object.
 enum Value {
     Known(Var),
-    /// A parameter of the enclosing function: what the caller passes is not known.
     Param,
     Unknown,
 }
 
-/// A flag that was found, before knowing which command it belongs to.
 #[derive(Clone, Debug)]
 struct FlagDecl {
     name: String,
@@ -288,71 +253,39 @@ struct Ctx<'t> {
     source: &'t str,
     imports: Imports,
     out: Surface,
-    /// The followed variables, by scope key (`var_key`): `parser` at module level,
-    /// `parser@<scope>` inside a function.
     vars: HashMap<String, Var>,
-    /// The names (without scope) of all keys of `vars`, `env_aliases` and `non_parsers`: a name
-    /// that is absent needs no resolving.
     var_names: HashSet<String>,
-    /// The variables that stand for the whole environment (`env = os.environ`), by scope key.
     env_aliases: HashSet<String>,
-    /// The variables whose value is proven to be no parser (literal, `csv.reader()`, a class of
-    /// the file without a base), by scope key.
     non_parsers: HashSet<String>,
     scopes: scope::Scopes,
-    /// The names in `__all__`, if the module defines one.
     all: Option<Vec<String>>,
-    /// The file is the `__init__.py` of a package: its imports are what it re-exports.
     package: bool,
-    /// The modules imported by a literal name (`importlib.import_module("x")`), with the line.
     loaded: Vec<(String, u32)>,
-    /// The functions defined in the file, by name.
     functions: HashMap<String, Node<'t>>,
-    /// The parameter names of all functions of the file: a name that is not here is never a
-    /// parameter, with no need to climb the tree.
     parameters: HashSet<String>,
-    /// The expressions each function of the file returns, by function name.
     returns: HashMap<String, Vec<Node<'t>>>,
-    /// The functions for which an unenumerated site is already reported (once per function).
     reported: HashSet<usize>,
-    /// The classes that inherit from `BaseSettings`, with their configuration.
     settings: HashMap<String, env::Settings<'t>>,
-    /// The classes that inherit from an imported settings class: so do their subclasses.
     foreign_settings: HashSet<String>,
-    /// The classes defined in the file, by name (nested models of the settings).
     classes: HashMap<String, Node<'t>>,
-    /// For each call, the function that contains it (`None` outside any function).
     call_owner: HashMap<usize, Option<String>>,
-    /// The functions of the file called outside any function (run at load).
     module_calls: HashSet<String>,
-    /// The variables that hold an object from another module (imported name, call of an imported
-    /// function): what is declared on them is named, with a site.
     received: HashSet<String>,
     parsers: argparse::Table,
     leaks: leak::State,
-    /// The variables whose origin is proven foreign to a web framework (literal, `dict()`,
-    /// `requests.Session()`...): their `get` or `route` methods do not declare a route.
     others: HashSet<String>,
-    /// The variables built by a `rest_framework` class (routers).
     drf: HashSet<String>,
     argv: argv::State,
     hand: hand::State,
     libs: libs::State,
-    /// The current depth of `value_of`: a chain of calls thousands of levels deep stops.
     depth: Cell<usize>,
-    // Visit a factory at most once per independent resolution, including cycles.
     factories: std::cell::RefCell<std::collections::HashSet<usize>>,
     click: click::State,
     typer: typer::State,
-    /// The names that hold a route method (`route = app.route`), by scope key.
     route_aliases: HashMap<String, routes::RouteAlias>,
-    /// For each Django `path()` included by another `path()` of the file, the ones that include it.
     django_mounts: HashMap<usize, Vec<Node<'t>>>,
-    /// The pattern lists the file mounts by name.
     django_lists: HashSet<String>,
-    /// The mount prefixes of Flask, FastAPI, Starlette and aiohttp routes.
     mounts: mounts::State,
-    /// The framework configurations that read the environment (Flask, Starlette).
     config: config::State,
 }
 
@@ -404,8 +337,6 @@ impl<'t> Ctx<'t> {
         text(node, self.source)
     }
 
-    /// The qualified name an expression stands for through an import, unless a local name of the
-    /// same spelling hides it (`def f(os): os.environ`).
     fn qualify(&self, node: Node) -> Option<String> {
         let qualified = self.imports.qualify(node, self.source)?;
         if scope::base_identifier(node).is_some_and(|b| self.scopes.shadows_import(b, self.source))
@@ -415,8 +346,6 @@ impl<'t> Ctx<'t> {
         Some(qualified)
     }
 
-    /// The key under which a variable is followed: its name, followed by `@scope` when a
-    /// function or a class binds it. `self.x` and `cls.x` stay at file level.
     fn var_key(&self, node: Node) -> Option<String> {
         let plain = key(node, self.source)?;
         let Some(base) = scope::base_identifier(node) else {
@@ -431,8 +360,6 @@ impl<'t> Ctx<'t> {
         })
     }
 
-    /// The scope key of `node` if its name holds something followed; looking up the name first
-    /// avoids resolving the scope of every identifier of the file.
     fn tracked_key(&self, node: Node) -> Option<String> {
         let plain = key(node, self.source)?;
         if !self.var_names.contains(&plain) {
@@ -441,7 +368,6 @@ impl<'t> Ctx<'t> {
         self.var_key(node)
     }
 
-    /// The followed variable that `node` stands for at this place.
     fn var(&self, node: Node) -> Option<&Var> {
         self.tracked_key(node).and_then(|k| self.vars.get(&k))
     }
@@ -480,7 +406,6 @@ impl<'t> Ctx<'t> {
         self.out.recognised.insert((family, library.to_string()));
     }
 
-    /// The sites that a plain `import` is enough to report, and the table of functions.
     fn read_imports(&mut self) {
         for module in OTHER_PARSERS {
             if let Some(line) = self.imports.line_of(module) {
@@ -494,11 +419,6 @@ impl<'t> Ctx<'t> {
         self.exported_environment();
     }
 
-    /// `from m import *`: the bound names are not visible. For a standard library module whose
-    /// useful exports are known (`ast::STAR_NAMES`), they are bound and read as by a named import;
-    /// for a standard module without a surface, nothing; for any other module (of the repository,
-    /// of a package, or a standard one with a surface the detector reads by name: `argparse`,
-    /// `http.server`...), a site on each surface family.
     fn star_imports(&mut self) {
         for (module, at) in self.imports.stars.clone() {
             let bound = ast::STAR_NAMES.iter().any(|(m, _)| *m == module);
@@ -518,8 +438,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// A single walk, without recursion: the functions and their parameters, the classes, what
-    /// each function returns, and for each call the function that contains it.
     fn read_definitions(&mut self) {
         let mut functions = HashMap::new();
         let mut parameters = HashSet::new();
@@ -542,7 +460,6 @@ impl<'t> Ctx<'t> {
                         inner = Some(names.len() - 1);
                     }
                 }
-                // The body of a lambda runs later, when it is called.
                 "lambda" => {
                     names.push("<lambda>".to_string());
                     inner = Some(names.len() - 1);
@@ -582,8 +499,6 @@ impl<'t> Ctx<'t> {
         self.module_calls = module_calls;
     }
 
-    /// The call runs when the module loads: outside any function, or inside a function that the
-    /// module itself calls (`def main(): cli()` then `main()`).
     fn runs_at_load(&self, call: Node) -> bool {
         match self.call_owner.get(&call.id()) {
             Some(None) => true,
@@ -592,8 +507,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `__all__` re-exports `environ`, `getenv` or `argv`: whoever imports them reads without it
-    /// being visible.
     fn exported_environment(&mut self) {
         let mut exported = Vec::new();
         for statement in named_children(self.root) {
@@ -622,7 +535,6 @@ impl<'t> Ctx<'t> {
                 }
             }
         }
-        // Without `__all__`, an `__init__.py` re-exports everything it imports.
         if self.package && self.all.is_none() {
             for statement in named_children(self.root) {
                 if statement.kind() != "import_from_statement" {
@@ -697,7 +609,6 @@ impl<'t> Ctx<'t> {
         self.raw_server_class(class);
     }
 
-    /// A read of `os.environ` or `sys.argv`, or a reference to a followed object.
     fn reference(&mut self, node: Node<'t>) {
         self.tracked_reference(node);
         self.route_method_reference(node);
@@ -712,8 +623,6 @@ impl<'t> Ctx<'t> {
             self.environ_use(node);
             return;
         }
-        // Resolving through imports is a simple lookup; climbing the tree (`is_reference`,
-        // `is_parameter`) costs the depth of the node, so it is done only for an imported name.
         let Some(qualified) = self.qualify(node) else {
             return;
         };
@@ -731,8 +640,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `exec`, `eval`, `compile` (built-in functions) and `runpy.run_path`/`run_module`: code read
-    /// from a string or another file runs; what it declares or reads is not visible.
     fn dynamic_code(&mut self, call: Node<'t>) {
         let Some(function) = call.child_by_field_name("function") else {
             return;
@@ -780,7 +687,6 @@ impl<'t> Ctx<'t> {
         self.route_decorated(definition, &decorators);
     }
 
-    /// Follows the variables that hold a parser, an application or a command.
     fn assignment(&mut self, node: Node<'t>) {
         let Some(left) = node.child_by_field_name("left") else {
             return;
@@ -833,9 +739,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `env = os.environ`: reads of `env` are reads of the environment. At module level, under a
-    /// public name, the alias can be imported elsewhere (`from .config import env`): what is read
-    /// through it is not visible here.
     fn environment_alias(&mut self, left: Node<'t>, right: Node<'t>, plain: &str, target: &str) {
         let whole = left.kind() == "identifier"
             && (self.qualify(right).is_some_and(|q| env::is_environment(&q))
@@ -863,9 +766,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The value is proven to be no parser: a literal, a value built by a built-in function or by
-    /// a standard library module without a parser, an instance of a class of the file without a
-    /// base.
     fn proven_non_parser(&self, node: Node<'t>) -> bool {
         match node.kind() {
             "string"
@@ -910,9 +810,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The expression holds an object from another module: an imported name (not from a library
-    /// the detector already reads), the result of an imported function, or a variable that
-    /// received one.
     fn is_received(&self, node: Node<'t>) -> bool {
         match node.kind() {
             "identifier" | "attribute" => {
@@ -958,7 +855,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The name is a parameter of a function that contains `node`.
     fn is_parameter(&self, node: Node) -> bool {
         let name = self.text(node);
         name != "self"
@@ -968,7 +864,6 @@ impl<'t> Ctx<'t> {
                 .any(|f| parameter_names(f, self.source).iter().any(|p| p == name))
     }
 
-    /// The object a call builds or returns, without emitting anything.
     fn call_value(&self, call: Node<'t>) -> Value {
         let Some(function) = call.child_by_field_name("function") else {
             return Value::Unknown;
@@ -985,7 +880,6 @@ impl<'t> Ctx<'t> {
         self.factory_value(function)
     }
 
-    /// `build_parser()`: a function of the file that returns a followed object gives it back.
     fn factory_value(&self, function: Node<'t>) -> Value {
         if function.kind() != "identifier" {
             return Value::Unknown;
@@ -1008,9 +902,6 @@ impl<'t> Ctx<'t> {
         Value::Unknown
     }
 
-    /// `importlib.import_module("x")` and `__import__("x")` import `x` like `import x`; a computed
-    /// name loads a module that is not known (plugins, commands loaded in a loop). The entry
-    /// points of installed packages load plugins the same way.
     fn dynamic_import(&mut self, call: Node<'t>) {
         let Some(function) = call.child_by_field_name("function") else {
             return;
@@ -1027,7 +918,6 @@ impl<'t> Ctx<'t> {
                 .get(0, "name")
                 .and_then(|n| ast::literal_string(n, self.source))
             {
-                // A relative import loads a module of the repository, read separately.
                 Some(name) if name.starts_with('.') => {}
                 Some(name) => {
                     let top = name.split('.').next().unwrap_or_default().to_string();
@@ -1052,9 +942,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `cli(auto_envvar_prefix="APP")`: click then reads each option from a variable
-    /// `APP_<OPTION>` (and `APP_<COMMAND>_<OPTION>` under a group). The exact rule depends on the
-    /// internal name of each option and on the context: a site, not guessed names.
     fn auto_envvar(&mut self, call: Node<'t>) {
         if !self.click_imported() && !self.imports.has("typer") {
             return;
@@ -1067,8 +954,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The imported packages that nothing classifies: neither standard, nor read or reported by
-    /// the detector, nor known to be inert. One entry per package, at the first line.
     fn unknown_packages(&mut self) {
         let mut first: BTreeMap<String, u32> = BTreeMap::new();
         let imported = self.imports.modules().map(|(m, l)| (m.to_string(), l));
@@ -1102,25 +987,20 @@ impl<'t> Ctx<'t> {
         self.config_finish();
     }
 
-    /// One unenumerated site per function: the later calls of the same function repeat it.
     fn once_per_function(&mut self, node: Node) -> bool {
         let id = enclosing_functions(node).next().map_or(0, |f| f.id() + 1);
         self.reported.insert(id)
     }
 
-    /// A module of one of the web frameworks whose routes can be read is imported.
     fn route_framework_imported(&self) -> bool {
         ROUTE_MODULES.iter().any(|m| self.imports.has(m))
     }
 }
 
-/// The class that contains `node`, the nearest first.
 fn enclosing_class(node: Node) -> Option<Node> {
     std::iter::successors(node.parent(), |n| n.parent()).find(|n| n.kind() == "class_definition")
 }
 
-/// The name of a positional parameter, in the same form as the TS/JS detector: `<path>` when it
-/// is required, `[path]` when it is optional, `...` when it takes several values.
 fn positional_name(name: &str, optional: bool, variadic: bool) -> String {
     let dots = if variadic { "..." } else { "" };
     if optional {
@@ -1130,7 +1010,6 @@ fn positional_name(name: &str, optional: bool, variadic: bool) -> String {
     }
 }
 
-/// What a qualified name builds when it is called, for the objects the detector follows.
 fn constructed(qualified: &str, call: usize) -> Option<Var> {
     match (head(qualified), last(qualified)) {
         ("argparse", "ArgumentParser") => Some(Var::Parser(Cmd::root(), call)),
@@ -1143,8 +1022,6 @@ fn constructed(qualified: &str, call: usize) -> Option<Var> {
     }
 }
 
-/// The name of a flag among its spellings: the first long option, the others go in the detail.
-/// `None` without a spelling.
 fn flag_names(spellings: &[String]) -> Option<(String, Option<String>)> {
     let primary = spellings
         .iter()
@@ -1161,12 +1038,10 @@ fn flag_names(spellings: &[String]) -> Option<(String, Option<String>)> {
 
 const AUTO_ENVVAR: &str = "options are read from environment variables under auto_envvar_prefix; their names are not enumerated";
 
-/// The name of a variable key, without its scope.
 fn shown(key: &str) -> &str {
     key.split('@').next().unwrap_or(key)
 }
 
-/// A short code excerpt on a single line, for a detail.
 fn clip(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() > 40 {

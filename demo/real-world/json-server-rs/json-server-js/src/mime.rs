@@ -1,6 +1,3 @@
-//! mrmime 2.0.1 (MIT): the extension to MIME type table sirv uses.
-
-/// The MIME type of an extension (lower case, no dot).
 pub fn lookup(ext: &str) -> Option<&'static str> {
     Some(match ext {
         "3g2" => "video/3gpp2",

@@ -1,23 +1,4 @@
 #!/usr/bin/env node
-// What V8 answers for local time, for the `zone_oracle` test of src/port/jdate.rs:
-//
-//     python3 scripts/tzdata.py zoneinfo64.txt --json > icu.json
-//     node scripts/tz-oracle.js icu.json > oracle.jsonl
-//     MASKITO_TZ_ORACLE=oracle.jsonl cargo test --release zone_oracle -- --ignored --test-threads=1
-//
-// Run it with a Node whose ICU carries the same zone data (`process.versions.tz`; Node 24.22.3
-// has 2026e), on the machine that runs the test: the `TZ` values that are not ICU IDs are read
-// through the C library and /etc/localtime, as ICU reads them there.
-//
-// Each line is one `TZ` value (`null`: unset) and its probes: `utc` holds [instant, offset in ms],
-// `local` holds [local time, instant or null]. The values are every ID ICU knows and the ones in
-// `HOST`, which take ICU's other ways in. The instants are each transition and the ms either side,
-// the start of the final rule, the transitions of the final rule (found month by month, then
-// bisected) up to year 275000, the ends of the time range and 300 random ones; the local times
-// are the edges of each gap and repeat, the middle of each, and 300 random ones. Every probe
-// starts with V8's offset cache emptied (assigning `process.env.TZ` does that), so what it
-// records is ICU's answer: V8's cache can give another one for a while after a period with two
-// changes less than 19 days apart, depending on what was asked before.
 'use strict';
 const fs = require('fs');
 
@@ -32,20 +13,19 @@ if (process.versions.tz !== icu.tz) {
   process.exit(1);
 }
 
-// `TZ` values that are not plain ICU IDs, each for one way ICU reads the host's zone.
 const HOST = [
-  null, // unset: the link /etc/localtime points through
-  '', // empty: ICU's Etc/Unknown
-  ':Europe/Berlin', // a colon: the C library's "file follows"
-  'posix/Asia/Tokyo', // a folder ICU drops
+  null,
+  '',
+  ':Europe/Berlin',
+  'posix/Asia/Tokyo',
   'right/Asia/Tokyo',
-  'EST5EDT,M3.2.0,M11.1.0', // a POSIX rule is no ID: /etc/localtime again
-  'JST-9', // no ICU ID: a fixed zone at the C library's offset
+  'EST5EDT,M3.2.0,M11.1.0',
+  'JST-9',
   'GMT+3',
   'UTC0',
-  'PST', // three letters ICU knows with another offset than the C library's: the C library's
-  'EST', // three letters both know with one offset: ICU's
-  '/usr/share/zoneinfo/Europe/Berlin', // a path is an ID to ICU, and not one it knows
+  'PST',
+  'EST',
+  '/usr/share/zoneinfo/Europe/Berlin',
   'Nowhere/Special',
 ];
 
@@ -80,8 +60,6 @@ function civil(days) {
   return [m <= 2 ? y + 1 : y, m, d];
 }
 
-// The offset at an instant, from V8's getters (counted here, as the local time can be past the
-// range a Date holds).
 function offsetAt(t) {
   fresh();
   const d = new Date(t);
@@ -91,8 +69,6 @@ function offsetAt(t) {
   return local - t;
 }
 
-// The instant of a local time, through the parser: a date-time without an offset is local time,
-// and the year is taken as written (`new Date(y, ...)` reads 0-99 as 1900-1999).
 const pad = (n, w) => String(n).padStart(w, '0');
 function fromLocal(l) {
   const days = Math.floor(l / MS_DAY);
@@ -110,7 +86,6 @@ function fromLocal(l) {
   return Number.isNaN(t) ? null : t;
 }
 
-// xorshift32, seeded from the value, so a run writes the same probes.
 let seed = 1;
 function rand() {
   seed ^= seed << 13;
@@ -126,7 +101,6 @@ function hash(s) {
   return h || 1;
 }
 
-// The changes of offset V8 shows in the given years: month by month, then bisected to the ms.
 function changesIn(years) {
   const found = [];
   for (const y of years) {
@@ -197,7 +171,6 @@ function probe(value, zone) {
   process.stdout.write(JSON.stringify(out) + '\n');
 }
 
-// Arguments after the file pick values (`(unset)` for none).
 const chosen = value => !wanted.length || wanted.includes(value ?? '(unset)');
 for (const [name, holder] of icu.names) if (chosen(name)) probe(name, icu.zones[holder]);
 for (const value of HOST) if (chosen(value)) probe(value, null);

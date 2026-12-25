@@ -1,20 +1,9 @@
-//! What the CLI last found for a crate, kept where any tool can read it.
-//!
-//! `gate`, `diff` and `report` each save their last result under `<crate>/.rattle-anything/`
-//! (`last-gate.json`, `last-diff.json`) or next to the card (`report.json`), stamped with the
-//! time and the port version they ran on. The port version is a hash of what decides the port's
-//! behavior: `src/`, additional Rust sources counted by the gate, `Cargo.toml`, `cases.jsonl`, `known-diffs.jsonl`, `known-failures.txt` and
-//! `rattle-anything.json`. A saved result whose `port` differs from [`port_version`] now was made
-//! on another version of the port.
-
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-/// The version of the JSON each command prints, `rattle-anything/<command>@1` as `report` already
-/// says. It goes up only when a field is removed or changes meaning; new fields keep it.
 pub fn schema(command: &str) -> String {
     match command {
         "analyze" => crate::analyze::SCHEMA,
@@ -29,7 +18,6 @@ pub fn schema(command: &str) -> String {
     .to_string()
 }
 
-/// The commands whose JSON carries a `schema`, for `--version --json`.
 pub const SCHEMAS: [&str; 29] = [
     "batch-sweep",
     "coverage",
@@ -75,9 +63,6 @@ const INPUTS: [&str; 5] = [
     crate::bridge::MANIFEST,
 ];
 
-/// The files under `dir`, symbolic links followed (cargo compiles what they point at), each
-/// folder once. A linked folder, and a folder already read through a link, is listed too, so
-/// its name counts when its files are not read under it. Whether `dir` was read.
 fn files_under(
     dir: &Path,
     seen: &mut std::collections::HashSet<std::path::PathBuf>,
@@ -114,8 +99,6 @@ pub(crate) fn note_file_read() {
     probe::note_read();
 }
 
-/// 16 hex digits of a SHA-256 over the port's inputs, their paths relative to the crate
-/// included, so a renamed file is another version.
 pub fn port_version(crate_dir: &Path) -> String {
     port_version_with(crate_dir, None)
 }
@@ -130,12 +113,7 @@ fn port_version_with(
         &mut std::collections::HashSet::new(),
         &mut files,
     );
-    // A path dependency may include a module outside src/ via #[path].
-    // Include every extra Rust file the size guard would otherwise exempt.
-    // Preserve existing file order for ordinary crates and linked sources.
     let mut extra = crate::gate::source_rs(crate_dir);
-    // Cargo can disable or replace build.rs. Apply the same rule as the
-    // freshness check, including explicit targets and custom entry files.
     if let Ok(manifest) = crate::gate::cargo_manifest(crate_dir) {
         let _ = crate::gate::cargo_sources(crate_dir, manifest.as_ref(), &mut extra);
     }
@@ -156,8 +134,6 @@ fn port_version_with(
         let rel = f.strip_prefix(crate_dir).unwrap_or(&f);
         h.update(rel.to_string_lossy().replace('\\', "/").as_bytes());
         h.update([0]);
-        // The legacy port stamp gives an unreadable path empty contents. Roll
-        // back partial reads, and never cache such a digest for the stricter check.
         let mut next = h.clone();
         let mut digest = digests.as_ref().map(|_| Sha256::new());
         if crate::contract::hash_file(&f, &mut next, digest.as_mut()).is_ok() {
@@ -172,9 +148,6 @@ fn port_version_with(
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Drivers load or compile these wrappers alongside the native artifact. Include
-/// additions and removals, even under ignored folders such as wasm-bindgen's pkg/.
-/// Exclude compiler outputs and interpreter caches that replay can regenerate.
 fn loader_sources(
     dir: &Path,
     manifest: &crate::bridge::Manifest,
@@ -191,7 +164,6 @@ fn loader_sources(
         (Kind::Ffi, Lang::Csharp) => ("cs", &["cs"]),
         (Kind::Ffi, Lang::Powershell) => ("ps", &["ps1", "psm1"]),
         (Kind::Ffi, Lang::Swift) => ("swift", &["swift", "modulemap", "h"]),
-        // N-API uses index.cjs, already included below. C uses the manifest directly.
         _ => return Ok(()),
     };
     let root = dir.join(folder);
@@ -220,9 +192,6 @@ fn loader_sources(
     Ok(())
 }
 
-/// Bind an observation to more than the historical port stamp. Include the recording
-/// receipt, comparison settings, local Rust dependencies and generated entry points.
-/// This describes a local snapshot. It does not attest to a machine or toolchain.
 pub(crate) fn evidence_id(dir: &Path) -> anyhow::Result<String> {
     let dir = dir.canonicalize()?;
     let manifest = crate::bridge::Manifest::load(&dir)?;
@@ -274,9 +243,6 @@ fn source_id(dir: &Path, mut sources: Vec<PathBuf>) -> anyhow::Result<String> {
         .collect())
 }
 
-/// Capture gate inputs before any check runs. A first build can create its
-/// lockfile, native library and wasm bindings. Those outputs are bound by the
-/// replay ID once the build has finished.
 pub(crate) fn gate_source_id(dir: &Path, had_lockfile: bool) -> anyhow::Result<String> {
     let dir = dir.canonicalize()?;
     let mut files = crate::gate::evidence_sources(&dir)?;
@@ -287,13 +253,10 @@ pub(crate) fn gate_source_id(dir: &Path, had_lockfile: bool) -> anyhow::Result<S
     source_id(&dir, files)
 }
 
-/// Cached results refer to a particular built library as well as the source.
 pub(crate) fn replay_id(dir: &Path) -> Option<String> {
     let dir = dir.canonicalize().ok()?;
     let manifest = crate::bridge::Manifest::load(&dir).ok()?;
     if manifest.kind == crate::bridge::Kind::Wasm {
-        // A JS-only stand-in can help diagnose an old build, but cannot attest
-        // to the complete wasm-bindgen output that the generated loader uses.
         let pkg = dir.join("pkg");
         let lib = manifest.lib_name();
         if !dir.join("index.cjs").is_file()
@@ -308,7 +271,6 @@ pub(crate) fn replay_id(dir: &Path) -> Option<String> {
         return None;
     }
     let mut hash = Sha256::new();
-    // Earlier receipts did not distinguish a replay under custom Node options.
     hash.update(b"rattle-anything/default-replay@1\0");
     hash.update(inputs_id(&dir, &manifest).ok()?);
     hash.update(crate::contract::fingerprint(&dir, &[artifact.to_str()?]).ok()?);
@@ -320,8 +282,6 @@ pub(crate) fn replay_id(dir: &Path) -> Option<String> {
     )
 }
 
-/// Additional Node options can change module resolution and preload code. Such
-/// runs may still be saved for diagnostics, but cannot certify the default run.
 pub(crate) fn replay_id_for_run(dir: &Path, node_args: &[String]) -> Option<String> {
     if !node_args.is_empty() {
         return None;
@@ -329,7 +289,6 @@ pub(crate) fn replay_id_for_run(dir: &Path, node_args: &[String]) -> Option<Stri
     replay_id(dir)
 }
 
-/// Now, in UTC to the second: `2026-11-28T10:15:03Z`.
 pub fn now() -> String {
     crate::audit::utc(
         std::time::SystemTime::now()
@@ -338,15 +297,11 @@ pub fn now() -> String {
     )
 }
 
-/// The time, schema and port version every saved and printed result carries.
 #[derive(Debug, Clone, Default, Serialize, serde::Deserialize, PartialEq)]
 pub struct Stamp {
     pub schema: String,
-    /// When the command ran, UTC.
     pub at: String,
-    /// [`port_version`] of the crate it ran on.
     pub port: String,
-    /// The rattle-anything, toolchain and settings that made a receipt, as one hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verifier_id: Option<String>,
 }
@@ -356,8 +311,6 @@ impl Stamp {
         Stamp::of(port_version(crate_dir), command)
     }
 
-    /// A stamp for a run that read the port at version `port`: taken before the run, so an edit
-    /// made while it ran does not pass for the code it checked.
     pub fn of(port: String, command: &str) -> Stamp {
         Stamp {
             schema: schema(command),
@@ -367,7 +320,6 @@ impl Stamp {
         }
     }
 
-    /// A stamp for a result other commands will rely on: it also names what made it.
     pub(crate) fn receipt(crate_dir: &Path, command: &str) -> Stamp {
         Stamp {
             verifier_id: crate::verifier::id(crate_dir),
@@ -376,13 +328,10 @@ impl Stamp {
     }
 }
 
-/// Writes `value` to `crate_dir/rel`. The result was already printed, so a file that cannot
-/// be written is a warning.
 pub fn save<T: Serialize>(crate_dir: &Path, rel: &str, value: &T) {
     save_result(crate_dir, rel, value);
 }
 
-/// Return persistence status independently of the verdict of the experiment.
 pub(crate) fn save_result<T: Serialize>(crate_dir: &Path, rel: &str, value: &T) -> bool {
     let path = crate_dir.join(rel);
     let written = path
@@ -398,13 +347,6 @@ pub(crate) fn save_result<T: Serialize>(crate_dir: &Path, rel: &str, value: &T) 
     true
 }
 
-/// `path` holding all of `text`, or still holding what it had.
-///
-/// Writing in place empties the file first: a `gate` or `diff` stopped between that and the write
-/// (Ctrl-C, a CI timeout, a full disk) leaves `last-gate.json` empty, and [`load`] reads an empty
-/// file as no record at all, so `map --json` drops the `last_gate` it reported for that unit
-/// before, and nothing says the record is gone. The copy is renamed over `path` instead, as
-/// `bridge` writes the files of a generated crate.
 fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -418,7 +360,6 @@ fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
         })
 }
 
-/// Whether the rattle-anything, toolchain and settings in effect now made this saved result.
 pub(crate) fn same_verifier(crate_dir: &Path, saved: &serde_json::Value) -> bool {
     saved["verifier_id"]
         .as_str()
@@ -430,8 +371,6 @@ pub fn load<T: DeserializeOwned>(crate_dir: &Path, rel: &str) -> Option<T> {
     serde_json::from_str(crate::lang::without_bom(&text)).ok()
 }
 
-/// `text` with the repository's absolute path taken out, so `built /home/me/app/rust/x/x.node`
-/// reads `built rust/x/x.node`.
 pub fn relative_to_repo(text: &str, repo: &Path) -> String {
     let mut roots: Vec<String> = Vec::new();
     for root in [Some(repo.to_path_buf()), repo.canonicalize().ok()]
@@ -749,13 +688,9 @@ mod tests {
         assert_ne!(before, after, "the port changed through its symlink");
     }
 
-    /// A run stopped between emptying `last-gate.json` and writing it (Ctrl-C, a CI timeout, a
-    /// full disk) must not take the gate `map` already reported with it. `ulimit -f 0` stops the
-    /// write the way a killed run does: the file is emptied first, then nothing can be written.
     #[cfg(unix)]
     #[test]
     fn a_gate_stopped_mid_write_keeps_the_record_it_had() {
-        // The other half: this test, run by the shell below with the folder to write into.
         if let Some(dir) = std::env::var_os("RA_STATE_WRITE_INTO") {
             save(Path::new(&dir), LAST_GATE, &gate_record());
             return;
@@ -792,7 +727,6 @@ mod tests {
         );
     }
 
-    /// The gate `gate` saves: the fields `map` reports for it.
     #[cfg(unix)]
     fn gate_record() -> serde_json::Value {
         serde_json::json!({

@@ -1,11 +1,7 @@
-//! The packages that a surface detector cannot classify (`Surface::unknown_packages`) and the
-//! source files that are symlinks: the registry turns them into sites, never into silence.
-
 use std::path::PathBuf;
 
 use rattle_anything::obligations::{self, Completeness, Family, Ledger, surface::Surface};
 
-/// A throwaway repository that holds `files`, removed at the end of the test.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -23,7 +19,6 @@ impl Repo {
         Self(dir)
     }
 
-    /// The registry read with the fake `uses` detector.
     fn ledger(&self) -> Ledger {
         obligations::ledger_with(&self.0, None, &uses).unwrap()
     }
@@ -35,8 +30,6 @@ impl Drop for Repo {
     }
 }
 
-/// A fake detector: each `uses:<package>` on a line is a package it cannot classify, at that
-/// line. It finds nothing else.
 fn uses(_path: &str, text: &str) -> Surface {
     let mut surface = Surface::default();
     for (i, line) in text.lines().enumerate() {
@@ -58,7 +51,6 @@ fn report(ledger: &Ledger, family: Family) -> &obligations::FamilyReport {
     ledger.families.iter().find(|f| f.family == family).unwrap()
 }
 
-/// The unknown-package sites of a family: (site, reason).
 fn unknown(ledger: &Ledger, family: Family) -> Vec<(&str, &str)> {
     ledger
         .unresolved
@@ -98,7 +90,6 @@ fn an_unknown_package_is_a_site_on_the_four_surface_families() {
         let c = report(&ledger, family).completeness;
         assert!(c.is_open(), "{family:?} is {c:?}");
     }
-    // A package declares neither an export nor an error path of the repository.
     for family in [Family::Export, Family::ErrorPath] {
         assert!(unknown(&ledger, family).is_empty(), "{family:?}");
     }
@@ -106,8 +97,6 @@ fn an_unknown_package_is_a_site_on_the_four_surface_families() {
 
 #[test]
 fn an_unknown_package_beats_the_proof_that_no_entry_point_exists() {
-    // Same repository without a package detector: the families are `none-found`.
-    // The site alone makes the difference.
     let repo = Repo::new(
         "proof",
         &[
@@ -271,7 +260,6 @@ fn two_runs_give_the_same_ledger() {
 mod symlinks {
     use super::*;
 
-    /// A file outside the repository that reads an environment variable.
     fn outside(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "rattle-anything-core-packages-outside-{}-{tag}",
@@ -322,8 +310,6 @@ mod symlinks {
 
     #[test]
     fn a_symlinked_file_that_an_import_reaches_is_read() {
-        // The link stays inside the repository, and its target does not have an extension that
-        // discovery reads: the variable can only come from the link.
         let repo = Repo::new(
             "link-read",
             &[
@@ -354,7 +340,6 @@ mod symlinks {
 
     #[test]
     fn a_package_json_that_is_a_link_out_of_the_repository_is_a_site() {
-        // Read, this manifest would leave a site that names `gone-cli.js`.
         let outside = Repo::new(
             "manifest-outside",
             &[(

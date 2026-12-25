@@ -1,14 +1,9 @@
-//! Ruby: the magnus extension wrapper (the original module functions over the Rust library), and the
-//! driver that calls them by name for record, diff and bench.
-
 use crate::MIN_RUST;
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
 use crate::lang::ruby::{receiver, signature};
 
-/// JSON markers shared by the wrapper and the driver: floats JSON cannot carry, symbols,
-/// hashes with non-string keys, and other objects.
 const CODEC_RB: &str = r#"
 module RattleAnythingCodec
   module_function
@@ -56,9 +51,6 @@ module RattleAnythingCodec
 end
 "#;
 
-/// What the Ruby wrapper does with the answer of an extension function that changes arguments or
-/// prints: writes each changed argument into the caller's own object, prints, then raises the
-/// error of the port, if it had one (`"Kind: text"` as the other errors are).
 const EFFECTS_RB: &str = r#"
 module RattleAnythingEffects
   module_function
@@ -93,7 +85,6 @@ module RattleAnythingEffects
     raise error_of(failure)
   end
 
-  # The exception a port's `"Kind: text"` stands for, as the extension builds it.
   def error_of(failure)
     return failure if failure.is_a?(Exception)
 
@@ -108,8 +99,6 @@ module RattleAnythingEffects
     RuntimeError.new(failure)
   end
 
-  # `klass` with exactly `message`: `new(message)` when that keeps it, else allocated and given
-  # the message by Exception#initialize alone.
   def exception(klass, message)
     built = begin
       klass.new(message)
@@ -127,7 +116,6 @@ module RattleAnythingEffects
 end
 "#;
 
-/// Keeps what is printed and passes it on, for the shadow.
 const STDOUT_RB: &str = r#"
 unless defined?(RattleAnythingStdout)
 class RattleAnythingStdout < StringIO
@@ -177,7 +165,6 @@ end
 end
 "#;
 
-/// The wrapper: the same modules and module functions, each calling the Rust library.
 pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> Result<String, String> {
     let lib = m.lib_name();
     let mut out = native(
@@ -191,7 +178,6 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> Result<String, St
     Ok(out)
 }
 
-/// The codec and the module that calls the Rust library.
 fn native(m: &Manifest, api_has_effects: bool) -> String {
     let lib = m.lib_name();
     format!(
@@ -205,17 +191,7 @@ fn native(m: &Manifest, api_has_effects: bool) -> String {
     )
 }
 
-/// One of the four locals the wrapper and the shadow read a magnus answer into — the result, the
-/// changed arguments, what was printed and the port's error — named past the caller's arguments the
-/// way the extension's own binders are named: `ra0`, `ra1`, ... for the arguments, so these start
-/// after them. It used to be `ret`, `after`, `text` and `failure`: a parameter the caller named
-/// `after` then was the changed-arguments list itself, so the write back replaced that list with its
-/// own first element and the caller's argument stayed as it was.
 fn answer(visible: usize, taken: &[&str], slot: usize) -> String {
-    // The response locals sit after the arguments, so a parameter declared later cannot take one of
-    // their names by accident — but one declared `ra2` still can. Growing the name until it is free
-    // asks the function's own parameter list, not a list that has to be kept in step (review of
-    // #1795).
     let mut name = format!("ra{}", visible + slot);
     while taken.contains(&name.as_str()) {
         name.push('_');
@@ -223,7 +199,6 @@ fn answer(visible: usize, taken: &[&str], slot: usize) -> String {
     name
 }
 
-/// A local name in a shadow method, with underscores added while a parameter has that name.
 fn shadow_local(base: &str, taken: &[&str]) -> String {
     let mut name = base.to_string();
     while taken.contains(&name.as_str()) {
@@ -238,14 +213,10 @@ fn module_functions(m: &Manifest, lib: &str, api: &crate::codegen::PortApi) -> S
     for f in &m.exports {
         let (recv, name) = receiver(f);
         let sig = signature(f);
-        // The signature's lines after the first: copied from the source, so not ours to indent.
         let sig_continuation = sig.matches('\n').count();
         let args: Vec<&str> = f.params.iter().map(|p| p.name.as_str()).collect();
         let port = api.functions.iter().find(|p| p.js_name == f.name);
         let def = if let Some(port) = port.filter(|p| p.has_effects()) {
-            // The extension answers `[result, changed arguments, printed text, error]`, read into
-            // locals of the generator's own, past the caller's arguments: a parameter called
-            // `after` cannot take the second.
             let (ret, after, text, failure) = (
                 answer(args.len(), &args, 0),
                 answer(args.len(), &args, 1),
@@ -297,8 +268,6 @@ fn module_functions(m: &Manifest, lib: &str, api: &crate::codegen::PortApi) -> S
                 code.push('\n');
             }
             for (n, line) in def.lines().enumerate() {
-                // A multi-line string default copied from the source keeps its bytes: indenting
-                // its continuation lines would put the spaces into the string.
                 if (1..=*continuation).contains(&n) {
                     let _ = writeln!(code, "{line}");
                 } else {
@@ -312,8 +281,6 @@ fn module_functions(m: &Manifest, lib: &str, api: &crate::codegen::PortApi) -> S
     out
 }
 
-/// Lines that make each module of `A::B` that is not defined yet, so the wrapper can reopen a
-/// receiver that the original made a class (loaded first in replays) as well as a module.
 pub(crate) fn reopen(recv: &str) -> String {
     let parts: Vec<&str> = recv.split("::").collect();
     let mut code = String::new();
@@ -324,10 +291,6 @@ pub(crate) fn reopen(recv: &str) -> String {
     code
 }
 
-/// A shadow file: require it after the original. Each module function runs the original and
-/// the Rust port, returns the original's result and counts mismatches. `RATTLE_ANYTHING_MODE=old`
-/// runs the original only, `new` the port only. `native` is where the built extension is, as
-/// `require_relative` takes it from the shadow file.
 pub fn shadow(m: &Manifest, native: &str) -> String {
     let lib = m.lib_name();
     let call = format!("RattleAnythingNative{}", camel(&lib));
@@ -362,7 +325,6 @@ module RattleAnythingShadow
       warn "[rattle-anything] mismatch in #{name}: expected #{expected.inspect}, got #{actual.inspect}" if @mismatches <= 10
     end
 
-    # An error as it is compared: its class, and its message when recorded with --messages.
     def error(e)
       MESSAGES ? { "error" => e.class.name, "message" => e.message } : { "error" => e.class.name }
     end
@@ -387,9 +349,6 @@ end
         let args: Vec<&str> = f.params.iter().map(|p| p.name.as_str()).collect();
         let args = args.join(", ");
         if !f.mutates.is_empty() || f.prints {
-            // The original runs on the caller's arguments and prints as usual; the port runs on
-            // copies taken before, with its output held back, and both are compared on result,
-            // arguments after the call and what was printed.
             let changed: Vec<usize> = f
                 .params
                 .iter()
@@ -397,8 +356,6 @@ end
                 .filter(|(_, p)| f.mutates.contains(&p.name))
                 .map(|(i, _)| i)
                 .collect();
-            // The same answer, read into the generator's own locals here too: the arguments after
-            // the call must not land in a parameter of the same name.
             let taken: Vec<&str> = f.params.iter().map(|p| p.name.as_str()).collect();
             let (ret, after, text, failure) = (
                 answer(f.params.len(), &taken, 0),
@@ -535,7 +492,6 @@ pub fn camel(lib: &str) -> String {
         .collect()
 }
 
-/// `{ name: [receiver, method] }` for the driver.
 pub fn targets(m: &Manifest) -> serde_json::Value {
     serde_json::Value::Object(
         m.exports
@@ -548,7 +504,6 @@ pub fn targets(m: &Manifest) -> serde_json::Value {
     )
 }
 
-/// The value codec the driver and the wrapper use, for the `record --from-tests` hook.
 pub(crate) fn codec() -> &'static str {
     CODEC_RB
 }
@@ -570,8 +525,6 @@ recorded = lines(cases_path) if mode == "diff"
 files.each { |f| require f }
 TARGETS = JSON.parse(File.read(targets_path))
 
-# What the call did besides returning: the arguments after it when they changed, and what it wrote
-# to `$stdout`. `fx` holds the changes, `now` the arguments after the call changed or not.
 def effects_of(args, kwargs, before, buffer)
   after = [RattleAnythingCodec.enc(args), RattleAnythingCodec.enc(kwargs)]
   fx = {}
@@ -587,7 +540,6 @@ end
 
 def call(c)
   recv, name = TARGETS.fetch(c["fn"])
-  # A copy: a String the call changes in place must not change the case that is written next.
   args = Marshal.load(Marshal.dump(c["args"] || []))
   keep = required_count(Object.const_get(recv).method(name))
   args.pop while args.size > keep && args.last.is_a?(Hash) && args.last.key?("$undefined")
@@ -657,7 +609,6 @@ when "record"
       fx = result.delete("fx")
       result.delete("now")
       line.merge!(result)
-      # `post`: this line holds what the call changed and printed, so the port is compared on both.
       line["post"] = true
       line.merge!(fx) if fx
       begin
@@ -671,7 +622,6 @@ when "record"
 when "diff"
   wrapper = ENV["RATTLE_ANYTHING_WRAPPER"]
   summary = { "total" => 0, "passed" => 0, "failed" => 0, "missing" => [], "mismatches" => [], "legacy_cases" => 0 }
-  # The index of each case as it starts, for the watchdog that stops a port looping on one.
   progress = ENV["RATTLE_ANYTHING_PROGRESS"] && File.open(ENV["RATTLE_ANYTHING_PROGRESS"], "a")
   progress&.sync = true
   recorded.each_with_index do |c, index|
@@ -707,7 +657,6 @@ when "bench"
   groups = lines(cases_path).group_by { |c| c["fn"] }
   result = {}
   groups.each do |name, cases|
-    # Arguments are decoded once, the method looked up once: only the calls are timed.
     recv, meth = TARGETS.fetch(name)
     target = Object.const_get(recv).method(meth)
     keep = required_count(target)
@@ -740,10 +689,8 @@ when "bench"
 end
 "#;
 
-/// A call whose panic is reported, and whose `Err` is handed back, so the effects before it are kept.
 const RUBY_CAUGHT: &str = r#"
 /// Runs the port; a panic becomes a RuntimeError, an `Err` comes back for the caller to deliver
-/// with what the call changed and printed.
 fn caught<T>(ruby: &Ruby, f: impl FnOnce() -> Result<T, String>) -> Result<Result<T, String>, Error> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|panic| {
         let text = panic
@@ -756,7 +703,6 @@ fn caught<T>(ruby: &Ruby, f: impl FnOnce() -> Result<T, String>) -> Result<Resul
 }
 "#;
 
-/// A Rust value as a Ruby value.
 fn to_rb_expr(ty: &str, x: &str) -> String {
     if ty.trim() == "()" {
         "ruby.qnil().as_value()".into()
@@ -767,19 +713,12 @@ fn to_rb_expr(ty: &str, x: &str) -> String {
     }
 }
 
-/// The local an argument is read into: `ra0`, `ra1`, ... The name is the generator's, not the
-/// port's, so a parameter the caller named cannot take it. A port parameter called `after` used
-/// to be the local this binding hands back too, so the answer held the list of changed arguments
-/// inside itself; one called `ruby` repeated `&Ruby` and the crate did not compile.
 fn binder(index: usize) -> String {
     format!("ra{index}")
 }
 
-/// The extension function of a port function that changes arguments or prints, and its
-/// registration. It answers `[result, [changed arguments], printed text, error or nil]`.
 fn effects_binding(f: &crate::codegen::PortFn) -> (String, String) {
     let visible = f.visible();
-    // The sink of what the port prints is the one binder past the caller's arguments.
     let sink = binder(visible.len());
     let mut next = 0;
     let binders: Vec<String> = f
@@ -849,7 +788,6 @@ fn effects_binding(f: &crate::codegen::PortFn) -> (String, String) {
         if ret == "()" { "_" } else { "out" },
         to_rb_expr(ret, "out"),
     );
-    // The arguments are kept to be handed back: a copy goes to Ruby.
     let after: Vec<String> = visible
         .iter()
         .enumerate()
@@ -894,19 +832,13 @@ fn effects_binding(f: &crate::codegen::PortFn) -> (String, String) {
     (code, def)
 }
 
-/// Whether a port type holds `serde_json::Value`: such values convert through `rbconv.rs`;
-/// everything else (strings, numbers, booleans, `Vec`, `Option`, `HashMap`) converts directly.
 fn via_json(ty: &str) -> bool {
     ty.contains("Value")
 }
 
-/// `src/lib.rs` of a Ruby crate: a magnus extension defining `RattleAnythingNative<Lib>` with one
-/// module function per port function, positional arguments only (the Ruby wrapper keeps the
-/// original defaults and keywords).
 pub fn lib_rs(m: &Manifest, api: &crate::codegen::PortApi) -> Result<String, String> {
     let lib = m.lib_name();
     let (batches, batch_init) = crate::codegen_batch_native::ruby_rs(m, api)?;
-    // `Object` and `method!` serve only the batch classes: a crate without one failed clippy on them.
     let magnus_use = if batches.is_empty() {
         "Error, ExceptionClass, Module, Ruby, function, value::ReprValue"
     } else {
@@ -1094,17 +1026,13 @@ pub fn cargo_toml(m: &Manifest) -> String {
     )
 }
 
-/// `src/rbconv.rs`: Ruby values to `serde_json::Value` and back, with the markers recorded
-/// cases use (`$num`, `$sym`, `$hash`, `$int`).
 pub const RBCONV_RS: &str = r#"//! Ruby values to `serde_json::Value` and back, in Rust. Generated by rattle-anything.
 
-// Ports without dynamic values use only some of these.
 #![allow(dead_code)]
 
 use magnus::{Float, Integer, RArray, RHash, RString, Ruby, Symbol, value::ReprValue};
 use serde_json::{Map, Value, json};
 
-/// A Ruby value as JSON.
 pub fn from_rb(v: magnus::Value) -> Result<Value, String> {
     let ruby = Ruby::get().map_err(|e| e.to_string())?;
     if v.is_nil() {
@@ -1173,12 +1101,10 @@ pub fn from_rb(v: magnus::Value) -> Result<Value, String> {
     Err(format!("TypeError: unsupported argument {}", v.class().inspect()))
 }
 
-/// A Ruby argument as the port's parameter type.
 pub fn arg<T: serde::de::DeserializeOwned>(v: magnus::Value) -> Result<T, String> {
     serde_json::from_value(from_rb(v)?).map_err(|e| format!("TypeError: {e}"))
 }
 
-/// A port result as a Ruby value.
 pub fn to_rb<T: serde::Serialize>(ruby: &Ruby, out: &T) -> Result<magnus::Value, magnus::Error> {
     let value = serde_json::to_value(out).map_err(|e| magnus::Error::new(ruby.exception_type_error(), e.to_string()))?;
     value_to_rb(ruby, &value)
@@ -1330,7 +1256,6 @@ mod tests {
                 && rs.contains("base.funcall(\"instance_method\", (\"initialize\",))"),
             "{rs}"
         );
-        // No batch class: `Object` and `method` would be unused imports and fail clippy.
         assert!(
             rs.contains(
                 "use magnus::{Error, ExceptionClass, Module, Ruby, function, value::ReprValue};"
@@ -1366,7 +1291,6 @@ mod tests {
         };
         assert_eq!(m.exports.len(), 1, "{:?}", m.exports);
         let rb = module_functions(&m, "text", &crate::codegen::PortApi::default());
-        // The wrapper indents its own lines, never the continuation line of a copied default.
         assert!(
             rb.contains("  def banner(title = \"Title\nUnderline\")\n"),
             "{rb}"
@@ -1771,8 +1695,6 @@ end)";
             .is_ok_and(|o| o.status.success())
     }
 
-    /// A port that changes its first argument, called once `after` and once `xs`: the wrapper and
-    /// the shadow must reach the caller's own array through both names.
     #[test]
     fn a_mutable_argument_called_after_still_reaches_the_caller() {
         if !have_ruby() {
@@ -1824,8 +1746,6 @@ end)";
              Result<Vec<String>, String> {\n    Ok(xs.clone())\n}\n",
         );
         let dir = crate::app::temp_dir("ruby-mutable-argument").unwrap();
-        // The extension's answer, `[result, [changed arguments], printed text, error]`, with the
-        // result and the changed argument two objects, as magnus hands them over.
         std::fs::write(
             dir.join("raft_rs_native.rb"),
             "module RattleAnythingNativeRaftRs\n  module_function\n\n  \
@@ -1857,12 +1777,9 @@ end)";
             serde_json::from_str::<serde_json::Value>(String::from_utf8_lossy(&out.stdout).trim())
                 .unwrap()
         };
-        // Both calls, on a fresh array each: the original and the extension change the array the
-        // caller passed, not a copy of the answer.
         let body = "a = [\"a\"]\nret = Raft::Words.append(a, \"b\")\n\
                     x = [\"a\"]\nret2 = Raft::Words.push_word(x, \"b\")\n\
                     out = {\"append\" => ret, \"after\" => a, \"push_word\" => ret2, \"xs\" => x}\n";
-        // The wrapper over the extension: the caller's own array holds the change.
         assert_eq!(
             run(
                 &format!("require \"json\"\nrequire ARGV[0]\n{body}puts JSON.generate(out)\n"),
@@ -1873,7 +1790,6 @@ end)";
                 "push_word": ["a", "b"], "xs": ["a", "b"],
             })
         );
-        // The shadow runs the original and the port side by side: they agree on both.
         assert_eq!(
             run(
                 &format!(
@@ -1980,9 +1896,6 @@ end)";
 
     #[test]
     fn an_argument_binder_never_takes_the_ports_own_parameter_name() {
-        // The binding used to read every argument into a local named after the port's parameter,
-        // so a parameter called `after` was also the list of changed arguments (the answer held
-        // itself) and one called `ruby` repeated `&Ruby`, so the crate did not compile.
         let m = Manifest {
             schema: String::new(),
             root: std::path::PathBuf::new(),
@@ -2017,7 +1930,6 @@ end)";
         );
         assert!(rs.contains("let mut ra0 = ra0;"), "{rs}");
         assert!(rs.contains("port::append(&mut ra0, ra1)"), "{rs}");
-        // The answer holds the argument the port changed, never the list it goes into.
         assert!(
             rs.contains("after.push(magnus::IntoValue::into_value_with(ra0.clone(), ruby))?;"),
             "{rs}"
@@ -2034,7 +1946,6 @@ end)";
             rs.contains("let ra0: serde_json::Value = rbconv::arg(ra0)"),
             "{rs}"
         );
-        // The sink of what the port prints is a binder past the caller's arguments, filled here.
         assert!(
             rs.contains("fn rb_log(ruby: &Ruby, ra0: String) -> Result<magnus::Value, Error>"),
             "{rs}"

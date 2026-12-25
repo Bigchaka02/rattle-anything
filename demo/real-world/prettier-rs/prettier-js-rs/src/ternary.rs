@@ -1,5 +1,3 @@
-//! `src/language-js/print/ternary.js` and `ternary-old.js`, for `ConditionalExpression`.
-
 use crate::value::Value;
 
 use crate::doc::*;
@@ -342,9 +340,6 @@ fn print_ternary_new(p: &mut Printer<'_>, args: &Args) -> R {
         || (is_ts && !is_parent_ternary)
         || (is_parent_ternary && is_ce && is_simple_expression_by_node_count(test_node, 1))
         || try_parenthesize_alternate;
-    // Prettier prints these through `path.call(..., "consequent")` and `"alternate"`, keys a
-    // conditional type does not have (it has `trueType` and `falseType`), so for one it prints
-    // nothing there and leaves the comments to the branch.
     let dangling_of = |p: &mut Printer<'_>, n: &Value| {
         if is_ce {
             p.print_dangling(n, false, None)

@@ -1,9 +1,3 @@
-//! `app lift`: once the front door answers every recorded case in Rust, remove the fallback, the
-//! kill switches and the units' bindings, and prove the pure binary on the recorded cases.
-//!
-//! The lift is made on a copy of `rust/` and only copied back when every check passes, so a lift
-//! that fails leaves the repository as it was.
-
 use crate::walk::Canonical;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -70,7 +64,6 @@ pub enum Mark {
     Skip,
 }
 
-/// One line of the lift checklist.
 #[derive(Debug, Serialize)]
 pub struct Item {
     pub name: String,
@@ -103,16 +96,12 @@ pub struct LiftOptions<'a> {
 #[derive(Debug, Serialize)]
 pub struct LiftOutcome {
     pub lifted: bool,
-    /// Why the lift did not happen.
     pub blockers: Vec<String>,
     pub checklist: Vec<Item>,
     pub units: Vec<String>,
-    /// Files the lift removed, relative to the repository.
     pub removed: Vec<String>,
     pub binary: Option<PathBuf>,
-    /// The recorded cases against the lifted binary.
     pub replay: Option<ReplayOutcome>,
-    /// The copy the lift was checked in, kept when a check failed.
     pub stage: Option<PathBuf>,
 }
 
@@ -131,10 +120,6 @@ impl LiftOutcome {
     }
 }
 
-/// What the obligation ledger adds to what blocks `app lift`: what nobody waived or attested (one
-/// sentence per group), or, when the decisions, the bindings or the cases cannot be read, one
-/// blocker that says so. A read error never turns into "nothing blocks". `shown` is the repository
-/// as the person named it, so the commands can be copied.
 pub(crate) fn obligation_blockers(repo: &Path, shown: &str) -> Vec<String> {
     match crate::obligations::standing::standing(repo) {
         Ok(standing) => crate::obligations::standing::lift_blockers(&standing, shown),
@@ -142,12 +127,8 @@ pub(crate) fn obligation_blockers(repo: &Path, shown: &str) -> Vec<String> {
     }
 }
 
-/// The start of the line that says the obligations could not be read.
 pub const OBLIGATIONS_UNCHECKED: &str = "the obligations could not be checked: ";
 
-/// Whether this blocker line comes from the obligation registry (a sentence of `lift_blockers`
-/// or the read that failed). The MCP server uses it to point to `obligations --check`; the two
-/// texts are the ones this module writes, not copies.
 pub fn is_obligation_blocker(line: &str) -> bool {
     line.starts_with(OBLIGATIONS_UNCHECKED)
         || line.contains(crate::obligations::standing::LISTS_THEM_ALL)
@@ -157,12 +138,6 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     copy_tree_inner(from, to, true)
 }
 
-/// Copies the tree `lift` works on into its stage, and — through `sync` — the stage back over the
-/// tree. Symbolic links are refused: `entry.file_type()` does not follow them, so a link is
-/// neither copied nor recursed into, the stage then has no file where the repository has one, and
-/// whichever code reads the stage takes the branch for a file that is not there. A generated file
-/// written into the stage at that path is worse: the copy back follows a link at the destination,
-/// so `std::fs::copy` writes over the file the link points at, outside the tree being lifted.
 fn copy_tree_inner(from: &Path, to: &Path, is_root: bool) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)?.flatten() {
@@ -226,7 +201,6 @@ fn remove_empty_dirs(root: &Path) {
     }
 }
 
-/// Makes `to` hold what `from` holds (its `target/` aside); returns the files removed from `to`.
 fn sync(from: &Path, to: &Path) -> Result<()> {
     std::fs::read_dir(from).with_context(|| format!("reading {}", from.display()))?;
     for path in files_under(to) {
@@ -240,7 +214,6 @@ fn sync(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Modules `port.rs` reaches through `crate::` and `super::`, transitively.
 fn port_modules(src: &Path) -> BTreeSet<String> {
     let single = Regex::new(r"(?:crate|super)::([A-Za-z_][A-Za-z0-9_]*)").expect("valid regex");
     let group = Regex::new(r"(?:crate|super)::\{([^}]*)\}").expect("valid regex");
@@ -280,10 +253,6 @@ fn port_modules(src: &Path) -> BTreeSet<String> {
     keep
 }
 
-/// Turns a unit crate into a plain library: no `cdylib`, no binding dependencies, `lib.rs` that
-/// only exposes `port` (and the modules it uses), and, for a crate `bridge` made, no generated
-/// wrappers. Returns the paths it removed.
-/// The crates under `rust_dir` that `roots` depend on by path, transitively, roots excluded.
 fn path_dependencies(roots: &[PathBuf], rust_dir: &Path) -> Vec<PathBuf> {
     let mut seen: BTreeSet<PathBuf> = roots.iter().cloned().collect();
     let mut found = Vec::new();
@@ -317,8 +286,6 @@ fn path_dependencies(roots: &[PathBuf], rust_dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// `lib.rs` of a stripped unit: `port` and the generated modules it uses, in the order rustfmt
-/// keeps module declarations.
 fn stripped_lib_rs(keep: &[String]) -> String {
     let mut modules: Vec<&str> = keep.iter().map(String::as_str).collect();
     modules.push("port");
@@ -419,8 +386,6 @@ fn lifted_units_rs(state: &State) -> String {
     out
 }
 
-/// The cases `rust/app/tests/app_cases.rs` skips and `app replay` still checks: trycmd compares
-/// line order exactly, written files by their exact paths, and a `[..]` only inside one line.
 fn trycmd_skips<'a>(
     unordered: &[&'a String],
     renamed: &'a [String],
@@ -435,9 +400,6 @@ fn trycmd_skips<'a>(
     skipped
 }
 
-/// After `app record` re-records a lifted app, rewrite `rust/app/tests/app_cases.rs` so it skips
-/// the cases trycmd cannot check in the new recording, as `app lift` chose them for the old one.
-/// Returns how many cases it skips, or `None` when there is no lifted trycmd test to rewrite.
 pub fn refresh_cases_test(repo: &Path) -> Result<Option<usize>> {
     if !repo.join(APP_DIR).join(CASES_TEST).is_file() {
         return Ok(None);
@@ -452,8 +414,6 @@ const CASES_TEST: &str = "tests/app_cases.rs";
 const MANUAL_SKIP: &str = "// Hand-added skip.";
 const RECORDED_SKIPS: &str = "// Automatically skipped cases: ";
 
-// A refresh can succeed before the new case metadata is saved. Keep skip ownership in
-// the test itself so a retry can still remove a skip that the new recording no longer needs.
 fn recorded_skips_header(test: &str) -> Option<(BTreeSet<String>, &str)> {
     let (names, body) = test.strip_prefix(RECORDED_SKIPS)?.split_once('\n')?;
     let names: Vec<String> = serde_json::from_str(names).ok()?;
@@ -477,8 +437,6 @@ fn recording_skips(repo: &Path, config: &app::Config) -> Result<BTreeSet<String>
         .collect())
 }
 
-/// Before a record replaces the cases, remember which skips the old recording required.
-/// Those may disappear even if the same case now has stable output.
 pub(crate) fn previous_cases_test_skips(
     repo: &Path,
     config: Option<&app::Config>,
@@ -490,13 +448,9 @@ pub(crate) fn previous_cases_test_skips(
         return skips;
     }
     if let Some(config) = config {
-        // An invalid old normalizer can be fixed by this recording. If its old skips cannot
-        // be inferred, preserve any live skips in the test.
         let mut skips = recording_skips(repo, config).unwrap_or_default();
         let dir = app::cases_dir(repo);
         let meta = app::CaseMeta::load(&dir).ok().flatten();
-        // A failed refresh can leave newer case files beside the previous config and metadata.
-        // Only trust a file-derived skip if those files still match the completed recording.
         skips.retain(|name| {
             config.unordered.contains_key(name)
                 || meta
@@ -509,8 +463,6 @@ pub(crate) fn previous_cases_test_skips(
     BTreeSet::new()
 }
 
-/// rustfmt can move arguments between lines and omit their trailing comma. Keep string
-/// literals intact: whitespace in a filename or an ignore reason is part of the user's edit.
 fn cases_test_tokens(code: &str) -> impl Iterator<Item = &str> {
     static TOKEN: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
         Regex::new(r#"//[^\r\n]*|"(?:\\.|[^"\\])*"|\w+|[^\s]"#).expect("valid Rust token pattern")
@@ -551,8 +503,6 @@ fn update_cases_test(
         Some((skips, body)) => (skips, *body),
         None => (previous_skips, before.as_str()),
     };
-    // `.skip("../app-cases/x.toml")`, or `.skip(cases.join("x.toml"))` in a test that runs the
-    // cases from a copy holding the `--fresh` snapshot.
     let skip = Regex::new(&format!(r#"(?:(?P<manual>{})\s*)?\.\s*skip\s*\(\s*(?:"\.\./app-cases/(?P<name>[\w .-]+)\.toml"|cases\s*\.\s*join\s*\(\s*"(?P<joined>[\w .-]+)\.toml"\s*,?\s*\))\s*,?\s*\)"#, regex::escape(MANUAL_SKIP)))
         .expect("valid skip pattern");
     let mut marked = BTreeSet::new();
@@ -582,11 +532,9 @@ fn update_cases_test(
     let old_refs: Vec<_> = old.iter().collect();
     let old_name = previous.map_or(config.name.as_str(), |p| &p.name);
     let old_reset = previous.and_then(|p| p.effects.as_ref()?.db_reset.as_deref());
-    // Either shape counts as generated: one lifted before the `--fresh` copy existed has none.
     let matches_before = |reset| {
         [false, true].into_iter().any(|fresh| {
             let expected = cases_test_body(old_name, binary, &old_refs, reset, &marked, fresh);
-            // A `--fresh` test lifted by an earlier version carries that version's helper.
             let earlier = fresh.then(|| expected.replace(&fresh_helper(), FRESH_HELPER_BEFORE));
             std::iter::once(expected)
                 .chain(earlier)
@@ -652,9 +600,6 @@ fn update_cases_test(
     Ok(Some((skipped.len(), note)))
 }
 
-/// `rust/app/tests/app_cases.rs`: the recorded cases through trycmd. A recording that resets
-/// state before each case (`--db-reset`) cannot be run that way, since trycmd has no hook to run
-/// the reset: the test stays, ignored, and says where the cases are run.
 fn cases_test_rs(
     case_bin: &str,
     binary: &str,
@@ -743,8 +688,6 @@ fn cases_test_body(
     )
 }
 
-/// A recording made with `--fresh` starts every case from a snapshot, which trycmd does not: the
-/// lifted test runs the cases from a copy that gives each case the snapshot (issue #2123).
 const FRESH_CASES_FN: &str = "/// `app record --fresh` starts every case from the snapshot in `app-cases/files`, as `app\n\
 /// replay` does: trycmd runs a copy of the cases in which each case's files hold it. The copy is\n\
 /// this run's own, so two runs at once do not delete each other's files, and it is removed when\n\
@@ -776,16 +719,12 @@ impl Drop for StagedCases {\n    \
     }\n\
 }\n";
 
-/// What [`FRESH_CASES_FN`] calls, written into the lifted test and tested here.
 const FRESH_CASES: &str = include_str!("lift_fresh_cases.rs.in");
 
-/// What a lifted `--fresh` test carries after its `recorded_cases`.
 fn fresh_helper() -> String {
     format!("\n{FRESH_CASES_FN}\n{FRESH_CASES}")
 }
 
-/// [`fresh_helper`] as it was first written, before each run staged its own copy: a test lifted
-/// with it still reads as generated, so a refresh moves it to the current helper.
 const FRESH_HELPER_BEFORE: &str = concat!("\n", include_str!("lift_fresh_cases_v1.rs.in"));
 
 fn same_code(a: &str, b: &str) -> bool {
@@ -862,11 +801,6 @@ fn lift_app(
     if state.kind == AppKind::Library {
         return lift_library(stage_app, state);
     }
-    // Read before anything is written, because this is what the `mod` lines are kept from: a stage
-    // copied from an app that has no `src/units/mod.rs` yet has none, but one that is there and
-    // cannot be read or decoded is not empty, and `keep_helper_modules` would keep nothing from it
-    // while the write below replaced it, in the stage and then in `rust/app` when the journal
-    // copies the stage back.
     let units = stage_app.join("src/units/mod.rs");
     let existing_units = match std::fs::read_to_string(&units) {
         Ok(text) => text,
@@ -1033,8 +967,6 @@ fn target_items(repo: &Path, stage_app: &Path, target_dir: &Path) -> Vec<Item> {
         .collect()
 }
 
-/// Folders of the machine itself: a file there belongs to the host, so it cannot be embedded or
-/// shipped with the binary.
 const HOST_DIRS: [&str; 7] = [
     "/proc/", "/sys/", "/dev/", "/etc/", "/usr/", "/var/", "/run/",
 ];
@@ -1092,12 +1024,10 @@ fn asset_items(repo: &Path, sources: &[PathBuf]) -> Vec<Item> {
     items
 }
 
-/// Source with its comments blanked (strings are kept), so a scan reads code and not prose.
 fn without_comments(src: &str) -> String {
     blanked(src, true)
 }
 
-/// Source with its comments and the text of its string literals blanked: only code is left.
 fn code_only(src: &str) -> String {
     blanked(src, false)
 }
@@ -1150,7 +1080,6 @@ fn blanked(src: &str, keep_strings: bool) -> String {
                 }
             }
         } else if c == b'\'' {
-            // A char literal such as '"' must not open a string.
             let len = char_literal_len(&src[i..]).unwrap_or(1);
             out.push_str(&src[i..i + len]);
             i += len;
@@ -1174,8 +1103,6 @@ fn blanked(src: &str, keep_strings: bool) -> String {
     out
 }
 
-/// The length of the char literal `s` starts with (`'"'`, `'\''`, `'\u{22}'`); `None` for a
-/// lifetime or a label.
 fn char_literal_len(s: &str) -> Option<usize> {
     let mut chars = s.char_indices().skip(1);
     let (_, first) = chars.next()?;
@@ -1189,7 +1116,6 @@ fn char_literal_len(s: &str) -> Option<usize> {
     }
 }
 
-/// The length of the raw string literal (`r"…"`, `br#"…"#`, `cr"…"`) that starts at byte `i`.
 fn raw_string_len(src: &str, i: usize) -> Option<usize> {
     let b = src.as_bytes();
     if !matches!(b[i], b'r' | b'b' | b'c')
@@ -1215,7 +1141,6 @@ fn raw_string_len(src: &str, i: usize) -> Option<usize> {
     Some(end - i)
 }
 
-/// Programs that run other programs or interpret the original's language.
 const INTERPRETERS: [&str; 24] = [
     "node",
     "nodejs",
@@ -1243,8 +1168,6 @@ const INTERPRETERS: [&str; 24] = [
     "perl",
 ];
 
-/// Crates that embed an interpreter or a VM, or run other processes: a front door built on one
-/// answers from the original's language, not from Rust.
 const EMBEDDED_RUNTIMES: [&str; 18] = [
     "pyo3",
     "rquickjs",
@@ -1268,8 +1191,6 @@ const EMBEDDED_RUNTIMES: [&str; 18] = [
 
 mod exec;
 
-/// The independent source checks still cover unexpanded references, but not
-/// top-level modules explicitly excluded from production builds.
 fn runtime_source(mut source: String) -> String {
     use syn::spanned::Spanned;
     if !source.contains("cfg") || !source.contains("test") {
@@ -1303,13 +1224,9 @@ fn runtime_source(mut source: String) -> String {
     source
 }
 
-/// What the scan of a lifted front door looks for: the recorded command's words and the
-/// repository folder name the original; everything else is generic.
 struct EscapeScan<'a> {
     repo: &'a Path,
-    /// The recorded command's words that name a file (`tcli.py`, `dist/cli.js`).
     entry_words: Vec<String>,
-    /// The program names those words give (`tcli`).
     entry_stems: Vec<String>,
 }
 
@@ -1337,14 +1254,11 @@ impl<'a> EscapeScan<'a> {
         }
     }
 
-    /// Scan the app and the staged libraries it selects. Only the app's Cargo
-    /// artifacts describe the features to reproduce in the library probes.
     fn scan(
         &self,
         app: (&Path, &Path),
         libraries: &[(&Path, PathBuf)],
     ) -> (Vec<String>, Vec<String>) {
-        // Clippy resolves std process calls. Keep the separate non-std checks.
         let spawn = Regex::new(
             r"\btokio::process\b|\blibc::(?:exec\w*|system|popen|posix_spawn\w*|fork)\b",
         )
@@ -1474,16 +1388,12 @@ impl<'a> EscapeScan<'a> {
     }
 }
 
-/// The original's files moved out of the way while the lifted binary is replayed, put back when
-/// this is dropped (a failed lift, a panic and a finished lift alike).
 struct HiddenOriginal {
     moved: Vec<(PathBuf, PathBuf)>,
 }
 
 const HIDDEN_SUFFIX: &str = ".rattle-anything-hidden";
 
-/// Fails when a top-level file or folder of the repository is still moved away by a lift that was
-/// stopped, or by one that is replaying now.
 fn refuse_leftover(repo: &Path) -> Result<()> {
     let leftover = std::fs::read_dir(repo)
         .with_context(|| format!("reading {}", repo.display()))?
@@ -1506,8 +1416,6 @@ fn refuse_leftover(repo: &Path) -> Result<()> {
 }
 
 impl HiddenOriginal {
-    /// Hides what the recorded command runs: each word that names a file or folder of the
-    /// repository (outside `rust/`), as the top-level folder or file that holds it.
     fn hide(repo: &Path, run: &[String]) -> Result<Self> {
         let mut tops: Vec<PathBuf> = Vec::new();
         for word in run.iter().filter(|w| !w.starts_with('-')) {
@@ -1570,8 +1478,6 @@ impl Drop for HiddenOriginal {
     }
 }
 
-/// What the recording checks that the lifted `cargo test` (trycmd) does not: it reads command
-/// lines, standard streams and written files, and nothing the recording added besides.
 fn trycmd_gaps(repo: &Path, config: Option<&app::Config>) -> Vec<&'static str> {
     let mut gaps = Vec::new();
     if let Some(config) = config {
@@ -1651,8 +1557,6 @@ fn replay_in_ci_detail(info: &ReplayInCi<'_>) -> String {
     }
 }
 
-/// The `replay` line: what passed against the lifted binary with the original hidden, what could
-/// be hidden, and how many cases still fell back to the original.
 fn replay_detail(
     passed: usize,
     total: usize,
@@ -1675,8 +1579,6 @@ fn replay_detail(
     )
 }
 
-/// The noun for a count of cases, chosen from the count itself: a line about one case says
-/// "1 case", and no count is ever left with the plural noun.
 fn cases(n: usize) -> &'static str {
     match n {
         1 => "case",
@@ -1686,22 +1588,15 @@ fn cases(n: usize) -> &'static str {
 
 const JOURNAL: &str = "rust/lift-commit.json";
 
-/// The commit of a lift that passed its checks: the checked copy and the folders it is copied
-/// into. It stays on disk until the lift is logged, so a lift that stops part way is finished by
-/// the next one instead of leaving the app lifted and a unit still bound.
 #[derive(Debug, Serialize, Deserialize)]
 struct Journal {
     stage: PathBuf,
     library: bool,
     syncs: Vec<(PathBuf, PathBuf)>,
-    /// The files the copy removes, saved before it removes any.
     #[serde(default)]
     removed: Vec<PathBuf>,
-    /// The copy is done, and only the build is left: a retry does not copy over what was edited
-    /// since.
     #[serde(default)]
     copied: bool,
-    /// The recorded cases against the checked copy.
     #[serde(default)]
     replay: Option<ReplayOutcome>,
 }
@@ -1726,8 +1621,6 @@ impl Journal {
         std::fs::rename(&tmp, &path).with_context(|| format!("writing {}", path.display()))
     }
 
-    /// Copies the checked copy over each folder, once: the files it removes are saved first, and
-    /// that it is done after.
     fn apply(&mut self, repo: &Path) -> Result<()> {
         if self.copied {
             return Ok(());
@@ -1757,7 +1650,6 @@ impl Journal {
         self.save(repo)
     }
 
-    /// The commit is logged: the journal goes, then the checked copy.
     fn finish(repo: &Path) {
         let Ok(Some(journal)) = Self::load(repo) else {
             return;
@@ -1773,7 +1665,6 @@ impl Journal {
     }
 }
 
-/// Applies the journal and builds the lifted app; returns the binary.
 fn commit(repo: &Path, journal: &mut Journal) -> Result<Option<PathBuf>> {
     journal.apply(repo)?;
     let app_dir = repo.join(APP_DIR);
@@ -1799,7 +1690,6 @@ fn relative_to(repo: &Path, paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Lifts the app and, when it did, appends the lift to the repository's audit log.
 pub fn lift(opts: &LiftOptions) -> Result<LiftOutcome> {
     let outcome = lift_app_dir(opts)?;
     if crate::audit::lifted(opts.repo, &outcome) {
@@ -1852,17 +1742,14 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
         .as_ref()
         .map(|c| c.unordered.keys().collect())
         .unwrap_or_default();
-    // Cases trycmd cannot check: it compares written files by their exact paths.
     let renamed = match &config {
         Some(config) => app::cases_with_normalized_file_names(&repo, config)?,
         None => Vec::new(),
     };
-    // Nor output a normalizer rewrote across lines: its `[..]` stands for several lines.
     let across = config
         .as_ref()
         .map(|config| app::cases_normalized_across_lines(&repo, config))
         .unwrap_or_default();
-    // trycmd cannot run the command the recording resets state with before each case.
     let reset: Option<String> = config
         .as_ref()
         .and_then(|c| c.effects.as_ref())
@@ -1875,8 +1762,6 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
         .unwrap_or_else(|_| repo.join("rust"));
     let mut blockers = Vec::new();
     if state.units.is_empty() {
-        // The command `app front-door` printed. With no recorded command, the root command is
-        // wired under the app's own name.
         let root = (state.kind == AppKind::Cli && state.commands.is_empty())
             .then_some(state.name.as_str());
         let wire = front_door::wire_hint(opts.repo, state.kind, root);
@@ -2014,8 +1899,6 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
             ));
         }
     }
-    // What the original offers that no case exercises, and nobody waived or attested, blocks too.
-    // A read error of the decisions or the bindings is a blocker, not a failure.
     blockers.extend(obligation_blockers(&repo, &crate::app::cli_path(opts.repo)));
     if !blockers.is_empty() {
         return Ok(LiftOutcome::refused(blockers, Vec::new(), None));
@@ -2056,7 +1939,6 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
         staged_deps.push((dir, staged));
     }
     let stage_app = stage_rust.join("app");
-    // `app replay` starts each case from the `--fresh` snapshot; the trycmd test has to as well.
     let fresh = config.as_ref().is_some_and(|c| !c.fresh.is_empty());
     lift_app(
         &stage_app,
@@ -2193,9 +2075,6 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
             None
         }
         Ok(exe) => {
-            // The lifted binary has no fallback hook, so nothing it reports can say it did not
-            // use the original: replay it with the original's entry point moved away, which a
-            // front door that still shells out to it cannot survive.
             let run: Vec<String> = config.as_ref().map(|c| c.run.clone()).unwrap_or_default();
             let hidden = HiddenOriginal::hide(&repo, &run)?;
             let names = hidden.names(&repo);
@@ -2271,9 +2150,6 @@ fn lift_app_dir(opts: &LiftOptions) -> Result<LiftOutcome> {
 
 #[cfg(test)]
 mod tests {
-    /// A lift with nothing to lift must name the step that comes first: `app front-door` needs
-    /// the recording, so it is not that step for an app; for a library, which needs no recording,
-    /// it is.
     #[test]
     fn a_lift_with_nothing_to_lift_names_the_step_that_comes_first() {
         let repo = crate::app::temp_dir("lift-nothing-to-lift").unwrap();
@@ -2284,11 +2160,7 @@ mod tests {
                 .unwrap_or_else(|| "the lift went ahead".to_string())
         };
         let nothing = front_door::no_recorded_cases(&repo.canonical().unwrap(), &repo);
-        // Nothing recorded and no front door: `app front-door` refuses until something is
-        // recorded, so a lift that named it would send people to a dead end.
         assert_eq!(said(&repo), nothing);
-        // A library needs no recording, so a folder that reads as one keeps the front door as the
-        // step, which is what `State::load` says.
         let library_dir = repo.join("mylib");
         std::fs::create_dir_all(&library_dir).unwrap();
         std::fs::write(
@@ -2299,7 +2171,6 @@ mod tests {
         let library = said(&repo);
         assert!(library.contains("app front-door"), "{library}");
         assert_ne!(library, nothing);
-        // With a recording in place the front door is genuinely next, and the lift still says so.
         let cases = crate::app::cases_dir(&repo);
         std::fs::create_dir_all(&cases).unwrap();
         std::fs::write(
@@ -2333,7 +2204,6 @@ mod tests {
         let test = app_dir.join("tests/app_cases.rs");
         let stale = cases_test_rs("tool", "tool-app", &[], None, false);
         std::fs::write(&test, &stale).unwrap();
-        // A case the new recording found unordered, which the test written at lift time runs.
         std::fs::write(
             cases.join(crate::app::CONFIG_FILE),
             r#"{"schema":"s","name":"tool","run":["x"],"unordered":{"listing":["stdout"]}}"#,
@@ -2364,8 +2234,6 @@ mod tests {
         for case in ["listing", "manual", "changed"] {
             std::fs::write(cases.join(format!("{case}.toml")), "").unwrap();
         }
-        // rustfmt collapses register_bin and removes its trailing comma. This is also how
-        // tests from older versions look, before app record protected hand edits.
         let manual = refreshed.replace(
             ".case(\"../app-cases/*.toml\")",
             ".case(\"../app-cases/*.toml\").skip(\"../app-cases/manual.toml\")",
@@ -2482,7 +2350,6 @@ mod tests {
         let test = dir.join(CASES_TEST);
         let manual = "manual".to_string();
         let automatic = "automatic".to_string();
-        // Tests written before recording-owned skips had an explicit list.
         let original = cases_test_body(
             "tool",
             "tool-app",
@@ -2508,7 +2375,6 @@ mod tests {
         let previous = previous_cases_test_skips(&repo, Some(&old));
         assert_eq!(previous, BTreeSet::from([automatic.clone()]));
 
-        // The recorder has already written new stdout when refreshing without Cargo.toml fails.
         std::fs::write(cases.join("manual.stdout"), "[..]\n").unwrap();
         assert!(refresh_record_test(&repo, &old, Some(&old), &previous).is_err());
         assert_eq!(std::fs::read_to_string(&test).unwrap(), original);
@@ -2525,7 +2391,6 @@ mod tests {
             "{refreshed}"
         );
         assert!(!refreshed.contains("automatic.toml"), "{refreshed}");
-        // Legacy recordings have no digest to distinguish an unmarked skip from a hand edit.
         std::fs::remove_file(cases.join(app::META_FILE)).unwrap();
         std::fs::write(&test, &original).unwrap();
         std::fs::write(cases.join("manual.stdout"), "[..]\n").unwrap();
@@ -2582,8 +2447,6 @@ mod tests {
             let refreshed = std::fs::read_to_string(&test).unwrap();
             assert!(refreshed.contains(automatic), "{refreshed}");
             assert!(refreshed.contains(manual), "{refreshed}");
-            // Snapshot or metadata publication failed after the test was refreshed. On a retry
-            // the sidecar still describes the old stable stdout. A copied skip is a hand edit.
             if direct {
                 std::fs::write(
                     &test,
@@ -2618,8 +2481,6 @@ mod tests {
             "{plain}"
         );
         assert!(!plain.contains("#[ignore"), "{plain}");
-        // trycmd has no hook to run the reset command, so no case could pass: the test stays,
-        // ignored, and names where the cases run.
         let reset = cases_test_rs("tool", "tool-app", &[], Some("sh fixtures/setup.sh"), false);
         assert!(reset.contains("#[ignore ="), "{reset}");
         assert!(reset.contains("rattle-anything app replay"), "{reset}");
@@ -2675,7 +2536,6 @@ mod tests {
         .unwrap();
         let items = asset_items(&base, &[src]);
         let warned: Vec<&str> = items.iter().map(|i| i.detail.as_str()).collect();
-        // Only the file next to the app is an asset: the host's files are not shipped.
         assert_eq!(warned.len(), 1, "{warned:?}");
         assert!(warned[0].contains("templates/page.html"), "{warned:?}");
         std::fs::remove_dir_all(&base).unwrap();
@@ -2774,7 +2634,6 @@ mod tests {
         }
         std::fs::remove_dir_all(&repo_dir).unwrap();
         let repo = Path::new("/nowhere/repo");
-        // An embedded interpreter is refused through the manifest alone.
         let (root, dir) = crate_with("lift-scan-dep", "", "pyo3 = \"0.22\"\n");
         let (failures, _) = EscapeScan::new(repo, &run).scan((&dir, &dir.join("target")), &[]);
         std::fs::remove_dir_all(&root).unwrap();
@@ -3716,7 +3575,6 @@ mod tests {
             EscapeScan::new(repo, &run).scan((&dir, &dir.join("target")), &[]);
         std::fs::remove_dir_all(&root).unwrap();
         assert!(failures.is_empty(), "{failures:?}");
-        // A program that is not the original's is shown, not refused: the hidden replay decides.
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warnings[0].contains("`git`"), "{warnings:?}");
     }
@@ -4070,7 +3928,6 @@ mod tests {
         assert!(!LIFTED_MAIN.contains("original"));
     }
 
-    /// The stage `lift` copies `rust/app` into, with one wired unit, as `lift_app` gets it.
     fn lift_stage(tag: &str) -> (PathBuf, State) {
         let stage = crate::app::temp_dir(tag).unwrap();
         write(&stage, "src/main.rs", MAIN_RS);
@@ -4105,8 +3962,6 @@ mod tests {
 
     #[test]
     fn a_units_mod_a_lift_cannot_read_is_refused_not_written_over() {
-        // Readable: the stage's routing is written and the hand-written `mod` line is kept, which
-        // is what makes the second half about the read and not about the stage being wrong.
         let (stage, mut state) = lift_stage("lift-readable-units-mod");
         let mod_rs = stage.join("src/units/mod.rs");
         write(
@@ -4124,8 +3979,6 @@ mod tests {
         assert_eq!(declared, ["mod wordcount;", "mod helpers;"], "{lifted}");
         std::fs::remove_dir_all(&stage).unwrap();
 
-        // A `src/units/mod.rs` that is there but not UTF-8 read as "no file yet", so lift wrote
-        // the generated routing over it and the `mod` lines `keep_helper_modules` keeps were gone.
         let (stage, mut state) = lift_stage("lift-unreadable-units-mod");
         let mod_rs = stage.join("src/units/mod.rs");
         let handwritten =
@@ -4136,7 +3989,6 @@ mod tests {
         assert!(msg.contains("mod.rs"), "{msg}");
         assert!(msg.contains("rattle-anything app lift"), "{msg}");
         assert_eq!(std::fs::read(&mod_rs).unwrap(), handwritten, "{msg}");
-        // Refused before it wrote anything: the main it started from is the one still there.
         assert_eq!(
             std::fs::read_to_string(stage.join("src/main.rs"))
                 .unwrap()
@@ -4147,8 +3999,6 @@ mod tests {
         std::fs::remove_dir_all(&stage).unwrap();
     }
 
-    /// `src/units/mod.rs` as a symlink to a hand-written file kept outside the app: `lift` copies
-    /// the app into its stage before it writes the routing, so the copy is where it has to stop.
     #[cfg(unix)]
     #[test]
     fn a_symlinked_units_mod_is_refused_not_copied_through() {
@@ -4171,8 +4021,6 @@ mod tests {
         assert!(msg.contains("src/units/mod.rs"), "{msg}");
         assert!(msg.contains("handwritten.rs"), "{msg}");
         assert!(msg.contains("rattle-anything app lift"), "{msg}");
-        // Nothing is written: the stage has no `mod.rs` to write the routing to and to copy back,
-        // and the file the link points at still holds what it held.
         assert!(!root.join("stage/src/units/mod.rs").exists(), "{msg}");
         assert_eq!(
             std::fs::read_to_string(root.join("handwritten.rs")).unwrap(),
@@ -4189,7 +4037,6 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A copy of the obligations `ts-cli` repository, in its own folder.
     fn obligations_repo(tag: &str) -> PathBuf {
         let repo = crate::app::temp_dir(tag).unwrap();
         let fixture =
@@ -4206,7 +4053,6 @@ mod tests {
 
     #[test]
     fn what_blocks_is_one_line_per_group_and_an_unread_file_is_a_blocker_not_silence() {
-        // A readable repository: what nobody waived blocks, one sentence per group.
         let repo = obligations_repo("lift-blockers-ok");
         let lines = obligation_blockers(&repo, "my-repo");
         assert!(
@@ -4221,7 +4067,6 @@ mod tests {
         );
         std::fs::remove_dir_all(&repo).unwrap();
 
-        // Invalid decisions: one blocker that says so, never an empty list.
         let repo = obligations_repo("lift-blockers-decisions");
         write(
             &repo,
@@ -4239,7 +4084,6 @@ mod tests {
         );
         std::fs::remove_dir_all(&repo).unwrap();
 
-        // Invalid bindings, the same.
         let repo = obligations_repo("lift-blockers-bindings");
         write(
             &repo,
@@ -4257,7 +4101,6 @@ mod tests {
         );
         std::fs::remove_dir_all(&repo).unwrap();
 
-        // A case `.toml` that cannot be read blocks too, with its path: the ledger is not read.
         let repo = obligations_repo("lift-blockers-case");
         write(&repo, "rust/app-cases/c1.toml", "this is [not toml\n");
         let lines = obligation_blockers(&repo, "my-repo");
@@ -4271,8 +4114,6 @@ mod tests {
         std::fs::remove_dir_all(&repo).unwrap();
     }
 
-    /// One case is the whole count in both lines `app lift` prints about cases: the `replay` line
-    /// and the `replay in CI` line say "1 case", and neither leaves the plural noun behind.
     #[test]
     fn a_line_about_one_case_does_not_read_one_cases() {
         let one_across = ReplayInCi {
@@ -4353,8 +4194,6 @@ mod tests {
 
 #[cfg(test)]
 mod fresh_cases_tests {
-    //! Issue #2123: a recording made with `--fresh` starts every case from `app-cases/files`, and
-    //! the lifted trycmd test has to start them from it too.
     use super::*;
 
     mod helper {
@@ -4373,7 +4212,6 @@ mod fresh_cases_tests {
         write(&from.join("files/config.txt"), "name = demo\n");
         write(&from.join("files/keep.txt"), "same\n");
         write(&from.join("files/stale/old.txt"), "old\n");
-        // As `app record` writes them: no `fs.base`, and `fs.base` with `fs.remove`.
         write(
             &from.join("build.toml"),
             "bin.name = \"tool\"\nargs = []\nstatus.code = 0\nfs.sandbox = true\n",
@@ -4385,27 +4223,22 @@ mod fresh_cases_tests {
         );
         write(&from.join("no-config.in/extra.txt"), "x\n");
         write(&from.join("no-config.in/keep.txt"), "the case's own\n");
-        // A comment after the table header still names the `fs` table.
         write(
             &from.join("commented.toml"),
             "bin.name = \"tool\"\n[fs] # filesystem\nsandbox = true\nremove = [\"config.txt\"]\n",
         );
-        // A multiline stdin whose lines read like an `[fs]` table is the case's input, not its table.
         write(
             &from.join("quoted.toml"),
             "bin.name = \"tool\"\nstdin = \"\"\"\n[fs] # note\nbase = \"common\"\n\"\"\"\nfs.sandbox = true\n",
         );
-        // A delimiter in a comment or a one-line string opens no multiline string.
         write(
             &from.join("noted.toml"),
             "bin.name = \"tool\"\n# note \"\"\"\nargs = [\"it's '''\"]\nfs.sandbox = true\nfs.remove = [\"config.txt\"]\n",
         );
-        // Inside a basic multiline string, `'''` is text: only `"""` closes it.
         write(
             &from.join("marker.toml"),
             "bin.name = \"tool\"\nstdin = \"\"\"The marker ''' is text\nhello\n\"\"\"\nfs.sandbox = true\nfs.remove = [\"config.txt\"]\n",
         );
-        // Written by hand: an `[fs]` table naming a folder other cases may share.
         write(
             &from.join("shared.toml"),
             "bin.name = \"tool\"\n\n[fs]\nsandbox = true\nbase = \"common\" # by hand\n",
@@ -4466,13 +4299,11 @@ mod fresh_cases_tests {
         assert!(shared.contains("\nbase = \"shared.in\"\n"), "{shared}");
         assert!(!shared.contains("common"), "{shared}");
 
-        // The recording itself is left as it was.
         assert!(!from.join("build.in").exists());
         assert_eq!(
             std::fs::read_to_string(from.join("shared.toml")).unwrap(),
             "bin.name = \"tool\"\n\n[fs]\nsandbox = true\nbase = \"common\" # by hand\n"
         );
-        // A second run starts again from the recording, not from what the first one staged.
         helper::stage_fresh_cases(&from, &to).unwrap();
         assert_eq!(read("no-config.in/config.txt"), None);
         std::fs::remove_dir_all(&root).unwrap();
@@ -4489,12 +4320,10 @@ mod fresh_cases_tests {
             "{test}"
         );
         assert!(test.contains("fn fresh_cases() -> StagedCases"), "{test}");
-        // Each run stages its own copy and removes it when the test ends, even when a case fails.
         assert!(test.contains("std::process::id()"), "{test}");
         assert!(test.contains("impl Drop for StagedCases"), "{test}");
         assert!(test.contains("pub fn stage_fresh_cases("), "{test}");
         assert!(!test.contains("../app-cases/*.toml"), "{test}");
-        // Without `--fresh` the test is the one it always was.
         let plain = cases_test_rs("tool", "tool-app", &[&slow], None, false);
         assert!(plain.contains(".case(\"../app-cases/*.toml\")"), "{plain}");
         assert!(!plain.contains("fresh_cases"), "{plain}");
@@ -4523,7 +4352,6 @@ mod fresh_cases_tests {
         )
         .unwrap();
         std::fs::write(cases.join("manual.toml"), "bin.name = \"tool\"\n").unwrap();
-        // Lifted before this change: the cases straight from `../app-cases`, a skip added by hand.
         let manual = "manual".to_string();
         let marked: BTreeSet<String> = [manual.clone()].into();
         let test = app_dir.join(CASES_TEST);
@@ -4553,7 +4381,6 @@ mod fresh_cases_tests {
                 .starts_with(".skip(cases.join(\"manual.toml\"))"),
             "{refreshed}"
         );
-        // The new shape reads as generated: a second refresh keeps it and both skips.
         assert_eq!(refresh_cases_test(&repo).unwrap(), Some(2));
         assert_eq!(std::fs::read_to_string(&test).unwrap(), refreshed);
         std::fs::remove_dir_all(&repo).unwrap();
@@ -4576,7 +4403,6 @@ mod fresh_cases_tests {
             "{\"schema\":\"rattle-anything/front-door@1\",\"name\":\"tool\",\"commands\":[],\"units\":[],\"lifted\":true,\"kind\":\"cli\"}\n",
         )
         .unwrap();
-        // The new recording adds an unordered case the old test has no skip for.
         std::fs::write(
             cases.join(crate::app::CONFIG_FILE),
             r#"{"schema":"s","name":"tool","run":["x"],"fresh":["fixtures/"],"unordered":{"listing":["stdout"]}}"#,
@@ -4590,13 +4416,11 @@ mod fresh_cases_tests {
         );
         let test = app_dir.join(CASES_TEST);
 
-        // Edited by hand: left as it is.
         let edited = first.replace(".expect(\"copying", ".expect(\"staging");
         std::fs::write(&test, &edited).unwrap();
         refresh_cases_test(&repo).unwrap();
         assert_eq!(std::fs::read_to_string(&test).unwrap(), edited);
 
-        // As it was lifted: moved to the current helper, with the new skip.
         std::fs::write(&test, &first).unwrap();
         assert_eq!(refresh_cases_test(&repo).unwrap(), Some(1));
         let refreshed = std::fs::read_to_string(&test).unwrap();

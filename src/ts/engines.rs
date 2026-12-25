@@ -129,7 +129,6 @@ fn alternative_holds(v: [u64; 3], text: &str) -> Option<bool> {
                     0 => true,
                     _ => match bump(&high) {
                         Some(b) => v < b,
-                        // No next version: nothing lies beyond the bound.
                         None => true,
                     },
                 },
@@ -169,7 +168,6 @@ fn comparator_holds(v: [u64; 3], token: &str) -> Option<bool> {
     let (op, rest) = token.split_at(split);
     let p = partial(rest)?;
     let low = pad(&p);
-    // A stable runtime sorts after every prerelease with the same core.
     if p.len() == 3 && v == low && has_prerelease(rest) {
         return match op {
             ">" | ">=" | "~" | "~>" | "^" => Some(true),
@@ -233,15 +231,10 @@ fn pad(p: &[u64]) -> [u64; 3] {
     ]
 }
 
-/// The next version at the given partial's granularity, or `None` when the
-/// boundary is unrepresentable (a `u64::MAX` component has no successor).
 fn bump(p: &[u64]) -> Option<[u64; 3]> {
     let mut out = pad(p);
     match p.len() {
         0 => Some([u64::MAX; 3]),
-        // The successor of a partial walks its last component up; when that
-        // component is full the successor lives in an earlier one (`1.2.MAX`
-        // is followed by `1.3.0`). A fully saturated prefix has no successor.
         n => {
             if out[n - 1] == u64::MAX {
                 let mut carried = false;
@@ -437,8 +430,6 @@ mod tests {
 
     #[test]
     fn a_maximum_sized_component_does_not_overflow_the_exclusive_bound() {
-        // `bump()` used `+= 1`, which overflowed on a `u64::MAX` component and
-        // panicked the checker on a range like `>18446744073709551615`.
         assert_eq!(
             holds("18446744073709551615.0.0", ">18446744073709551615"),
             Some(false)
@@ -461,9 +452,6 @@ mod tests {
 
     #[test]
     fn an_overflowing_component_carries_into_the_earlier_one() {
-        // A partial whose bound overflows in a minor or patch slot still has
-        // a successor: it lives one up in an earlier component, so versions
-        // below that successor stay inside the range and above it fall out.
         assert_eq!(
             holds("1.18446744073709551615.0", ">1.18446744073709551615"),
             Some(false),
@@ -504,8 +492,6 @@ mod tests {
             holds("2.0.0", "1.18446744073709551615 - 1.18446744073709551615"),
             Some(false)
         );
-        // A fully saturated prefix genuinely has no successor: everything
-        // remaining stays inside the bound, as before.
         assert_eq!(
             holds(
                 "18446744073709551615.18446744073709551615.18446744073709551615",

@@ -1,5 +1,3 @@
-//! lib/rules/no-empty.js
-
 use crate::rules::{Rule, RuleDef};
 use crate::ast::NodeId;
 use crate::linter::Cx;

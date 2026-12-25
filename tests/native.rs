@@ -1,6 +1,3 @@
-//! Bridges built for real: compile the generated crate, load it from the original language and
-//! replay the recording. Run on every CI platform, since linking differs between them.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -22,7 +19,6 @@ fn project(name: &str, files: &[(&str, &str)]) -> common::Scratch {
     root
 }
 
-/// Bridge `unit`, record the original, port `name` with `body`, build, and replay.
 fn round_trip(root: &Path, unit: &str, crate_name: &str, kind: Kind, name: &str, body: &str) {
     let dir = root.join("port");
     bridge::bridge(&bridge::Options {
@@ -315,9 +311,6 @@ fn pyo3_path_bridge_takes_and_returns_pathlib_paths() {
     })
     .unwrap();
     assert!(recorded.cases > 0, "{recorded:?}");
-    // Every case calls the original with a real path, and a returned path keeps its text. The
-    // path checked has no separator: Windows records `src\main.py` for `src/main.py`.
-    // `post` says the line also holds what the call changed and printed: nothing, here.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl"))
         .unwrap()
         .replace(r#", "post": true"#, "");
@@ -543,8 +536,6 @@ fn pyo3_lone_surrogates_round_trip_through_utf16_marker() {
 
 #[test]
 fn pyo3_a_surrogate_pair_of_code_points_stays_apart_from_the_astral_character() {
-    // Issue #1477: "\udc00\ud800\udc00" (three code points) and "\udc00\U00010000" (two) have
-    // the same UTF-16 units, so `$utf16` recorded and bridged them alike.
     let Some(python) = common::python() else {
         return;
     };
@@ -650,7 +641,6 @@ fn pyo3_a_surrogate_pair_of_code_points_stays_apart_from_the_astral_character() 
         String::from_utf8_lossy(&check.stderr)
     );
 
-    // A port that folds the code points into UTF-16 units, as the bridge used to, is not exact.
     let folding = "Ok(match s.get(\"$codepoints\").and_then(|v| v.as_array()) {\n        \
                    Some(points) => {\n            \
                        let mut units: Vec<u64> = Vec::new();\n            \
@@ -855,7 +845,6 @@ fn pyo3_required_optional_parameter_is_passed_none_not_left_out() {
         sandbox: false,
     })
     .unwrap();
-    // `pick` has no default for `fallback`: the original is called with `None`, not without it.
     let cases = std::fs::read_to_string(dir.join("cases.jsonl")).unwrap();
     assert!(!cases.contains("missing 1 required positional"), "{cases}");
     let none_passed = cases.lines().any(|line| {
@@ -896,8 +885,6 @@ fn pyo3_required_optional_parameter_is_passed_none_not_left_out() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A dict that reads like a marker (MongoDB's `{"$set": {...}}`, a dict `{"$tuple": [...]}`)
-/// stays a dict through the recording and the bridge, so a port that answers the tuple instead fails.
 #[test]
 fn pyo3_marker_shaped_dicts_stay_dicts() {
     let Some(python) = common::python() else {
@@ -980,7 +967,6 @@ fn pyo3_marker_shaped_dicts_stay_dicts() {
             let close = open + port[open..].find("\n}").unwrap();
             port = format!("{}{{\n    {body}{}", &port[..open], &port[close..]);
         }
-        // A type of the port's own is read and written as before: a tuple inside it stays a tuple.
         assert!(
             port.contains(
                 "pub fn wrap(doc: serde_json::Value) -> Result<serde_json::Value, String>"
@@ -1048,7 +1034,6 @@ fn pyo3_marker_shaped_dicts_stay_dicts() {
         String::from_utf8_lossy(&check.stderr)
     );
 
-    // A port that answers the tuple where the original answered the dict is caught.
     let outcome = with(&[
         ("set_name", set_name),
         ("pair", "Ok(serde_json::json!({\"$tuple\": [a, b]}))"),
@@ -1075,8 +1060,6 @@ fn pyo3_replay_of_an_imported_dataclass_matches_the_live_binding() {
         &[
             (
                 "limits.py",
-                // The port receives the initialized fields, while replay still
-                // needs the original constructor arguments to reproduce the call.
                 "from dataclasses import dataclass\n@dataclass\nclass Limits:\n    low: int\n\n    def __post_init__(self):\n        self.low += 1\n",
             ),
             (
@@ -1218,7 +1201,6 @@ fn pyo3_dataclass_argument_crosses_as_its_fields() {
         .unwrap_or_else(|| panic!("{port}"));
     let open = start + port[start..].find('{').unwrap();
     let close = open + port[open..].find("\n}").unwrap();
-    // The recorder writes an instance as `{"$object": name, "attrs": {...}}`; the port reads that.
     let ported = format!(
         "{}{{\n    let attrs = &item[\"attrs\"];\n    Ok(format!(\"{{}} x {{}}\", attrs[\"count\"], attrs[\"name\"].as_str().unwrap_or_default())){}",
         &port[..open],
@@ -1227,7 +1209,6 @@ fn pyo3_dataclass_argument_crosses_as_its_fields() {
     rattle_anything::rattle::write_port(&port_path, ported).unwrap();
     harness::build(&dir).unwrap();
 
-    // What a caller of the shadow module passes is the instance itself.
     let paths = std::env::join_paths([dir.join("python"), root.to_path_buf()]).unwrap();
     let check = Command::new(python)
         .env("PYTHONPATH", paths)
@@ -1381,8 +1362,6 @@ fn pyo3_explicit_none_for_a_non_none_default_reaches_the_port_as_null() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A freshly bridged crate is all `unimplemented!` stubs: replaying it must pass no case, even
-/// where the original throws the same kind of error a panic turns into.
 fn stubs_fail(root: &Path, unit: &str, name: &str, kind: Option<Kind>, program: &str) {
     if !common::have(program) {
         return;
@@ -1533,8 +1512,6 @@ fn unported_stubs_never_match_a_go_panic() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A `uint64` parameter crosses as JSON, not through the typed entry points: a Rust panic there
-/// used to carry no `Rust panic:` text, so it matched a recorded Go panic.
 #[test]
 fn unported_stubs_never_match_a_go_panic_on_the_json_path() {
     let root = project(
@@ -1787,12 +1764,6 @@ console.log(JSON.stringify([
     );
 }
 
-/// An `unknown` result crosses the binary wire as a tagged value. A bigint, Date, Map, Set or
-/// bytes has no tag of its own and came back as its marker object (`{ $bigint: '10' }`), and a
-/// plain object shaped like a marker went to the port as that marker (`{ $num: 'NaN' }` became
-/// NaN). Found porting maskito, whose `parseNumberBigint` returned objects. Such arguments sent
-/// the whole call down the JSON path; `same`, whose JSON path throws, shows they now cross on
-/// the wire.
 #[test]
 fn napi_wire_revives_markers_and_keeps_marker_shaped_objects() {
     if !common::have("node") {
@@ -2098,8 +2069,6 @@ fn napi_adapter_guard_runs_before_rust() {
         outcome.mismatches
     );
 
-    // The package carries the guard: it still runs once the original's source is gone, as it is
-    // wherever the package is installed.
     let packaged = rattle_anything::package::package(&rattle_anything::package::Options {
         crate_dir: &dir,
         name: None,
@@ -2116,7 +2085,6 @@ fn napi_adapter_guard_runs_before_rust() {
         "{:?}",
         packaged.files
     );
-    // Only the guard ships, and a quote in its name does not break the loader.
     let manifest = std::fs::read_to_string(packaged.out.join("package.json")).unwrap();
     assert!(
         manifest.contains(r#""guard/adapter.guard.js""#) && !manifest.contains(r#""guard/""#),
@@ -2253,10 +2221,6 @@ console.log(JSON.stringify([
     assert!(output.status.success());
 }
 
-/// Review of the Maskito port: a typed result (a map, not `serde_json::Value`) whose JSON is a
-/// one-key object shaped like a marker crossed the wire as that marker, and JS made a `Date`, a
-/// `Set` or `undefined` of it, or threw on `BigInt('x')`, while the JSON path, through
-/// `to_plain_json`, escapes it and JS gets the plain object. Both paths now give the plain object.
 #[test]
 fn napi_wire_keeps_a_typed_marker_shaped_result_plain() {
     if !common::have("node") {
@@ -2287,7 +2251,6 @@ fn napi_wire_keeps_a_typed_marker_shaped_result_plain() {
         allocator: Default::default(),
     })
     .unwrap();
-    // A typed port: nothing in it names `serde_json::Value`, so the JSON path escapes markers.
     rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "//! Port of src/typed.ts.\n\nuse std::collections::BTreeMap;\n\n\
@@ -2302,8 +2265,6 @@ fn napi_wire_keeps_a_typed_marker_shaped_result_plain() {
         index.contains("wrapWire"),
         "wrap is not on the wire:\n{index}"
     );
-    // `wrap(k)` crosses the wire; `wrap(k, 'json')` has one argument too many for it and takes
-    // the JSON path.
     let script = r#"
 const m = require(process.argv[1])
 const show = v => v === undefined ? 'undefined' : v instanceof Date ? 'Date' : typeof v === 'bigint' ? 'bigint'
@@ -2345,12 +2306,6 @@ console.log(JSON.stringify(keys.map(k => [said(() => m.wrap(k)), said(() => m.wr
     assert_eq!(said.len(), keys.len(), "{said:?}");
 }
 
-/// A `Date` crossed the wire as JSON text (tag 8), about 1.5 µs each way in the Maskito port; it
-/// now crosses as its time value (tag 9). Each wire call is made with `JSON.stringify` and
-/// `JSON.parse` throwing and compared with the same call on the JSON path: what the port sees,
-/// and the `Date` JS gets back, over the whole range of time values, an invalid date, and marker
-/// texts `toISOString` would not write, which still go as JSON text. A `Date` whose `getTime` or
-/// `toISOString` was replaced, after this file loaded or before, goes through `enc` as before.
 #[test]
 fn napi_wire_carries_a_date_as_its_time_value() {
     if !common::have("node") {
@@ -2385,10 +2340,8 @@ fn napi_wire_carries_a_date_as_its_time_value() {
     .unwrap();
     let mut port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     for (name, body) in [
-        // What the port was given, as JSON text.
         ("see", "Ok(serde_json::Value::String(v.to_string()))"),
         ("echo", "Ok(v)"),
-        // A `$date` marker around whatever it was given.
         ("mark", "Ok(serde_json::json!({ \"$date\": v }))"),
     ] {
         let stub = format!("unimplemented!(\"port `{name}` from src/dates.ts\")");
@@ -2401,8 +2354,6 @@ fn napi_wire_carries_a_date_as_its_time_value() {
     for name in ["seeWire", "echoWire", "markWire"] {
         assert!(index.contains(name), "{name} is not on the wire:\n{index}");
     }
-    // `f(v)` crosses the wire; `f(v, 'json')` has one argument too many for it and takes the JSON
-    // path, whose native functions count their calls.
     let script = r#"
 const fs = require('fs'), path = require('path')
 const dir = path.dirname(process.argv[1])
@@ -2495,8 +2446,6 @@ console.log(stringify({ dates: times.length, failures: failures.slice(0, 20), co
         })
     };
     let plain = run("plain");
-    // `getTime` replaced before the file loaded: `enc` asks the replacement whether the date is
-    // invalid and V8's `toISOString` for the text, so each Date must go as JSON text.
     let patched = run("patched");
     std::fs::remove_dir_all(&root).unwrap();
     for out in [&plain, &patched] {
@@ -2695,7 +2644,6 @@ fn dataclass_parameters_select_the_imported_class_when_fields_are_identical() {
             ),
         ],
     );
-    // Select the consuming module, not two public exports named Limits.
     assert_real_clamp_arguments(&root, "clip/ops.py");
 }
 
@@ -2719,8 +2667,6 @@ fn assert_real_clamp_arguments(root: &std::path::Path, unit: &str) {
         .filter(|c| c["fn"] == "clamp")
         .filter(|c| c["args"][1]["$object"]["name"] == "Limits")
         .inspect(|c| {
-            // Both classes have identical fields. A successful construction
-            // alone cannot establish that the function received the right one.
             assert_eq!(c["args"][1]["$object"]["$module"], "clip.models", "{c}");
             assert!(c.get("ok").is_some(), "{c}");
         })
@@ -2892,10 +2838,6 @@ console.log(JSON.stringify([batch.run(), batch instanceof WrapBatch, refused, ne
     );
 }
 
-/// A batch over a port that returns code units (`Vec<u16>`) keeps a lone surrogate, and a
-/// structured parameter reaches it with its markers: napi's own conversion of a
-/// `serde_json::Value` made the Date `{}` and refused the bigint. Found porting maskito, whose
-/// `transform` returns code units and takes a spec with Dates and bigints.
 #[test]
 fn napi_batches_return_code_units_and_take_marked_parameters() {
     if !common::have("node") {
@@ -2968,9 +2910,6 @@ console.log(JSON.stringify([
     );
 }
 
-/// Bridges `unit` of `root` as `name` (a crate of `kind`) with a batch over `batch`, ports its one
-/// function with `body` and builds it: one of the two crates the side-by-side tests load into one
-/// process.
 fn batch_unit(
     root: &Path,
     unit: &str,
@@ -3005,9 +2944,6 @@ fn batch_unit(
     dir
 }
 
-/// Whether the 64-bit little-endian ELF library at `path` asks for static TLS: `DF_STATIC_TLS` in
-/// `DT_FLAGS`, which the initial-exec TLS model sets. glibc gives a library loaded at run time
-/// static TLS only from a small reserve. `None` when the file is no such ELF file.
 fn needs_static_tls(path: &Path) -> Option<bool> {
     const PT_DYNAMIC: u32 = 2;
     const DT_FLAGS: u64 = 30;
@@ -3039,7 +2975,6 @@ fn needs_static_tls(path: &Path) -> Option<bool> {
     Some(false)
 }
 
-/// The built library of a crate under `dir`: the `.node` file, or the `.so` under `python/`.
 fn built_library(dir: &Path, extension: &str) -> PathBuf {
     let mut found = Vec::new();
     let mut folders = vec![dir.to_path_buf()];
@@ -3227,9 +3162,7 @@ fn batch_sweep_rejects_an_oversized_batch_before_loading_the_original() {
     }
     let root = project("oversized-sweep", &[]);
     let marker = root.join("loaded.txt");
-    // JSON string syntax is valid JavaScript, so any path (quotes, backslashes) stays a literal.
     let marker_path = serde_json::to_string(&marker.display().to_string()).unwrap();
-    // The marker line runs when the module is initialized, so it shows whether Node imported it.
     std::fs::write(
         root.join("check.ts"),
         [
@@ -3249,7 +3182,6 @@ fn batch_sweep_rejects_an_oversized_batch_before_loading_the_original() {
         "Ok(text.contains('@'))",
     );
     let inputs = root.join("inputs.jsonl");
-    // Two calls to the batched export and a third to another one: the other call does not count.
     std::fs::write(
         &inputs,
         r#"{"fn":"hasAt","args":["a@b"]}
@@ -3265,7 +3197,6 @@ fn batch_sweep_rejects_an_oversized_batch_before_loading_the_original() {
         .output()
         .unwrap();
     assert!(record.status.success(), "{record:?}");
-    // Recording imported the original too. Start counting from here.
     std::fs::remove_file(&marker).unwrap();
     let bench = |size: &str| {
         common::cli()
@@ -3384,7 +3315,6 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
 
     let wrapper = dir.join("index.cjs");
     let source = std::fs::read_to_string(&wrapper).unwrap();
-    // A replacement computing exactly the right answers in JS is not a Rust benchmark.
     let stand_in = "module.exports.AddBatch = class { constructor(xs) { this.xs = xs } run(a) { return this.xs.map(x => a+x) } }";
     #[cfg(unix)]
     {
@@ -3434,7 +3364,6 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
     )
     .unwrap();
     assert!(!bench().status.success());
-    // A freshly recorded subtraction now disagrees with the real native batch.
     record(2);
     let output = bench();
     assert!(!output.status.success());
@@ -3443,7 +3372,6 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
         "{output:?}"
     );
 
-    // Node need not expose an aliased CommonJS export as a named ESM binding.
     std::fs::write(
         root.join("package.json"),
         r#"{"name":"sweep","version":"1.0.0","type":"commonjs"}"#,
@@ -3460,12 +3388,6 @@ fn batch_sweep_checks_real_calls_and_keeps_scalar_evidence_separate() {
     assert_eq!(std::fs::read(&scalar).unwrap(), b"existing scalar result");
 }
 
-/// Two crates with batches, as an app with two bridged units has them, in one Node process. With
-/// mimalloc's default TLS model each takes static TLS, of which glibc keeps a small reserve for
-/// `dlopen`: the second failed with "cannot allocate memory in static TLS block", and the block
-/// `enable` writes would have run the original in its place without a word. On macOS, Node
-/// printed nothing, not even an error: mimalloc v3 keeps a thread's heap in Apple thread slots
-/// that every copy in the process shares, so Apple targets build mimalloc v2.
 #[test]
 fn napi_batch_crates_load_side_by_side() {
     if !common::have("node") {
@@ -3511,11 +3433,8 @@ console.log(JSON.stringify([[...new CountBatch(['a b c', 'd']).run()], new Shout
         .arg(shout.join("index.cjs"))
         .output()
         .unwrap();
-    // The property itself: the module asks for no static TLS (glibc's, so Linux only).
     let static_tls = cfg!(target_os = "linux")
         .then(|| [&count, &shout].map(|dir| needs_static_tls(&built_library(dir, "node"))));
-    // And Apple targets build mimalloc v2, the others v3. Cargo only resolves for a target here,
-    // so every machine reads what a Mac would build.
     let features = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
         .map(|target| mimalloc_features(&count, target));
     std::fs::remove_dir_all(&root).unwrap();
@@ -3535,8 +3454,6 @@ console.log(JSON.stringify([[...new CountBatch(['a b c', 'd']).run()], new Shout
     );
 }
 
-/// The features Cargo turns on for mimalloc's C library (`libmimalloc-sys`) when the crate in
-/// `dir` builds for `target`, sorted.
 fn mimalloc_features(dir: &Path, target: &str) -> Vec<String> {
     let output = Command::new("cargo")
         .args(["tree", "-e", "features", "-i", "libmimalloc-sys"])
@@ -3561,9 +3478,6 @@ fn mimalloc_features(dir: &Path, target: &str) -> Vec<String> {
     features
 }
 
-/// The same for two PyO3 extensions in one Python process, which loads them with `dlopen` too.
-/// These two need 208 bytes of TLS each and would fit in glibc's reserve without the feature, so
-/// the test also reads that neither asks for static TLS.
 #[test]
 fn pyo3_batch_crates_import_side_by_side() {
     if !common::have("python3") {
@@ -3614,7 +3528,6 @@ print(CountBatch(["a b c", "d"]).run(), ShoutBatch(["x", "y z"]).run())
         .arg(&shout)
         .output()
         .unwrap();
-    // The property itself: the module asks for no static TLS (glibc's, so Linux only).
     let static_tls = cfg!(target_os = "linux")
         .then(|| [&count, &shout].map(|dir| needs_static_tls(&built_library(dir, "so"))));
     std::fs::remove_dir_all(&root).unwrap();
@@ -3702,7 +3615,6 @@ print(ShoutBatch(items).run() == [shout(t) for t in items])
 
 #[test]
 fn a_bridged_pyo3_crate_passes_clippy() {
-    // `gate` runs `cargo clippy --all-targets -- -D warnings` on the crate, generated code included.
     if common::python().is_none() || !common::have("cargo") {
         return;
     }
@@ -3758,7 +3670,6 @@ fn a_bridged_pyo3_crate_passes_clippy() {
     rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     let lib = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
     assert!(lib.contains("pub fn optional_note("), "{lib}");
-    // Let clippy check the generated helpers without disabling user lints.
     assert!(lib.contains("fn n_0py("), "{lib}");
     assert!(
         dir.join("src/pyconv.rs").exists(),
@@ -3893,9 +3804,6 @@ fn python_errors_raise_the_originals_own_classes() {
         "{:#?}",
         outcome.mismatches
     );
-    // A class whose constructor wants more than the message (or nothing) is raised as itself,
-    // printing the message, and `except` on it catches it. Names that are not an exception class
-    // keep today's ValueError with the whole message.
     let script = r#"
 import sys
 sys.path[:0] = [sys.argv[1] + "/python", sys.argv[2]]
@@ -3979,8 +3887,6 @@ print("\n".join(out))
 
 #[test]
 fn python_errors_of_a_module_the_original_imports_keep_their_class() {
-    // Nothing loads `struct` before the port fails: the bindings import it because the original
-    // does, so `struct.error` is not raised as a ValueError.
     let Some(python) = common::python() else {
         return;
     };
@@ -4072,9 +3978,6 @@ fn python_errors_of_a_module_the_original_imports_keep_their_class() {
 
 #[test]
 fn napi_none_answers_null_where_the_source_declares_null() {
-    // A call the binary wire refuses (`null` for an optional array, which is not `T | null`) takes the JSON path, and
-    // async calls always do: `None` must still reach JS as the `null` the source declares,
-    // through a type alias and `Promise` too, and stay `undefined` where it says `undefined`.
     if !common::have("node") {
         return;
     }
@@ -4199,8 +4102,6 @@ Promise.all([m.refusalAsync('HELLO'), m.refusalAsync('HELLO', undefined), m.refu
 
 #[test]
 fn napi_substring_keeps_half_a_surrogate_pair() {
-    // JS `slice` can cut a surrogate pair and hand back the lone half. A port that follows the
-    // bridge's advice for string offsets must give the same string, not U+FFFD.
     if !common::have("node") {
         return;
     }
@@ -4234,8 +4135,6 @@ fn napi_substring_keeps_half_a_surrogate_pair() {
         "{:#?}",
         outcome.notes
     );
-    // Port it as the note says: the result becomes a `serde_json::Value` that can hold a lone
-    // surrogate, and `refresh` regenerates the binding for the new signature.
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     let stub = "-> Result<String, String> {\n    let _ = &s;\n    \
                 unimplemented!(\"port `head` from src/head.ts\")";
@@ -4391,7 +4290,6 @@ fn napi_plain_marker_objects_round_trip_nested_and_side_by_side() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
-/// Bridges `unit`, records the original, writes `port` as `src/port.rs`, builds and replays.
 fn build_and_diff(
     root: &Path,
     unit: &str,
@@ -4428,7 +4326,6 @@ fn build_and_diff(
         assert!(recorded.cases > 0, "{recorded:?}");
     }
     rattle_anything::rattle::write_port(dir.join("src/port.rs"), port).unwrap();
-    // The signatures of the stubs `bridge` wrote are the bindings' source: regenerate them.
     bridge::refresh(&dir).unwrap();
     harness::build(&dir).unwrap();
     harness::diff(&DiffOptions {
@@ -4442,7 +4339,6 @@ fn build_and_diff(
 }
 
 fn names_failing(outcome: &harness::DiffOutcome) -> Vec<String> {
-    // The groups cover every mismatch; `mismatches` keeps only the first few.
     let mut names: Vec<String> = outcome
         .groups
         .iter()
@@ -4481,8 +4377,6 @@ fn napi_addon_changes_the_callers_arguments_and_prints_through_the_caller() {
          let _ = xs;\n    Ok(())\n}}\n{say}    let _ = stdout;\n    Ok(s.encode_utf16().count() as f64)\n}}\n"
     );
     let ok = build_and_diff(&root, "src/fx.ts", "fx-napi-rs", Kind::Napi, &faithful);
-    // `total_cmp` orders -0 before 0 and NaN last, where `a - b` leaves NaN where it is: judge the
-    // cases that do not hold those. The point is that mutation and output arrive at all.
     let wrong: Vec<_> = ok.mismatches.iter().filter(|m| m["fn"] == "say").collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert!(ok.passed > ok.failed, "{:#?}", ok.mismatches);
@@ -4844,9 +4738,6 @@ fn jni_library_changes_the_callers_collection_and_prints_through_the_caller() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A typed JNI result used to be cast with `as jint`, so a port that forgot Java's `int` wrap
-/// returned a number outside the range that Java then truncated to the recorded value, and the
-/// wrong port passed.
 #[test]
 fn jni_int_result_outside_the_java_range_is_a_mismatch() {
     if !common::have("java") || !common::have("javac") {
@@ -5072,7 +4963,6 @@ fn bench_times_the_port_alone_and_blames_a_slow_port_not_the_crossing() {
     assert!(shout.port_allocations.unwrap() >= 20_000.0, "{report:#?}");
     assert!(row("double").port_ns.is_some(), "{report:#?}");
     assert!(shout.speedup < 0.9, "{report:#?}");
-    // Diagnose `shout` alone: `double` can legitimately be crossing-limited.
     let verdict = harness::verdict(
         std::slice::from_ref(shout),
         rattle_anything::lang::Lang::Ts,
@@ -5099,11 +4989,6 @@ fn bench_times_the_port_alone_and_blames_a_slow_port_not_the_crossing() {
     assert!(!dir.join("tests").exists());
 }
 
-/// Review of a port of a JS function that takes an `unknown`: a JS number of `2^53` or more read
-/// as a float through the wire, where the JSON bridge reads `JSON.stringify`'s digits back as an
-/// integer, so an `i64` port refused IDs and nanosecond timestamps the JSON bridge accepted. The
-/// port here reports the `Value` it gets; each must be the one `serde_json` reads from the text
-/// `JSON.stringify` writes for that number, digit for digit.
 #[test]
 fn napi_wire_reads_an_integral_number_as_the_json_bridge_does() {
     if !common::have("node") {
@@ -5142,8 +5027,6 @@ fn napi_wire_reads_an_integral_number_as_the_json_bridge_does() {
     );
     rattle_anything::rattle::write_port(dir.join("src/port.rs"), &port).unwrap();
     harness::build(&dir).unwrap();
-    // `2^53`, `1e18`, a number whose nearest double is `…128`, the `i64` floor, `2^63` (a `u64`
-    // to serde), `2^64` and `1e21` (floats to serde), and two plain ones.
     let numbers = [
         "9007199254740992",
         "1e18",

@@ -1,12 +1,9 @@
-//! `@maskito/core`: `maskitoTransform`, the processor pipes and the mask model's calibration.
-
 use std::rc::Rc;
 
 use super::err::JsResult;
 use super::jstr::{self, S};
 use super::rx::{self, Rx};
 
-/// An element's value and selection (`ElementState`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct State {
     pub value: S,
@@ -22,14 +19,11 @@ impl State {
     }
 }
 
-/// What a preprocessor receives and returns: `{elementState, data}`. `maskitoTransform` passes
-/// `data: ''` and reads only the element state back, so the port keeps only that.
 #[derive(Clone, Debug)]
 pub struct PreState {
     pub element_state: State,
 }
 
-/// The action a preprocessor runs for; `maskitoTransform` always passes `validation`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Validation,
@@ -38,31 +32,25 @@ pub enum Action {
 pub type Pre = Box<dyn Fn(PreState, Action) -> JsResult<PreState>>;
 pub type Post = Box<dyn Fn(State, &State) -> JsResult<State>>;
 
-/// One element of an array mask: a fixed string or a `RegExp`.
 #[derive(Clone)]
 pub enum Item {
     Fixed(S),
     Re(Rx),
 }
 
-/// `MaskitoMaskExpression`.
 #[derive(Clone)]
 pub enum Expr {
     Re(Rx),
     Pattern(Rc<Vec<Item>>),
 }
 
-/// A mask given as a function of the element state.
 pub type MaskFn = Box<dyn Fn(&State) -> JsResult<Expr>>;
 
-/// `MaskitoMask`: an expression, or a function of the element state.
 pub enum Mask {
     Expr(Expr),
     Fn(MaskFn),
 }
 
-/// `Required<MaskitoOptions>` without plugins and overwrite mode, which `maskitoTransform`
-/// does not use.
 pub struct Options {
     pub mask: Mask,
     pub preprocessors: Vec<Pre>,
@@ -79,7 +67,6 @@ impl Options {
     }
 }
 
-/// The identity processor maskito returns when a processor has nothing to do.
 pub fn identity_post() -> Post {
     Box::new(|state, _| Ok(state))
 }
@@ -88,7 +75,6 @@ pub fn identity_pre() -> Pre {
     Box::new(|state, _| Ok(state))
 }
 
-/// `maskitoTransform(state, options)`.
 pub fn transform(initial: &State, options: &Options) -> JsResult<State> {
     let mut pre = PreState {
         element_state: initial.clone(),
@@ -103,12 +89,10 @@ pub fn transform(initial: &State, options: &Options) -> JsResult<State> {
     Ok(state)
 }
 
-/// `maskitoTransform(value, options)`.
 pub fn transform_value(value: &[u16], options: &Options) -> JsResult<S> {
     Ok(transform(&State::new(value.to_vec(), 0, 0), options)?.value)
 }
 
-/// `new MaskModel(state, options)`: the calibrated value and selection.
 fn mask_model(state: &State, mask: &Mask) -> JsResult<State> {
     let expression = match mask {
         Mask::Expr(e) => e.clone(),
@@ -117,7 +101,6 @@ fn mask_model(state: &State, mask: &Mask) -> JsResult<State> {
     calibrate_value_by_mask(state, &expression)
 }
 
-/// `calibrateValueByMask(state, mask)` (no initial state).
 pub fn calibrate_value_by_mask(state: &State, mask: &Expr) -> JsResult<State> {
     if validate_value_with_mask(&state.value, mask)? {
         return Ok(state.clone());
@@ -134,19 +117,16 @@ pub fn calibrate_value_by_mask(state: &State, mask: &Expr) -> JsResult<State> {
     })
 }
 
-/// `mask[i] || ''`, with `None` for `''` (an empty fixed character, or no item at `i`).
 fn item_at(items: &[Item], i: usize) -> Option<&Item> {
     items
         .get(i)
         .filter(|item| !matches!(item, Item::Fixed(s) if s.is_empty()))
 }
 
-/// `char.match(regExp)` as a truth value.
 fn char_matches(c: &[u16], re: &Rx) -> JsResult<bool> {
     rx::matches(c, re)
 }
 
-/// `validateValueWithMask(value, mask)`.
 pub fn validate_value_with_mask(value: &[u16], mask: &Expr) -> JsResult<bool> {
     match mask {
         Expr::Pattern(items) => validate_pattern(value, items),
@@ -154,7 +134,6 @@ pub fn validate_value_with_mask(value: &[u16], mask: &Expr) -> JsResult<bool> {
     }
 }
 
-/// `validateValueWithMask(value, mask)` for an array mask.
 fn validate_pattern(value: &[u16], items: &[Item]) -> JsResult<bool> {
     if value.len() != items.len() {
         return Ok(false);
@@ -163,7 +142,6 @@ fn validate_pattern(value: &[u16], items: &[Item]) -> JsResult<bool> {
         let ok = match item_at(items, i) {
             Some(Item::Fixed(f)) => c == f.as_slice(),
             Some(Item::Re(re)) => char_matches(c, re)?,
-            // `char === ''`: a character is never empty.
             None => false,
         };
         if !ok {
@@ -173,25 +151,19 @@ fn validate_pattern(value: &[u16], items: &[Item]) -> JsResult<bool> {
     Ok(true)
 }
 
-/// `validated + getLeadingFixedCharacters(mask, validated, newCharacter, null)`: appends the
-/// leading fixed characters to `validated`, which holds the validated part.
 fn push_leading_fixed_characters(items: &[Item], validated: &mut S, new_char: &[u16]) {
     for i in validated.len()..items.len() {
         match item_at(items, i) {
             Some(Item::Fixed(c)) if c.as_slice() != new_char => validated.extend_from_slice(c),
-            // `''` is a string that is not `newCharacter` unless that is `''` too.
             None if !new_char.is_empty() => {}
             _ => return,
         }
     }
 }
 
-/// `guessValidValueByPattern(state, mask, null)`.
 fn guess_valid_value_by_pattern(state: &State, items: &[Item]) -> JsResult<State> {
     let mut masked_from: Option<i64> = None;
     let mut masked_to: Option<i64> = None;
-    // `validatedCharacters`, which grows in place: `newValidatedChars` is it with the leading
-    // characters appended, and going back to `validatedCharacters` cuts them off again.
     let mut validated: S = Vec::new();
     for (char_index, c) in jstr::code_points(&state.value).into_iter().enumerate() {
         let char_index = char_index as i64;
@@ -206,7 +178,6 @@ fn guess_valid_value_by_pattern(state: &State, items: &[Item]) -> JsResult<State
         }
         match item_at(items, new_len) {
             Some(Item::Fixed(f)) => validated.extend_from_slice(f),
-            // `newValidatedChars + ''`.
             None => {}
             Some(Item::Re(re)) => {
                 if char_matches(c, re)? {
@@ -229,12 +200,10 @@ fn guess_valid_value_by_pattern(state: &State, items: &[Item]) -> JsResult<State
     })
 }
 
-/// `guessValidValueByRegExp(state, regExp)`.
 fn guess_valid_value_by_reg_exp(state: &State, re: &Rx) -> JsResult<State> {
     let (from, to) = state.selection;
     let mut new_from = from;
     let mut new_to = to;
-    // `validatedValuePart`, which holds `newPossibleValue` while the regex looks at it.
     let mut validated: S = Vec::new();
     for (i, c) in jstr::code_points(&state.value).into_iter().enumerate() {
         let i = i as i64;

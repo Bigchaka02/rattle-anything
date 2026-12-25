@@ -1,5 +1,3 @@
-//! `JSON.stringify` as V8 writes it, for the values this port emits.
-
 use serde_json::Value;
 
 pub fn quote(s: &str, out: &mut String) {
@@ -118,7 +116,6 @@ pub fn value(v: &Value, out: &mut String) {
     }
 }
 
-/// `String(value)` for values used in message data.
 pub fn js_string(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),

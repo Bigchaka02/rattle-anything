@@ -1,6 +1,3 @@
-//! Inputs for an outcome no recorded input reached yet, made from one that came close: the values
-//! both sides of the condition had on that input say what to change.
-
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
@@ -20,7 +17,6 @@ struct Place {
     path: Vec<Step>,
 }
 
-/// The values inside a list of arguments that a search may change.
 fn places(args: &Value, fixed: &dyn Fn(usize) -> bool) -> Vec<Place> {
     let mut out = Vec::new();
     for (i, v) in args.as_array().into_iter().flatten().enumerate() {
@@ -62,13 +58,11 @@ fn collect(v: &Value, path: &mut Vec<Step>, out: &mut Vec<Place>) {
 pub(crate) struct Goal<'a> {
     pub site: &'a Site,
     pub operands: &'a [Value],
-    /// The value switched on, for a `case`.
     pub subject: Option<&'a Value>,
 }
 
 pub(crate) struct Source<'a> {
     pub constants: &'a [Literal],
-    /// Whether a text of the source may become an input.
     pub texts: bool,
 }
 
@@ -84,7 +78,6 @@ fn number(v: &Value) -> Option<f64> {
     }
 }
 
-/// `x` written the way `like` is: an integer stays one, a BigInt stays one.
 fn written(x: f64, like: &Value) -> Option<Value> {
     if !x.is_finite() {
         return None;
@@ -145,7 +138,6 @@ fn text_replaced(s: &str, from: &str, to: &str) -> Vec<String> {
     out
 }
 
-/// What to put at a place holding `here`, given that the condition compared `have` with `other`.
 fn towards(here: &Value, have: &Value, other: &Value) -> Vec<Value> {
     let mut out = Vec::new();
     if let (Some(a), Some(b)) = (number(have), number(other)) {
@@ -193,7 +185,6 @@ fn towards(here: &Value, have: &Value, other: &Value) -> Vec<Value> {
     out
 }
 
-/// Texts a regular expression accepts, or `None` when it is not read.
 fn samples(pattern: &str, rng: &mut Rng) -> Option<Vec<String>> {
     let hir = regex_syntax::Parser::new().parse(pattern).ok()?;
     let mut out: Vec<String> = Vec::new();
@@ -251,7 +242,6 @@ fn sample(hir: &regex_syntax::hir::Hir, turn: usize, rng: &mut Rng, out: &mut St
     }
 }
 
-/// Values for the place holding `here` that the condition itself asks for.
 fn asked(goal: &Goal, here: &Value, rng: &mut Rng) -> Vec<Value> {
     let none = Value::Null;
     let left = goal.operands.first().unwrap_or(&none);
@@ -365,7 +355,6 @@ fn asked(goal: &Goal, here: &Value, rng: &mut Rng) -> Vec<Value> {
     out
 }
 
-/// Values for the place holding `here` that do not look at the condition.
 fn general(source: &Source, here: &Value, rng: &mut Rng) -> Vec<Value> {
     let mut out = Vec::new();
     match here {
@@ -440,7 +429,6 @@ fn general(source: &Source, here: &Value, rng: &mut Rng) -> Vec<Value> {
     out
 }
 
-/// Whether `value` holds a text that `here` does not, at any depth.
 fn new_text(value: &Value, here: &Value) -> bool {
     fn holds(value: &Value, text: &str) -> bool {
         match value {
@@ -460,7 +448,6 @@ fn new_text(value: &Value, here: &Value) -> bool {
     }
 }
 
-/// One way to change a list of arguments. The list is only copied when the change is tried.
 #[derive(Clone)]
 pub(crate) struct Change<'a> {
     path: Vec<Step>,
@@ -481,8 +468,6 @@ impl Change<'_> {
     }
 }
 
-/// Changes of `args` for `goal`, the ones the condition asks for first. `others` are
-/// argument lists of the same function.
 pub(crate) fn changes<'a>(
     goal: &Goal,
     args: &'a Value,

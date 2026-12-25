@@ -1,7 +1,3 @@
-//! `drift`: asks the original every recorded input again and shows each answer that is different
-//! now, with the old one and which of the two the built port gives. [`crate::drift`] is `app
-//! drift`, the same question for the recorded cases of a whole CLI or server.
-
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -12,7 +8,6 @@ use crate::bridge::Manifest;
 use crate::fuzz::{self, AskOptions, AskedAgain, Moved};
 use crate::report::count;
 
-/// How many cases the text and the MCP tool show unless all are asked for.
 pub const SHOWN: usize = 20;
 
 const OLD_RECORDER: &str = "an older rattle-anything made this recording and may have written an \
@@ -42,21 +37,15 @@ pub struct Options<'a> {
 
 #[derive(Debug, Serialize)]
 pub struct Case {
-    /// Its line in `cases.jsonl`, from 1.
     pub case_number: usize,
     #[serde(rename = "fn")]
     pub function: String,
     pub args: Value,
-    /// `changed`, or `unstable` when two runs now gave two answers.
     pub verdict: &'static str,
     pub was: Value,
-    /// `null` when the original gave no answer (too slow, or it ended).
     pub now: Value,
-    /// The answer of the second run, for an unstable case.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub then: Option<Value>,
-    /// Which answer the built port gives: `old`, `new`, `neither`, or `both` when the settings of
-    /// the comparison accept either.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port: Option<&'static str>,
 }
@@ -64,7 +53,6 @@ pub struct Case {
 #[derive(Debug, Serialize)]
 pub struct Outcome {
     pub schema: String,
-    /// An answer the original gave twice now is not the recorded one.
     pub drifted: bool,
     pub recorded: usize,
     pub asked: usize,
@@ -73,7 +61,6 @@ pub struct Outcome {
     pub cases: Vec<Case>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port_not_checked: Option<String>,
-    /// Why the recording cannot be trusted as it is, as `diff` says it.
     pub recording_problems: Vec<String>,
     pub notes: Vec<String>,
 }

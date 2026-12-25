@@ -1,13 +1,9 @@
-// Prints docs with both Prettier and the Rust port and compares the results.
 import { rust, printDocToString } from "./lib.mjs";
 import { materialize } from "./grammar.mjs";
 
 export const WIDTHS = [0, 1, 2, 3, 4, 5, 6, 8, 12, 80, Infinity];
 const TABS = [[false, 2], [false, 4], [true, 2], [true, 4]];
 const mk = (printWidth, useTabs, tabWidth, endOfLine = "lf") => ({ printWidth, tabWidth, useTabs, endOfLine });
-// useTabs/tabWidth are read only when building an indentation (`makeIndent`/`makeAlign` →
-// `generateInd` in printer.js; `generate_ind` in port.rs), so docs with no indent / align /
-// indent-if-break get one tab setting only.
 export const OPTS_INDENT = [...WIDTHS.flatMap(w => TABS.map(([t, n]) => mk(w, t, n))), mk(4, false, 2, "crlf"), mk(4, true, 4, "cr")];
 export const OPTS_PLAIN = [...WIDTHS.map(w => mk(w, false, 2)), mk(4, false, 2, "crlf")];
 const wire = o => o.map(x => x.printWidth === Infinity ? { ...x, printWidth: { $num: "Infinity" } } : x);

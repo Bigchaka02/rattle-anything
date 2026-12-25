@@ -1,8 +1,3 @@
-//! `website/content/cli-help.json` is a saved copy of every command's `--help`, and the site's CLI
-//! reference is built from it. This checks the copy against the built binary and names each
-//! command that differs (`UPDATE_CLI_HELP=1 cargo test --test cli_help` rewrites the file; so
-//! does `npm run cli-help` in `website/`). Its `version` field is not compared.
-
 mod common;
 
 use serde_json::{Value, json};
@@ -17,7 +12,6 @@ fn help_of(path: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// The subcommands a help text lists under `Commands:`, without `help`.
 fn subcommands(help: &str) -> Vec<String> {
     let Some((_, rest)) = help.split_once("\nCommands:\n") else {
         return Vec::new();
@@ -40,7 +34,6 @@ fn subcommands(help: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every command's name (empty for the top level) and its `--help`, parents before children.
 fn current() -> Vec<(String, String)> {
     fn walk(path: &mut Vec<String>, out: &mut Vec<(String, String)>) {
         let args: Vec<&str> = path.iter().map(String::as_str).collect();

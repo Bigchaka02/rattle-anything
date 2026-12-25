@@ -193,8 +193,6 @@ fn map_json_names_a_c_abi_port_the_way_bridge_and_the_manifest_do() {
 
     let map = port_map::map(&repo, &[]).unwrap();
     assert_eq!(map.ports.len(), 1, "{map:#?}");
-    // Not "cabi" (Kind::CAbi's Debug, lowercased): the same "c-abi" bridge --kind takes and the
-    // manifest writes.
     assert_eq!(map.ports[0].kind, "c-abi");
 
     std::fs::remove_dir_all(&repo).unwrap();
@@ -222,9 +220,6 @@ fn map_names_a_crate_folder_whose_manifest_does_not_parse() {
     })
     .unwrap();
 
-    // A manifest that does not parse used to be skipped in silence: the map then said the unit had
-    // no port, which is wrong: the crate folder is right there. Break it the way a hand edit does:
-    // valid JSON, one required field missing.
     let path = crate_dir.join("rattle-anything.json");
     let mut manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -243,7 +238,6 @@ fn map_names_a_crate_folder_whose_manifest_does_not_parse() {
     let md = port_map::markdown(&map);
     assert!(md.contains("could not be read"), "{md}");
     assert!(!md.contains("rust/app"), "{md}");
-    // The unit is still counted, so the summary does not claim the repository has none.
     assert!(md.contains("0 of 6 units"), "{md}");
     assert!(md.contains("rust/util-rs"), "{md}");
     assert!(
@@ -278,8 +272,6 @@ fn a_broken_manifest_with_an_unresolved_root_is_reported() {
         allocator: Default::default(),
     })
     .unwrap();
-    // `root` names a directory that does not exist: that says nothing about which repository the
-    // folder belongs to, so the failure is reported instead of being taken for a foreign port.
     std::fs::write(
         crate_dir.join("rattle-anything.json"),
         "{\"schema\": \"rattle-anything/bridge@1\", \"root\": \"../../missing-dir\"}\n",
@@ -297,14 +289,11 @@ fn map_refuses_a_file_instead_of_printing_an_empty_map() {
     let file = std::env::temp_dir().join(format!("ra-map-file-{}.toml", std::process::id()));
     std::fs::write(&file, "[package]\nname = \"x\"\n").unwrap();
     let err = port_map::map(&file, &[]).unwrap_err().to_string();
-    // `map` canonicalizes first, and on macOS `temp_dir()` can be a symlinked path (`/var` →
-    // `/private/var`), so compare against what the message can carry.
     let shown = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
     assert!(
         err.contains(&shown.display().to_string()) && err.contains("is a file"),
         "the error names the path and what is wrong: {err}"
     );
-    // `--crates` entries too: a file there is the same mistake one argument over.
     let root = std::env::temp_dir().join(format!("ra-map-crates-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let err = port_map::map(&root, std::slice::from_ref(&file))
@@ -317,9 +306,6 @@ fn map_refuses_a_file_instead_of_printing_an_empty_map() {
 
 #[test]
 fn map_on_a_crate_folder_maps_its_repository() {
-    // A crate folder stands for its repository, as it does for `log` and `rules`: mapping the
-    // folder itself used to analyze the generated code, list the crate's Python wrapper as a
-    // unit not ported yet, and write the map inside the crate.
     let repo = std::env::temp_dir().join(format!("ra-map-crate-folder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
     std::fs::create_dir_all(repo.join("pkg")).unwrap();
@@ -418,7 +404,6 @@ fn one_unit_bridged_twice_counts_as_one_unit() {
     assert!(map.analyze_error.is_none(), "{:?}", map.analyze_error);
     let text = port_map::markdown(&map);
     assert!(text.contains("1 of 1 unit has a Rust port"), "{text}");
-    // The table still has a row per crate.
     assert!(
         text.contains("| [`src/math.ts`](../src/math.ts) | [`rust/math-rs`](../rust/math-rs) |"),
         "{text}"
@@ -472,8 +457,6 @@ fn unrecorded_port_is_marked_not_recorded() {
     assert!(md.contains("none recorded yet."), "{md}");
 
     let m = Manifest::load(&crate_dir).unwrap();
-    // A recording is its cases plus the fingerprint over them; the fingerprint alone, with the
-    // cases gone, is a recording that cannot be trusted.
     std::fs::write(
         crate_dir.join(rattle_anything::harness::CASES),
         "{\"fn\":\"words\",\"args\":[\"a b\"],\"ok\":[\"a\",\"b\"]}\n",
@@ -548,8 +531,6 @@ fn map_footer_includes_passed_root_and_omits_commit_hint_on_stdout() {
 
 #[test]
 fn map_write_refuses_a_folder_with_nothing_to_map() {
-    // A docs folder or a mistyped path used to get a `rust/PORT_MAP.md` holding only the
-    // "Nothing to map" line, and a `rust/` folder that looks like the start of a port.
     let dir = std::env::temp_dir().join(format!("rattle-anything-map-docs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -586,7 +567,6 @@ fn map_write_refuses_a_folder_with_nothing_to_map() {
         "map --write created rust/ in a folder with nothing to map"
     );
 
-    // A map written before stays as it was, and the refusal says it is there.
     std::fs::create_dir_all(dir.join("rust")).unwrap();
     std::fs::write(dir.join(port_map::MAP_FILE), "old map\n").unwrap();
     let (code, stderr) = write(&dir);
@@ -602,8 +582,6 @@ fn map_write_refuses_a_folder_with_nothing_to_map() {
     );
     assert_eq!(kept, "old map\n");
 
-    // Source that ignore rules exclude, in another language than the detected one, is not
-    // nothing to map either: the map is written, as `analyze` names that source as ignored.
     let ignored = std::env::temp_dir().join(format!(
         "rattle-anything-map-ignored-{}",
         std::process::id()
@@ -621,7 +599,6 @@ fn map_write_refuses_a_folder_with_nothing_to_map() {
         "map --write wrote no map for a folder with ignored source"
     );
 
-    // No source but whole-app glue is something to map: it is written.
     let glue =
         std::env::temp_dir().join(format!("rattle-anything-map-glue-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&glue);
@@ -636,8 +613,6 @@ fn map_write_refuses_a_folder_with_nothing_to_map() {
 
 #[test]
 fn map_check_fails_for_a_recording_whose_fingerprint_file_is_gone() {
-    // Deleting recorded-from.json used to read as "recorded before fingerprints": `map --check`
-    // said nothing changed, while the stale and edited-recording checks were off.
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini");
     let repo =
         std::env::temp_dir().join(format!("rattle-anything-map-gone-{}", std::process::id()));
@@ -701,10 +676,6 @@ fn map_check_fails_for_a_recording_whose_fingerprint_file_is_gone() {
 
 #[test]
 fn a_crate_folder_whose_manifest_does_not_parse_still_maps_its_repository() {
-    // `map <crate folder>` maps the crate's repository, but only while the manifest loads: a hand
-    // edit that leaves the file valid JSON with `root` in it mapped the generated crate again,
-    // listed its `index.cjs` wrapper as a unit not ported, and wrote `rust/PORT_MAP.md` inside the
-    // crate, which is what #1667 fixed for a manifest that loads.
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mini");
     let repo = std::env::temp_dir().join(format!("ra-map-bad-crate-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
@@ -725,7 +696,6 @@ fn a_crate_folder_whose_manifest_does_not_parse_still_maps_its_repository() {
     })
     .unwrap();
 
-    // Break it the way a hand edit does: valid JSON, one required field gone, `root` still there.
     let path = crate_dir.join("rattle-anything.json");
     let mut manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

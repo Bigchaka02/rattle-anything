@@ -1,17 +1,9 @@
-//! PyO3 bindings and the Python wrapper package for a bridge crate.
-//!
-//! Like the JS side, the binding layer follows `port.rs`: strings, ints, floats, bools and
-//! lists or options of those cross natively; anything structured crosses as JSON text, which
-//! the wrapper package (`python/<lib>/__init__.py`) encodes and decodes with Python markers.
-
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
 use crate::codegen::{Modules, PortApi, PortClass, PortFn, Wire, wire};
 use crate::ts::exports::Param;
 
-/// A Python signature for `#[pyo3(signature = ...)]`: optional parameters default to `None`,
-/// keyword-only ones follow `*`, the rest parameter is `*name`.
 fn signature(f: &PortFn, source: &[Param]) -> String {
     let mut parts = Vec::new();
     let mut keyword_only = false;
@@ -23,8 +15,6 @@ fn signature(f: &PortFn, source: &[Param]) -> String {
             keyword_only = true;
             parts.push("*".to_string());
         }
-        // A raw identifier (`r#type`) stays raw: the signature is Rust, and PyO3 shows the
-        // parameter to Python without the `r#`.
         let py_name = name.as_str();
         match param {
             Some(p) if p.optional && wire(ty) == Wire::Json => {
@@ -49,13 +39,9 @@ fn signature(f: &PortFn, source: &[Param]) -> String {
     parts.join(", ")
 }
 
-/// A Python literal default as a Rust expression, for `#[pyo3(signature = ...)]`: strings,
-/// numbers and booleans. `None` and other expressions return `None` (the parameter is an
-/// `Option`, and `None` stands for the default).
 pub fn rust_literal(default: &str) -> Option<String> {
     let d = default.trim();
     match d {
-        // Python's `True`; Ruby's and Java's `true`.
         "True" | "true" => return Some("true".into()),
         "False" | "false" => return Some("false".into()),
         "None" => return None,
@@ -89,8 +75,6 @@ pub fn rust_literal(default: &str) -> Option<String> {
     }
     let quote = d.chars().next().filter(|c| *c == '"' || *c == '\'')?;
     let inner = d.strip_prefix(quote)?.strip_suffix(quote)?;
-    // Plain literals only: escapes and the same quote inside would need Python's own parser.
-    // The other quote type is safe, but a double quote needs escaping in the Rust string.
     if inner.contains('\\') || inner.contains(quote) {
         return None;
     }
@@ -98,7 +82,6 @@ pub fn rust_literal(default: &str) -> Option<String> {
     Some(format!("String::from(\"{escaped}\")"))
 }
 
-/// Whether a parameter keeps Python's literal default (and is a plain, non-`Option` type).
 pub fn has_literal_default(p: &Param) -> bool {
     p.optional && p.default.as_deref().and_then(rust_literal).is_some()
 }
@@ -128,16 +111,10 @@ fn params_of<'m>(m: &'m Manifest, f: &PortFn, class: Option<&str>) -> &'m [Param
     }
 }
 
-/// The inner type of `Option<...>`, if that is what the port declares.
 fn option_inner(ty: &str) -> Option<&str> {
     ty.strip_prefix("Option<").and_then(|t| t.strip_suffix('>'))
 }
 
-/// Whether the binding for a port parameter is `Option<Bound>`: an optional parameter whose
-/// default is `None` and whose value crosses as a Python object. PyO3 needs `Option<...>` to
-/// accept `None`; a plain `Bound` rejects it and the generated crate does not compile
-/// (`E0308: expected Bound<'_, PyAny>, found Option<_>`). What decides is how the whole
-/// `Option<...>` crosses: `Vec<String>` is native on its own, `Option<Vec<String>>` is not.
 fn is_option_bound(ty: &str) -> bool {
     option_inner(ty).is_some() && wire(ty) == Wire::Json
 }
@@ -147,15 +124,11 @@ fn binding_type(ty: &str) -> String {
         return "Option<Bound<'_, PyAny>>".to_string();
     }
     match wire(ty) {
-        // Structured values arrive as Python objects and are converted in Rust: no JSON text.
         Wire::Json => "Bound<'_, PyAny>".to_string(),
         _ => ty.to_string(),
     }
 }
 
-/// The `#[pyfunction]` parameters. An `Option<Bound>` one whose Python default is not `None`
-/// (`lat=LAT`) is read with `pyconv::given`: an explicit `None` reaches the port as a value
-/// (`Some(Value::Null)`), and only an argument left out is `None` (issue #1157).
 fn py_params(m: &Manifest, f: &PortFn, source: &[Param]) -> Vec<String> {
     f.params
         .iter()
@@ -182,8 +155,6 @@ fn py_params(m: &Manifest, f: &PortFn, source: &[Param]) -> Vec<String> {
         .collect()
 }
 
-/// The `py_str` reader for a parameter that crosses as a native Rust `String` (alone, optional or
-/// in a list), so a lone surrogate is refused by the parameter's name (issue #1074).
 fn str_reader(ty: &str) -> Option<&'static str> {
     let compact: String = ty.chars().filter(|c| !c.is_whitespace()).collect();
     match compact.as_str() {
@@ -194,11 +165,6 @@ fn str_reader(ty: &str) -> Option<&'static str> {
     }
 }
 
-/// `py_str`, in `lib.rs` when a parameter crosses as a native `String`: PyO3's own extraction
-/// fails on a lone surrogate (from `errors="surrogateescape"`) with a bare `UnicodeEncodeError`.
-/// These raise a `TypeError` naming the parameter instead, the same message `pyconv` gives for a
-/// string inside a structured value. PyO3 hands a reader only the object, so each parameter gets
-/// its own (`one_<name>`, `optional_<name>`, `list_<name>`).
 const PY_STR: &str = r#"
 mod py_str {
     use pyo3::prelude::*;
@@ -235,7 +201,6 @@ mod py_str {
     }
 "#;
 
-/// The `py_str` module: the shared readers, then one per `(reader, parameter)` the bindings use.
 fn py_str_module(api: &PortApi) -> Option<String> {
     let readers: std::collections::BTreeSet<(&str, &str)> = api
         .all()
@@ -261,8 +226,6 @@ fn py_str_module(api: &PortApi) -> Option<String> {
     Some(out)
 }
 
-/// Whether `FromPy`/`ToPy` in `pyconv.rs` cover a type: then it converts directly, without
-/// building a `serde_json::Value` first.
 pub(crate) fn direct(ty: &str) -> bool {
     const KNOWN: &[&str] = &[
         "Vec",
@@ -330,7 +293,6 @@ fn indent(code: &str) -> String {
         .collect()
 }
 
-/// The `_inner` function's success type: structured results as a `serde_json::Value`.
 fn ret(f: &PortFn) -> String {
     match wire(&f.ret) {
         Wire::Json if direct(&f.ret) => f.ret.clone(),
@@ -339,7 +301,6 @@ fn ret(f: &PortFn) -> String {
     }
 }
 
-/// The `#[pyfunction]`'s success type: structured results as a Python object.
 fn py_ret(f: &PortFn) -> String {
     match wire(&f.ret) {
         Wire::Json => "Py<PyAny>".into(),
@@ -347,8 +308,6 @@ fn py_ret(f: &PortFn) -> String {
     }
 }
 
-/// How the `#[pyfunction]` hands back the `_inner` result. The error constructor is a path, so a
-/// parameter called `error` cannot stand in for it.
 fn py_out(f: &PortFn, token: &str) -> String {
     match wire(&f.ret) {
         Wire::Json => {
@@ -358,18 +317,11 @@ fn py_out(f: &PortFn, token: &str) -> String {
     }
 }
 
-/// A name the binding gives itself — the Python token, the receiver of a method — grown past the
-/// function's own parameters: a parameter called `py` used to repeat `Python<'_>` and one called
-/// `inner` the receiver, so the crate did not compile. Asking the function's parameter list keeps
-/// the two in step; a list of reserved names would not. The name of an argument is PyO3's, from
-/// `signature`, so only the binding's own locals move (review of #1795).
 fn local(f: &PortFn, want: &str) -> String {
     let mut taken: Vec<String> = f.params.iter().map(|(n, _)| n.clone()).collect();
     fresh_local(&mut taken, want)
 }
 
-// Keep the separator distinct for x and x_ without creating x__py or
-// relaxing the lint on the entire crate (including the hand-written port).
 fn binding_helper(name: &str, suffix: &str) -> String {
     let base = name.trim_start_matches("r#");
     let separator = if base.ends_with('_') { "0" } else { "_" };
@@ -385,18 +337,8 @@ fn fresh_local(taken: &mut Vec<String>, want: &str) -> String {
     name
 }
 
-/// A port's `Err("KeyError: missing")` raises that built-in exception type with the message, and
-/// so does any other built-in exception's name (`Err("FileNotFoundError: x")`). The original's own
-/// classes go by their dotted path, `Err("sqlparse.exceptions.SQLParseError: x")`, and so do those
-/// of a module the original imports (`Err("struct.error: x")`): the module is imported and the
-/// class raised, so the caller (and `diff`) sees the class the original raises,
-/// also when its constructor takes other arguments than the message (`ParseError(position, token)`).
-/// Anything else, or a name that is not an `Exception` subclass, is a `ValueError` with the whole
-/// message. Panics become `PanicException`.
 const PY_ERROR: &str = r#"
 /// The subclass that prints the message, made once per original class and kept, so every raise
-/// of the class gives the same type. It pickles through `_unpickled_error`, since pickle looks the
-/// name up and finds the original.
 fn printing<'py>(
     py: Python<'py>,
     class: &Bound<'py, pyo3::types::PyType>,
@@ -412,8 +354,6 @@ fn printing<'py>(
     for key in ["__module__", "__qualname__", "__doc__"] {
         attrs.set_item(key, class.getattr(key).ok()?).ok()?;
     }
-    // A bypassed initializer may leave the original __str__ without
-    // fields it needs. Keep the recorded rendering independent of args.
     let globals = pyo3::types::PyDict::new(py);
     globals.set_item("native", NATIVE.get(py)?.bind(py)).ok()?;
     py.run(
@@ -454,10 +394,6 @@ def reduce(self):
     kept.cast_into().ok()
 }
 
-/// A `$error` message: `{"$error": {"type": "...", "message": ..., "args": [...]}}`. The
-/// message is plain text or the lone-surrogate markers (`$utf16`, `$codepoints`), and `args`,
-/// when recorded, are the original exception's constructor arguments, so the port raises the
-/// class exactly as the original did (`ValueError("negative", -2)`, not one string).
 fn encoded_error(message: &str) -> Option<PyErr> {
     let value: serde_json::Value = serde_json::from_str(message).ok()?;
     let error = value.get("$error")?;
@@ -484,8 +420,6 @@ fn encoded_error(message: &str) -> Option<PyErr> {
                 };
                 target.getattr(name).ok()?.cast_into::<PyType>().ok()?
             }
-            // The recorder qualifies every non-builtin class, even if the
-            // source module also defines a TypeError or KeyError.
             None => builtins.getattr(kind).ok()?.cast_into::<PyType>().ok()?,
         };
         if !class
@@ -500,9 +434,6 @@ fn encoded_error(message: &str) -> Option<PyErr> {
                 list.append(pyconv::to_py(py, argument).ok()?).ok()?;
             }
             let tuple = pyo3::types::PyTuple::new(py, list.iter()).ok()?;
-            // BaseException.args can contain *more* than __init__ accepts.
-            // Preserve normal construction (including any extra fields) when
-            // possible, else allocate the original class without its initializer.
             let value = match class.call1(&tuple) {
                 Ok(value) if value.get_type().is(&class) => value,
                 _ => {
@@ -528,14 +459,11 @@ fn encoded_error(message: &str) -> Option<PyErr> {
             if value.is_instance_of::<pyo3::exceptions::PyOSError>() {
                 for key in ["filename", "filename2", "winerror"] {
                     if let Some(v) = error.get(key) {
-                        // Resolve the actual field without running getters or
-                        // __setattr__. A subclass may override a slot with a property.
                         let lookup = py.import("inspect").ok()?.getattr("getattr_static").ok()?;
                         let field = lookup.call1((value.get_type(), key, py.None())).ok()?;
                         let setter = lookup.call1((field.get_type(), "__set__", py.None())).ok()?;
                         let restored = pyconv::to_py(py, v).ok()?;
                         if setter.is_none() {
-                            // On Unix, winerror can be an ordinary instance attribute.
                             builtins.getattr("BaseException").ok()?.getattr("__dict__").ok()?
                                 .get_item("__dict__").ok()?.call_method1("__get__", (&value,)).ok()?
                                 .set_item(key, restored).ok()?;
@@ -583,10 +511,6 @@ fn error(message: String) -> PyErr {
     use pyo3::exceptions as e;
     const IMPORTED_MODULES: &[&str] = &IMPORTED_MODULES_LIST;
     const ORIGINAL_PACKAGES: &[&str] = &ORIGINAL_PACKAGES_LIST;
-    /// The class made without running its `__init__`, for a constructor that takes other arguments
-    /// than the message (or none): `__new__` keeps the message as the exception's `args`. A class
-    /// whose own `__str__` reads what its `__init__` would have set is raised through a subclass of
-    /// the same name and module that prints the message, so `except` on the class still catches it.
     fn without_init<'py>(
         py: Python<'py>,
         class: &Bound<'py, pyo3::types::PyType>,
@@ -600,12 +524,9 @@ fn error(message: String) -> PyErr {
             printing(py, class)?
         };
         let value = target.call_method1("__new__", (&target, text)).ok()?;
-        // A `__new__` of the class's own may hand back another object: leave that one alone.
         if !value.is_instance(class).ok()? {
             return None;
         }
-        // It may also drop its arguments: the message goes in `args` either way, through
-        // `BaseException.args` itself, since the class may override `__setattr__`.
         builtins
             .getattr("BaseException")
             .ok()?
@@ -617,10 +538,8 @@ fn error(message: String) -> PyErr {
     }
     /// `Err("Kind: text")` for a `Kind` the match below does not know: a built-in exception's name or
     /// `package.module.Class`, called with the text, or made without its `__init__` when that takes
-    /// other arguments. None when it names no `Exception` subclass or no instance can be made.
     fn named_error(kind: &str, text: &str) -> Option<PyErr> {
         Python::attach(|py| {
-            // Each dotted part must be a Python identifier, by Python's own rules (`str.isidentifier`).
             let identifier = |part: &str| {
                 pyo3::types::PyString::new(py, part)
                     .call_method0("isidentifier")
@@ -717,18 +636,14 @@ class KeyText(str):
     }
 }
 
-/// Batch verification needs the exception the scalar binding actually raises.
 #[pyfunction]
 #[pyo3(name = "_replay_error")]
 fn replay_error(py: Python<'_>, payload: String) -> Py<PyAny> {
     error(payload).into_value(py).into_any()
 }
 
-/// The native module, kept so `error()` can name `_unpickled_error` for pickle.
 static NATIVE: pyo3::sync::PyOnceLock<Py<PyModule>> = pyo3::sync::PyOnceLock::new();
 
-/// What unpickling (or copying) an error of an original class calls: the error `error()` raises
-/// for `kind: text`.
 #[pyfunction]
 #[pyo3(name = "_unpickled_error")]
 fn unpickled_error(py: Python<'_>, kind: &str, text: &str) -> Py<PyAny> {
@@ -736,8 +651,6 @@ fn unpickled_error(py: Python<'_>, kind: &str, text: &str) -> Py<PyAny> {
 }
 "#;
 
-/// A Rust value as a Python object, for the result and the arguments handed back: directly when
-/// `pyconv` covers the type, else through a `serde_json::Value`.
 fn to_py_expr(ty: &str, x: &str, token: &str) -> String {
     if ty.trim() == "()" {
         return format!("Ok({token}.None())");
@@ -751,11 +664,6 @@ fn to_py_expr(ty: &str, x: &str, token: &str) -> String {
     }
 }
 
-/// The binding of a function whose port changes arguments in place or prints. It answers with a
-/// tuple `(result, [each changed argument after the call], printed text, exception or None)`:
-/// the package's `_effects` wrapper writes the arguments back into the caller's objects, prints,
-/// then returns the result or raises the exception (built here, by the same rules as any other
-/// error).
 fn effects_binding(m: &Manifest, f: &PortFn, inner: &str, wrapper: &str) -> String {
     let visible = f.visible();
     let view = PortFn {
@@ -856,8 +764,6 @@ fn effects_binding(m: &Manifest, f: &PortFn, inner: &str, wrapper: &str) -> Stri
     )
 }
 
-/// The conversion of one argument to the port's type: structured ones from the Python object,
-/// native ones as they came; `mutable` for an argument the port changes.
 fn convert(n: &str, t: &str, mutable: bool) -> String {
     let keyword = if mutable { "mut " } else { "" };
     if wire(t) != Wire::Json {
@@ -892,8 +798,6 @@ fn convert(n: &str, t: &str, mutable: bool) -> String {
     }
 }
 
-/// Match the recorder's package walk to allow imports of qualified exceptions
-/// from a unit's own modules, without importing arbitrary dependency names.
 fn original_modules(m: &Manifest) -> Vec<String> {
     let files = m
         .exports
@@ -926,9 +830,6 @@ fn original_modules(m: &Manifest) -> Vec<String> {
     modules.into_iter().collect()
 }
 
-/// The exact modules the original's files import (`import struct`, `from json import loads`).
-/// Running the original loads them, so the bindings may import them too, to raise one of their
-/// classes (`struct.error`) before anything else has. A relative import names none.
 fn imported_packages(m: &Manifest) -> std::collections::BTreeSet<String> {
     let files = m
         .exports
@@ -973,7 +874,6 @@ pub fn lib_rs(m: &Manifest, api: &PortApi, modules: &Modules) -> Result<String, 
     if modules.utf16 {
         out.push_str("pub mod utf16;\n");
     }
-    // Scalar-only bindings still need the marker decoder for exception arguments.
     if !api.needs_json() {
         out.push_str("mod pyconv {\nuse pyo3::prelude::*;\nuse pyo3::types::{PyBool,PyBytes,PyDict,PyFloat,PyFrozenSet,PyList,PySet,PyString,PyTuple};\nuse serde_json::Value;\n");
         out.push_str(include_str!("codegen_py_value.rs.in"));
@@ -1006,9 +906,6 @@ pub fn lib_rs(m: &Manifest, api: &PortApi, modules: &Modules) -> Result<String, 
         "    m.add_function(wrap_pyfunction!(crate::unpickled_error, m)?)?;".to_string(),
         "    m.add_function(wrap_pyfunction!(crate::replay_error, m)?)?;".to_string(),
     ];
-    // A pyfunction also emits a module in the type namespace. Allocate
-    // names once for both definitions and registrations, reserving all
-    // classes and functions even if they occur later in the input.
     let batches = if m.batches.is_empty() {
         None
     } else {
@@ -1205,8 +1102,6 @@ pub fn lib_rs(m: &Manifest, api: &PortApi, modules: &Modules) -> Result<String, 
     Ok(out)
 }
 
-/// Passes keyword arguments named as in the original (`maxLen=5`) under the binding's
-/// snake_case names (`max_len`), which PyO3 takes them by.
 const KEYWORDS_PY: &str = r#"
 def _rename_kwargs(fn_name, names, kwargs):
     given = {}
@@ -1229,8 +1124,6 @@ def _keywords(fn, names):
 
 "#;
 
-/// The original's parameter names that the binding renamed, with the binding's name:
-/// `maxLen` -> `max_len`, `N` -> `n`. A name that is already snake_case is not listed.
 fn renamed_keywords(m: &Manifest, f: &PortFn) -> Vec<(String, String)> {
     renamed_params(params_of(m, f, None))
 }
@@ -1244,7 +1137,6 @@ fn renamed_params(params: &[Param]) -> Vec<(String, String)> {
         .iter()
         .filter_map(|p| {
             let binding = crate::bridge::snake_case(&p.name);
-            // PyO3 shows a raw identifier (`r#type`) without its `r#`.
             let binding = binding.trim_start_matches("r#");
             (binding != p.name).then(|| (p.name.clone(), binding.to_string()))
         })
@@ -1265,9 +1157,7 @@ fn keyword_map_literal(renamed: &[(String, String)]) -> String {
         .join(", ")
 }
 
-/// The wrapper package: imports `_native`, converting structured values.
 pub fn package_init(m: &Manifest, api: &PortApi) -> String {
-    // Structured values are converted in Rust (`pyconv.rs`): every export is the native one.
     let structured = |_: &PortFn| -> (Vec<String>, bool) { (Vec::new(), false) };
     let mut out = format!(
         "\"\"\"Rust port of `{}`, generated by rattle-anything. Import this package where the code\n\
@@ -1416,11 +1306,8 @@ import json as _json
 import math as _math
 import sys as _sys
 
-# Structured values cross as JSON text. JSON has no NaN, tuples, sets, bytes, big ints or
-# non-string keys: those travel as markers (see `js.rs`) and come back as Python values.
 _BIG = 2 ** 53
 
-# A dict that reads like a marker crosses under `{"$object": ...}` (see `MARKERS` in the driver).
 _MARKERS = frozenset((
     "$bytes", "$codepoints", "$complex", "$cycle", "$date", "$datetime", "$decimal", "$dict",
     "$float", "$fraction", "$int", "$num", "$numpy", "$object", "$path", "$range", "$repr", "$set",
@@ -1564,11 +1451,6 @@ def _method(name, positions, names, json_result):
     return call
 "#;
 
-/// `src/pyconv.rs`: Python objects to `serde_json::Value` and back, in Rust, without JSON text.
-/// Values the JSON model lacks use the same markers as recorded cases: `$tuple`, `$set`,
-/// `$bytes`, `$path` (a `pathlib` path), `$int` (beyond i64), `$dict` (non-string keys), `$num`
-/// (NaN, infinities, -0), `$utf16` (strings with lone surrogates), `$codepoints` (those whose
-/// UTF-16 units would read back as another string).
 pub const PYCONV_RS: &str = concat!(
     r#"//! Python objects to `serde_json::Value` and back, in Rust. Generated by rattle-anything.
 
@@ -1586,12 +1468,8 @@ fn type_error(obj: &Bound<'_, PyAny>) -> String {
     format!("TypeError: unsupported argument type {name}")
 }
 
-/// A `str` with a lone surrogate where the port takes a Rust `String`, which has no room for one;
-/// an untyped parameter or a `Value` carries it as `$utf16` instead.
 const LONE_SURROGATE: &str = "TypeError: str holds a lone surrogate, which a Rust String cannot hold";
 
-/// An argument's conversion error, named after the parameter when it is a lone surrogate, as
-/// PyO3 names a top-level `str` parameter.
 pub fn argument(name: &str, error: String) -> String {
     match error.strip_prefix("TypeError: ") {
         Some(rest) if error == LONE_SURROGATE => format!("TypeError: argument '{name}': {rest}"),
@@ -1626,17 +1504,12 @@ fn marked(key: &str, inner: Value) -> Value {
     Value::Object(Map::from_iter([(key.to_string(), inner)]))
 }
 
-/// The keys the recorder writes as markers, as `MARKERS` in its driver. A dict that reads like a
-/// marker crosses under `{"$object": ...}`, so `{"$set": {...}}` stays a dict and a port can tell a
-/// dict `{"$tuple": [1, 2]}` from the tuple `(1, 2)`.
 const MARKERS: &[&str] = &[
     "$bytes", "$codepoints", "$complex", "$cycle", "$date", "$datetime", "$decimal", "$dict",
     "$float", "$fraction", "$int", "$num", "$numpy", "$object", "$path", "$range", "$repr", "$set",
     "$time", "$timedelta", "$tuple", "$undefined", "$utf16", "$uuid",
 ];
 
-/// Whether a string-keyed dict reads like a marker: one marker key, or the two-key shape the
-/// recorder writes for an object (`$object` and `attrs`) or a repr (`$repr` and `text`).
 fn marker_shaped(o: &Map<String, Value>) -> bool {
     match o.len() {
         1 => o.keys().all(|k| MARKERS.contains(&k.as_str())),
@@ -1648,9 +1521,6 @@ fn marker_shaped(o: &Map<String, Value>) -> bool {
     }
 }
 
-/// The value a typed parameter is read from: `$object` escapes unwrapped, so a type of the port's
-/// own gets what it got before `from_py` made them. Typed results are not escaped either: such a
-/// type holds plain JSON, as it did.
 fn unescaped(v: Value) -> Value {
     match v {
         Value::Array(items) => Value::Array(items.into_iter().map(unescaped).collect()),
@@ -1709,9 +1579,6 @@ fn extract_bytes(obj: &Bound<'_, PyAny>) -> Option<Result<Vec<u8>, String>> {
 }
 
 thread_local! {
-    /// The instances being converted on this thread, outermost first. One that refers back to
-    /// itself, directly or through its fields, becomes `{"$cycle": true}`; the same instance
-    /// in two separate fields is converted twice.
     static CONVERTING: std::cell::RefCell<Vec<usize>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -1720,10 +1587,6 @@ fn py_string_value(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
     if let Ok(s) = obj.extract::<String>() {
         return Ok(Value::String(s));
     }
-    // Lone surrogates (e.g. from `errors="surrogateescape"`) cannot become Rust UTF-8 `String`:
-    // encode their UTF-16 code units with the same `$utf16` marker recordings use. A high then a
-    // low surrogate code point would read back as one character, so a string with that pair keeps
-    // its code points instead (`$codepoints`), as the recorder does.
     let encoded = obj
         .call_method1("encode", ("utf-32-le", "surrogatepass"))
         .map_err(|e| e.to_string())?;
@@ -1753,8 +1616,6 @@ fn py_string_value(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
     Ok(json!({"$utf16": units}))
 }
 
-/// Read the same initialized attributes as the recorder. Slotted dataclasses
-/// can inherit both a dictionary and slots from different levels of the MRO.
 fn instance_fields<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyDict>>> {
     use pyo3::exceptions::PyAttributeError;
 
@@ -1763,7 +1624,6 @@ fn instance_fields<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, P
         return Ok(obj.getattr("__dict__").ok().and_then(|v| v.cast_into::<PyDict>().ok()));
     }
     let py = obj.py();
-    // Bypass user attribute hooks. Never add the slots to the caller's own dict.
     let fields = match py.get_type::<PyAny>().call_method1("__getattribute__", (obj, "__dict__")) {
         Ok(dict) => dict.cast::<PyDict>()?.copy()?,
         Err(e) if e.is_instance_of::<PyAttributeError>(py) => PyDict::new(py),
@@ -1802,7 +1662,6 @@ fn instance_fields<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, P
     Ok(Some(fields))
 }
 
-/// A Python object as a JSON value.
 pub fn from_py(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
     if obj.is_none() {
         return Ok(Value::Null);
@@ -1882,15 +1741,12 @@ pub fn from_py(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
         return Ok(json!({"$bytes": bytes?}));
     }
     if let Some(bytes) = path_bytes(obj) {
-        // The path's text; a name that is not UTF-8 keeps its bytes instead.
         return Ok(match String::from_utf8(bytes) {
             Ok(text) => json!({"$path": text}),
             Err(not_utf8) => json!({"$path": {"$bytes": not_utf8.into_bytes()}}),
         });
     }
     if let Some(fields) = instance_fields(obj).map_err(|e| e.to_string())? {
-        // An instance reached again through its own fields is written as the recorder writes
-        // it; without this the conversion would never end.
         let Some(_guard) = enter_cycle(obj.as_ptr() as usize) else {
             return Ok(json!({"$cycle": true}));
         };
@@ -1904,7 +1760,6 @@ pub fn from_py(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
     Err(type_error(obj))
 }
 
-/// The file-system bytes of an `os.PathLike` object (`pathlib.Path` and friends), from
 /// `os.fsencode`, so a name that is not valid Unicode keeps its bytes. A `str` is not a path.
 fn path_bytes(obj: &Bound<'_, PyAny>) -> Option<Vec<u8>> {
     let os = obj.py().import("os").ok()?;
@@ -1915,7 +1770,6 @@ fn path_bytes(obj: &Bound<'_, PyAny>) -> Option<Vec<u8>> {
     Some(encoded.cast::<PyBytes>().ok()?.as_bytes().to_vec())
 }
 
-/// A structured argument, converted to the port's parameter type.
 pub fn arg<T: serde::de::DeserializeOwned>(obj: &Bound<'_, PyAny>) -> Result<T, String> {
     let value = unescaped(from_py(obj)?);
     let lone = holds_utf16(&value);
@@ -1928,18 +1782,14 @@ pub fn arg<T: serde::de::DeserializeOwned>(obj: &Bound<'_, PyAny>) -> Result<T, 
     })
 }
 
-/// An argument whose Python default is not `None`, as `#[pyo3(from_py_with = ...)]`: whatever the
-/// caller passed, `None` too, so only an argument left out is `None` in Rust.
 pub fn given<'py>(obj: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     Ok(Some(obj.clone()))
 }
 
-/// A Python argument as a Rust value, without going through JSON.
 pub trait FromPy: Sized {
     fn from_py(obj: &Bound<'_, PyAny>) -> Result<Self, String>;
 }
 
-/// A Rust result as a Python object, without going through JSON.
 pub trait ToPy {
     fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>>;
 
@@ -2160,7 +2010,6 @@ macro_rules! tuples {
 }
 tuples!((A 0, B 1), (A 0, B 1, C 2), (A 0, B 1, C 2, D 3));
 
-/// An owned tuple element, freed once converted.
 struct Owned(Value);
 
 impl<'py> IntoPyObject<'py> for Owned {
@@ -2177,7 +2026,6 @@ impl<'py> IntoPyObject<'py> for Owned {
     include_str!("codegen_py_value.rs.in"),
     r#"
 /// `to_py` for a value the caller is done with: each part is freed as soon as it is converted,
-/// while it is still in the cache, instead of in a separate pass over the whole tree.
 pub fn into_py(py: Python<'_>, v: Value) -> PyResult<Py<PyAny>> {
     Ok(match v {
         Value::Array(items) => {
@@ -2216,7 +2064,6 @@ pub fn into_py(py: Python<'_>, v: Value) -> PyResult<Py<PyAny>> {
 "#
 );
 
-/// `src/pynum.rs`: Python's int-or-float, for ports of code that takes either.
 pub const PYNUM_RS: &str = r#"//! Python numbers: an int stays an int through `+`, `-`, `*`, `//` and `%`; `/` gives a float.
 //! Generated by rattle-anything. Ints beyond i64 become floats (Python would keep a big int).
 
@@ -2280,7 +2127,6 @@ impl Num {
         }
     }
 
-    /// Python's `max(a, b, ...)`: the first value no later value is greater than;
     /// `ValueError` for no values.
     pub fn max(values: &[Self]) -> Result<Self, String> {
         let (&first, rest) = values
@@ -2289,7 +2135,6 @@ impl Num {
         Ok(rest.iter().fold(first, |m, &x| if x > m { x } else { m }))
     }
 
-    /// Python's `min(a, b, ...)`; `ValueError` for no values.
     pub fn min(values: &[Self]) -> Result<Self, String> {
         let (&first, rest) = values
             .split_first()
@@ -2368,7 +2213,6 @@ mod tests {
     use crate::lang::Lang;
     use crate::ts::exports::{ExportedClass, ExportedFn, Param};
 
-    /// The `"$name"` literals of `text` between `start` and the first `end` after it.
     fn marker_names(text: &str, start: &str, end: &str) -> std::collections::BTreeSet<String> {
         let from = text.find(start).unwrap_or_else(|| panic!("no {start:?}")) + start.len();
         let block = &text[from..from + text[from..].find(end).unwrap()];
@@ -2385,8 +2229,6 @@ mod tests {
     fn every_python_codec_escapes_the_markers_the_recorder_writes() {
         let driver = crate::harness_py::DRIVER_PY;
         let markers = marker_names(driver, "MARKERS = frozenset((", "))");
-        // Every key `enc` writes for a value that is not a plain dict, and `$undefined`, which
-        // recordings of other languages hold, reads as a marker.
         let mut written = marker_names(driver, "\ndef enc(", "\ndef dec(");
         written.insert("$undefined".to_string());
         assert_eq!(markers, written);
@@ -2550,9 +2392,6 @@ mod tests {
 
     #[test]
     fn a_parameter_named_like_a_rust_keyword_keeps_its_raw_identifier() {
-        // `def tag(type, ref=None)`: the port's parameters are `r#type` and `r#ref`, and the
-        // signature has to name them the same way, or `signature = (type, ref=None)` is not
-        // Rust. PyO3 shows a raw identifier to Python without its `r#`.
         let f = PortFn {
             js_name: "tag".into(),
             rust_name: "tag".into(),
@@ -2581,11 +2420,6 @@ mod tests {
 
     #[test]
     fn the_bindings_own_names_give_way_to_the_parameters() {
-        // `def render(py: dict, error: str) -> dict` took the Python token's name and the error
-        // constructor's: `fn render_py(py: Python<'_>, py: Bound<'_, PyAny>)` binds `py` twice and
-        // `map_err(error)` hands `map_err` a `String`, so the crate did not compile. The binding's
-        // own names grow until the function's parameters leave them free, and the constructor is
-        // reached as a path.
         let function = PortFn {
             js_name: "render".into(),
             rust_name: "render".into(),
@@ -2599,7 +2433,6 @@ mod tests {
         };
         assert_eq!(local(&function, "py"), "py_");
         assert_eq!(local(&function, "inner"), "inner");
-        // A parameter that takes the grown name pushes the binding on again.
         let taken = PortFn {
             params: vec![("py".into(), "i64".into()), ("py_".into(), "i64".into())],
             ..function.clone()
@@ -2650,7 +2483,6 @@ mod tests {
             ),
             "{lib}"
         );
-        // A method's receiver is the same name, and `def wrap(self, inner: int)` took it.
         let method = PortFn {
             js_name: "wrap".into(),
             rust_name: "wrap".into(),
@@ -2724,8 +2556,6 @@ mod tests {
 
     #[test]
     fn optional_object_params_bind_as_option_bound() {
-        // `thresholds=None` must bind as `Option<Bound>` so PyO3 accepts `None`;
-        // required structured parameters stay a plain `Bound`, native options are untouched.
         assert_eq!(
             binding_type("Option<serde_json::Value>").as_str(),
             "Option<Bound<'_, PyAny>>"
@@ -2736,8 +2566,6 @@ mod tests {
         );
         assert_eq!(binding_type("Option<i64>").as_str(), "Option<i64>");
         assert_eq!(binding_type("String").as_str(), "String");
-        // A list is native on its own but crosses as an object once it is optional
-        // (`paths: Sequence[str] = ()`), so it needs `Option<Bound>` for its `=None` too.
         for optional_list in [
             "Option<Vec<String>>",
             "Option<Vec<f64>>",
@@ -2816,8 +2644,6 @@ mod tests {
 
     #[test]
     fn a_keyword_argument_keeps_its_name_in_the_original() {
-        // `def pad(text, maxLen=3, N=0)`: PyO3 takes `max_len` and `n`, and a caller passes
-        // `maxLen=5`, so the package maps the original's names before calling `_native`.
         let mut m = verdict_manifest();
         let param = |name: &str| Param {
             name: name.into(),
@@ -2866,7 +2692,6 @@ mod tests {
             ),
             "{init}"
         );
-        // Names that are already snake_case generate the code they did.
         let plain = package_init(
             &verdict_manifest(),
             &PortApi {
@@ -2965,8 +2790,6 @@ mod tests {
 
     #[test]
     fn structured_arguments_to_keyword_classes_remain_objects() {
-        // `pyconv` reads structured parameters as Python objects. The class wrapper only renames
-        // keywords; JSON-encoding their positions would hand the binding a string instead.
         let Some(python) = ["python3", "python"].into_iter().find(|p| {
             std::process::Command::new(p)
                 .arg("--version")
@@ -3026,8 +2849,6 @@ print('ok')
 
     #[test]
     fn a_keyword_given_under_both_names_is_refused() {
-        // `pad("a", maxLen=5, max_len=7)` names one parameter twice: the original raises
-        // TypeError, and the mapped call must not keep whichever came last.
         let Some(python) = ["python3", "python"].into_iter().find(|p| {
             std::process::Command::new(p)
                 .arg("--version")
@@ -3112,8 +2933,6 @@ print('ok')
 
     #[test]
     fn the_bindings_of_a_name_ending_in_an_underscore_pass_the_snake_case_lint() {
-        // The generated name also becomes a hidden PyO3 module. The Python
-        // name stays N_ and its Rust wrapper must stay distinct from N.
         let api = PortApi {
             functions: vec![PortFn {
                 js_name: "N_".into(),
@@ -3299,7 +3118,6 @@ print('ok')
             lib.contains("#![allow(clippy::too_many_arguments)]"),
             "{lib}"
         );
-        // The signature still defaults to `None`, and the Rust parameter takes `Option`.
         assert!(
             lib.contains("#[pyo3(name = \"verdict\", signature = (readings, thresholds=None))]"),
             "{lib}"
@@ -3311,7 +3129,6 @@ print('ok')
             ),
             "{lib}"
         );
-        // `None` converts to `None`; a value converts through the port's type.
         assert!(lib.contains("match &thresholds"), "{lib}");
         assert!(lib.contains("None => None,"), "{lib}");
         assert!(!lib.contains("from_py_with"), "{lib}");
@@ -3543,7 +3360,6 @@ pub fn normal_effect(x: &mut i64, stdout: &mut String) -> i64 {
             .and_then(|s| s.split("/// `helperCollide`.").next())
             .expect("mutate block in lib");
 
-        // Locals in `effects_binding` must not shadow caller parameters (`ret`, `failure`, `after`, `exception`, `items`).
         assert!(
             !mutate_block.contains("let (ret, failure):"),
             "{mutate_block}"
@@ -3555,7 +3371,6 @@ pub fn normal_effect(x: &mut i64, stdout: &mut String) -> i64 {
         );
         assert!(!mutate_block.contains("let items = ["), "{mutate_block}");
 
-        // Parameter `ret` must still be serialized from `&ret`, not the shadowed return `Py<PyAny>`.
         assert!(
             mutate_block.contains("let (ret_, failure_): (Py<PyAny>, Option<String>)"),
             "{mutate_block}"
@@ -3573,7 +3388,6 @@ pub fn normal_effect(x: &mut i64, stdout: &mut String) -> i64 {
             "{mutate_block}"
         );
 
-        // Plain wrapper avoids colliding `{base_name}_inner` with a parameter of that name.
         assert!(
             lib.contains("fn helper_collide_inner_(helper_collide_inner: i64)"),
             "{lib}"
@@ -3583,7 +3397,6 @@ pub fn normal_effect(x: &mut i64, stdout: &mut String) -> i64 {
             "{lib}"
         );
 
-        // Negative control: non-colliding effects function keeps ordinary local names.
         let normal_block = lib
             .split("fn normal_effect_inner(")
             .nth(1)

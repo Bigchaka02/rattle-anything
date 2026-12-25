@@ -1,12 +1,8 @@
-// Appends a minimized finding to ../cases.jsonl as a `{name, args, stdin}` line (the corpus
-// format), and prints both sides' outputs so the finding can be described.
-// Usage: node save-case.mjs MINIMIZED.jsonl INDEX NAME   (CASES overrides the target file)
 import fs from "node:fs";
 import path from "node:path";
 
 const [file, idx, name] = process.argv.slice(2);
 let x = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l))[Number(idx)];
-// A second-pass divergence is a mismatch on the first output: save that instead.
 if (x.idem === "nonidem_diverges")
   x = { ...x, category: x.prettier2?.ok ? "MISMATCH" : "SOUNDNESS", stdin: x.rust.out, rust: x.rust.second, prettier: x.prettier2 };
 const target = process.env.CASES ?? path.join(path.dirname(new URL(import.meta.url).pathname), "..", "cases.jsonl");

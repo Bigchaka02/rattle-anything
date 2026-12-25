@@ -1,7 +1,3 @@
-//! `rust/obligations-source.toml`: the language and the executables of an original that the
-//! repository keeps out of sight (issue #1477, a Python CLI with no extension in an ignored
-//! `reference/` folder of a Rust workspace), and the commands and flags no detector can see.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -30,7 +26,6 @@ if __name__ == '__main__':
     Shell().cmdloop()
 ";
 
-/// A Rust workspace whose original sits in an ignored folder, with no extension.
 struct Repo(PathBuf);
 
 impl Repo {

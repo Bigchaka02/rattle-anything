@@ -1,6 +1,3 @@
-//! HTTP servers as a black box: start the original (or any build) on a port, send the recorded
-//! requests in order, and store or compare what it answers.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 #[cfg(any(test, not(target_os = "linux")))]
@@ -26,7 +23,6 @@ use crate::app::{
 pub const HTTP_DIR: &str = "http";
 const READY: Duration = Duration::from_secs(60);
 const MAX_RESPONSE_HEADER_SIZE: usize = 1 << 20;
-/// The most a request body may hold: the 16 MiB `app capture` already allows a whole message.
 const MAX_REQUEST_BODY: usize = 16 * 1024 * 1024;
 const SKIP_HEADERS: [&str; 12] = [
     "date",
@@ -42,38 +38,25 @@ const SKIP_HEADERS: [&str; 12] = [
     "age",
     "via",
 ];
-/// Headers whose value is never compared and whose presence is not either: the clock, the
-/// connection, the framing and what names the server. Every other header the original sent is
-/// compared by name, and one the build sends and the original did not is a difference.
 const VOLATILE_HEADERS: [&str; 1] = ["server-timing"];
-/// Headers that must be there when the original had them, with whatever value (a tag, a date).
 const PRESENCE_HEADERS: [&str; 2] = ["etag", "last-modified"];
 
-/// A header neither its value nor its presence is compared.
 pub(crate) fn never_compared(name: &str) -> bool {
     VOLATILE_HEADERS.contains(&name)
         || (SKIP_HEADERS.contains(&name) && !PRESENCE_HEADERS.contains(&name))
 }
 const LOCAL_HOSTS: [&str; 4] = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"];
 
-/// A header that must be there when the original sent it, with any value (a tag, a date).
 pub(crate) fn presence_only(name: &str) -> bool {
     PRESENCE_HEADERS.contains(&name)
 }
 
-/// The path of the unknown-route trap, the request `app record` adds for a route the app does
-/// not have.
 const UNKNOWN_ROUTE: &str = "/rattle-anything-missing";
 
-/// Whether a failing case's arguments (method and path) are the unknown-route trap's.
 pub(crate) fn is_unknown_route_trap(args: &[String]) -> bool {
     matches!(args, [method, path] if method == "GET" && path == UNKNOWN_ROUTE)
 }
 
-/// Whether two `Content-Type` values name the same media type: the type, the subtype and the
-/// parameter names in any letter case, the charset's value too, spaces around `;` and `=` and the
-/// order of the parameters ignored, a quoted value read as RFC 9110 reads it (a `;` inside quotes
-/// is part of the value, `\x` is `x`), and `charset=utf-8` on JSON the same as no charset (JSON is UTF-8).
 pub(crate) fn same_media_type(expected: &str, actual: &str) -> Option<bool> {
     fn parse(value: &str) -> Option<(String, BTreeMap<String, String>)> {
         let mut parts = split_form_segments(value).into_iter();
@@ -88,7 +71,6 @@ pub(crate) fn same_media_type(expected: &str, actual: &str) -> Option<bool> {
             } else {
                 val
             };
-            // A repeated name makes the media type ambiguous, so it is not read as the last value.
             if params.insert(name, val).is_some() {
                 return None;
             }
@@ -108,10 +90,6 @@ pub(crate) fn same_media_type(expected: &str, actual: &str) -> Option<bool> {
     }
 }
 
-/// A parameter value as RFC 9110 reads it: a quoted string loses its quotes and each
-/// quoted-pair (`\` and any character) stands for that character, so `"a\b"` is `ab` and
-/// `"a\\b"` is `a\b`. Unlike `unquote_form_value` (curl's `-F` rules), no backslash is kept.
-/// A value that is not one whole quoted string is kept as written.
 fn unquote_http_value(s: &str) -> String {
     let Some(rest) = s.strip_prefix('"') else {
         return s.to_string();
@@ -132,39 +110,26 @@ fn unquote_http_value(s: &str) -> String {
     s.to_string()
 }
 
-/// `http` in `rust/app-cases/rattle-anything.json`: the app is a server.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HttpConfig {
-    /// A port the original always listens on. When unset, every start gets a free port through
-    /// the `PORT` environment variable and `{port}` in the command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
-    /// Arguments every start gets after its command: the original's and every build's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
-    /// Repository paths copied (from the snapshot in `http/files/`) into a fresh working
-    /// directory before every start, so state the server writes never leaks between runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fresh: Vec<String>,
-    /// Milliseconds to wait after each response before the next request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pace_ms: Option<u64>,
-    /// Seconds to wait for the server to listen before giving up (`app record --ready-timeout`).
-    /// Unset keeps the default, `READY`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_secs: Option<u64>,
-    /// A request that says the app is ready once it answers (`app record --ready GET /health`).
-    /// Without it, an open port counts as ready.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready_request: Option<String>,
 }
 
-/// How long a start waits for the port: the saved `--ready-timeout`, or `READY`.
 pub(crate) fn ready_timeout(http: &HttpConfig) -> Duration {
     http.ready_secs.map_or(READY, Duration::from_secs)
 }
 
-/// The `http` config of a recording: the saved one, changed by what this record was given.
 pub(crate) fn merge_config(
     saved: Option<HttpConfig>,
     opts: &RecordOptions,
@@ -209,9 +174,6 @@ pub(crate) fn merge_config(
     Ok(Some(config))
 }
 
-/// `--ready` is `/path` (a `GET`) or `METHOD /path`. A value a server can never answer 2xx to,
-/// such as `health` or `get /health`, is refused here, before a server is started, instead of
-/// failing only after the whole `--ready-timeout`.
 fn check_ready_request(request: &str) -> Result<()> {
     let (method, path) = request.split_once(' ').unwrap_or(("GET", request));
     ensure!(
@@ -257,7 +219,6 @@ fn copy_tree_depth(from: &Path, to: &Path, depth: usize) -> Result<()> {
     Ok(())
 }
 
-/// Copies the `fresh` paths from the repository into `dir`, replacing the last snapshot.
 pub(crate) fn snapshot_to(repo: &Path, fresh: &[String], dir: &Path) -> Result<Option<PathBuf>> {
     if fresh.is_empty() {
         return Ok(None);
@@ -285,7 +246,6 @@ pub(crate) fn snapshot_to(repo: &Path, fresh: &[String], dir: &Path) -> Result<O
     Ok(Some(dir))
 }
 
-/// The snapshot replay starts every build from, when the recording has `fresh` paths.
 fn saved_snapshot(repo: &Path, config: &Config) -> Result<Option<PathBuf>> {
     if config.http.as_ref().is_none_or(|h| h.fresh.is_empty()) {
         return Ok(None);
@@ -303,7 +263,6 @@ fn get() -> String {
     "GET".to_string()
 }
 
-/// One request, as recorded and as written in an `--inputs` line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Req {
     #[serde(default = "get")]
@@ -313,11 +272,8 @@ pub struct Req {
     pub headers: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-    /// Base64-encoded body for non-UTF-8 payloads (images, PDFs, protobufs, binary uploads).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_base64: Option<String>,
-    /// Path to a file with raw request body bytes (under `http/` in `.toml` cases, or relative to
-    /// the inputs file / repo in `--inputs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_file: Option<String>,
 }
@@ -358,10 +314,6 @@ pub(crate) struct Resp {
     pub(crate) body: Vec<u8>,
 }
 
-/// Binds `addr` to learn that the port is free: the socket, held until dropped, and its port (for
-/// port 0, the one the kernel gave). The socket never listens: a child that another thread spawns
-/// holds a copy of it until it execs, and a listening one would keep the port taken, and accept
-/// connections, after the drop.
 #[cfg(target_os = "linux")]
 pub fn probe_bind(addr: SocketAddr) -> std::io::Result<(std::os::fd::OwnedFd, u16)> {
     use rustix::net::{AddressFamily, SocketFlags, SocketType, sockopt};
@@ -371,15 +323,12 @@ pub fn probe_bind(addr: SocketAddr) -> std::io::Result<(std::os::fd::OwnedFd, u1
         AddressFamily::INET6
     };
     let socket = rustix::net::socket_with(family, SocketType::STREAM, SocketFlags::CLOEXEC, None)?;
-    // As `TcpListener::bind` sets it, and so that a copy still held does not refuse the next bind.
     sockopt::set_socket_reuseaddr(&socket, true)?;
     rustix::net::bind(&socket, &addr)?;
     let port = SocketAddr::try_from(rustix::net::getsockname(&socket)?)?.port();
     Ok((socket, port))
 }
 
-/// Elsewhere the probe listens: Windows hands a child no such copy, and BSD refuses a bind over
-/// one whether it listens or not.
 #[cfg(not(target_os = "linux"))]
 pub fn probe_bind(addr: SocketAddr) -> std::io::Result<(TcpListener, u16)> {
     let listener = TcpListener::bind(addr)?;
@@ -387,12 +336,8 @@ pub fn probe_bind(addr: SocketAddr) -> std::io::Result<(TcpListener, u16)> {
     Ok((listener, port))
 }
 
-/// Picks an ephemeral port free on IPv4 loopback and not already bound on IPv6 loopback
-/// (on dual-stack hosts a port free on `127.0.0.1` can still be bound on `[::1]`, which
-/// `listening()` treats as in use).
 pub fn free_port() -> Result<u16> {
     for _ in 0..16 {
-        // Held through the IPv6 check, so that no other port-0 bind is given it meanwhile.
         let (_v4, port) = probe_bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
         match probe_bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port))) {
             Ok(_) => return Ok(port),
@@ -403,8 +348,6 @@ pub fn free_port() -> Result<u16> {
     bail!("could not find a free loopback port")
 }
 
-/// The loopback addresses a server may listen on. A server that binds to `localhost` can get only
-/// `::1` (Node 17+ may pick it), so both are tried, IPv4 first.
 fn local(port: u16) -> [SocketAddr; 2] {
     [
         SocketAddr::from(([127, 0, 0, 1], port)),
@@ -412,7 +355,6 @@ fn local(port: u16) -> [SocketAddr; 2] {
     ]
 }
 
-/// The first loopback address that accepts a connection on `port`.
 fn listening(port: u16, wait: Duration) -> Option<SocketAddr> {
     local(port)
         .into_iter()
@@ -423,11 +365,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// A reader whose read timeout can be tightened as a deadline approaches: a socket
-/// can, the in-memory readers of tests cannot and need not.
 pub(crate) trait TimedRead: Read {
-    /// The read timeout already set on this reader, if it has one: tightening to a
-    /// deadline must never loosen it (a probe's five-second cap stays five seconds).
     fn current_read_timeout(&self) -> Result<Option<Duration>> {
         Ok(None)
     }
@@ -443,8 +381,6 @@ impl TimedRead for TcpStream {
     }
 
     fn tighten_read_timeout(&mut self, timeout: Option<Duration>) -> Result<()> {
-        // Tightening never loosens: keep whichever of the current and requested
-        // timeouts is smaller (`None` is no timeout at all, so it never wins).
         let effective = match (self.read_timeout()?, timeout) {
             (Some(existing), Some(requested)) => Some(existing.min(requested)),
             (Some(existing), None) => Some(existing),
@@ -469,12 +405,6 @@ impl<R: TimedRead + ?Sized> TimedRead for &mut R {
     }
 }
 
-/// The time left to `deadline` as a read timeout, or the timeout error when it has run
-/// out. Every read under a deadline sets its timeout from it, so neither a peer that
-/// keeps bytes trickling nor one read after another can push the response past the
-/// deadline: the budget is for the whole response, not per read. A timeout already on
-/// the reader (a probe's five-second cap) is kept when more time than that remains,
-/// and shortened to what is left when less does.
 fn remaining(stream: &mut impl TimedRead, deadline: Option<Instant>) -> Result<()> {
     if let Some(deadline) = deadline {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -490,10 +420,6 @@ fn remaining(stream: &mut impl TimedRead, deadline: Option<Instant>) -> Result<(
     Ok(())
 }
 
-/// One read, retried when the system call is interrupted: a signal landing during a
-/// socket read (`Interrupted system call`) is not the peer going away. With a deadline,
-/// each attempt first tightens the read timeout to the time left, and an expired
-/// deadline is a timeout instead of another read.
 fn read_more(
     stream: &mut impl TimedRead,
     chunk: &mut [u8],
@@ -537,7 +463,6 @@ fn chunk_line_end(
             );
             return Ok(end);
         }
-        // No line end yet, so the whole buffer is one unfinished line.
         ensure!(
             buf.len() <= MAX_RESPONSE_HEADER_SIZE,
             "a chunk line is larger than {MAX_RESPONSE_HEADER_SIZE} bytes"
@@ -568,8 +493,6 @@ fn read_chunked(
     read_chunked_within(stream, buf, deadline, usize::MAX)
 }
 
-/// [`read_chunked`] that refuses a body of more than `max_body` bytes before reading the chunk
-/// that would go past it.
 fn read_chunked_within(
     stream: &mut impl TimedRead,
     mut buf: Vec<u8>,
@@ -708,8 +631,6 @@ fn read_response(
         rest.truncate(len);
         rest
     } else {
-        // Under a deadline the reads tighten like the other framings do; with none,
-        // `read_to_end` is the same read with its own interrupted retry.
         if deadline.is_some() {
             let mut chunk = [0u8; 8192];
             loop {
@@ -779,8 +700,6 @@ fn connect(addr: SocketAddr, req: &Req, host: &str, timeout: Duration) -> Result
     Ok(stream)
 }
 
-/// Polls `request` (`"GET /health"`) until it answers 2xx, so a server that opens its port
-/// before its routes work is not recorded against half-initialised responses.
 fn wait_ready(addr: SocketAddr, request: &str, deadline: Option<Instant>) -> Result<()> {
     let (method, path) = request
         .split_once(' ')
@@ -795,8 +714,6 @@ fn wait_ready(addr: SocketAddr, request: &str, deadline: Option<Instant>) -> Res
     };
     let mut last = String::from("no answer");
     loop {
-        // The probe's own timeout comes out of the same budget, so an endless chunked response
-        // cannot outlive `--ready-timeout`: `send` sets that timeout on the socket as well.
         let budget = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         let timeout = budget.map_or(Duration::from_secs(5), |b| b.min(Duration::from_secs(5)));
         if timeout.is_zero() {
@@ -820,12 +737,10 @@ fn send(addr: SocketAddr, req: &Req, timeout: Duration, deadline: Option<Instant
     read_response(&mut stream, req.method == "HEAD", deadline)
 }
 
-/// `send`, with `timeout` for the whole exchange as well as for each read.
 fn send_within(addr: SocketAddr, req: &Req, timeout: Duration) -> Result<Resp> {
     send(addr, req, timeout, Instant::now().checked_add(timeout))
 }
 
-/// Reads through to `inner` and keeps every byte read.
 struct Tee<R> {
     inner: R,
     seen: Vec<u8>,
@@ -849,8 +764,6 @@ impl<R: TimedRead> TimedRead for Tee<R> {
     }
 }
 
-/// Sends `req` as `send` does, keeping the client's `Host`, and returns the parsed response with
-/// the bytes it came in, so a proxy can relay them unchanged.
 pub(crate) fn exchange(addr: SocketAddr, req: &Req, timeout: Duration) -> Result<(Resp, Vec<u8>)> {
     exchange_with(addr, req, timeout, std::convert::identity)
 }
@@ -876,7 +789,6 @@ pub(crate) fn exchange_with<R: TimedRead>(
     Ok((resp, tee.seen))
 }
 
-/// Split a URI after the scheme. An empty path can still have a query.
 fn split_authority(rest: &str) -> (&str, String) {
     let (host, target) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
     let path = if target.starts_with('/') {
@@ -893,11 +805,9 @@ fn valid_request_target(method: &str, path: &str) -> bool {
 
 pub(crate) struct IncomingRequest {
     pub(crate) req: Req,
-    /// Check even discarded fields for credentials and upgrades before saving a capture.
     pub(crate) removed_headers: BTreeMap<String, String>,
 }
 
-/// Reads one request from a client: the head, then a body framed by `Content-Length` or chunked.
 #[derive(Debug)]
 struct UnsupportedTransferCoding;
 
@@ -1055,7 +965,6 @@ fn transfer_codings(values: &[String]) -> Result<Vec<String>> {
     Ok(codings)
 }
 
-/// A client waiting on `Expect: 100-continue` is told to go on.
 pub(crate) fn read_request<S: TimedRead + Write>(stream: &mut S) -> Result<IncomingRequest> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -1107,8 +1016,6 @@ pub(crate) fn read_request<S: TimedRead + Write>(stream: &mut S) -> Result<Incom
                 framing.insert(lower, v);
             }
             _ => {
-                // Fixtures have one value per name. Retain the first spelling and
-                // join field lines in wire order, including mixed casing.
                 let separator = if lower == "cookie" { "; " } else { ", " };
                 ensure!(
                     lower != "host" || !fields.contains_key(&lower),
@@ -1124,7 +1031,6 @@ pub(crate) fn read_request<S: TimedRead + Write>(stream: &mut S) -> Result<Incom
             }
         }
     }
-    // A Connection line can follow a field it names, or appear on multiple lines.
     let mut headers = BTreeMap::new();
     let mut removed_headers = BTreeMap::new();
     for (lower, (name, value)) in fields {
@@ -1135,7 +1041,6 @@ pub(crate) fn read_request<S: TimedRead + Write>(stream: &mut S) -> Result<Incom
         }
     }
 
-    // Validate every framing header before sending an interim 100 response.
     let content_length = if content_lengths.is_empty() {
         None
     } else {
@@ -1185,13 +1090,10 @@ pub(crate) fn read_request<S: TimedRead + Write>(stream: &mut S) -> Result<Incom
         }
     }
 
-    // Refuse an oversized body before inviting the client to send it.
     ensure!(
         content_length.is_none_or(|length| length <= MAX_REQUEST_BODY),
         "the request body is larger than {MAX_REQUEST_BODY} bytes"
     );
-    // HTTP/1.0 has no interim responses: a server ignores the expectation (RFC 9110, 10.1.1), or
-    // the client takes the 100 as the whole response.
     if version != "HTTP/1.0"
         && framing
             .get("expect")
@@ -1228,10 +1130,8 @@ pub(crate) fn read_request<S: TimedRead + Write>(stream: &mut S) -> Result<Incom
     })
 }
 
-/// A server process; stopped (SIGTERM, then SIGKILL) when dropped.
 pub(crate) struct Server {
     child: Child,
-    /// The loopback address that answered while waiting for the server; requests go there.
     pub(crate) addr: SocketAddr,
     dir: PathBuf,
     cwd: PathBuf,
@@ -1294,7 +1194,6 @@ impl Server {
             )
             .current_dir(&cwd)
             .envs(sinks.iter().flat_map(crate::effects::Sinks::env))
-            // A variable exported in the shell does not make replays write a journal.
             .env_remove(app::JOURNAL_ENV)
             .env("PORT", port.to_string())
             .env(app::FALLBACK_ENV, &log);
@@ -1313,8 +1212,6 @@ impl Server {
         let mut child = cmd
             .spawn()
             .with_context(|| format!("starting `{}`", command.join(" ")))?;
-        // A huge `--ready-timeout` has no representable deadline; treat it as "no deadline" rather
-        // than panicking after the child is already running.
         let deadline = Instant::now().checked_add(launch.ready);
         let addr = loop {
             let exited = |child: &mut Child| match child.try_wait() {
@@ -1353,12 +1250,9 @@ impl Server {
             }
             std::thread::sleep(Duration::from_millis(50));
         };
-        // A framework can open the port long before its routes answer. With `--ready`, the app is
-        // ready only once that request stops failing.
         if let Some(request) = launch.ready_request {
             match wait_ready(addr, request, deadline) {
                 Ok(()) => {
-                    // The probe itself may have hit the sinks; what it produced belongs to no case.
                     if let Some(sinks) = &sinks {
                         let _ = sinks.take(&cwd, repo);
                     }
@@ -1381,7 +1275,6 @@ impl Server {
         })
     }
 
-    /// Empties the sinks, for a server whose effects are not compared.
     pub(crate) fn drain_effects(&self, repo: &Path) {
         if let Some(sinks) = &self.sinks {
             sinks.take(&self.cwd, repo);
@@ -1404,17 +1297,12 @@ impl Server {
     }
 }
 
-/// Ends `child` and the processes below it, then reaps it. The whole process tree: the real
-/// server can be a grandchild (`npm start`, `sh -c`). The server stays in our process group, so a
-/// Ctrl-C in the terminal still reaches it.
 fn end(child: &mut Child) {
     if let Ok(Some(_)) = child.try_wait() {
         return;
     }
     #[cfg(unix)]
     {
-        // The one we started is reaped only below, so its pid cannot go to another process
-        // while `end_tree` may still signal it.
         end_tree(
             child.id(),
             Duration::from_secs(5),
@@ -1447,7 +1335,6 @@ impl Drop for Server {
     }
 }
 
-/// Every process as `pid ppid stat start` lines, from `ps` (the start time is several words).
 #[cfg(unix)]
 fn processes() -> Option<String> {
     let out = Command::new("ps")
@@ -1462,20 +1349,6 @@ fn processes() -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Ends `root` and every process below it: TERM, a wait of up to `grace` until a listing shows
-/// none of them running (so nothing still holds the port), then KILL and the same wait. Every
-/// listing adds the processes forked since the last one below a process it tracks, and sends them
-/// the current signal too. A failed listing proves nothing: the wait goes on and KILL still
-/// follows, to `root` alone if the listing before it failed too, and to the rest of the tree
-/// once a listing shows them running as they were. A process whose parent exited
-/// before any listing saw it is reparented and can no longer be traced to the server. Returns
-/// whether a listing showed the whole tree gone.
-///
-/// A process is tracked with its start time, and is signalled only while the latest listing shows
-/// that pid with that start time, so a pid that went to another process after its own exited is
-/// left alone (two processes started in the same second on the same pid look alike, and a pid
-/// reused between a listing and the signal is not caught). `root` is the caller's child, not yet
-/// reaped, so its pid stays its own and it needs no start time.
 #[cfg(any(unix, test))]
 fn end_tree(
     root: u32,
@@ -1485,9 +1358,6 @@ fn end_tree(
 ) -> bool {
     let mut tree: Vec<(u32, Option<String>)> = vec![(root, None)];
     for sig in ["-TERM", "-KILL"] {
-        // Each stage's targets come from a listing taken now: an older one may name a pid that
-        // went to another process since. Without a listing, only `root` is surely ours, and the
-        // others get the signal once a listing shows them again.
         let mut sent: Vec<(u32, Option<String>)> = Vec::new();
         let fresh = list();
         if let Some(ps) = &fresh {
@@ -1512,8 +1382,6 @@ fn end_tree(
     false
 }
 
-/// Sends `sig` to the processes in `tree` that `ps` shows running (see `running`) and that have
-/// not had it yet, and records them in `sent`.
 #[cfg(any(unix, test))]
 fn signal_due(
     sig: &str,
@@ -1530,7 +1398,6 @@ fn signal_due(
     }
 }
 
-/// A process in a `ps` line of `pid ppid stat start`.
 #[cfg(any(unix, test))]
 struct Listed<'a> {
     pid: u32,
@@ -1554,20 +1421,16 @@ fn listed(ps: &str) -> Vec<Listed<'_>> {
         .collect()
 }
 
-/// Whether a listed process is the tracked one: the same pid, and the same start time if one was
-/// recorded.
 #[cfg(any(unix, test))]
 fn same(p: &Listed, pid: u32, start: Option<&str>) -> bool {
     p.pid == pid && start.is_none_or(|s| s == p.start)
 }
 
-/// Adds to `tree` every process listed below one in it, with its start time.
 #[cfg(any(unix, test))]
 fn grow(ps: &str, tree: &mut Vec<(u32, Option<String>)>) {
     let procs = listed(ps);
     let mut i = 0;
     while let Some((pid, start)) = tree.get(i).cloned() {
-        // A pid that went to another process has no children of ours.
         if procs.iter().any(|p| same(p, pid, start.as_deref())) {
             for p in procs.iter().filter(|p| p.ppid == pid) {
                 if !tree.iter().any(|(t, s)| same(p, *t, s.as_deref())) {
@@ -1579,8 +1442,6 @@ fn grow(ps: &str, tree: &mut Vec<(u32, Option<String>)>) {
     }
 }
 
-/// The tracked processes that still run as the listing shows them: the same process (see `same`)
-/// and not a zombie, which holds no port. With no listing, only `root` (no start time) is known.
 #[cfg(any(unix, test))]
 fn running(ps: Option<&str>, tree: &[(u32, Option<String>)]) -> Vec<u32> {
     let Some(ps) = ps else {
@@ -1608,22 +1469,16 @@ type Answer = (
     String,
 );
 
-/// What every start gets besides its command: the server's arguments and its fresh files.
 pub(crate) struct Launch<'a> {
     pub(crate) args: &'a [String],
     pub(crate) files: Option<&'a Path>,
     pub(crate) pace: Option<Duration>,
     pub(crate) effects: Option<&'a crate::effects::EffectsConfig>,
-    /// How long to wait for the port before giving up.
     pub(crate) ready: Duration,
-    /// A request that must answer before the app counts as ready, e.g. `GET /health`.
     pub(crate) ready_request: Option<&'a str>,
-    /// Start it in a [`crate::process::Sandbox`] with loopback open (`app record --sandbox`).
     pub(crate) sandbox: bool,
 }
 
-/// Starts a server on an auto-picked ephemeral port, retrying if another process claims the port
-/// in the brief window between `free_port()` and `Server::start()`.
 pub(crate) fn start_ephemeral(
     command: &[String],
     launch: &Launch,
@@ -1641,7 +1496,6 @@ pub(crate) fn start_ephemeral(
     unreachable!("loop always returns on attempt 4 or earlier")
 }
 
-/// Starts the server once and sends every request in order.
 fn run_all(
     command: &[String],
     launch: &Launch,
@@ -1696,7 +1550,6 @@ fn run_all(
         if let Some(pace) = launch.pace {
             std::thread::sleep(pace);
         }
-        // The journal is append-only. A truncated log cannot establish zero fallbacks.
         let fell_back = server
             .fallbacks()
             .filter(|&after| after >= before)
@@ -1715,8 +1568,6 @@ pub(crate) fn percent_decode(text: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%'
             && let Some(hex) = text.get(i + 1..i + 3)
-            // Two hex digits only: `from_str_radix` also takes a leading `+`, which would turn
-            // `%+1` into an escape for byte 1.
             && hex.len() == 2
             && hex.bytes().all(|b| b.is_ascii_hexdigit())
         {
@@ -1872,7 +1723,6 @@ fn parse_form_part(
             data: rest.as_bytes().to_vec(),
         });
     }
-    // Split `;type=...` and `;filename=...` parameters outside quoted strings.
     let mut segments = split_form_segments(rest).into_iter();
     let first = segments.next()?;
     let mut filename_override: Option<String> = None;
@@ -1887,7 +1737,6 @@ fn parse_form_part(
         } else if trimmed.starts_with("headers=") || trimmed.starts_with("encoder=") {
             return None;
         } else if let Some(ct) = type_override.as_mut() {
-            // Curl treats parameters after `;type=` (e.g. `;charset=UTF-8`) as part of the media type.
             ct.push(';');
             ct.push_str(trimmed);
         } else {
@@ -2360,8 +2209,6 @@ fn case_slug(req: &Req) -> String {
     }
 }
 
-/// The headers a case expects, whether the original's runs disagreed on any, and the headers one
-/// run had and the other did not (`optional`: a build may send them or not).
 fn settle_headers(
     norm: &Normalizers,
     a: &BTreeMap<String, String>,
@@ -2408,7 +2255,6 @@ fn table(entries: &BTreeMap<String, String>) -> Table {
     t
 }
 
-/// A live capture has one observation. Never invent a wildcard from its body.
 pub(crate) fn write_capture(
     dir: &Path,
     name: &str,
@@ -2471,8 +2317,6 @@ fn write_case(
     if !headers.is_empty() {
         response.insert("headers", Item::Table(table(headers)));
     }
-    // Written even when empty: a recording that lists its optional headers lists them all, so a
-    // header outside both lists is one the original did not send.
     let mut list = toml_edit::Array::new();
     for name in optional {
         list.push(name.as_str());
@@ -2516,9 +2360,6 @@ pub(crate) fn record(
     let mut bases = Vec::new();
     let mut supplied = Vec::new();
     let mut push = |kind: usize, given: Option<String>, req: Req, flow: Option<Flow>| -> bool {
-        // Requests run in name order against one server, so state carries from case to case:
-        // an input repeating an earlier request (a read after a write) is a case of its own.
-        // Examples and traps are still deduplicated, and traps skip what inputs already send.
         if !seen.insert(req_key(&req)) && kind != 1 {
             return false;
         }
@@ -2688,8 +2529,6 @@ pub(crate) fn record(
         {
             literal.push(format!("{name} ({})", crate::effects::EXT));
         }
-        // Only differences between observations create patterns. Keep stable
-        // wildcard-looking text literal, including alongside other noisy headers.
         let mut literals = Vec::new();
         if !binary && !varied(body_noise) && wild(&body) {
             literals.push(BODY.to_string());
@@ -2815,7 +2654,6 @@ pub(crate) fn record(
     Ok(outcome)
 }
 
-/// Whether a body settled from two runs kept nothing of either: every line is a wildcard.
 fn only_wildcards(body: &[u8]) -> bool {
     String::from_utf8_lossy(body)
         .split('\n')
@@ -2830,8 +2668,6 @@ struct Spec {
     status: u16,
     headers: BTreeMap<String, String>,
     literals: BTreeSet<String>,
-    /// Headers the original sent in some runs and not in others; `None` for a case recorded
-    /// before the list was kept.
     optional: Option<Vec<String>>,
     body: Option<Vec<u8>>,
     binary: bool,
@@ -2848,9 +2684,6 @@ fn strings(item: Option<&Item>) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-/// What the top of an HTTP case's `.toml` says: the method, the path and the response status. The
-/// one reader of these keys, for `replay` (through `load_spec`) and for the obligation evidence,
-/// which reads nothing else of a case.
 struct RequestHeader {
     method: String,
     path: String,
@@ -2858,22 +2691,13 @@ struct RequestHeader {
     status: u16,
 }
 
-/// The body a recorded request sends, as far as the top of its `.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RecordedBody {
-    /// The case sends no body.
     None,
-    /// The bytes sent: `request.body` as written, or `request.body_base64` decoded.
     Bytes(Vec<u8>),
-    /// A body this reader does not hold: `request.body_file` (a file it does not open), a
-    /// `body_base64` that does not decode, a body that is not a string, or two forms at once.
-    /// It is the body of no request, so it never explains one.
     Unread,
 }
 
-/// The one reader of the three body forms for the obligation evidence. `replay` reads them again in
-/// `load_spec`, where a form it cannot read is an error; here it is `Unread`, since a case the
-/// evidence cannot read must not count for anything.
 fn recorded_body(request: &Item) -> RecordedBody {
     let forms = ["body", "body_base64", "body_file"].map(|key| request.get(key));
     match forms {
@@ -3036,25 +2860,14 @@ fn load_spec(dir: &Path, path: &Path) -> Result<Spec> {
     })
 }
 
-/// The expected response body of an HTTP case: the file `<name>.body`.
 pub(crate) const BODY: &str = "body";
 
-/// The expected texts of an HTTP case that `replay` compares with `compare`, so with the `...`
-/// line wildcard, each with whether the case's `response.binary` makes `compare` read it as
-/// bytes (the effects are always compared as text). The obligations' standing sweeps these for a
-/// wildcard, and a test holds that `load_spec` reads each of them. `replay` does not walk this
-/// list: it names the body and the effects itself where it calls `compare`, so a text it starts
-/// comparing there has to be added here by hand, and no test would notice one that is missing.
-/// The response headers are not here: they are compared line by line, with no `...` wildcard.
 pub(crate) const HTTP_TEXT_FIELDS: [(&str, bool); 2] = [(BODY, true), (crate::effects::EXT, false)];
 
-/// The file next to the `.toml` of the HTTP case `name` that holds the expected `field`. A case
-/// has no text key for them: the file is the only source.
 pub(crate) fn expected_file(name: &str, field: &str) -> String {
     format!("{name}.{field}")
 }
 
-/// Old and hand-written cases without this list keep their wildcard syntax.
 pub(crate) fn literal_fields(doc: &DocumentMut) -> Result<BTreeSet<String>> {
     let Some(fields) = doc.get("response").and_then(|r| r.get("literal")) else {
         return Ok(BTreeSet::new());
@@ -3078,7 +2891,6 @@ pub(crate) fn literal_fields(doc: &DocumentMut) -> Result<BTreeSet<String>> {
         .collect()
 }
 
-/// Whether an HTTP case marks its response as bytes (`response.binary = true`).
 pub(crate) fn response_is_binary(doc: &DocumentMut) -> bool {
     doc.get("response")
         .and_then(|r| r.get("binary"))
@@ -3090,7 +2902,6 @@ fn record_hint(repo: &Path) -> String {
     format!("rattle-anything app record {} --http", app::cli_path(repo))
 }
 
-/// The recorded requests, as `METHOD /path` without the query, in case order.
 pub(crate) fn recorded_routes(repo: &Path, repo_arg: &Path) -> Result<Vec<String>> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -3109,7 +2920,6 @@ pub(crate) fn recorded_routes(repo: &Path, repo_arg: &Path) -> Result<Vec<String
     Ok(out)
 }
 
-/// The curl examples in the docs no recorded case sends, as `METHOD /path`.
 pub(crate) fn unrecorded_examples(repo: &Path, repo_arg: &Path) -> Result<Vec<String>> {
     let recorded: BTreeSet<String> =
         load_specs(&app::cases_dir(repo).join(HTTP_DIR), &record_hint(repo_arg))?
@@ -3128,13 +2938,10 @@ pub(crate) fn unrecorded_examples(repo: &Path, repo_arg: &Path) -> Result<Vec<St
 
 #[derive(Default)]
 pub(crate) struct ShadowHeaders {
-    /// Present on both runs, with a varying value.
     pub noisy: BTreeSet<String>,
-    /// Only present on one run. Either side may omit it.
     pub optional: BTreeSet<String>,
 }
 
-/// Scope a recording's header rules to that method and full request target.
 pub(crate) fn shadow_headers(repo: &Path) -> BTreeMap<String, BTreeMap<String, ShadowHeaders>> {
     let mut result = BTreeMap::<String, BTreeMap<String, ShadowHeaders>>::new();
     for spec in
@@ -3156,21 +2963,16 @@ pub(crate) fn shadow_headers(repo: &Path) -> BTreeMap<String, BTreeMap<String, S
     result
 }
 
-/// A recorded HTTP case, as much as the obligation ledger reads of it.
 #[derive(Debug, Clone)]
 pub(crate) struct RecordedRequest {
     pub name: String,
     pub method: String,
-    /// The request path without its query.
     pub path: String,
-    /// The request target as recorded, query included.
     pub full_path: String,
-    /// The request body as the case's `.toml` holds it.
     pub body: RecordedBody,
     pub status: u16,
 }
 
-// Route evidence needs the concrete request sent during recording, not its template.
 fn recorded_path<'a>(doc: &'a DocumentMut, path: &'a str) -> Result<&'a str> {
     if Flow::read(doc)?.is_some() {
         doc.get("recorded_path")
@@ -3181,8 +2983,6 @@ fn recorded_path<'a>(doc: &'a DocumentMut, path: &'a str) -> Result<&'a str> {
     }
 }
 
-/// The request of an HTTP case, from the text of its `.toml`: the top of the case and nothing
-/// else (no `.body`, no `.effects`). An error when the text is not a case.
 pub(crate) fn recorded_request(name: &str, text: &str) -> Result<RecordedRequest> {
     let label = Path::new(name);
     let doc: DocumentMut = text
@@ -3200,8 +3000,6 @@ pub(crate) fn recorded_request(name: &str, text: &str) -> Result<RecordedRequest
     })
 }
 
-/// `read_inputs` for the tests of the fallback journal: the lines it writes must be ones
-/// `app record --inputs` reads.
 #[cfg(test)]
 pub(crate) fn read_inputs_for_test(path: &Path) -> Result<Vec<(Option<String>, Req)>> {
     Ok(
@@ -3226,8 +3024,6 @@ fn load_specs(dir: &Path, record: &str) -> Result<Vec<Spec>> {
         .map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "toml"))
         .collect();
-    // By case name, the order recording sent them in: `add` before `add-again`, which sorted as
-    // file names (`add-again.toml` < `add.toml`) would swap, and a server's state with them.
     paths.sort_by(|a, b| a.file_stem().cmp(&b.file_stem()));
     let specs = paths
         .iter()
@@ -3247,10 +3043,6 @@ pub(crate) fn replay(
     timeout: Duration,
 ) -> Result<ReplayOutcome> {
     let dir = app::cases_dir(repo);
-    // A recording whose every `.toml` is gone has no specs at all, and `load_specs` refuses an
-    // empty folder before the recorded-name check below can count them; with names on record the
-    // empty list is what it should be, and each name is counted as a case that did not pass
-    // (review of #1848).
     let mut specs = match load_specs(&dir.join(HTTP_DIR), &record_hint(repo)) {
         Ok(specs) => specs,
         Err(error) if config.recorded.is_empty() => return Err(error),
@@ -3269,7 +3061,6 @@ pub(crate) fn replay(
             .iter()
             .position(|s| s.name == name && s.flow.is_some())
     {
-        // Earlier requests can mutate the resource even without capturing another binding.
         specs.truncate(index + 1);
     } else {
         specs = app::only_case(specs, case, |s| &s.name)?;
@@ -3313,9 +3104,6 @@ pub(crate) fn replay(
         outcome.total += 1;
         reports.record(&spec.name, fallback);
         let mut problems = Vec::new();
-        // `app record` writes a `.body` for every case it records, even an empty one: without it
-        // the expected body is read as "compare nothing", so a build that answers anything there
-        // passed. A case added by hand is not in `recorded` and may leave the body out.
         if config.recorded.contains(&spec.name) && spec.body.is_none() {
             problems.push(
                 Problem::new(
@@ -3394,9 +3182,6 @@ pub(crate) fn replay(
                         }
                     }
                 }
-                // A header the original did not send: only for cases `app record` wrote (a case
-                // written by hand lists the headers it cares about), and, for one recorded before
-                // the optional list was kept, not the ones the old recording skipped.
                 if config.recorded.contains(&spec.name) {
                     let listed = |k: &str| {
                         spec.headers.keys().any(|r| r.eq_ignore_ascii_case(k))
@@ -3481,10 +3266,6 @@ pub(crate) fn replay(
             });
         }
     }
-    // A case the recording wrote whose `.toml` is gone does not reach `specs` at all, so it used
-    // to leave both counts: a build that only failed there read as `5/5 passed`. `app replay`
-    // counts a case it cannot find as one that did not pass, as a CLI recording's gone case is
-    // counted; `--case` asks for one case, so it asks about no other.
     if case.is_none() {
         for name in &config.recorded {
             if specs.iter().any(|s| &s.name == name) {
@@ -3584,7 +3365,6 @@ fn decode_base64_strict(input: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// What `app record` says about README `curl` lines it could not read: nothing checks them.
 fn skipped_curl_warning(lines: &[String]) -> String {
     let (plural, what) = if lines.len() == 1 {
         ("", "it shows")
@@ -3605,7 +3385,6 @@ mod tests {
     #[test]
     fn content_types_compare_as_media_types() {
         let same = |e: &str, a: &str| same_media_type(e, a) == Some(true);
-        // A repeated parameter name is ambiguous: only the same bytes match it.
         assert_eq!(
             same_media_type(
                 "text/plain; profile=first; profile=second",
@@ -3661,7 +3440,6 @@ mod tests {
             "application/json; charset=latin1",
             "application/json"
         ));
-        // A `;` or an escaped quote inside a quoted value belongs to the value.
         assert!(!same(
             r#"text/plain; profile="a; charset=utf-8""#,
             r#"text/plain; profile="a"; charset=utf-8"#
@@ -3678,7 +3456,6 @@ mod tests {
             r#"text/plain; profile="a\\b""#,
             r#"text/plain; profile="a\\b" "#
         ));
-        // RFC 9110 quoted-pair: `\b` is `b`, `\\` is one backslash.
         assert!(!same(
             r#"text/plain; profile="a\b""#,
             r#"text/plain; profile="a\\b""#
@@ -3717,14 +3494,11 @@ mod tests {
         );
     }
 
-    /// A child that another thread spawns holds a copy of every socket until it execs, so a probe
-    /// that listened would still accept connections after it returned.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_port_probe_leaves_nothing_listening_while_other_threads_spawn() {
         use std::sync::atomic::{AtomicBool, Ordering};
         let stop = AtomicBool::new(false);
-        // Below every common ephemeral range, so no other test's port-0 bind is handed it.
         let addr = (30_000..30_100)
             .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
             .find(|addr| probe_bind(*addr).is_ok())
@@ -3746,10 +3520,6 @@ mod tests {
         assert_eq!(answered, 0, "the probed port was still listening");
     }
 
-    /// `load_spec` reads every field of `HTTP_TEXT_FIELDS` (the list the wildcard sweep walks):
-    /// a field added to the list without `load_spec` reading it fails this test. The other
-    /// direction is not held: a text that `load_spec` or `replay` started to read without it
-    /// being in the list passes here, and the sweep would not see it.
     #[test]
     fn replay_reads_exactly_the_text_fields_the_shared_list_names() {
         let dir = std::env::temp_dir().join(format!(
@@ -3770,7 +3540,6 @@ binary = true
 ",
         )
         .unwrap();
-        // Without an expected file, nothing is read; a file with another name is not a field.
         std::fs::write(dir.join(expected_file("a", "other")), "x").unwrap();
         let spec = load_spec(&dir, &case).unwrap();
         assert!(spec.body.is_none() && spec.effects.is_none());
@@ -3783,7 +3552,6 @@ binary = true
                 other => panic!("`{other}` is in HTTP_TEXT_FIELDS but load_spec does not read it"),
             };
             assert_eq!(read, Some(format!("<{field}>").into_bytes()), "{field}");
-            // `binary` only concerns the body: effects are always read as text.
             assert_eq!(binary_applies, field == BODY, "{field}");
         }
         let spec = load_spec(&dir, &case).unwrap();
@@ -3901,7 +3669,6 @@ binary = true
 
     #[test]
     fn the_tree_of_a_server_is_found_and_zombies_are_not_alive() {
-        // pid ppid stat start, as `ps -A -o pid= -o ppid= -o stat= -o lstart=` prints them.
         let ps = "    1     0 Ss   Tue Nov 24 13:00:00 2026\n  100     1 S    Tue Nov 24 14:00:00 2026\n  200   100 Z    Tue Nov 24 14:00:01 2026\n  300   100 S    Tue Nov 24 14:00:01 2026\n  400   300 R    Tue Nov 24 14:00:02 2026\n  500     1 S    Tue Nov 24 14:00:00 2026\n  600   500 S    Tue Nov 24 14:00:01 2026\n";
         let tree = |root| {
             let mut tree = vec![(root, None)];
@@ -3923,8 +3690,6 @@ binary = true
         assert_eq!(running(None, &tree(100)), [100]);
     }
 
-    /// Runs `end_tree` on these listings (`None` a failed `ps`, and failing once they run out)
-    /// and returns the signals it sent and whether it saw the tree gone.
     fn ending(listings: &[Option<&str>], grace: Duration) -> (Vec<(String, Vec<u32>)>, bool) {
         let mut listings = listings.iter().map(|l| l.map(str::to_string));
         let mut sent = Vec::new();
@@ -3939,8 +3704,6 @@ binary = true
 
     #[test]
     fn a_failed_listing_after_term_still_ends_in_kill() {
-        // `ps` works for TERM, then fails: the wait goes on to the deadline, and KILL goes to
-        // the started child only, since 300's pid may belong to another process by then.
         let (sent, gone) = ending(
             &[Some("  100 1 S\n  300 100 S\n")],
             Duration::from_millis(60),
@@ -3960,9 +3723,7 @@ binary = true
         let (sent, gone) = ending(
             &[
                 Some("  100 1 S\n  300 100 S\n"),
-                // 300 forked 700 after the first listing.
                 Some("  100 1 S\n  300 100 S\n  700 300 S\n"),
-                // 300 is gone and 700 reparented, still running: still waited for.
                 Some("  100 1 Z\n  700 1 S\n"),
                 Some("  100 1 Z\n"),
             ],
@@ -3980,8 +3741,6 @@ binary = true
 
     #[test]
     fn a_pid_reused_while_stopping_gets_no_kill() {
-        // 300 exited and its pid went to another process; 100 ignores TERM. Listed so through
-        // the TERM wait (60 ms, about 3 polls) and in the listing taken before KILL.
         const REUSED: &str =
             "  100 1 S Tue Nov 24 14:00:00 2026\n  300 1 S Tue Nov 24 14:00:05 2026\n";
         let (sent, gone) = ending(
@@ -4010,8 +3769,6 @@ binary = true
 
     #[test]
     fn a_process_the_listing_before_kill_missed_gets_kill_once_a_listing_shows_it() {
-        // 100 and 300 ignore TERM. `ps` fails through the TERM wait and right before KILL, so
-        // KILL first goes to 100 alone; the next listing shows 300 still running as it was.
         let tree = "  100 1 S Tue Nov 24 14:00:00 2026\n  300 100 S Tue Nov 24 14:00:01 2026\n";
         let sent = std::cell::RefCell::new(Vec::<(String, Vec<u32>)>::new());
         let calls = std::cell::Cell::new(0);
@@ -4058,7 +3815,6 @@ binary = true
                     return Some(alive);
                 }
                 after_kill.set(after_kill.get() + 1);
-                // Still running once after KILL, then gone.
                 Some(if after_kill.get() == 1 {
                     alive
                 } else {
@@ -4481,21 +4237,18 @@ binary = true
 
     #[test]
     fn a_request_body_over_the_limit_is_refused_before_it_is_read() {
-        // A declared length past the limit is refused without reading any of the body.
         let raw = format!(
             "POST /x HTTP/1.1\r\nContent-Length: {}\r\n\r\nabc",
             MAX_REQUEST_BODY + 1
         );
         let error = read_request(&mut client(raw.as_bytes())).err().unwrap();
         assert!(error.to_string().contains("larger than"), "{error}");
-        // A chunk that would take the body past the limit is refused the same way.
         let raw = format!(
             "POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\nabc",
             MAX_REQUEST_BODY + 1
         );
         let error = read_request(&mut client(raw.as_bytes())).err().unwrap();
         assert!(error.to_string().contains("larger than"), "{error}");
-        // Chunks that add up to more than the limit, none of them over it alone.
         let half = MAX_REQUEST_BODY / 2 + 1;
         let mut raw = b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
         for _ in 0..2 {
@@ -4506,13 +4259,11 @@ binary = true
         raw.extend_from_slice(b"0\r\n\r\n");
         let error = read_request(&mut client(&raw)).err().unwrap();
         assert!(error.to_string().contains("larger than"), "{error}");
-        // A body at the limit is still read.
         let mut raw =
             format!("POST /x HTTP/1.1\r\nContent-Length: {MAX_REQUEST_BODY}\r\n\r\n").into_bytes();
         raw.extend(std::iter::repeat_n(b'a', MAX_REQUEST_BODY));
         let req = read_request(&mut client(&raw)).unwrap().req;
         assert_eq!(req.body.map(|b| b.len()), Some(MAX_REQUEST_BODY));
-        // An oversized body is refused before the client is told to go ahead and send it.
         let raw = format!(
             "POST /x HTTP/1.1\r\nExpect: 100-continue\r\nContent-Length: {}\r\n\r\n",
             MAX_REQUEST_BODY + 1
@@ -4520,7 +4271,6 @@ binary = true
         let mut c = client(raw.as_bytes());
         assert!(read_request(&mut c).is_err());
         assert!(c.heard.is_empty(), "{:?}", c.heard);
-        // A chunk-size line or a trailer section that never ends is bounded too.
         let mut raw = b"POST /x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1;".to_vec();
         raw.extend(std::iter::repeat_n(b'a', MAX_RESPONSE_HEADER_SIZE + 1));
         let error = read_request(&mut client(&raw)).err().unwrap();
@@ -4607,8 +4357,6 @@ binary = true
 
     #[test]
     fn interrupted_reads_are_retried_not_a_missing_response() {
-        // Every other read is interrupted, as a signal landing in a socket read is:
-        // the response (and its body, read through `fill`) must still arrive whole.
         struct Flaky {
             sent: std::io::Cursor<Vec<u8>>,
             interrupt: bool,
@@ -4621,8 +4369,6 @@ binary = true
                     return Err(std::io::ErrorKind::Interrupted.into());
                 }
                 self.interrupt = true;
-                // At most a few bytes a read, so the head and both body framings
-                // have to be refilled across reads, not arrive in one.
                 let limit = buf.len().min(3);
                 self.sent.read(&mut buf[..limit])
             }
@@ -4697,15 +4443,12 @@ binary = true
             reader.tightened
         };
 
-        // More than the probe cap remains: every attempt, the interrupted retry
-        // included, keeps the five-second cap instead of loosening to the deadline.
         let kept = probe(Instant::now() + Duration::from_secs(60));
         assert_eq!(
             kept,
             [Some(Duration::from_secs(5)), Some(Duration::from_secs(5))]
         );
 
-        // Less than the cap remains: the timeout is shortened to what is left.
         let shortened = probe(Instant::now() + Duration::from_secs(2));
         assert_eq!(shortened.len(), 2);
         assert!(
@@ -4735,9 +4478,6 @@ binary = true
 
     #[test]
     fn recurring_chunks_tighten_the_timeout_before_every_read_and_stop_at_the_deadline() {
-        // Successful reads used to skip the deadline check entirely (it lived only in
-        // the interrupted-retry branch), so a peer that keeps sending nonterminal
-        // chunks could hold a response open well past its overall deadline.
         struct Chunks {
             nonterminal: usize,
             terminal_done: bool,
@@ -4772,8 +4512,6 @@ binary = true
             }
         }
 
-        // With a live deadline the whole chunked body still arrives, and every read
-        // is preceded by a tighten to the remaining budget (one per read here).
         let mut chunks = Chunks {
             nonterminal: 5,
             terminal_done: false,
@@ -4793,8 +4531,6 @@ binary = true
             "the budget is set before every read"
         );
 
-        // With an expired deadline the check happens before the very first read, so
-        // recurring chunks can neither extend nor start past the deadline.
         let mut chunks = Chunks {
             nonterminal: 100,
             terminal_done: false,
@@ -4852,7 +4588,6 @@ binary = true
             assert!(t.iter().any(|r| r.body.as_deref() == Some(body)));
         }
         assert_eq!(percent_decode("a%20b%zz"), "a b%zz");
-        // `from_str_radix` accepts a sign, so `%+1` and `%-1` used to decode as an escape.
         assert_eq!(percent_decode("%+1"), "%+1");
         assert_eq!(percent_decode("%-1"), "%-1");
         assert_eq!(percent_decode("%2b"), "+");
@@ -4862,7 +4597,6 @@ binary = true
 
     #[test]
     fn http_traps_spread_across_all_endpoints_keep_unknown_route_and_deduplicate() {
-        // 40 endpoints each with a numeric path segment and a query param -> > 300 unique traps.
         let bases: Vec<Req> = (0..40)
             .map(|i| Req {
                 method: "GET".into(),
@@ -4876,13 +4610,11 @@ binary = true
         let (t, dropped) = traps(&bases);
         assert_eq!(t.len(), app::MAX_TRAPS);
         assert!(dropped > 0);
-        // Unknown-route probe is always kept even when traps exceed MAX_TRAPS.
         assert!(
             t.iter()
                 .any(|r| r.method == "GET" && r.path == "/rattle-anything-missing"),
             "unknown-route trap was dropped"
         );
-        // Every single endpoint gets traps round-robin (not just the first few).
         for i in 0..40 {
             let prefix = format!("/ep{i:02}/");
             let count = t.iter().filter(|r| r.path.starts_with(&prefix)).count();
@@ -4892,15 +4624,12 @@ binary = true
                 app::MAX_TRAPS
             );
         }
-        // All emitted traps are unique and distinct from bases.
         let keys: BTreeSet<String> = t.iter().map(req_key).collect();
         assert_eq!(keys.len(), t.len());
         for b in &bases {
             assert!(!keys.contains(&req_key(b)));
         }
 
-        // Colliding traps across many bases (> 300 raw, < 300 unique) deduplicate before
-        // truncating so nothing is dropped and later endpoints still get traps.
         let mut colliding: Vec<Req> = (1..=40)
             .map(|i| Req {
                 method: "GET".into(),
@@ -4966,7 +4695,6 @@ binary = true
         assert!(find(&raw, &png).is_some());
         assert!(find(&raw, b"name=\"note\"\r\n\r\nhello form\r\n").is_some());
 
-        // Quoted -F values and filenames containing `;`, plus --form-string literal preservation.
         std::fs::write(root.join("photo;final.png"), &png).unwrap();
         let quoted = parse_curl(
             "curl -H 'Content-Type: multipart/mixed; charset=utf-8' \
@@ -5000,7 +4728,6 @@ binary = true
         );
         assert!(find(&qraw, b"name=\"raw\"\r\n\r\n\"a; b\"\r\n").is_some());
 
-        // Caller-supplied `Content-Type: multipart/form-data` still gets the generated boundary.
         let hdr_ct = parse_curl(
             "curl -H 'Content-Type: multipart/form-data' -F a=1 http://localhost:8080/m",
             &root,
@@ -5010,7 +4737,6 @@ binary = true
         let hct = hdr_ct.headers.get("Content-Type").unwrap();
         assert!(hct.starts_with("multipart/form-data; boundary="), "{hct}");
 
-        // Mixing -d and -F is refused, as curl does.
         assert!(parse_curl("curl -d a=1 -F b=2 http://localhost:8080/mix", &root, &root).is_none());
 
         std::fs::remove_dir_all(root).unwrap();
@@ -5042,7 +4768,6 @@ binary = true
             Some(bytes.as_slice())
         );
 
-        // Round-trip through write_case + load_spec (body_base64) and hand-written body_file.
         let http_dir = root.join("http");
         std::fs::create_dir_all(&http_dir).unwrap();
         write_case(
@@ -5075,7 +4800,6 @@ binary = true
             Some(bytes.as_slice())
         );
 
-        // Reject traversal in body_file and invalid base64.
         std::fs::write(
             http_dir.join("escape.toml"),
             "[request]\nmethod = \"POST\"\npath = \"/raw\"\nbody_file = \"../blob.bin\"\n\n[response]\nstatus = 200\n",
@@ -5083,7 +4807,6 @@ binary = true
         .unwrap();
         assert!(load_spec(&http_dir, &http_dir.join("escape.toml")).is_err());
 
-        // Reject symlink escaping http/.
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(root.join("blob.bin"), http_dir.join("link.bin")).unwrap();
@@ -5097,12 +4820,10 @@ binary = true
 
         assert!(decode_base64_strict("not!valid!b64!").is_err());
 
-        // Quoted Content-Type parameters containing `;` are preserved when replacing boundary.
         assert_eq!(
             with_multipart_boundary("multipart/form-data; profile=\"a;b\"; boundary=old", "new"),
             "multipart/form-data; profile=\"a;b\"; boundary=new"
         );
-        // Unsupported curl `-F '...;headers=...'` and `encoder=` are declined cleanly.
         assert!(
             parse_curl(
                 "curl -F 'submit=OK;headers=\"X-Submit-Type: OK\"' http://localhost:8080/h",
@@ -5119,7 +4840,6 @@ binary = true
             )
             .is_none()
         );
-        // Parameters following `;type=` belong to the part Content-Type, not the field value.
         let typed = parse_curl(
             "curl -F 'note=hello;type=text/plain;charset=UTF-8' http://localhost:8080/typed",
             &root,
@@ -5134,7 +4854,6 @@ binary = true
             )
             .is_some()
         );
-        // Non-string TOML body declarations are rejected before exclusivity checks.
         std::fs::write(
             http_dir.join("bad-type.toml"),
             "[request]\nmethod = \"POST\"\npath = \"/raw\"\nbody = \"fallback\"\nbody_base64 = 42\n\n[response]\nstatus = 200\n",
@@ -5147,7 +4866,6 @@ binary = true
         )
         .unwrap();
         assert!(load_spec(&http_dir, &http_dir.join("bad-file-type.toml")).is_err());
-        // Non-regular body_file (e.g. directory) is rejected.
         std::fs::create_dir_all(http_dir.join("subdir")).unwrap();
         std::fs::write(
             http_dir.join("dir-body.toml"),
@@ -5190,7 +4908,6 @@ binary = true
             ready_request: None,
         };
 
-        // `--no-http` drops the saved server configuration.
         let dropped = merge_config(
             Some(saved.clone()),
             &base_opts(Some(false), None, None, None, None),
@@ -5198,7 +4915,6 @@ binary = true
         .unwrap();
         assert!(dropped.is_none());
 
-        // Combining `--no-http` with server-only options fails.
         assert!(
             merge_config(
                 Some(saved.clone()),
@@ -5222,7 +4938,6 @@ binary = true
             .is_err()
         );
 
-        // Passing `Some(&[])` clears saved `args` and `fresh`; `--port 0` clears `port`.
         let cleared = merge_config(
             Some(saved.clone()),
             &base_opts(None, Some(0), Some(&[]), Some(&[]), Some(0)),
@@ -5234,14 +4949,12 @@ binary = true
         assert!(cleared.fresh.is_empty());
         assert_eq!(cleared.pace_ms, None);
 
-        // Clearing `args` on a CLI recording (no saved `http`) does not turn it into a server.
         assert!(
             merge_config(None, &base_opts(None, None, Some(&[]), Some(&[]), None))
                 .unwrap()
                 .is_none()
         );
 
-        // Omitting options preserves the saved `http` settings.
         let kept = merge_config(Some(saved), &base_opts(None, None, None, None, None))
             .unwrap()
             .unwrap();
@@ -5267,7 +4980,6 @@ binary = true
         };
         let repo = std::env::temp_dir();
 
-        // Explicit fixed port still fails immediately with PortInUse.
         let fixed_err = Server::start(&[], &launch, &repo, busy_port)
             .err()
             .expect("busy fixed port must fail");
@@ -5276,10 +4988,6 @@ binary = true
             "{fixed_err:#}"
         );
 
-        // Ephemeral start retries past the busy port and proceeds to the next port (where empty
-        // command fails after passing the busy-port check). The next port is 0: nothing can
-        // listen on it, so no test running beside this one can take it, as one could take a
-        // port picked by `free_port()`.
         let mut first = Some(busy_port);
         let mut picks = 0;
         let err = start_ephemeral(&[], &launch, &repo, || {
@@ -5385,7 +5093,6 @@ binary = true
     fn percent_encode_keeps_unreserved_bytes_and_escapes_the_rest() {
         assert_eq!(percent_encode("aZ09-._~"), "aZ09-._~");
         assert_eq!(percent_encode("a b/c"), "a%20b%2Fc");
-        // one escape per UTF-8 byte, upper-case hex
         assert_eq!(percent_encode("é"), "%C3%A9");
         assert_eq!(percent_encode(""), "");
     }

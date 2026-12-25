@@ -1,7 +1,3 @@
-//! The inverted rule: any reference to a tracked object (`process`, the environment, the
-//! parser object) that is not consumed by a recognised form is a site; a parser received
-//! from elsewhere is read with the scope written here and flagged.
-
 use super::surface;
 use crate::obligations::Family;
 use crate::obligations::surface::Surface;
@@ -45,8 +41,6 @@ const PARSER_LEAK: &str = "the parser object leaves this file";
 const RECEIVED: &str = "the parser object comes from a parameter or another module";
 const ENV_EXPORTED: &str = "the environment object is exported";
 
-// --- A2: an exported alias of the environment ---
-
 #[test]
 fn an_exported_environment_alias_is_a_site() {
     for source in [
@@ -68,7 +62,6 @@ fn an_exported_environment_alias_is_a_site() {
         );
         assert!(items(&s, Family::Env).is_empty(), "{source}");
     }
-    // The ESM forms say why.
     for source in [
         "export const env = process.env;",
         "const e = process.env; export { e };",
@@ -83,7 +76,6 @@ fn an_exported_environment_alias_is_a_site() {
 
 #[test]
 fn an_environment_imported_from_a_project_module_names_nothing() {
-    // The site is on the exporter's side: here, nothing proves that `env` is the environment.
     let s = run("import { env } from './config.js';\nexport const x = env.CROSS_FILE;");
     assert!(s.found.is_empty(), "{:?}", s.found);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
@@ -95,8 +87,6 @@ fn an_exported_variable_read_from_the_environment_is_not_a_leak() {
     assert_eq!(items(&s, Family::Env), ["HOST", "PORT"]);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
-
-// --- A3: every way to reach `process` ---
 
 #[test]
 fn nested_destructuring_of_process_names_each_variable() {
@@ -186,8 +176,6 @@ fn a_local_named_process_is_not_the_global() {
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
 
-// --- neighbouring areas: Deno, Bun, import.meta ---
-
 #[test]
 fn deno_env_and_bun_env_leaving_are_sites() {
     for source in [
@@ -208,8 +196,6 @@ fn deno_env_and_bun_env_leaving_are_sites() {
     assert_eq!(items(&s, Family::Env), ["A", "B"]);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
-
-// --- the parser object that leaves ---
 
 #[test]
 fn a_parser_object_leaving_the_file_is_a_site() {
@@ -251,16 +237,12 @@ fn a_parser_consumed_in_its_file_is_not_a_leak() {
     assert_eq!(items(&s, Family::Command), ["run", "sub"]);
     assert_eq!(items(&s, Family::Flag), ["run/-f", "sub/--deep"]);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
-    // The result of a strict yargs is not the parser: passing it on is not a leak (when not
-    // strict, it is one: see below).
     let s = run(
         "import yargs from 'yargs';\nconst argv = yargs(process.argv.slice(2)).option('port', {}).strict().parse();\nrun(argv);",
     );
     assert_eq!(items(&s, Family::Flag), ["--port"]);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
-
-// --- A1: a parser received from elsewhere ---
 
 #[test]
 fn a_parser_imported_from_a_project_module_is_read_and_flagged() {
@@ -288,7 +270,6 @@ fn a_parser_received_as_a_parameter_is_read_and_flagged() {
     );
     assert!(has_reason(&s, Family::Command, RECEIVED));
     assert!(has_reason(&s, Family::Flag, RECEIVED));
-    // The same file, with commander imported: same reading, same site.
     let s = run(
         "import { Command } from 'commander';\nexport function register(p: Command) {\n  p.command('deploy').option('--force');\n}\n",
     );
@@ -301,13 +282,9 @@ fn a_parser_received_as_a_parameter_is_read_and_flagged() {
 #[test]
 fn calls_without_the_shape_of_a_parser_are_not_read_as_one() {
     for source in [
-        // A bot: `.command(name, callback)`.
         "export function setup(bot) { bot.command('start', (ctx) => ctx.reply('hi')); }",
-        // A schema: neither a command nor a flag.
         "export function up(table) { table.string('email'); table.boolean('active'); }",
-        // A widget: the option is not a flag.
         "export function f(w) { w.option('disabled', true); }",
-        // A global name, neither a parameter nor an import from the project.
         "const x = list.command('a'); list.option('-p');",
     ] {
         let s = run_js(source);
@@ -324,8 +301,6 @@ fn a_yargs_builder_parameter_is_the_parser_of_this_file() {
     assert_eq!(items(&s, Family::Flag), ["serve/--port"]);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
-
-// --- B2: a command built with a name, attached elsewhere ---
 
 #[test]
 fn a_named_command_attached_elsewhere_scopes_its_flags_and_is_a_site() {
@@ -372,8 +347,6 @@ fn a_named_root_program_keeps_global_flags() {
     }
 }
 
-// --- A6, A7: undeclared arguments ---
-
 #[test]
 fn undeclared_arguments_accepted_or_read_by_hand_are_flag_sites() {
     for source in [
@@ -404,8 +377,6 @@ fn an_executable_subcommand_returns_its_parent() {
     );
 }
 
-// --- yargs and parseArgs that accept unknown arguments ---
-
 #[test]
 fn a_lenient_yargs_or_parse_args_is_a_flag_site() {
     for source in [
@@ -417,7 +388,6 @@ fn a_lenient_yargs_or_parse_args_is_a_flag_site() {
         let s = run(source);
         assert!(!reasons(&s, Family::Flag).is_empty(), "{source}");
     }
-    // Without `strict`, positionals are allowed too.
     let s =
         run("import { parseArgs } from 'node:util'; parseArgs({ strict: false, options: {} });");
     assert_eq!(
@@ -427,8 +397,6 @@ fn a_lenient_yargs_or_parse_args_is_a_flag_site() {
     let s = run("import yargs from 'yargs'; yargs(process.argv.slice(2)).strict().parse();");
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
-
-// --- B1: an object from another package is never a route ---
 
 #[test]
 fn a_route_shaped_call_on_an_object_from_another_package_is_a_site() {
@@ -445,7 +413,6 @@ fn a_route_shaped_call_on_an_object_from_another_package_is_a_site() {
     let routes = reasons(&s, Family::Route);
     assert_eq!(routes.len(), 2, "{routes:?}");
     assert!(routes[0].starts_with("route-shaped call on an object from memjs"));
-    // A `KNOWN_INERT` package declares no route: its object carries none.
     let s = run_js(
         "import redis from 'redis';
 const client = redis.createClient();
@@ -470,7 +437,6 @@ fn a_parameter_in_a_file_that_imports_another_package_and_no_framework_is_a_site
     );
     assert!(items(&s, Family::Route).is_empty(), "{:?}", s.found);
     assert_eq!(reasons(&s, Family::Route).len(), 1, "{:?}", s.unresolved);
-    // Without another package, or on an object from a project module, the route stays named.
     let s = run_js("export function mount(app) { app.get('/hidden', (q, s) => s.end()); }");
     assert_eq!(items(&s, Family::Route), ["GET /hidden"]);
     let s = run_js(
@@ -488,8 +454,6 @@ fn a_client_call_without_a_handler_is_nothing() {
         s.unresolved
     );
 }
-
-// --- the environment object that leaves: inverted rule and the `{ env }` exception ---
 
 const WHOLE_ENV: &str = "the whole environment object is used";
 
@@ -539,15 +503,12 @@ fn the_environment_handed_to_a_call_as_the_env_option_is_not_a_site() {
         let s = run(source);
         assert!(s.unresolved.is_empty(), "{source}: {:?}", s.unresolved);
     }
-    // A name read alongside stays an obligation.
     let s = run(
         "import { execa } from 'execa';\nexeca('ls', [], { env: { ...process.env, PATH: process.env.EXTRA_PATH } });",
     );
     assert_eq!(items(&s, Family::Env), ["EXTRA_PATH"]);
     assert!(s.unresolved.is_empty(), "{:?}", s.unresolved);
 }
-
-// --- `process.argv` taken apart by destructuring ---
 
 #[test]
 fn argv_taken_apart_from_process_is_a_raw_arguments_site() {
@@ -565,8 +526,6 @@ fn argv_taken_apart_from_process_is_a_raw_arguments_site() {
         }
     }
 }
-
-// --- yargs' parsed object when yargs is not strict ---
 
 const NOT_DECLARED: &str = "is read but not declared";
 const PARSED_LEAK: &str = "the parsed arguments object is passed on";
@@ -627,10 +586,8 @@ fn a_lenient_yargs_result_leaving_or_taken_apart_is_a_flag_site() {
 #[test]
 fn a_strict_yargs_or_declared_reads_only_give_no_site() {
     for source in [
-        // Strict: yargs refuses undeclared flags.
         "import yargs from 'yargs'; const a = yargs(process.argv.slice(2)).strict().argv; run(a); a.other;",
         "import yargs from 'yargs'; const a = yargs(process.argv.slice(2)).strictOptions().parse(); run(a);",
-        // Not strict, but every read is declared (alias, kebab-case and camelCase).
         "import yargs from 'yargs'; const a = yargs(process.argv.slice(2)).option('dry-run', { alias: 'n' }).boolean('verbose').argv; a.dryRun; a['dry-run']; a.n; a.verbose; a._;",
         "import yargs from 'yargs'; const { port, p } = yargs(process.argv.slice(2)).option('port', {}).alias('p', 'port').argv;",
         "import yargs from 'yargs'; yargs(process.argv.slice(2)).command('get <url>', 'fetch', {}, ({ url }) => url).parse();",
@@ -639,7 +596,6 @@ fn a_strict_yargs_or_declared_reads_only_give_no_site() {
         let s = run(source);
         assert!(s.unresolved.is_empty(), "{source}: {:?}", s.unresolved);
     }
-    // `.strict()` of another library does not make yargs strict.
     let found = flag_reasons(
         "import yargs from 'yargs'; import { z } from 'zod'; const S = z.object({}).strict(); const a = yargs(process.argv.slice(2)).argv; a.hidden;",
     );
@@ -656,8 +612,6 @@ fn parse_args_without_strict_is_already_a_flag_site_whatever_is_read() {
         ["the parser accepts arguments it does not declare, so they are read by hand"]
     );
 }
-
-// --- yargs: keys declared outside `.option()`, strictness per parser, `commandDir` ---
 
 fn flag_details(s: &Surface) -> Vec<(String, Option<String>)> {
     let mut out: Vec<(String, Option<String>)> = s
@@ -676,7 +630,6 @@ fn yargs_keys_declared_by_other_methods_are_flags() {
         "import yargs from 'yargs'; yargs(process.argv.slice(2)).boolean('verbose').default('port', 3000).argv;",
     );
     assert_eq!(items(&s, Family::Flag), ["--port", "--verbose"]);
-    // String, array of strings and object keys; `.config({...})` carries values.
     let s = run(r#"
         import yargs from "yargs";
         yargs(process.argv.slice(2))
@@ -770,14 +723,12 @@ fn strict_applies_only_to_the_parser_it_is_set_on() {
         ),
         two
     );
-    // A command's builder makes that command strict, and only that one.
     assert_eq!(
         flag_reasons(
             "import yargs from 'yargs'; yargs(process.argv.slice(2)).command('a', 'A', (y) => y.strict(), (argv) => argv.one).command('b', 'B', (y) => y, (argv) => argv.two).parse();"
         ),
         two
     );
-    // A `.strict()` whose parser is not known makes nothing strict.
     assert_eq!(
         flag_reasons(
             "import yargs from 'yargs'; export function harden(p) { p.strict(); }\nconst a = yargs(process.argv.slice(2)).argv; a.two;"
@@ -834,8 +785,6 @@ fn a_key_method_on_a_positional_of_the_command_is_the_positional() {
     }
 }
 
-// --- Review 4, A1/A2: a route-shaped call is never dropped ---
-
 #[test]
 fn a_route_shaped_call_without_an_inline_handler_is_a_site() {
     for source in [
@@ -854,14 +803,11 @@ fn a_route_shaped_call_without_an_inline_handler_is_a_site() {
             s.found
         );
     }
-    // Only object literals after the path, or nothing: a client call, not a route.
     let s = run_js(
         "import got from 'got-like';\nexport function f(client) { client.post('/x', { a: 1 }); client.get('/y'); }",
     );
     assert!(reasons(&s, Family::Route).is_empty(), "{:?}", s.unresolved);
 }
-
-// --- Review 4, A6: a computed method ---
 
 #[test]
 fn a_route_call_with_a_computed_method_is_a_site() {
@@ -877,7 +823,6 @@ fn a_route_call_with_a_computed_method_is_a_site() {
             "{source}"
         );
     }
-    // An object proven to be outside a framework, or a key that is not a path: nothing.
     for source in [
         "const m = new Map();\nm[k]('/x', h);",
         "handlers[type](data, cb);",
@@ -891,8 +836,6 @@ fn a_route_call_with_a_computed_method_is_a_site() {
         );
     }
 }
-
-// --- Review 4, A3: the forwarding exception holds only for a process launcher ---
 
 #[test]
 fn the_environment_given_to_anything_but_a_process_launcher_is_a_site() {
@@ -913,8 +856,6 @@ fn the_environment_given_to_anything_but_a_process_launcher_is_a_site() {
     }
 }
 
-// --- Review 4, A7: a yargs command module also hides its flags ---
-
 #[test]
 fn a_yargs_command_module_is_a_command_and_flag_site() {
     let s = run_js("const yargs = require('yargs');\nyargs.command(require('./serve')).parse();");
@@ -923,15 +864,12 @@ fn a_yargs_command_module_is_a_command_and_flag_site() {
     assert_eq!(reasons(&s, Family::Flag), [reason]);
 }
 
-// --- Review 4, early returns ---
-
 #[test]
 fn a_lenient_yargs_handler_taking_its_argument_apart_otherwise_is_a_site() {
     let found = flag_reasons(
         "import yargs from 'yargs'; yargs(process.argv.slice(2)).command('serve', 'd', {}, ([first]) => first).parse();",
     );
     assert_eq!(found.len(), 1, "{found:?}");
-    // When strict, the same form reads nothing undeclared.
     let found = flag_reasons(
         "import yargs from 'yargs'; yargs(process.argv.slice(2)).strict().command('serve', 'd', {}, ([first]) => first).parse();",
     );

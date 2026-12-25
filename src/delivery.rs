@@ -1,19 +1,3 @@
-//! What an agent reads stays inside a size, and what is left out stays retrievable.
-//!
-//! The rule comes from REA's agent result budget (morluto/rea,
-//! `docs/reference/limits-and-recovery.md`): Claude Code moves an MCP result above 25,000 tokens
-//! out of the model's context, and dense JSON runs at about 3 bytes per token, so a result whose
-//! compact JSON is over 32,768 bytes (about 11,000 tokens) is delivered as the tool's summary
-//! view with `delivery` facts. `analyze` on a 4,000-file TypeScript repository answered with
-//! 1.1 MB and `obligations` with 9.2 MB, which no agent could read.
-//!
-//! The budget is a delivery budget, not a limit: it only chooses between the complete result and
-//! its summary, and never refuses work or cuts a result. The complete result is kept in the user
-//! cache under the SHA-256 of its JSON, and `result` (the tool and the CLI command) selects any
-//! part of it by JSON pointer, filters a list by its fields and pages it, each answer held to the
-//! same budget. When the result cannot be kept, the summary says why and that `detail:
-//! "complete"` gives everything in one answer.
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -21,19 +5,12 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 
-/// Compact JSON bytes an answer may take before its summary is delivered instead.
 pub const DEFAULT_BUDGET_BYTES: usize = 32_768;
-/// Sets the budget for the MCP server and the CLI: a whole number of bytes, `0` for none.
 pub const BUDGET_ENV: &str = "RATTLE_ANYTHING_RESULT_BUDGET_BYTES";
-/// The estimate behind token figures: dense JSON measured about 2.9 bytes per token.
 const BYTES_PER_TOKEN: usize = 3;
-/// Kept results unused for this long are removed.
 const KEEP_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// Kept results take at most this much: the least recently used go first.
 const CACHE_CAP: u64 = 256 << 20;
-/// Minimum room a page of `result` keeps for the fields around what it lists.
 const ENVELOPE: usize = 1024;
-/// How many items each list of a summary keeps, tried in order until the summary fits.
 const ROWS: [usize; 6] = [50, 20, 10, 5, 2, 0];
 
 /// Which delivery the caller asked for. The variants carry plain comments, not doc comments:
@@ -42,11 +19,8 @@ const ROWS: [usize; 6] = [50, 20, 10, 5, 2, 0];
 /// value does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Detail {
-    // The complete result when it fits the budget, its summary otherwise.
     Auto,
-    // The summary view, whatever the size.
     Summary,
-    // Everything in one answer, whatever the size.
     Complete,
 }
 
@@ -61,10 +35,8 @@ impl Detail {
     }
 }
 
-/// The budget in effect, and where it came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Budget {
-    /// `None`: every result is delivered complete unless the caller asks for the summary.
     pub bytes: Option<usize>,
     pub source: String,
 }
@@ -74,8 +46,6 @@ impl Budget {
         Self::from_seed(std::env::var(BUDGET_ENV).ok().as_deref())
     }
 
-    /// An unset or empty seed is the default; `0` turns the budget off; a seed that is not a whole
-    /// number also leaves delivery complete, and says so, rather than guessing a size.
     pub fn from_seed(seed: Option<&str>) -> Self {
         match seed.map(str::trim).filter(|s| !s.is_empty()) {
             None => Self {
@@ -103,12 +73,10 @@ impl Budget {
     }
 }
 
-/// The tools whose results have a summary view: their size grows with the repository.
 pub fn has_summary(tool: &str) -> bool {
     view_schema(tool, &Value::Null).is_some()
 }
 
-/// The schema of a tool's summary view, from the complete result's own schema.
 fn view_schema(tool: &str, complete: &Value) -> Option<String> {
     match tool {
         "analyze" | "obligations" | "obligations_check" => {}
@@ -123,9 +91,6 @@ fn view_schema(tool: &str, complete: &Value) -> Option<String> {
     })
 }
 
-/// A tool's result as the caller should read it: complete when it fits the budget or `complete`
-/// was asked for, otherwise the summary view and the facts that lead to the rest. A tool without
-/// a summary view is always delivered complete.
 pub fn deliver(tool: &str, complete: Value, detail: Detail, budget: &Budget) -> Value {
     deliver_in(tool, complete, detail, budget, results_dir)
 }
@@ -160,15 +125,12 @@ fn deliver_in(
             delivery_facts(&text, budget, &omitted, &kept, detail),
         );
         let view = Value::Object(view);
-        // Measured as delivered, facts included. With no budget (an explicit `summary`), the
-        // fullest summary is the one.
         let size = serde_json::to_string(&view).map_or(usize::MAX, |t| t.len());
         if budget.bytes.is_none_or(|b| size <= b) {
             return view;
         }
         last = Some(omitted);
     }
-    // Even the smallest summary is over the budget: the facts alone, with the way to page.
     let omitted = last.unwrap_or_default();
     Value::Object(Map::from_iter([
         ("schema".to_string(), json!(schema)),
@@ -242,7 +204,6 @@ fn delivery_facts(
     facts
 }
 
-/// A tool's summary view at `rows` items per list, and what each list left out.
 fn summary(tool: &str, complete: &Value, schema: &str, rows: usize) -> (Value, Vec<Value>) {
     let mut view = complete.clone();
     if tool == "analyze" {
@@ -259,10 +220,6 @@ fn summary(tool: &str, complete: &Value, schema: &str, rows: usize) -> (Value, V
     (view, omitted)
 }
 
-/// `analyze` rows without what only a port of that unit needs: file lists, risk samples and
-/// notes (kept for units that are blocked or kept in the original, where they are the reason),
-/// counted instead. Units come in the plan's order of interest: `start_here` first, then by
-/// priority.
 fn compact_analyze(view: &mut Value) {
     let start: Vec<String> = view["start_here"]
         .as_array()
@@ -347,8 +304,6 @@ fn unit_row(unit: &Value, i: usize) -> Value {
     Value::Object(row)
 }
 
-/// Lists of the result's first two levels keep their first `rows` items, or the first `rows` of
-/// each `family` when the items have one, so every family shows; each kept object gets `at`.
 fn trim(value: &mut Value, at: &str, rows: usize, depth: usize, omitted: &mut Vec<Value>) {
     match value {
         Value::Array(items) => {
@@ -393,20 +348,16 @@ fn trim(value: &mut Value, at: &str, rows: usize, depth: usize, omitted: &mut Ve
     }
 }
 
-/// A key as one reference token of a JSON pointer (RFC 6901).
 fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// A complete result kept for `result`.
 #[derive(Debug)]
 pub struct Retained {
     pub id: String,
     pub path: PathBuf,
 }
 
-/// Where complete results are kept: `rattle-anything/results` in the user cache, a folder only the
-/// user can read.
 pub fn results_dir() -> Result<PathBuf> {
     let dir = crate::cache::user_cache()
         .join("rattle-anything")
@@ -415,7 +366,6 @@ pub fn results_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Makes `dir` if needed and refuses one that is a link or that its owner cannot make private.
 fn private_dir(dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let meta =
@@ -445,9 +395,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Keeps `text` under its SHA-256, written to a fresh file and renamed into place, so a link
-/// planted at the name is replaced and never followed. The same result kept again reuses the
-/// file. Old and least recently used results are then removed.
 fn retain_in(dir: &Path, text: &str) -> Result<Retained> {
     if text.len() as u64 > CACHE_CAP {
         anyhow::bail!(
@@ -494,8 +441,6 @@ fn touch(path: &Path) {
     }
 }
 
-/// Removes kept results unused for `KEEP_FOR` (stray temporary files after a day), then the
-/// least recently used until the rest fit `CACHE_CAP`. `keep` stays.
 fn prune(dir: &Path, keep: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -536,22 +481,15 @@ fn prune(dir: &Path, keep: &Path) {
     }
 }
 
-/// What `result` reads: a part of a kept result.
 #[derive(Debug, Default)]
 pub struct Select {
     pub id: String,
-    /// A JSON pointer into the result; empty for the whole result.
     pub pointer: String,
-    /// A list's items whose fields equal these values.
     pub matches: Vec<(String, Value)>,
-    /// The first item of a list to give.
     pub offset: usize,
-    /// At most this many items of a list.
     pub limit: Option<usize>,
 }
 
-/// `--match` and `match` values: `key=value`, where a value that reads as JSON (a number, `true`,
-/// `null`, a quoted string) is that value and anything else is a string.
 pub fn parse_match(text: &str) -> Result<(String, Value)> {
     let (key, value) = text
         .split_once('=')
@@ -563,9 +501,6 @@ pub fn parse_match(text: &str) -> Result<(String, Value)> {
     Ok((key.to_string(), value))
 }
 
-/// A part of a kept result, held to the budget: a list gives the items that fit from `offset`
-/// with `next_offset`, an object too large to give whole gives the outline of its keys, and
-/// anything else is given whole.
 pub fn select(sel: &Select, budget: &Budget) -> Result<Value> {
     select_in(&results_dir()?, sel, budget)
 }
@@ -588,12 +523,8 @@ fn select_in(dir: &Path, sel: &Select, budget: &Budget) -> Result<Value> {
         );
     }
     let path = dir.join(format!("{id}.json"));
-    // Absent is a folder that holds no such name; a kept result that is there and cannot be read
-    // is a different answer, and the user is told which one it is.
     let bytes = match std::fs::symlink_metadata(&path) {
-        // A link or a folder in its place is not read, so it is no result either.
         Ok(meta) if !meta.is_file() => None,
-        // It is a file: a read that fails says why instead of passing for a result never kept.
         Ok(_) => Some(
             std::fs::read(&path)
                 .with_context(|| format!("reading the kept result {}", path.display()))?,
@@ -656,8 +587,6 @@ fn select_in(dir: &Path, sel: &Select, budget: &Budget) -> Result<Value> {
             }
             answer["total"] = json!(total);
             answer["offset"] = json!(sel.offset);
-            // Long pointers and filters are echoed on every page. Count their encoded
-            // bytes, allowing the widest counters before choosing any rows.
             answer["listed"] = json!(cap);
             answer["next_offset"] = json!(usize::MAX);
             answer["items"] = json!([]);
@@ -755,15 +684,11 @@ fn select_in(dir: &Path, sel: &Select, budget: &Budget) -> Result<Value> {
                 answer["value"] = part.clone();
             }
         }
-        // A string or a number is given whole: the budget never withholds a value.
         _ => answer["value"] = part.clone(),
     }
     Ok(answer)
 }
 
-/// The first entry of a page that alone is over the room: the entry itself when it fits the
-/// total budget together with the actual envelope metadata, otherwise its outline, but only
-/// when the outline serializes smaller than the entry.
 fn first_item_with_budget(
     metadata: &Value,
     item: ListedItem<'_>,
@@ -774,7 +699,6 @@ fn first_item_with_budget(
     if envelope.saturating_add(size) <= budget {
         return Ok(serde_json::to_value(item)?);
     }
-    // One item alone is over the budget: its outline, to select a part of it.
     let outlined = json!({ "at": item.at, "outline": outline(item.value, item.at) });
     if serde_json::to_string(&outlined)?.len() < size {
         return Ok(outlined);
@@ -782,7 +706,6 @@ fn first_item_with_budget(
     Ok(serde_json::to_value(item)?)
 }
 
-/// The keys of an object, or the length of a list, with the size of each part.
 fn outline_entry(key: &str, v: &Value, at: &str) -> Value {
     let mut entry = json!({"key":key,"at":format!("{at}/{}",escape(key)),"bytes":serde_json::to_vec(v).map_or(0, |t|t.len())});
     if let Some(items) = v.as_array() {
@@ -802,7 +725,6 @@ fn outline(value: &Value, at: &str) -> Value {
     }
 }
 
-/// Where a pointer that misses stops matching, and what is there instead.
 fn nearest(whole: &Value, pointer: &str) -> String {
     let mut at = String::new();
     let mut here = whole;
@@ -860,7 +782,6 @@ mod tests {
         }
     }
 
-    /// An `obligations` ledger with `n` exports and two flags, as the ledger shapes it.
     fn ledger(n: usize) -> Value {
         let mut obligations: Vec<Value> = (0..n)
             .map(|i| {
@@ -896,7 +817,6 @@ mod tests {
         );
         assert_eq!(Budget::from_seed(Some(" 4096 ")).bytes, Some(4096));
         assert_eq!(Budget::from_seed(Some("0")).bytes, None);
-        // A seed that is not a number leaves everything complete, and says why.
         let bad = Budget::from_seed(Some("32k"));
         assert_eq!(bad.bytes, None);
         assert!(bad.source.contains("not a whole number"), "{}", bad.source);
@@ -948,7 +868,6 @@ mod tests {
             delivery["complete_bytes"],
             serde_json::to_string(&complete).unwrap().len()
         );
-        // The flags come after 5,000 exports and are still listed.
         let listed = got["obligations"].as_array().unwrap();
         assert!(listed.iter().any(|o| o["family"] == "flag"), "{listed:?}");
         for row in listed {
@@ -966,7 +885,6 @@ mod tests {
                 .any(|o| o["at"] == "/obligations" && o["total"] == 5_002),
             "{omitted:?}"
         );
-        // The complete result is kept, byte for byte, under its digest.
         let id = delivery["result_id"].as_str().unwrap();
         let kept = std::fs::read_to_string(dir.join(format!("{id}.json"))).unwrap();
         assert_eq!(kept, serde_json::to_string(&complete).unwrap());
@@ -1072,7 +990,6 @@ mod tests {
         assert_eq!(start["at"], "/units/2");
         assert_eq!(start["file_count"], 2);
         assert!(start["risks"][0].get("samples").is_none());
-        // A blocked unit keeps its notes: they are the reason.
         assert_eq!(start["notes"][0], "why it is what it is");
         assert_eq!(view["units"][1]["note_count"], 1);
         assert_eq!(view["packages"][0]["unit_count"], 3);
@@ -1183,8 +1100,6 @@ mod tests {
     fn result_counts_escaped_pointers_and_filters_in_the_page_budget() {
         let dir = scratch("long-page-metadata");
         for wide_key in [false, true] {
-            // Both the pointer and the filter are repeated outside the items.
-            // JSON escaping and JSON Pointer escaping have different costs.
             let key = if wide_key {
                 "~/\"".repeat(230)
             } else {
@@ -1278,7 +1193,6 @@ mod tests {
             &budget(4_096),
         )
         .unwrap();
-        // A list gives its items; an object that fits is given whole.
         assert_eq!(small["items"][1]["value"]["family"], "flag");
         let row = select_in(
             &dir,
@@ -1298,7 +1212,6 @@ mod tests {
         let dir = scratch("refuse");
         let b = budget(DEFAULT_BUDGET_BYTES);
         let err = |sel: Select| format!("{:#}", select_in(&dir, &sel, &b).unwrap_err());
-        // Not hex: nothing outside the folder can be named.
         let bad = err(Select {
             id: "../../etc/passwd".into(),
             ..Default::default()
@@ -1318,8 +1231,6 @@ mod tests {
         assert!(edited.contains("was changed"), "{edited}");
     }
 
-    /// The result is there and cannot be read: saying it was never kept sends the user to run the
-    /// tool again, which cannot help. The file, and its reason, are named instead.
     #[cfg(unix)]
     #[test]
     fn a_kept_result_that_cannot_be_read_is_not_reported_as_never_kept() {
@@ -1328,7 +1239,6 @@ mod tests {
         let id = kept(&dir, &ledger(3));
         let path = dir.join(format!("{id}.json"));
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        // A run that reads the file whatever its mode (root) has no case to show here.
         if std::fs::read(&path).is_ok() {
             return;
         }

@@ -1,10 +1,3 @@
-//! The libraries for which an `import` alone is not enough to give a site: a web framework
-//! without a detector and an environment library count only when they are used.
-//!
-//! `decouple.config("PORT")` and `env.int("PORT")` (environs) name their variable: these are
-//! reads. Any other use of an environment library, or of a framework without a detector, is a
-//! site that is not enumerated, once per library, at the first line that uses it.
-
 use std::collections::HashSet;
 
 use tree_sitter::Node;
@@ -16,7 +9,6 @@ use crate::obligations::Family;
 
 const NOT_LITERAL: &str = "environment variable name is not a string literal";
 
-/// The typed readers of `environs`: `env.int("PORT")`.
 const ENVIRONS_READERS: &[&str] = &[
     "str",
     "int",
@@ -39,16 +31,12 @@ const ENVIRONS_READERS: &[&str] = &[
 
 #[derive(Default)]
 pub(super) struct State {
-    /// The libraries already reported.
     reported: HashSet<String>,
-    /// The variables that hold an `environs.Env()`.
     environs: HashSet<String>,
 }
 
 impl<'t> Ctx<'t> {
-    /// A reference whose qualified name starts at a library of the list.
     pub(super) fn library_reference(&mut self, node: Node<'t>, qualified: &str) {
-        // The bare module name (`decouple` in `decouple.config`): the attribute is what counts.
         if !qualified.contains('.') {
             return;
         }
@@ -70,8 +58,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The reference is a read that names its variable, or the `environs` constructor stored in
-    /// a variable: `library_call` and `library_assign` handle them.
     fn named_reader(&self, node: Node<'t>, qualified: &str) -> bool {
         match (head(qualified), last(qualified)) {
             ("decouple", "config" | "Csv" | "Choices" | "undefined") => {
@@ -83,14 +69,12 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `x = Env()` or `self.env = Env()`: the key of the variable.
     fn environs_target(&self, node: Node<'t>) -> Option<String> {
         let call = node.parent().filter(|c| c.kind() == "call")?;
         let assignment = call.parent().filter(|a| a.kind() == "assignment")?;
         key(assignment.child_by_field_name("left")?, self.source)
     }
 
-    /// `x = environs.Env()`: the variable holds the reader.
     pub(super) fn library_assign(&mut self, assignment: Node<'t>) {
         let Some(call) = assignment
             .child_by_field_name("right")
@@ -110,7 +94,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `config("NAME")` of decouple and `env.int("NAME")` of environs.
     pub(super) fn library_call(&mut self, call: Node<'t>) {
         let Some(function) = call.child_by_field_name("function") else {
             return;
@@ -142,8 +125,6 @@ impl<'t> Ctx<'t> {
                 }
             }
         } else if method == "prefixed" {
-            // A literal prefix opened by `with` is added to the names read below it; any other
-            // use hides the names it produces.
             let literal = Args::read(call, self.source)
                 .get(0, "prefix")
                 .and_then(|p| literal_string(p, self.source))
@@ -158,7 +139,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The receiver is a tracked `environs.Env()`, or the constructor call itself.
     fn is_environs(&self, receiver: Node<'t>) -> bool {
         key(receiver, self.source).is_some_and(|k| self.libs.environs.contains(&k))
             || receiver.kind() == "call"
@@ -168,8 +148,6 @@ impl<'t> Ctx<'t> {
                     .is_some_and(|q| q == "environs.Env")
     }
 
-    /// The prefix that the enclosing `with env.prefixed("P_"):` blocks add to the name read, from
-    /// the outermost to the innermost; `None` when one of them is not a literal.
     fn environs_prefix(&self, call: Node<'t>) -> Option<String> {
         let mut parts = Vec::new();
         let mut node = call;
@@ -178,8 +156,6 @@ impl<'t> Ctx<'t> {
             if parent.kind() != "with_statement" {
                 continue;
             }
-            // The body is the `body` child: a call in the `with_item`s themselves is not below
-            // it.
             if !parent.child_by_field_name("body").is_some_and(|b| {
                 b.start_byte() <= call.start_byte() && call.end_byte() <= b.end_byte()
             }) {
@@ -242,7 +218,6 @@ impl<'t> Ctx<'t> {
     }
 }
 
-/// The call is the value of a `with` (`with env.prefixed("P_"):` or `... as p:`).
 fn with_item(call: Node) -> bool {
     let parent = call.parent();
     let parent = match parent {
@@ -252,7 +227,6 @@ fn with_item(call: Node) -> bool {
     parent.is_some_and(|p| p.kind() == "with_item")
 }
 
-/// The reference is the `function` of a call.
 fn is_called(node: Node) -> bool {
     node.parent().is_some_and(|p| {
         p.kind() == "call"

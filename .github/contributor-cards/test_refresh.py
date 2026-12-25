@@ -61,7 +61,6 @@ class RefreshTests(unittest.TestCase):
         build.assert_called_once()
         discuss.assert_called_once()
         self.assertEqual(run.call_count, 3)
-        # Rebuilding an existing card should not send a second thank-you.
         with tempfile.TemporaryDirectory() as work, patch.object(refresh.make, "WORK", work):
             self.assertTrue(refresh.refresh(42))
         self.assertEqual(run.call_count, 5)
@@ -82,7 +81,6 @@ class RefreshTests(unittest.TestCase):
         self.assertTrue(refresh.refresh(44))
         build.assert_not_called()
         publish.assert_not_called()
-
 
 
 class StaleRankTests(unittest.TestCase):

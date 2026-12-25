@@ -90,7 +90,6 @@ fn tokenize(css: &str) -> Option<Vec<Tok>> {
     let mut paren = 0i64;
     let mut is_url_arg = false;
     let mut next: Option<i64> = None;
-    // postcss-values-parser's columns are differences of UTF-16 indices.
     let idx = Idx::new(css);
     let pos16 = |x: i64| if x < 0 { x } else { idx.pos(x as usize) };
     let col = |x: i64, from: i64| pos16(x) - pos16(from);
@@ -407,7 +406,6 @@ fn pos_seq(s: &[u8], pat: &[u8], from: usize) -> Option<usize> {
         .map(|i| i + from)
 }
 
-/// A node of postcss-values-parser's tree, after Prettier's `parse-value.js`.
 #[derive(Clone, Debug, Default)]
 pub struct V {
     pub ty: &'static str,
@@ -752,7 +750,6 @@ fn number_prefix(s: &str) -> Option<usize> {
     Some(i)
 }
 
-/// `lineColumnToIndex`, in UTF-16 units.
 fn line_col_to_index(line: i64, col: Option<i64>, text: &str, idx: &Idx) -> Option<i64> {
     let col = col?;
     let mut index: i64 = 0;
@@ -780,7 +777,6 @@ fn fix_word(v: &V, i: i64) -> i64 {
 fn build(p: &P, id: usize, text: &str, idx: &Idx, root_offset: i64, is_scss: bool) -> Option<V> {
     let mut v = p.arena[id].clone();
     if v.has_source {
-        // The tokenizer counts bytes; Prettier's `sourceIndex` counts UTF-16 units.
         let u = |b: i64| if b < 0 { b } else { idx.b2u(b as usize) };
         let start = if v.ty == "word" {
             fix_word(&v, u(v.source_index))
@@ -955,8 +951,6 @@ fn flatten(node: V) -> V {
     node
 }
 
-/// Prettier's `parseValue`: the `value-root` of `value`, offsets shifted by `root_offset`.
-/// `Err` where Prettier throws; `Ok(None)` where it falls back to `value-unknown`.
 pub fn parse_value(value: &str, root_offset: i64, is_scss: bool) -> Result<Option<V>, ()> {
     let Some(tokens) = tokenize(value) else {
         return Ok(None);

@@ -1,4 +1,3 @@
-// Run with node --test scripts/skillunit/cli-proof.test.mjs. No installs or network.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

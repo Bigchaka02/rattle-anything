@@ -1,10 +1,3 @@
-//! Checks custom batch indexes (`port::<Fn>Index`) against the crate's recorded cases.
-//!
-//! `diff` and `gate` only call the per-item exports, so a port whose `<Fn>Index::run` or `rank`
-//! diverges from the recording (or from `run`'s sorted results) would otherwise pass. When a crate
-//! defines a custom `<Fn>Index`, this module groups the recorded cases of `<fn>` by the other
-//! parameters, generates `tests/rattle_anything_batch.rs`, and runs it with `cargo test`.
-
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -46,23 +39,14 @@ pub struct BatchDiff {
     pub rank_passed: usize,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rank_failed: usize,
-    /// Recorded cases of the function whose values cannot be written as the batch's Rust types.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub left_out: usize,
-    /// Why each of the `left_out` cases was left out, with how many.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out_why: BTreeMap<String, usize>,
-    /// Recorded cases whose arguments were written as the batch's Rust types but panicked when
-    /// the check built them, so they were not compared either.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_decoded: usize,
-    /// The differences the check found, up to the 20 its report keeps (see `mismatches_total`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mismatches: Vec<Value>,
-    /// Every difference the check found, the ones `mismatches` does not hold included: the
-    /// generated report keeps the first 20 so a batch with hundreds of failing items stays
-    /// readable, and the line `diff` prints says how many that left out instead of ending at 20
-    /// in silence (`anneal`'s check counts its receipt the same way).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub mismatches_total: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,7 +60,6 @@ impl BatchDiff {
         self.error.is_none() && self.failed == 0 && self.rank_failed == 0
     }
 
-    /// The recorded cases of the function the check did not compare, each group with why.
     pub fn left_out_groups(&self) -> Vec<crate::harness::LeftOut> {
         let mut groups: Vec<crate::harness::LeftOut> = self
             .left_out_why
@@ -261,7 +244,6 @@ fn decode_string(v: &Value) -> Option<String> {
     }
 }
 
-/// A recorded JS string as its UTF-16 code units: a JSON string, or `{"$utf16": [...]}`.
 fn decode_units(v: &Value) -> Option<Vec<u16>> {
     match v {
         Value::String(s) => Some(s.encode_utf16().collect()),
@@ -280,9 +262,6 @@ fn decode_f64(v: &Value) -> Option<f64> {
         Value::Number(n) => n.as_f64(),
         Value::Object(o) if o.len() == 1 => {
             if let Some(text) = o.get("$float").and_then(Value::as_str) {
-                // The Python driver writes `{"$float": "1.0"}` for a float with a
-                // whole value, to keep it apart from the int `1`. Any other text
-                // under that key is a dictionary of the original's own.
                 return text.parse::<f64>().ok();
             }
             match o.get("$num")?.as_str()? {
@@ -319,21 +298,14 @@ fn f64_literal(f: f64) -> String {
     }
 }
 
-/// Which `$object` escapes a typed parameter's recorded value loses before `from_json`: the bridge
-/// of each language hands a type of the port's own the value without them.
 #[derive(Clone, Copy)]
 pub(crate) enum Escapes {
     Keep,
-    /// The TS codec's: an `$object` around an object shaped like a TS marker.
     Ts,
-    /// The Python codec's: every one-key `$object` around an object, as `pyconv::arg` reads it.
     Python,
-    /// The Python codec's, for a type `pyconv` converts directly: a `HashMap` reads the dict's
-    /// entries one by one, so only the escape around a map goes, and a `Value` keeps its own.
     PythonDirect,
 }
 
-/// `T` of a `HashMap<String, T>`, the map `pyconv` converts directly.
 fn hashmap_value(ty: &str) -> Option<&str> {
     let ty = ty.trim();
     let ty = ty.strip_prefix("std::").unwrap_or(ty);
@@ -346,8 +318,6 @@ fn hashmap_value(ty: &str) -> Option<&str> {
         .map(str::trim)
 }
 
-/// Markers written by the recorder for values the live PyO3 bridge cannot
-/// reconstruct. In raw inputs these keys still describe an ordinary dict.
 fn python_output_marker(fields: &serde_json::Map<String, Value>) -> bool {
     match fields.len() {
         1 => fields.keys().any(|key| {
@@ -372,8 +342,6 @@ fn python_output_marker(fields: &serde_json::Map<String, Value>) -> bool {
     }
 }
 
-/// Match pyconv::from_py for nested numeric markers and dataclasses. Do
-/// this before removing escapes so literal dictionaries stay literal.
 fn python_wire_values(value: &mut Value, input: bool) {
     let child = |item: &mut Value| python_wire_values(item, input);
     match value {
@@ -382,13 +350,9 @@ fn python_wire_values(value: &mut Value, input: bool) {
             if o.len() == 1
                 && let Some(Value::Object(literal)) = o.get_mut("$object")
             {
-                // dec() interprets the dictionary's values, but not the dictionary itself.
                 literal.values_mut().for_each(child);
                 return;
             }
-            // The recorder tags whole floats and integers beyond the JS
-            // safe range. PyO3 only tags special floats and integers that
-            // do not fit in i64. Preserve those and explicit escapes.
             if o.len() == 1 {
                 if let Some(i) = o
                     .get("$int")
@@ -423,8 +387,6 @@ fn python_wire_values(value: &mut Value, input: bool) {
             }
             o.values_mut().for_each(child);
             if input && python_output_marker(o) {
-                // dec() keeps this input as a dict. from_py escapes a dict
-                // shaped like a marker. Batch expectations are already encoded.
                 let literal = Value::Object(std::mem::take(o));
                 o.insert("$object".into(), literal);
             }
@@ -433,7 +395,6 @@ fn python_wire_values(value: &mut Value, input: bool) {
     }
 }
 
-/// `value` as `FromPy` for `ty` reads it: each `HashMap` level drops the escape around its dict.
 fn unwrap_python_direct(value: Value, ty: &str) -> Value {
     if let Some(inner) = option_inner(ty) {
         return if value.is_null() {
@@ -466,7 +427,6 @@ fn unwrap_python_direct(value: Value, ty: &str) -> Value {
     }
 }
 
-/// `value` without the Python codec's `$object` escapes, one level each, as `pyconv` reads it.
 fn unwrap_python_escapes(value: Value) -> Value {
     match value {
         Value::Array(items) => Value::Array(items.into_iter().map(unwrap_python_escapes).collect()),
@@ -523,11 +483,9 @@ fn rust_result_for(
     )
 }
 
-/// The escapes a recorded value of `ty` loses on its way into a port of `lang`.
 pub(crate) fn escapes_for(lang: Lang, api_uses_json_value: bool, ty: &str) -> Escapes {
     match lang {
         Lang::Ts if !api_uses_json_value && !crate::codegen::mentions_json_value(ty) => Escapes::Ts,
-        // What `pyconv::arg` reads: a type `pyconv` does not convert directly.
         Lang::Python if !crate::codegen_py::direct(ty) => Escapes::Python,
         Lang::Python => Escapes::PythonDirect,
         _ => Escapes::Keep,
@@ -591,8 +549,6 @@ fn rust_expr_inner(
                 Some((format!("Some({expr})"), format!("O:Some({key})")))
             }
         }
-        // A JS string as its UTF-16 code units: recorded as a string, or as `$utf16` when it
-        // holds a lone surrogate.
         "Vec<u16>" if !v.is_array() => {
             let units = decode_units(v)?;
             let list: Vec<String> = units.iter().map(|u| format!("{u}_u16")).collect();
@@ -654,15 +610,10 @@ fn rust_expr_inner(
 }
 
 pub(crate) struct CaseArg<'a> {
-    /// Constructor input, used to identify and report the original case.
     raw: &'a Value,
-    /// What the binding sees after Python's __post_init__ has run.
     pub(crate) port: &'a Value,
 }
 
-/// Validation has already paired every saved descriptor with its raw
-/// input. Only the attributes of those instances came from enc(). Other
-/// inputs, even siblings in the same list, retain their raw dictionary keys.
 fn python_snapshot_supported(value: &Value) -> bool {
     fn visit(value: &Value, captured: bool) -> bool {
         let child = |item: &Value| visit(item, captured);
@@ -672,7 +623,6 @@ fn python_snapshot_supported(value: &Value) -> bool {
                 if fields.len() == 1
                     && let Some(Value::Object(literal)) = fields.get("$object")
                 {
-                    // An escape protects the dictionary's keys, not its values.
                     return literal.values().all(child);
                 }
                 if crate::recording::python_descriptor(value).is_some() {
@@ -694,8 +644,6 @@ pub(crate) fn extract_case_args<'a>(
 ) -> Option<Vec<CaseArg<'a>>> {
     let args = case.get("args")?.as_array()?;
     let kwargs = case.get("kwargs").and_then(Value::as_object);
-    // Each snapshot replaces a whole argument list or keyword map. Partial
-    // lists or different keys cannot safely be paired with the raw recording.
     let mut port_args = args;
     let mut port_kwargs = kwargs;
     if lang == Lang::Python
@@ -766,31 +714,26 @@ struct OkGroup {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ExpectedError {
-    /// Any non-panic `Err(...)`, used for legacy untyped recordings where per-item diff accepts
-    /// any non-panic error.
     Any,
-    /// Error class matched with the language's per-item diff rules.
     Typed(String),
-    /// Error class and message, under `record --messages`.
-    TypedMessage { error_type: String, message: String },
-    /// The Python recorder encodes exceptions as text or a structured object.
+    TypedMessage {
+        error_type: String,
+        message: String,
+    },
     Python {
         error: String,
         messages: bool,
         sort_keys: bool,
     },
-    /// Go error text plus optional exported sentinel error variable (`errors.Is`).
     Go {
         text: String,
         sentinel: Option<String>,
         placeholder: bool,
     },
-    /// The error a `known-diffs.jsonl` entry lists as the port's accepted result.
     Listed {
         text: String,
         error_type: Option<String>,
     },
-    /// A Go error of this sentinel, any text (`record --no-messages`).
     GoSentinel(String),
 }
 
@@ -918,8 +861,6 @@ fn recorded_error(obj: &Value, lang: Lang) -> ExpectedError {
     }
 }
 
-/// [`recorded_error`], holding the port to the recorded message as well under `record --messages`:
-/// the text after `Type: ` in a Python recording, the whole `error` in the others.
 fn recorded_error_with(
     obj: &Value,
     lang: Lang,
@@ -950,8 +891,6 @@ fn recorded_error_with(
 fn listed_error(actual: &Value, lang: Lang) -> Option<ExpectedError> {
     let error = actual.get("error")?;
     if lang == Lang::Python {
-        // A known difference permits exactly the reviewed outcome. Neither
-        // --ignore-key-order nor an omitted --messages loosens this check.
         return (actual.as_object()?.len() == 1
             && (error.is_string() || error["$error"].is_object()))
         .then(|| ExpectedError::Python {
@@ -1063,9 +1002,6 @@ fn entry_matches_case(
             .zip(case.get("args"))
             .is_some_and(|(listed, args)| crate::recording::same_listed_value(listed, args));
     }
-    // Only Python and Ruby per-item `diff` append `kwargs` onto `args` (`shown_args`), and a
-    // bare positional-object entry must never match a keyword call when the recording also holds
-    // that positional call.
     if !matches!(lang, Lang::Python | Lang::Ruby) {
         return false;
     }
@@ -1143,8 +1079,6 @@ fn build_batch_test_body(
 
     let mut groups: BTreeMap<String, OkGroup> = BTreeMap::new();
     let mut single_cases: Vec<SingleCase> = Vec::new();
-    // Recorded cases of the function that cannot be written as values of the batch's Rust
-    // types, by why: reported, and more than a tenth of them fails the check.
     let mut left_out: BTreeMap<String, usize> = BTreeMap::new();
     let mut leave_out = |why: String| *left_out.entry(why).or_default() += 1;
 
@@ -1234,7 +1168,6 @@ fn build_batch_test_body(
                 entry.cases.push(OkCase {
                     item_expr,
                     item_display: format_display(full_args[s.item].raw),
-                    // Distinct constructor inputs may normalize to one fixed value.
                     fixed_override: (ctx.lang == Lang::Python
                         && fixed_display != entry.fixed_display)
                         .then_some(fixed_display),
@@ -1307,8 +1240,6 @@ fn build_batch_test_body(
         None => "None".to_string(),
     };
 
-    // A known difference specifies one exact alternative. Only the original's
-    // result may take the configured tolerance or key-order relaxation.
     let compare = |expr: &str, actual: &str, known: Option<usize>| {
         if known.is_some() {
             compare_expr(ret_ty, expr, actual, "None", false)
@@ -1547,7 +1478,6 @@ fn build_batch_test_body(
             .collect();
         let _ = writeln!(out, "                    Ok(Err(err)) => {{");
         if ctx.lang == Lang::Python && !err_checks.is_empty() {
-            // Replay once even if this case has several known alternatives.
             let _ = writeln!(
                 out,
                 "                        let raised = if is_rust_panic_err(&err) {{ None }} else {{ Some(replay_python_error(&err)) }};"
@@ -1720,8 +1650,6 @@ fn build_batch_test_body(
     let report_lit = format!("{report_file:?}");
     let left_out_why_lit = format!("{left_out_why:?}");
     let tmp_report_lit = format!("{:?}", format!(".{report_file}.tmp"));
-    // The report keeps the first 20 differences and counts the rest, so the caller can say how
-    // many it left out rather than printing 20 as if they were all.
     let _ = writeln!(out, "    let found = mismatches.len();");
     let _ = writeln!(
         out,
@@ -1868,9 +1796,6 @@ pub(crate) fn with_crate_lock<T>(crate_dir: &Path, f: impl FnOnce() -> Result<T>
     out
 }
 
-/// Removes a stale tool-generated `tests/rattle_anything_batch.rs`, and the temporary copies a
-/// killed batch check left next to it, without touching a handwritten integration test at that
-/// path.
 pub fn cleanup_generated_test(crate_dir: &Path) {
     if crate_dir.join("tests").symlink_metadata().is_err() {
         return;
@@ -1881,8 +1806,6 @@ pub fn cleanup_generated_test(crate_dir: &Path) {
     });
 }
 
-/// Runs `f` (gate's fmt, clippy and test checks) with no tool-generated test in `tests/`, and
-/// no batch check writing one until it returns.
 pub fn without_generated_test<T>(crate_dir: &Path, f: impl FnOnce() -> T) -> T {
     let mut f = Some(f);
     let locked = with_crate_lock(crate_dir, || {
@@ -1909,9 +1832,6 @@ struct GeneratedTest {
 }
 
 impl GeneratedTest {
-    /// Check the claims in a report against the plan used to generate its test.
-    /// A group panic may account for several failures, and the coverage guard
-    /// adds a failure of its own. Only a pass needs one success per case.
     fn validate(&self, report: &BatchDiff) -> Result<()> {
         anyhow::ensure!(
             report.function == self.function && report.index == self.index,
@@ -1998,8 +1918,6 @@ fn write_generated_test(test_path: &Path, source: &str) -> Result<()> {
     publish_generated_test(&tmp_path, test_path)
 }
 
-/// Puts the written temporary copy at `test_path`, replacing only a test rattle-anything
-/// generated: a file someone writes there at any moment before is kept.
 fn publish_generated_test(tmp_path: &Path, test_path: &Path) -> Result<()> {
     if test_path.symlink_metadata().is_ok() {
         let aside = tmp_path.with_extension("old");
@@ -2121,7 +2039,6 @@ fn sync_generated_tests(
     let manifest = match Manifest::load(crate_dir) {
         Ok(manifest) => manifest,
         Err(e) => {
-            // Manifest errors keep the old pre-clean: a stale generated test must not survive.
             remove_generated_test(crate_dir);
             return Err(e);
         }
@@ -2144,9 +2061,6 @@ fn sync_generated_tests(
         }
         Err(e) => return Err(e).with_context(|| format!("reading {}", port_path.display())),
     };
-    // The port source is readable: a generated test from a previous run is stale now and is
-    // cleared before any later failure (manifest fields, cases, write) can return. A port read
-    // error returned above leaves it untouched.
     remove_generated_test(crate_dir);
     let mut api = crate::codegen::parse_port(&port);
     crate::bridge::match_export_names(&manifest, &mut api);
@@ -2323,8 +2237,6 @@ fn collect_results(
         return Ok(results);
     }
 
-    // Some indexes wrote valid reports while another aborted or failed to write one: preserve the
-    // completed reports and attach the execution failure only to indexes without valid reports.
     let exec_detail = if !output.status.success() {
         format!(
             "batch index check failed to run ({}):\n{}",
@@ -2379,7 +2291,6 @@ fn collect_results(
     Ok(results)
 }
 
-/// Runs the custom batch index checks and returns one [`BatchDiff`] per custom batch index.
 pub fn run(
     crate_dir: &Path,
     float_tolerance: Option<f64>,
@@ -2388,8 +2299,6 @@ pub fn run(
     run_with(crate_dir, float_tolerance, ignore_key_order, None, None)
 }
 
-/// Use only the trial's private release build and locked dependencies. A
-/// mutation must never claim a package name in the user's shared target.
 pub(crate) fn run_mutation_replay(
     crate_dir: &Path,
     recording: &str,
@@ -2453,8 +2362,6 @@ fn run_with(
     })
 }
 
-/// Runs [`run`], turning generation/compilation/execution errors into failed [`BatchDiff`] entries
-/// so callers keep the per-item diff outcome while still failing batch verification.
 pub fn run_or_report(
     crate_dir: &Path,
     float_tolerance: Option<f64>,
@@ -2519,7 +2426,6 @@ fn report(crate_dir: &Path, result: Result<Vec<BatchDiff>>) -> Vec<BatchDiff> {
     }
 }
 
-/// How many distinct `known-diffs.jsonl` entries the batch checks accepted a result through.
 pub fn used_known_diffs(batches: &[BatchDiff]) -> usize {
     let mut used: Vec<usize> = batches
         .iter()
@@ -2545,8 +2451,6 @@ pub fn diff_line(b: &BatchDiff) -> String {
     if b.failed > 0 {
         let _ = write!(line, " ({} failed)", b.failed);
     }
-    // The report keeps the first 20 differences; the ones it left out are named by their count,
-    // never dropped in silence (an `anneal` refusal counts its receipt's entries the same way).
     let listed = b.mismatches.len();
     if b.mismatches_total > listed {
         let _ = write!(
@@ -2572,8 +2476,6 @@ pub fn diff_line(b: &BatchDiff) -> String {
     line
 }
 
-/// Summarizes batch-check failures for `enable` refusal messages, distinguishing mismatches,
-/// execution errors, and mixed results.
 pub fn failure_summary_suffix(batches: &[BatchDiff]) -> &'static str {
     let has_diff = batches.iter().any(|b| !b.ok() && b.error.is_none());
     let has_err = batches.iter().any(|b| b.error.is_some());
@@ -2690,8 +2592,6 @@ fn f64_matches(expected: f64, actual: f64, tol: Option<f64>) -> bool {
         if !expected.is_finite() || !actual.is_finite() {
             return false;
         }
-        // Keep exact equality for small whole numbers (where f64 can still express fractional
-        // rounding), while allowing relative tolerance for >= 2^52 floats whose ULP is >= 1.
         const EXACT_INT_BOUND: f64 = 4_503_599_627_370_496.0;
         if expected.abs() < EXACT_INT_BOUND
             && actual.abs() < EXACT_INT_BOUND
@@ -2874,8 +2774,6 @@ fn error_matches_typed(lang: &str, err: &str, want: &str) -> bool {
     }
 }
 
-/// What the caller sees as the message of `err`: the text after a `Type: ` prefix the glue turns
-/// into that class, the whole of `err` otherwise.
 fn error_message<'a>(lang: &str, err: &'a str) -> &'a str {
     match err.split_once(": ") {
         Some((kind, rest))
@@ -3202,10 +3100,6 @@ mod tests {
             rust_expr(&json!({"$num": "NaN"}), "f64", &mut serde),
             Some(("f64::NAN".into(), "F:NaN".into()))
         );
-        // The Python driver records a float with a whole value as `{"$float": "…"}`
-        // to keep it apart from an int. Batch checks must decode it: before, every
-        // case of a Python unit returning whole floats was skipped, and the check
-        // failed with "0 recorded cases matched".
         assert_eq!(
             rust_expr(&json!({"$float": "-1.0"}), "f64", &mut serde),
             Some(("-1.0_f64".into(), format!("F:{}", (-1.0_f64).to_bits())))
@@ -3214,7 +3108,6 @@ mod tests {
             rust_expr(&json!({"$float": "28.0"}), "f64", &mut serde),
             Some(("28.0_f64".into(), format!("F:{}", 28.0_f64.to_bits())))
         );
-        // Any other text under `$float` is a dictionary of the original's own.
         assert_eq!(
             rust_expr(&json!({"$float": "text"}), "f64", &mut serde),
             None
@@ -3281,7 +3174,6 @@ mod tests {
             values(json!({"fn": "label", "args": [2.0], "kwargs": {"sep": "-", "opt": null}}));
         assert_eq!(keyword, vec![json!(2.0), json!("-"), json!(null)]);
 
-        // `$undefined` and omitted `None` share the same canonical grouping key.
         let mut serde = false;
         assert_eq!(
             rust_expr(&json!({"$undefined": true}), "Option<String>", &mut serde)
@@ -3367,9 +3259,6 @@ mod tests {
         );
     }
 
-    /// A recorded case whose values the batch's Rust types cannot hold is counted, named in the
-    /// verdict, and fails the check when such cases are more than a tenth: before, it was left out
-    /// without a word, and a `Vec<u16>` batch compared only the cases that throw.
     #[test]
     fn cases_the_batch_types_cannot_hold_are_counted_and_named() {
         let f = PortFn {
@@ -3396,7 +3285,6 @@ mod tests {
             export: None,
             api_uses_json_value: false,
         };
-        // One result an `f64` holds, and one it cannot.
         let cases = vec![
             json!({"fn": "count", "args": ["a b"], "ok": 1.0}),
             json!({"fn": "count", "args": ["c"], "ok": "one"}),
@@ -3456,9 +3344,6 @@ mod tests {
         );
     }
 
-    /// Maskito port: `gate` said "80/80 cases match" for a batch whose check had left out 3,267 of
-    /// 3,347 recorded cases, because their `Vec<u16>` results could not be read. Each group left
-    /// out is now named with why, and cases that panicked while being built count as left out.
     #[test]
     fn every_case_a_batch_check_left_out_is_named_with_why() {
         let b = BatchDiff {
@@ -3488,9 +3373,6 @@ mod tests {
         );
     }
 
-    /// The report keeps the first 20 differences of an index. A batch whose check found 30 of them
-    /// printed 20 lines and said nothing of the other 10, so a reader took the list as complete;
-    /// the report now counts every difference and the line says how many it left out.
     #[test]
     fn a_batch_line_says_how_many_differences_the_report_left_out() {
         let f = PortFn {
@@ -3539,7 +3421,6 @@ mod tests {
             &mut uses_rank,
             &mut uses_error_check,
         );
-        // The report holds the count the line prints, taken before the list is cut to 20.
         assert!(body.contains("let found = mismatches.len();"), "{body}");
         assert!(
             body.contains(r#"("mismatches_total", found.to_string())"#),
@@ -3550,7 +3431,6 @@ mod tests {
             "{body}"
         );
 
-        // The report as `diff` reads it: `listed` differences kept, `total` found.
         fn reported(listed: usize, total: usize) -> BatchDiff {
             BatchDiff {
                 function: "score".into(),
@@ -3567,15 +3447,12 @@ mod tests {
                 ..Default::default()
             }
         }
-        // Everything the check found is in the report: the line adds nothing.
         assert_eq!(
             diff_line(&reported(3, 3)),
             "Batch ScoreIndex (score): 0/3 cases match across 3 groups (3 failed)"
         );
-        // Ten of the 30 stayed out of the report, and the line says so.
         let line = diff_line(&reported(20, 30));
         assert!(line.ends_with(", 10 more differences not listed"), "{line}");
-        // One left out reads in the singular.
         let one = diff_line(&reported(20, 21));
         assert!(one.ends_with(", 1 more difference not listed"), "{one}");
     }
@@ -3748,8 +3625,6 @@ mod tests {
             json!({"fn": "scale", "args": ["x"], "kwargs": {"factor": 2.0}, "ok": 1.0}),
             json!({"fn": "scale", "args": ["x"], "kwargs": {"factor": 3.0}, "ok": 1.0}),
         ];
-        // Known diff applies only to factor=2.0 (in Python diff --json `shown_args` shape), while a
-        // bare positional entry without kwargs must not bleed into either kwargs call.
         let known = vec![
             json!({
                 "fn": "scale",
@@ -3854,7 +3729,6 @@ mod tests {
             !entry_matches_case(&bare_entry, "fmt", &kw_case, &cases, Lang::Python),
             "positional-object known diff must not apply to a keyword call with the same displayed args"
         );
-        // Non-kwargs languages never flatten kwargs onto args.
         assert!(!entry_matches_case(
             &bare_entry,
             "fmt",
@@ -3887,7 +3761,7 @@ mod tests {
         );
         assert_eq!(
             body.matches("String::from(\"x\")").count(),
-            2 + 1, // two input items ("x") plus exactly one known-diff expected ("x") on the positional case
+            2 + 1,
             "known-diff value must appear only on the positional case, not the keyword case:\n{body}"
         );
     }
@@ -3920,8 +3794,6 @@ mod tests {
             api_uses_json_value: false,
         };
 
-        // Case 1: recorded ok, known diff allows typed error -> singleton branch checks rank on
-        // Ok([val]) but not on accepted Err(...).
         let cases_ok_to_err = vec![json!({"fn": "count", "args": ["a"], "ok": 1.0})];
         let known_ok_to_err = vec![json!({
             "fn": "count",
@@ -3971,7 +3843,6 @@ mod tests {
             "singleton rank check must live inside Ok(Ok(got)) branch, not the Err branch:\n{body1}"
         );
 
-        // Case 2: recorded legacy untyped error, known diff allows ok(42.0).
         let cases_err_to_ok = vec![json!({"fn": "count", "args": ["b"], "error": "bad"})];
         let known_err_to_ok = vec![json!({
             "fn": "count",
@@ -4172,7 +4043,6 @@ mod tests {
                 message: "negative".into(),
             }
         );
-        // A recording without a class stays "any error": there is no class to hold the text to.
         assert_eq!(
             recorded_error_with(&json!({"error": "legacy"}), Lang::Ts, true, false),
             ExpectedError::Any
@@ -4383,7 +4253,6 @@ fn main() {{\n\
         t2_done_rx.recv().unwrap();
         assert!(!overlap.load(Ordering::SeqCst));
 
-        // Atomic write publishes the file with no leftover temp files.
         let test_path = dir.join(TEST_FILE);
         let content = format!("{GENERATED_HEADER}\n#[test]\nfn ok() {{}}\n");
         write_generated_test(&test_path, &content).unwrap();
@@ -4395,7 +4264,6 @@ fn main() {{\n\
             .collect();
         assert_eq!(entries, vec!["rattle_anything_batch.rs"]);
 
-        // Handwritten file is never overwritten and leaves no temp file behind.
         let handwritten = "// handwritten\n#[test]\nfn keep() {}\n";
         std::fs::write(&test_path, handwritten).unwrap();
         let err = write_generated_test(&test_path, &content)
@@ -4410,7 +4278,6 @@ fn main() {{\n\
             .collect();
         assert_eq!(entries_after, vec!["rattle_anything_batch.rs"]);
 
-        // Dangling symlink at TEST_FILE must be refused and never overwritten or removed.
         #[cfg(unix)]
         {
             std::fs::remove_file(&test_path).unwrap();
@@ -4508,7 +4375,6 @@ fn main() {{\n\
             partial[1]
         );
 
-        // Corrupt JSON for beta still preserves alpha.
         std::fs::write(dir.dir.join("1_beta.json"), "{corrupt").unwrap();
         let corrupt = collect_results(&tests, &dir.dir, &failed_output).unwrap();
         assert!(corrupt[0].ok());
@@ -4521,7 +4387,6 @@ fn main() {{\n\
             corrupt[1]
         );
 
-        // When every index reports passing results but the process still exits nonzero, fail closed.
         let beta_report = BatchDiff {
             function: "beta".into(),
             index: "BetaIndex".into(),
@@ -4544,8 +4409,6 @@ fn main() {{\n\
             "{err}"
         );
 
-        // When a zero-exit run still misses multiple reports, every missing index reports the
-        // missing-report reason consistently rather than "failed to run (see error above)".
         std::fs::remove_file(dir.dir.join("1_beta.json")).unwrap();
         let three_tests = vec![
             tests[0].clone(),
@@ -4568,8 +4431,6 @@ fn main() {{\n\
             stdout: Vec::new(),
             stderr: Vec::new(),
         };
-        // A successful exit cannot turn a misplaced or partial report into
-        // evidence for another index. Keep alpha's independent passing report.
         for invalid in [
             alpha_report.clone(),
             BatchDiff {
@@ -4639,7 +4500,6 @@ fn main() {{\n\
             zero_missing[2]
         );
 
-        // When no index writes a report and the process fails, return Err.
         std::fs::remove_file(dir.dir.join("0_alpha.json")).unwrap();
         let _ = std::fs::remove_file(dir.dir.join("1_beta.json"));
         let none_err = collect_results(&tests, &dir.dir, &failed_output)
@@ -5195,7 +5055,6 @@ fn main() {{\n\
         let expected = json!({"$object":{"$module":"literal","name":"Literal"},"attrs":{
             "item":{"$object":"Row","attrs":{"x":1}}
         }});
-        // Prior recordings used these three keys for ordinary, unescaped dictionaries.
         let legacy = json!({"$module":"pkg","$object":"Row","attrs":{"x":1}});
         for ty in ["Payload", "HashMap<String, Value>", "Value"] {
             let mode = escapes_for(Lang::Python, false, ty);
@@ -5221,8 +5080,6 @@ fn main() {{\n\
         assert_eq!(key, format!("J:{ordinary}"));
     }
 
-    /// A typed Python batch parameter gets the dict the bridge's `pyconv::arg` gives the port: a
-    /// recorded `{"$object": {...}}` escape loses one level, and a `Value` parameter keeps it.
     #[test]
     fn unwraps_python_escapes_for_typed_params_only() {
         let mut uses_serde = false;
@@ -5235,7 +5092,6 @@ fn main() {{\n\
         )
         .unwrap();
         assert_eq!(expr, format!("from_json({:?})", r#"{"$repr":2}"#));
-        // A user dict `{"$object": {"a": 1}}` is recorded escaped once more.
         let (expr, _) = rust_expr_with(
             &json!({"$object": {"$object": {"a": 1}}}),
             "std::collections::BTreeMap<String, serde_json::Value>",
@@ -5254,8 +5110,6 @@ fn main() {{\n\
         assert!(expr.contains("$object"), "{expr}");
     }
 
-    /// A `HashMap` parameter is read entry by entry (`FromPy`), so the batch check drops the escape
-    /// around each map and keeps the one a `serde_json::Value` entry holds.
     #[test]
     fn unwraps_python_escapes_of_direct_maps_only_at_map_levels() {
         let mut uses_serde = false;
@@ -5330,8 +5184,6 @@ fn main() {{\n\
         )
         .unwrap();
         let port = dir.join("src/port.rs");
-        // Not UTF-8: `read_to_string` fails whatever the process can read, so the test runs as
-        // root and on non-Unix targets too.
         std::fs::write(&port, b"pub fn count(items: &str) -> i64 { 0 }\xff").unwrap();
         std::fs::write(
             dir.join(CASES),
@@ -5404,8 +5256,6 @@ fn main() {{\n\
              pub fn count(items: &str) -> i64 { 0 }\n",
         )
         .unwrap();
-        // The port is readable; the recording is not. Cleanup of a stale generated test must
-        // still happen on this later failure path.
         std::fs::write(dir.join(CASES), b"{not json}\xff").unwrap();
         let test_path = dir.join(TEST_FILE);
         let generated = format!("{GENERATED_HEADER}\n#[test]\nfn old() {{}}\n");

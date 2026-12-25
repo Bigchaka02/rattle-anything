@@ -1,6 +1,3 @@
-//! Inspect evidence for one generated bridge without running the port.
-//! Only explicit mutation experiments build and replay new code.
-//! Never forward saved diagnostic text, arguments, expected values or shell commands.
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +11,6 @@ pub struct Next {
     pub schema: String,
     pub code: &'static str,
     pub reason: String,
-    /// An argument vector, never a shell string. A missing command means stop and review.
     pub argv: Option<Vec<String>>,
     pub review_required: bool,
     pub settles: bool,
@@ -85,7 +81,6 @@ fn with_argv(
     }
 }
 
-/// Start with analysis outside a bridge. A broken bridge must not silently switch modes.
 pub fn next(dir: &Path, intervals: &[coverage::Interval]) -> Result<Next> {
     let dir = std::path::absolute(dir)?;
     ensure!(dir.is_dir(), "expected a repository or a bridge directory");
@@ -173,7 +168,6 @@ pub enum Status {
 #[derive(Debug, Serialize)]
 pub struct Saved<T> {
     pub status: Status,
-    /// Why a stale result is stale, when its inputs are unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
     pub data: Option<T>,
@@ -282,8 +276,6 @@ impl From<&coverage::Report> for Coverage {
     }
 }
 
-// A saved pass is local evidence, never an authorization. Old, malformed and
-// mismatched receipts are deliberately distinguishable from a failed comparison.
 fn saved<T>(
     dir: &Path,
     file: &str,
@@ -475,8 +467,6 @@ fn gate_record(v: serde_json::Value, cases: usize) -> Option<Gate> {
     if checks.is_empty() || failures != g.failed || g.passed != failures.is_empty() {
         return None;
     }
-    // A gate may explicitly permit known failures. Keep the failing calls
-    // separate from its matched count and keep the underlying replay visible.
     if v["progress"].is_object() {
         let p = &v["progress"];
         let matched = p["passing"].as_u64()?;
@@ -708,8 +698,6 @@ pub fn inspect(dir: &Path, intervals: &[coverage::Interval]) -> Result<Report> {
     Ok(r)
 }
 
-// Include imports and the extra runtime files the recorder observed. Comparing
-// only bridge files misses edits made in the original during the coverage scan.
 fn check_original(
     dir: &Path,
     manifest: &bridge::Manifest,
@@ -1143,7 +1131,6 @@ fn left_out(r: &Report, d: &Replay) -> Vec<String> {
     out
 }
 
-/// Save only completed experiments. Setup failures cannot establish detection.
 pub fn mutate(
     dir: &Path,
     limit: usize,
@@ -1160,8 +1147,6 @@ fn receipt_id(dir: &Path) -> Option<String> {
     crate::contract::fingerprint(dir, &[state::LAST_MUTATION]).ok()
 }
 
-// Builders and inspectors share this lock. Keep expensive private trials outside
-// it and replace a receipt only if nobody published while those trials ran.
 fn publish_mutation(
     dir: &Path,
     previous: Option<&str>,

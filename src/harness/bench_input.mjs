@@ -25,7 +25,6 @@ const readInput = () => {
   const lines = fill(Buffer.alloc(settings.size)).toString('utf8').split('\n')
   return { ...settings, cases: lines.filter(l => l.trim()).map(l => JSON.parse(l)) }
 }
-// Consume the input before any port initialization runs.
 const { result_key: resultKey, config, native: nativePath, out_path: outPath, min_ms: minMs, cases } = readInput()
 const writeTimings = (timings) => {
   const report = JSON.stringify(timings)

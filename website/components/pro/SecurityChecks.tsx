@@ -1,8 +1,6 @@
 import { securityChecks, securityPrompt, type SecurityCheck } from '../../lib/proSecurity'
 import CopyButton from './CopyButton'
 
-// Observations from the synthetic before/after fixtures shipped with Pro Security.
-// A row is [observation, original, port, fixed]. Only differences get color.
 type Example = {
   title: string
   description: string

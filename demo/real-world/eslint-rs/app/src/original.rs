@@ -11,8 +11,6 @@ const RUN: &[&str] = &["node", "node_modules/eslint/bin/eslint.js"];
 const FALLBACK_LOG: &str = "RATTLE_ANYTHING_FALLBACK_LOG";
 const ORIGINAL_BASE: &str = "RATTLE_ANYTHING_ORIGINAL_BASE";
 
-/// Where an installed package finds `node_modules/...`: the folder its launcher resolved the
-/// original from, else the nearest one above this binary while it sits inside `node_modules`.
 fn installed(word: &str) -> Option<OsString> {
     if !word.starts_with("node_modules/") {
         return None;
@@ -58,19 +56,14 @@ fn log() -> Option<std::fs::File> {
         .ok()
 }
 
-/// Tells `rattle-anything app replay` this build counts its fallbacks, even when it makes none.
 pub fn report_fallbacks() {
     let _ = log();
 }
 
-/// Runs the original with the same arguments, stdin and environment, and passes its output and
-/// exit code through. Each call is one fallback.
 pub fn run(args: &[OsString]) -> ExitCode {
     run_with(args, None)
 }
 
-/// For glue that read stdin and then declines the case: runs the original with `input` as its
-/// stdin. Each call is one fallback.
 #[allow(dead_code)]
 pub fn run_with_stdin(args: &[OsString], input: &[u8]) -> ExitCode {
     run_with(args, Some(input))

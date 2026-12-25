@@ -1,7 +1,3 @@
-//! `fuzz` finds what the recording missed, and `record --pin-clock` makes clock and random
-//! numbers recordable. The TS tests build a real napi port (`node` and cargo), and the Python
-//! tests build a real PyO3 port (`python3` and cargo).
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -12,7 +8,6 @@ use std::process::{Child, ExitStatus};
 use rattle_anything::bridge::{self, Kind};
 use rattle_anything::harness::{self, DiffOptions, RecordOptions};
 
-/// A TS repository with one file, bridged with napi into `<repo>/rust/unit`.
 fn bridged(name: &str, file: &str, source: &str, port: &str) -> (PathBuf, PathBuf) {
     let repo = std::env::temp_dir().join(format!("rattle-anything-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
@@ -29,9 +24,6 @@ fn bridged(name: &str, file: &str, source: &str, port: &str) -> (PathBuf, PathBu
         unit: &format!("src/{file}"),
         kind: Some(Kind::Napi),
         out: Some(dir.clone()),
-        // One package name per test: tests that share a name share a library in the build cache
-        // while they run side by side, and one that plants a bug in `sum3` must not load the
-        // `sum3` another test built correctly.
         name: Some(format!("{name}-rs")),
         force: false,
         keep: Vec::new(),
@@ -46,7 +38,6 @@ fn bridged(name: &str, file: &str, source: &str, port: &str) -> (PathBuf, PathBu
     (repo, dir)
 }
 
-/// A Python repository with one file, bridged with PyO3 into `<repo>/rust/unit`.
 fn bridged_py(
     name: &str,
     file: &str,
@@ -96,10 +87,6 @@ fn record(dir: &Path, count: usize) -> harness::RecordOutcome {
     .unwrap()
 }
 
-/// Starts `process.argv[1]` with its arguments in the same process group and passes its
-/// exit status on. Node starts with SIGINT at its default, even when the test runner inherits
-/// SIGINT ignored (as a runner started in the background does); the CLI would otherwise
-/// inherit the ignored signal and outlive Ctrl-C.
 #[cfg(unix)]
 const SIGINT_LAUNCHER: &str = r#"const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -119,8 +106,6 @@ impl ChildGuard {
         self.0.as_mut().unwrap()
     }
 
-    /// Waits up to `limit` for the child to exit. `None` when it is still running; the guard
-    /// then kills and reaps it when dropped.
     fn wait_for(mut self, limit: std::time::Duration) -> std::io::Result<Option<ExitStatus>> {
         let deadline = std::time::Instant::now() + limit;
         while std::time::Instant::now() < deadline {
@@ -166,9 +151,6 @@ fn diff(dir: &Path) -> harness::DiffOutcome {
     .unwrap()
 }
 
-/// What a failing test needs to say about the library it ran: CI could not show why a fuzz run
-/// found nothing in a port that has a bug, so say which library was loaded, when it was built, and
-/// who owns the shared build folder for this package name.
 fn evidence(dir: &Path) -> String {
     use sha2::{Digest, Sha256};
     let mut out = String::new();
@@ -217,7 +199,6 @@ fn behavior(dir: &Path) -> bool {
         .find(|c| c.name == "behavior")
         .unwrap_or_else(|| panic!("no behavior check: {:?}", gate.checks));
     if !check.passed {
-        // Say why: the checks around it show a stale build or a recording problem.
         eprintln!("behavior failed: {}\n{}", check.detail, evidence(dir));
         for c in &gate.checks {
             eprintln!(
@@ -296,7 +277,6 @@ fn fuzz_finds_a_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
     );
     assert!(!behavior(&dir), "gate checks the kept cases");
 
-    // Each gate appended its result to the repository's audit log.
     let log = rattle_anything::audit::read(&repo).unwrap();
     let gates: Vec<_> = log.entries.iter().filter(|e| e.change == "gate").collect();
     assert_eq!(gates.len(), 2, "{:?}", log.entries);
@@ -320,8 +300,6 @@ fn fuzz_finds_a_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
     assert!(result.failed.iter().any(|f| f == "behavior"), "{result:?}");
     assert!(result.checks_passed < result.checks);
 
-    // The last gate is saved in the crate, stamped with the port version it ran on, with the
-    // behavior check as numbers and no absolute repository path.
     let saved: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(dir.join(rattle_anything::state::LAST_GATE)).unwrap(),
     )
@@ -345,7 +323,6 @@ fn fuzz_finds_a_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
     let repo_path = repo.to_string_lossy().to_string();
     assert!(!saved.to_string().contains(&repo_path), "{saved}");
 
-    // Check `gate --json-events` on the kept-mismatch crate and on a missing crate folder.
     let ev_out = common::cli()
         .args(["gate", "--json-events"])
         .arg(&dir)
@@ -412,7 +389,6 @@ fn fuzz_finds_a_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
     let err_ev: serde_json::Value = serde_json::from_str(missing_lines[0]).unwrap();
     assert_eq!(err_ev["schema"], "rattle-anything/error@1", "{err_ev}");
 
-    // Also check the printed line once without --json.
     std::fs::write(dir.join(harness::CASES), &before).unwrap();
     let raw = common::cli()
         .args(["fuzz", "--seed", "7", "--cases", "100", "--keep"])
@@ -645,8 +621,6 @@ fn a_fuzz_run_with_no_fresh_cases_says_so_instead_of_reading_like_a_pass() {
             .output()
             .unwrap()
     };
-    // A first run finds fresh cases and saves them (`--keep=all`); the same seed and size again
-    // generates the same cases, all of them already recorded, so it has nothing left to try.
     let first = fuzz(&["--keep=all"]);
     let first_out = String::from_utf8_lossy(&first.stdout);
     assert!(first_out.contains("fresh cases match"), "{first_out}");
@@ -659,7 +633,6 @@ fn a_fuzz_run_with_no_fresh_cases_says_so_instead_of_reading_like_a_pass() {
         "{stdout}"
     );
     assert!(!stdout.contains("0/0"), "{stdout}");
-    // The JSON keeps its fields: no new case was generated, and nothing failed.
     let json: serde_json::Value = serde_json::from_slice(&fuzz(&["--json"]).stdout).unwrap();
     assert_eq!(json["cases"], 0, "{json}");
     assert_eq!(json["failed"], 0, "{json}");
@@ -874,8 +847,6 @@ fn pinned_clock_and_random_numbers_are_recorded_and_matched_by_a_python_port() {
 
 #[test]
 fn a_negative_or_nan_time_names_the_range_and_the_value() {
-    // `--time -1` (with a space) used to be refused by clap as an unexpected argument, and the
-    // other spellings got "`--time` takes seconds". The check runs before the crate is read.
     let dir =
         std::env::temp_dir().join(format!("rattle-anything-fuzz-time-{}", std::process::id()));
     let dir_arg = dir.to_str().unwrap();
@@ -944,7 +915,6 @@ fn unsupported_bridge_names_the_language_and_the_bridge_in_words() {
     );
 }
 
-/// What a gate run says about one check.
 fn check_of(gate: &rattle_anything::gate::GateOutcome, name: &str) -> Option<bool> {
     gate.checks
         .iter()
@@ -970,7 +940,6 @@ fn gate_fails_closed_on_the_recording_known_diffs_and_a_port_that_runs_the_origi
     };
     let none = rattle_anything::gate::GateOptions::default();
 
-    // A recording as `record` wrote it, and a port that computes: every new check passes.
     let first = gate(&none);
     for name in ["recording", "runtime", "literals", "panics", "behavior"] {
         assert_eq!(
@@ -983,7 +952,6 @@ fn gate_fails_closed_on_the_recording_known_diffs_and_a_port_that_runs_the_origi
     let text = rattle_anything::gate::text(&first);
     assert!(text.starts_with("comparison: exact\n"), "{text}");
 
-    // The fingerprint file is deleted: before, no `recording` row at all and "Gate passed".
     let saved = std::fs::read_to_string(dir.join("recorded-from.json")).unwrap();
     std::fs::remove_file(dir.join("recorded-from.json")).unwrap();
     let g = gate(&none);
@@ -992,8 +960,6 @@ fn gate_fails_closed_on_the_recording_known_diffs_and_a_port_that_runs_the_origi
     std::fs::write(dir.join("recorded-from.json"), &saved).unwrap();
     assert!(gate(&none).passed, "restored, it passes again");
 
-    // A known-diffs entry nobody has read fails until it is accepted by number, and the
-    // comparison line then says it is there.
     std::fs::write(
         dir.join("known-diffs.jsonl"),
         "{\"fn\":\"sum3\",\"args\":[1,2,3],\"actual\":{\"ok\":7},\"reason\":\"rounding\"}\n",
@@ -1010,7 +976,6 @@ fn gate_fails_closed_on_the_recording_known_diffs_and_a_port_that_runs_the_origi
     assert!(rattle_anything::gate::text(&g).contains("1 known difference in known-diffs.jsonl"));
     std::fs::remove_file(dir.join("known-diffs.jsonl")).unwrap();
 
-    // A port that runs the original: the behavior check was green for it.
     let port = std::fs::read_to_string(dir.join("src/port.rs")).unwrap();
     rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
@@ -1175,8 +1140,6 @@ fn record_and_fuzz_vary_a_date_inside_a_base64url_json_argument() {
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// Ctrl-C (SIGINT) in the middle of a round: no `Drop` runs, so fresh cases that were in
-/// `cases.jsonl` at that moment stay there unless the next command puts the recording back.
 #[cfg(unix)]
 #[test]
 fn ctrl_c_during_fuzz_leaves_the_recording_as_it_was() {
@@ -1197,10 +1160,6 @@ fn ctrl_c_during_fuzz_leaves_the_recording_as_it_was() {
     harness::build(&dir).unwrap();
     let before = std::fs::read(dir.join(harness::CASES)).unwrap();
 
-    // A test runner started in the background ignores SIGINT, and a child inherits that.
-    // Node starts with SIGINT at its default, so launch fuzz through a small Node launcher in
-    // the same process group: Ctrl-C then stops the CLI as it does in a terminal. The launcher
-    // writes the CLI's pid so the test can signal the CLI itself, not only the launcher.
     let pid_file = repo.join("fuzz-child.pid");
     let _ = std::fs::remove_file(&pid_file);
     let mut fuzz = Command::new("node");
@@ -1237,7 +1196,6 @@ fn ctrl_c_during_fuzz_leaves_the_recording_as_it_was() {
     let _cleanup = GroupCleanup(group.clone());
     let started = Instant::now();
     let restore = dir.join(".rattle-anything").join("fuzz-restore");
-    // Wait until the rounds have started: the snapshot of the recording is complete.
     while !(restore.join("present.txt").exists() && pid_file.exists()) {
         assert!(
             child.child().try_wait().unwrap().is_none(),
@@ -1260,8 +1218,6 @@ fn ctrl_c_during_fuzz_leaves_the_recording_as_it_was() {
         .wait_for(Duration::from_secs(30))
         .expect("waiting for fuzz after SIGINT")
         .expect("fuzz did not stop after SIGINT");
-    // The launcher re-raises the CLI's exit signal, and the launcher itself was not signalled:
-    // signal 2 proves that the fuzz CLI died from SIGINT.
     assert_eq!(
         status.signal(),
         Some(2),
@@ -1272,9 +1228,6 @@ fn ctrl_c_during_fuzz_leaves_the_recording_as_it_was() {
         .stderr(std::process::Stdio::null())
         .status();
 
-    // Regression check: the interrupt must land mid-round, with the snapshot still there for the
-    // next command to restore. Fresh cases are in the recording only until the port starts, so the
-    // state of an interrupt at that moment is written here.
     assert!(
         restore.is_dir(),
         "fuzz did not leave a restore snapshot: it was not interrupted mid-round"
@@ -1285,7 +1238,6 @@ fn ctrl_c_during_fuzz_leaves_the_recording_as_it_was() {
     )
     .unwrap();
 
-    // The next command that reads the recording puts it back, and says so.
     let out = common::cli().arg("diff").arg(&dir).output().unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(
@@ -1314,8 +1266,6 @@ impl Drop for GroupCleanup {
     }
 }
 
-/// Regression check for the launcher above: a shell that ignores SIGINT (like a test runner
-/// started in the background) starts Node, and Node's child must still die from SIGINT.
 #[cfg(unix)]
 #[test]
 fn sigint_launcher_restores_default_sigint_for_a_background_runner() {
@@ -1345,8 +1295,6 @@ fn sigint_launcher_restores_default_sigint_for_a_background_runner() {
     );
 }
 
-/// A generator that prints `count` calls of `tag` on strings shaped like `ID-<n>`, a domain the
-/// built-in generator never draws from, picked from `RATTLE_ANYTHING_SEED`.
 const ID_GENERATOR: &str = "\
 const seed = Number(process.env.RATTLE_ANYTHING_SEED)
 const count = Number(process.env.RATTLE_ANYTHING_CASES)
@@ -1365,7 +1313,6 @@ fn fuzz_generator_finds_a_mismatch_the_built_in_generator_misses_and_a_seed_repl
     if !common::have("node") {
         return;
     }
-    // The port is wrong only for strings starting with `ID-`.
     let (repo, dir) = bridged(
         "fuzz-generator",
         "tag.ts",
@@ -1394,7 +1341,6 @@ fn fuzz_generator_finds_a_mismatch_the_built_in_generator_misses_and_a_seed_repl
         (out.status.code(), report)
     };
 
-    // The built-in generator never makes an `ID-` string, so it finds nothing.
     let (code, built_in) = fuzz(&["--seed", "7"]);
     assert_eq!(code, Some(0), "{built_in}");
     assert_eq!(built_in["failed"], 0, "{built_in}");
@@ -1417,14 +1363,11 @@ fn fuzz_generator_finds_a_mismatch_the_built_in_generator_misses_and_a_seed_repl
         "fuzz without --keep leaves the recording as it was"
     );
 
-    // The same seed runs the generator with the same seed: the same report.
     let (_, again) = fuzz(&["--seed", "7", "--generator", &command]);
     assert_eq!(again, found, "a seed replays a generator run");
-    // Another seed reaches the generator, which draws other strings.
     let (_, other) = fuzz(&["--seed", "8", "--generator", &command]);
     assert_ne!(other["mismatches"], found["mismatches"], "{other}");
 
-    // `--keep` appends the generator's mismatching cases, as for the built-in generator.
     let (code, kept) = fuzz(&["--seed", "7", "--generator", &command, "--keep"]);
     assert_eq!(code, Some(1));
     assert_eq!(kept["kept"], 20, "{kept}");
@@ -1432,7 +1375,6 @@ fn fuzz_generator_finds_a_mismatch_the_built_in_generator_misses_and_a_seed_repl
     assert!(after.starts_with(&before));
     assert_eq!(after.lines().count(), before.lines().count() + 20);
     assert_eq!(diff(&dir).failed, 20);
-    // Cases already in the recording are not run again.
     let (code, nothing) = fuzz(&["--seed", "7", "--generator", &command]);
     assert_eq!(code, Some(0), "{nothing}");
     assert_eq!(nothing["cases"], 0, "{nothing}");

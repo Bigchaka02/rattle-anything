@@ -1,11 +1,3 @@
-//! Which rattle-anything, toolchain and settings made a saved result.
-//!
-//! [`id`] is a SHA-256 over the running program, `rustc -vV`, `cargo -V`, the Cargo settings in
-//! effect and the runtime that runs the original. A receipt made under another id is stale: an
-//! older release may have checked less, and another compiler or flag makes another library. Only
-//! the hash is kept, since flags and Cargo config files can hold tokens. When a part cannot be
-//! read there is no id, and a receipt without one is never current.
-
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -76,8 +68,6 @@ impl Parts {
     }
 }
 
-/// The id for a result about the crate in `crate_dir`, `None` when a part of it cannot be read.
-/// Cargo takes its settings and toolchain from the folder the command runs in, so this does too.
 pub(crate) fn id(crate_dir: &Path) -> Option<String> {
     id_for(Manifest::load(crate_dir).ok()?.language)
 }
@@ -156,8 +146,6 @@ fn read(path: &Path) -> Option<Option<Vec<u8>>> {
     }
 }
 
-/// The config files Cargo merges for a command run in `cwd`, nearest first, each followed by the
-/// files it includes. In one folder `config` wins over `config.toml`, as in Cargo.
 fn configs(cwd: &Path, home: Option<&Path>) -> Option<Vec<Vec<u8>>> {
     let mut folders: Vec<PathBuf> = cwd.ancestors().map(|dir| dir.join(".cargo")).collect();
     if let Some(home) = home.filter(|home| !folders.iter().any(|dir| dir == home)) {
@@ -209,7 +197,6 @@ fn with_included(path: &Path, bytes: Vec<u8>, found: &mut Vec<Vec<u8>>) -> Optio
     Some(())
 }
 
-/// The nearest toolchain file, as rustup looks for it.
 fn toolchain_file(cwd: &Path) -> Option<Option<Vec<u8>>> {
     for dir in cwd.ancestors() {
         for name in ["rust-toolchain", "rust-toolchain.toml"] {

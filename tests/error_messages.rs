@@ -1,7 +1,3 @@
-//! `record --messages` (#1073): without it a port that throws the recorded class with another
-//! message passes `diff`, and the verdict says messages were not compared; with it that port
-//! fails and one with the recorded message passes.
-
 mod common;
 
 use std::path::Path;
@@ -67,7 +63,6 @@ fn record(dir: &Path, inputs: &Path, extra: &[&str]) {
     );
 }
 
-/// `diff --json` and the text `diff` prints.
 fn diff(dir: &Path) -> (serde_json::Value, String) {
     let json = common::cli()
         .arg("diff")
@@ -88,8 +83,6 @@ fn diff(dir: &Path) -> (serde_json::Value, String) {
 
 const NOT_COMPARED: &str = "error messages not compared: 1 recorded error checked by class only";
 
-/// The round both languages share: the port in `dir` throws the recorded class with the wrong
-/// message, and `right` is the stub replaced by one that throws the recorded message.
 fn wrong_then_right(dir: &Path, inputs: &Path, wrong: (&str, &str), right: &str) {
     port_with(dir, wrong.0, wrong.1);
     record(dir, inputs, &[]);
@@ -137,7 +130,6 @@ fn wrong_then_right(dir: &Path, inputs: &Path, wrong: (&str, &str), right: &str)
         "{report:#}"
     );
 
-    // `--no-messages` goes back to the class alone, and says so again.
     record(dir, inputs, &["--no-messages"]);
     let (_, text) = diff(dir);
     assert!(text.contains(NOT_COMPARED), "{text}");
@@ -321,8 +313,6 @@ for f, arg in [(lookup, "D"), (lookup, "other")] + [(pick, n) for n in range(10)
     );
 }
 
-/// Two recorded errors of one class, the port throwing it with the first case's message: every
-/// case passes on the class alone, the second fails once messages count.
 const CASES: &str = "{\"fn\":\"check\",\"args\":[1],\"error\":\"right text\",\"error_type\":\"TYPE\"}\n\
                      {\"fn\":\"check\",\"args\":[2],\"error\":\"other text\",\"error_type\":\"TYPE\"}\n";
 
@@ -332,7 +322,6 @@ fn cases(dir: &Path, error_type: &str) -> std::path::PathBuf {
     path
 }
 
-/// Runs `cmd` without and with `RATTLE_ANYTHING_MESSAGES=1` and returns `(passed, failed)` of each.
 fn both_ways(mut cmd: impl FnMut() -> Command, out: &Path) -> ((u64, u64), (u64, u64)) {
     let mut run = |messages: bool| {
         let mut c = cmd();
@@ -732,11 +721,6 @@ func Name(s string) (string, error) {
 }
 ";
 
-/// The complaint behind this test: a Go port that rejects the same inputs with other wording
-/// failed every error case, and nothing said why. Go errors have no class, so their text is
-/// compared by default; the verdict now names the wording, and `record --no-messages` checks
-/// only that the port fails where the original does, still holding it to returns, to the
-/// sentinel and to failing at all.
 #[test]
 fn go_ports_that_fail_with_other_wording_are_named_and_pass_with_no_messages() {
     if !common::have("go") || !common::have("cargo") {
@@ -832,7 +816,6 @@ fn go_ports_that_fail_with_other_wording_are_named_and_pass_with_no_messages() {
         "{text}"
     );
 
-    // Still a mismatch: another sentinel, or none.
     port(
         "if n < 0 { return Err(format!(\"n must not be negative, got {n}\")); }\n    Ok(n)",
         "if s.is_empty() { return Err(\"empty\".into()); }\n    Ok(s)",
@@ -841,14 +824,12 @@ fn go_ports_that_fail_with_other_wording_are_named_and_pass_with_no_messages() {
     assert_eq!(report["failed"].as_u64(), Some(1), "{report:#}");
     assert!(text.contains("sentinel error"), "{text}");
 
-    // Still a mismatch: a return where the original failed.
     port("Ok(n)", empty);
     let (report, text) = diff(&dir);
     assert_eq!(report["failed"].as_u64(), Some(2), "{report:#}");
     assert!(text.contains("return vs throw"), "{text}");
     assert_eq!(report["wording_only"], 0, "{report:#}");
 
-    // `--messages` holds the text again.
     port(
         "if n < 0 { return Err(format!(\"n must not be negative, got {n}\")); }\n    Ok(n)",
         empty,

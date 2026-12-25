@@ -1,7 +1,3 @@
-//! `enable` and `disable` on real source files: the switched-on block must reach every caller,
-//! honor the kill switch, and come out byte for byte. Stand-in modules play the built Rust, so
-//! nothing is compiled; the shared build folder is checked with two tiny crates of one name.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -37,7 +33,6 @@ fn scratch(name: &str, fixture: &str) -> PathBuf {
             .join(fixture),
         &dir,
     );
-    // Without Windows' `\\?\` prefix, as the paths `enable` and `disable` report.
     dir.canonical().unwrap()
 }
 
@@ -79,8 +74,6 @@ fn bridged_as(root: &Path, unit: &str, name: &str, kind: bridge::Kind) -> PathBu
     out
 }
 
-/// A stand-in for the built module of a TS crate: `enable` loads the module before it edits a
-/// file, so the tests of the block's text need one that provides the functions.
 fn stand_in_node(crate_dir: &Path, names: &[&str]) {
     let body: String = names
         .iter()
@@ -89,7 +82,6 @@ fn stand_in_node(crate_dir: &Path, names: &[&str]) {
     std::fs::write(crate_dir.join("index.cjs"), body).unwrap();
 }
 
-/// The same for a Python crate.
 fn stand_in_python(crate_dir: &Path, package: &str, names: &[&str]) {
     let body: String = names
         .iter()
@@ -178,7 +170,6 @@ fn enabling_a_unit_that_is_already_on_says_so_and_the_log_does_not_show_a_second
         "def dedupe(names, limit):\n    return []\n",
     )
     .unwrap();
-    // `--force` skips the build and the diff: only the switch itself is under test.
     let enable_it = || {
         let mut cmd = common::cli();
         cmd.args(["enable", "--force"]).arg(&crate_dir);
@@ -284,9 +275,6 @@ fn typescript_callers_get_rust_until_disabled() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A wasm crate's raw wasm-bindgen module takes pre-serialized JSON strings; its `index.cjs` is
-/// the wrapper that accepts ordinary JS values. `enable` must bind the wrapper, or every call with
-/// an object corrupts wasm memory.
 #[test]
 fn a_wasm_crate_is_switched_on_through_its_wrapper() {
     if !common::have("node") {
@@ -303,8 +291,6 @@ fn a_wasm_crate_is_switched_on_through_its_wrapper() {
         crate_dir.join("index.cjs").is_file(),
         "a wasm bridge writes the wrapper next to the crate"
     );
-    // The wrapper answers calls the way the real one does; the raw `pkg/` module does not exist
-    // here, so binding it leaves the callers on the original.
     std::fs::write(
         crate_dir.join("index.cjs"),
         "exports.count = () => 42\nexports.words = () => ['rust']\nexports.rangeOf = () => null\n",
@@ -337,8 +323,6 @@ fn a_wasm_crate_is_switched_on_through_its_wrapper() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A crate's library file is named after its package alone, so two crates with one name must
-/// not share it: the second builds in its own `target/`, and each keeps its own library.
 #[test]
 fn two_crates_with_one_name_keep_their_own_library() {
     let root = std::env::temp_dir().join(format!("rattle-anything-shared-{}", std::process::id()));
@@ -456,7 +440,6 @@ fn enable_only_rebinds_selected_functions_and_updates_when_expanded() {
         run(&mut cmd)
     };
 
-    // Enable only `dedupe`: `dedupe` runs Rust while `levenshtein` stays in Python.
     let partial = enable::enable_only(&crate_dir, Some(&["dedupe".into()]), &[]).unwrap();
     assert_eq!(partial.functions, ["dedupe"]);
     assert!(
@@ -476,7 +459,6 @@ fn enable_only_rebinds_selected_functions_and_updates_when_expanded() {
         "1"
     );
 
-    // Expanding to all exports updates the existing block in place so `levenshtein` switches on too.
     let full = enable::enable(&crate_dir).unwrap();
     assert_eq!(full.functions.len(), 2);
     assert_eq!(
@@ -484,7 +466,6 @@ fn enable_only_rebinds_selected_functions_and_updates_when_expanded() {
         "999"
     );
 
-    // Disabling removes the block and restores the original file byte for byte.
     enable::disable(&crate_dir).unwrap();
     assert_eq!(std::fs::read(root.join("fuzzy.py")).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
@@ -511,7 +492,6 @@ fn disable_after_enable_only_reports_only_what_was_on() {
     assert!(!printed.contains("words"), "{printed}");
     assert_eq!(std::fs::read(&file).unwrap(), before);
 
-    // The JSON form reports the same list.
     enable::enable_only(&crate_dir, Some(&["count".into()]), &[]).unwrap();
     let mut cmd = common::cli();
     cmd.args(["disable", "--json"]).arg(&crate_dir);
@@ -525,8 +505,6 @@ fn disable_after_enable_only_reports_only_what_was_on() {
 
 #[test]
 fn disable_after_enable_only_work_does_not_report_old() {
-    // The Python block itself says `"old"` (`mode == "old"`), so an export of that
-    // name is only on when it is in the block's own list of names.
     let root = std::env::temp_dir().join(format!(
         "rattle-anything-switch-work-old-{}",
         std::process::id()
@@ -612,8 +590,6 @@ fn disable_after_enable_only_sum_sum_does_not_report_sum() {
     stand_in_node(&crate_dir, &["sum", "sum_sum"]);
     let before = std::fs::read(root.join("math.ts")).unwrap();
 
-    // `sum_sum = ...sum_sum` holds `sum = ...sum` as a substring, twice over: only the
-    // complete assignment counts.
     let on = enable::enable_only(&crate_dir, Some(&["sum_sum".into()]), &[]).unwrap();
     assert_eq!(on.functions, ["sum_sum"]);
     let off = enable::disable(&crate_dir).unwrap();
@@ -665,8 +641,6 @@ fn disable_after_enable_only_a_multibyte_name_restores_the_file() {
     stand_in_node(&crate_dir, &["é", "é_é"]);
     let before = std::fs::read(root.join("math.ts")).unwrap();
 
-    // Checking `é` against the `é_é` assignment rejects a match that starts on a
-    // multibyte character; stepping over it must not slice into that character.
     let on = enable::enable_only(&crate_dir, Some(&["é_é".into()]), &[]).unwrap();
     assert_eq!(on.functions, ["é_é"]);
     let off = enable::disable(&crate_dir).unwrap();
@@ -796,7 +770,6 @@ fn enable_on_a_go_crate_says_use_the_shadow_module_before_any_build() {
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(!out.status.success(), "{stderr}");
         assert!(stderr.contains("for Go use the shadow module"), "{stderr}");
-        // The issue asks that Go keeps today's sentence, so pin its tail too.
         assert!(
             stderr.contains("original, and RATTLE_ANYTHING_MODE=old|shadow|new"),
             "{stderr}"
@@ -874,7 +847,6 @@ fn the_python_shadow_reports_the_keyword_arguments_of_a_mismatching_call() {
     let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
     let package = crate_dir.join("python/dedupe_rs");
     std::fs::create_dir_all(&package).unwrap();
-    // A port that answers differently from the original, so every call is a mismatch.
     std::fs::write(
         package.join("__init__.py"),
         "def dedupe(names, limit):\n    return [[\"from rust\"]]\n",
@@ -897,10 +869,8 @@ fn the_python_shadow_reports_the_keyword_arguments_of_a_mismatching_call() {
     let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     let reports = reports.as_array().unwrap();
     assert_eq!(reports.len(), 2, "{reports:?}");
-    // Called with a keyword: the report shows it, so the call can be replayed.
     assert_eq!(reports[0]["args"], serde_json::json!([["ab", "ac"]]));
     assert_eq!(reports[0]["kwargs"], serde_json::json!({ "limit": 1 }));
-    // Called by position: no `kwargs` key at all.
     assert_eq!(reports[1]["args"], serde_json::json!([["ab", "ac"], 1]));
     assert!(reports[1].get("kwargs").is_none(), "{:?}", reports[1]);
     std::fs::remove_dir_all(root).unwrap();
@@ -920,9 +890,6 @@ fn the_python_shadow_counts_an_empty_write_it_cannot_compare() {
     let crate_dir = bridged(&root, "quiet.py", "quiet-rs", &[]);
     let package = crate_dir.join("python/quiet_rs");
     std::fs::create_dir_all(&package).unwrap();
-    // The port writes nothing, so the text matches; the empty write a caller's replaced
-    // stream would see cannot be compared, and the shadow counts it instead of passing it
-    // in silence.
     std::fs::write(
         package.join("__init__.py"),
         "def whisper(s):\n    return s\n",
@@ -951,8 +918,6 @@ fn the_python_shadow_counts_an_empty_write_when_the_arguments_cannot_be_copied()
         return;
     };
     let root = scratch("shadow-empty-write-nocopy", "python");
-    // Two empty writes in one call: the statistic counts the call once. The argument refuses
-    // deepcopy, so the port is never run on it — but the empty write was still captured.
     std::fs::write(
         root.join("quiet.py"),
         "import sys\n\n\nclass Bad(str):\n    def __deepcopy__(self, memo):\n        raise RuntimeError('no copy')\n\n\ndef whisper(s: str) -> str:\n    sys.stdout.write('')\n    sys.stdout.write('')\n    return s\n",
@@ -1004,7 +969,6 @@ fn the_python_shadow_empty_write_warning_survives_a_closed_stderr() {
     )
     .unwrap();
     let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
-    // Writing the warning to a closed sys.stderr fails; the call still answers and compares.
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import quiet_shadow as s\n\
@@ -1031,7 +995,6 @@ fn the_python_shadow_reports_keyword_arguments_of_methods_and_constructors_too()
     let crate_dir = bridged(&root, "src/textkit/stack.py", "stack-rs", &[]);
     let package = crate_dir.join("python/stack_rs");
     std::fs::create_dir_all(&package).unwrap();
-    // A port that refuses a capacity of 10 and answers `push` differently.
     std::fs::write(
         package.join("__init__.py"),
         "class Stack:\n    def __init__(self, capacity=8):\n        if capacity > 5:\n            \
@@ -1073,11 +1036,8 @@ fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
     ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    // An original that changes the list it is given: the report must still show the input.
     std::fs::write(
         root.join("grow.py"),
-        // Bridged as a function that changes nothing (`bridge` keeps one that changes its argument in
-        // Python); the mutating original replaces it below, as the shadow reads it when it is called.
         "def grow(items):\n    return len(items) + 1\n",
     )
     .unwrap();
@@ -1109,7 +1069,6 @@ fn the_python_shadow_reports_keyword_arguments_as_they_were_before_the_call() {
         .env_remove("RATTLE_ANYTHING_MODE");
     let reports: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
     assert_eq!(reports.as_array().unwrap().len(), 1, "{reports}");
-    // `[]` as it was passed in, not `["x"]` as the original left it.
     assert_eq!(reports[0]["kwargs"], serde_json::json!({ "items": [] }));
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1127,8 +1086,6 @@ fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
         root.join("grow.py"),
-        // Bridged as a function that changes nothing (`bridge` keeps one that changes its argument in
-        // Python); the mutating original replaces it below, as the shadow reads it when it is called.
         "def grow(items):\n    return len(items) + 1\n",
     )
     .unwrap();
@@ -1146,8 +1103,6 @@ fn the_python_shadow_never_fails_a_call_because_a_keyword_cannot_be_encoded() {
     )
     .unwrap();
     let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
-    // The caller's value can be read by the function but not iterated by the shadow's encoder: the
-    // shadow must still return the original's answer, and say what it could not show.
     let script = "import json, sys\n\
                   sys.path.insert(0, sys.argv[1])\n\
                   import grow_shadow as s\n\
@@ -1180,7 +1135,6 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
     }
     let root = scratch("ruby-shadow-out", "ruby");
     let crate_dir = bridged(&root, "lib/textkit/nums.rb", "nums-rs", &[]);
-    // `build` puts the extension in `<crate>/ruby`; a plain Ruby file stands in for it.
     let ruby_dir = crate_dir.join("ruby");
     std::fs::create_dir_all(&ruby_dir).unwrap();
     std::fs::write(
@@ -1211,7 +1165,6 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
             .to_string()
     };
 
-    // The default place, next to the extension: the name alone, as before.
     let default = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     assert_eq!(
         native_line(&default.path),
@@ -1219,7 +1172,6 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
     );
     assert_eq!(load(&default.path), "4");
 
-    // Anywhere else: where the extension is, from the shadow's own folder.
     let elsewhere = root.join("elsewhere/nums_shadow.rb");
     let out = rattle_anything::shadow::shadow(&crate_dir, Some(&elsewhere)).unwrap();
     assert_eq!(
@@ -1230,8 +1182,6 @@ fn a_ruby_shadow_written_elsewhere_still_finds_the_built_extension() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A bridged Python unit with a recording of its one export, written the way `record` writes it
-/// (the cases, then the fingerprint file), and a stand-in module for the built Rust.
 fn recorded_unit(name: &str) -> (PathBuf, PathBuf) {
     let root = scratch(name, "go-fuzzy");
     let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
@@ -1297,10 +1247,8 @@ fn enable_checks_the_recording_before_it_edits_a_source_file() {
     let manifest = bridge::Manifest::load(&crate_dir).unwrap();
     let original = std::fs::read(root.join("fuzzy.py")).unwrap();
 
-    // A freshly bridged crate and an untouched recording pass the same checks `gate` runs.
     enable::guard(&crate_dir, &manifest, false, true).expect("a recording as `record` wrote it");
 
-    // The fingerprint file is deleted, and a failing line with it: `enable` went on before.
     std::fs::remove_file(crate_dir.join("recorded-from.json")).unwrap();
     let out = enable_cli(&crate_dir, &[]);
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -1308,7 +1256,6 @@ fn enable_checks_the_recording_before_it_edits_a_source_file() {
     assert!(stderr.contains("cannot be verified"), "{stderr}");
     assert_eq!(std::fs::read(root.join("fuzzy.py")).unwrap(), original);
 
-    // `--force` goes on, and says what it went past, in the output and in the audit log.
     let out = enable_cli(&crate_dir, &["--force"]);
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
@@ -1331,7 +1278,6 @@ fn enable_checks_the_recording_before_it_edits_a_source_file() {
         stderr.contains("no cases.jsonl: nothing was recorded"),
         "{stderr}"
     );
-    // The hint names the crate to record, as `gate`'s fix line does (#2234).
     assert!(
         stderr.contains(&format!(
             "(run `rattle-anything record {}` first)",
@@ -1416,7 +1362,6 @@ fn enable_refuses_a_stale_an_edited_and_a_cheating_port() {
         let err = enable::guard(&crate_dir, &manifest, false, true).unwrap_err();
         let text = format!("{err:#}");
         assert!(text.contains(why), "{why}: {text}");
-        // With force the same problem is a note, not an error.
         let notes = enable::guard(&crate_dir, &manifest, true, true).unwrap();
         assert!(
             notes
@@ -1425,7 +1370,6 @@ fn enable_refuses_a_stale_an_edited_and_a_cheating_port() {
             "{notes:?}"
         );
     };
-    // A case removed from the recording.
     let cases = std::fs::read_to_string(crate_dir.join("cases.jsonl")).unwrap();
     std::fs::write(
         crate_dir.join("cases.jsonl"),
@@ -1434,7 +1378,6 @@ fn enable_refuses_a_stale_an_edited_and_a_cheating_port() {
     .unwrap();
     refused("edited or removed");
     std::fs::write(crate_dir.join("cases.jsonl"), &cases).unwrap();
-    // The original changed after it was recorded.
     let source = std::fs::read_to_string(root.join("fuzzy.py")).unwrap();
     std::fs::write(
         root.join("fuzzy.py"),
@@ -1444,7 +1387,6 @@ fn enable_refuses_a_stale_an_edited_and_a_cheating_port() {
     refused("changed since it was recorded");
     std::fs::write(root.join("fuzzy.py"), &source).unwrap();
     enable::guard(&crate_dir, &manifest, false, true).unwrap();
-    // A port that starts the original instead of porting it.
     rattle_anything::rattle::write_port(
         crate_dir.join("src/port.rs"),
         "pub fn dedupe() { let _ = std::process::Command::new(\"python3\").arg(\"fuzzy.py\").output(); }\n",
@@ -1459,8 +1401,6 @@ fn switching_a_unit_on_does_not_make_its_recording_look_stale() {
     if common::python().is_none() {
         return;
     }
-    // `enable` writes a block into the original, and `gate` then failed on `recording` for every
-    // enabled unit (and `go` could not run twice).
     let (root, crate_dir) = recorded_unit("enable-stale");
     let manifest = bridge::Manifest::load(&crate_dir).unwrap();
     enable::enable(&crate_dir).unwrap();
@@ -1543,8 +1483,6 @@ fn bridging_an_already_enabled_ts_file_records_original_export_lines() {
 
 #[test]
 fn enable_says_the_module_does_not_load_instead_of_printing_on() {
-    // The block falls back to the original on any load error. A unit shipped without its module
-    // therefore runs the original everywhere, and `enable` used to say "On".
     if common::have("node") {
         let root = scratch("probe-ts", "mini");
         let crate_dir = bridged(&root, "packages/a/src/util.ts", "util-rs", &[]);
@@ -1554,7 +1492,6 @@ fn enable_says_the_module_does_not_load_instead_of_printing_on() {
         assert!(err.contains("does not load"), "{err}");
         assert!(err.contains("rattle-anything build"), "{err}");
         assert_eq!(std::fs::read(&file).unwrap(), before, "no file was edited");
-        // A module that lacks one of the functions would rebind it to `undefined`.
         stand_in_node(&crate_dir, &["count", "words"]);
         let err = enable::enable(&crate_dir).unwrap_err().to_string();
         assert!(err.contains("does not provide rangeOf"), "{err}");
@@ -1576,8 +1513,6 @@ fn enable_says_the_module_does_not_load_instead_of_printing_on() {
 
 #[test]
 fn the_python_shadow_compares_the_calls_where_the_original_raises() {
-    // Validation failures are where a port most likely differs, and they were never compared:
-    // the original's exception left `_call` before Rust ran, and `stats["calls"]` stayed 0.
     let Some(python) = common::python() else {
         return;
     };
@@ -1585,8 +1520,6 @@ fn the_python_shadow_compares_the_calls_where_the_original_raises() {
     let crate_dir = bridged(&root, "fuzzy.py", "dedupe-rs", &["levenshtein"]);
     let package = crate_dir.join("python/dedupe_rs");
     std::fs::create_dir_all(&package).unwrap();
-    // `dedupe(None, 1)` raises TypeError in the original. The port raises it the same way for
-    // `None`, and returns an empty list for a number.
     std::fs::write(
         package.join("__init__.py"),
         "def dedupe(names, limit):\n    if names is None:\n        raise TypeError(\"object of type 'NoneType' has no len()\")\n    return []\n",
@@ -1611,10 +1544,7 @@ fn the_python_shadow_compares_the_calls_where_the_original_raises() {
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env_remove("RATTLE_ANYTHING_MODE");
     let out: serde_json::Value = serde_json::from_str(&run(&mut cmd)).unwrap();
-    // Callers still get the original's exception both times.
     assert_eq!(out["caught"].as_array().unwrap().len(), 2, "{out}");
-    // Both calls were compared: the first agrees, the second is a mismatch (the port returned
-    // where the original raised).
     assert_eq!(out["calls"], 2, "{out}");
     let seen = out["seen"].as_array().unwrap();
     assert_eq!(seen.len(), 1, "{out}");
@@ -1645,8 +1575,6 @@ fn the_python_shadow_uses_the_driver_encoder_for_paths_and_decimals() {
     let crate_dir = bridged(&root, "places.py", "places-rs", &[]);
     let package = crate_dir.join("python/places_rs");
     std::fs::create_dir_all(&package).unwrap();
-    // Wrong port: different Path root and different Decimal value. Without the driver's `enc`,
-    // both collapsed to `{"$repr": "<type>"}` and compared equal with zero mismatches.
     std::fs::write(
         package.join("__init__.py"),
         "import decimal\nimport pathlib\n\n\
@@ -1700,7 +1628,6 @@ fn the_python_shadow_uses_the_driver_encoder_for_paths_and_decimals() {
         "{wrong}"
     );
 
-    // Matching port: reports zero mismatches.
     std::fs::write(
         package.join("__init__.py"),
         "import decimal\nimport pathlib\n\n\
@@ -1732,11 +1659,9 @@ fn the_typescript_shadow_compares_the_calls_where_the_original_throws() {
     let root = scratch("shadow-throws", "mini");
     let crate_dir = bridged(&root, "packages/a/src/util.ts", "util-rs", &[]);
     let source = std::fs::read_to_string(root.join("packages/a/src/util.ts")).unwrap();
-    // Any export of the fixture works: make `count` throw on a non-string in the original.
     assert!(source.contains("count"), "{source}");
     let shadow = rattle_anything::shadow::shadow(&crate_dir, None).unwrap();
     let text = std::fs::read_to_string(&shadow.path).unwrap();
-    // The generated module runs the original inside a try, and compares what it threw.
     assert!(
         text.contains("catch (error) {\n    check(name, args, thrown(error)"),
         "{text}"
@@ -1746,8 +1671,6 @@ fn the_typescript_shadow_compares_the_calls_where_the_original_throws() {
         !text.contains("const expected = legacy(...args)\n"),
         "the original must not run outside the try:\n{text}"
     );
-    // And it runs: the port does not throw where the original does, which is a mismatch the
-    // callers never see, and the caller still gets the original's error.
     stand_in_node(&crate_dir, &["count", "words", "rangeOf"]);
     let out = Command::new("node")
         .args(["--no-warnings", "--input-type=module", "-e"])

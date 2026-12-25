@@ -1,5 +1,3 @@
-//! Per-file facts from the oxc AST: imports, platform use, migration risks.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_allocator::Allocator;
@@ -25,7 +23,6 @@ use serde::Serialize;
 use crate::risks::{Risk, regex_classes_differ, regex_folds_differently, regex_needs_fancy};
 use crate::ts::require_path::{Consts, RequireArg};
 
-/// A runtime a file depends on directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Platform {
@@ -46,26 +43,20 @@ pub struct Import {
 pub struct FileFacts {
     pub loc: usize,
     pub imports: Vec<Import>,
-    /// Lines (1-based) where each risk shows up.
     pub risks: BTreeMap<Risk, Vec<u32>>,
     pub platforms: BTreeSet<Platform>,
     pub loops: usize,
     pub parse_errors: usize,
-    /// Parameters of exported functions that reach a decoder.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub decoded: Vec<Decoded>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unfollowed_requires: Vec<u32>,
 }
 
-/// A parameter of an exported function passed, directly or through one local, to `JSON.parse`,
-/// `atob`, `Buffer.from(x, "base64" | "base64url" | "hex")`, `decodeURIComponent` or
-/// `new URLSearchParams` (#679).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Decoded {
     pub function: String,
     pub param: String,
-    /// The outermost decoding call as written, on one line.
     pub call: String,
     pub line: u32,
 }
@@ -85,12 +76,10 @@ const STRING_OFFSET_METHODS: &[&str] = &[
     "padStart",
     "padEnd",
 ];
-/// `Math` functions whose last digit differs between V8 and the platform's libm.
 const MATH_TRANSCENDENTAL: &[&str] = &[
     "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "asinh", "acosh",
     "atanh", "exp", "expm1", "log", "log2", "log10", "log1p", "pow", "cbrt", "hypot",
 ];
-/// `Date` methods that read or write in the machine's time zone.
 const LOCAL_TIME_METHODS: &[&str] = &[
     "getHours",
     "getMinutes",
@@ -179,9 +168,6 @@ const UI_PACKAGES: &[&str] = &[
     "vue-router",
 ];
 
-/// The platform an import specifier pins a file to, if any. A Node subpath is the same builtin
-/// (`stream/web`, `util/types`, `fs/promises`), so the builtin list is matched on the package root;
-/// a subpath of anything else stays what its root says it is.
 pub fn platform_of(specifier: &str) -> Option<Platform> {
     let root = specifier.split('/').next().unwrap_or(specifier);
     if specifier.starts_with("node:") || NODE_BUILTINS.contains(&root) {
@@ -195,21 +181,14 @@ pub fn platform_of(specifier: &str) -> Option<Platform> {
     }
 }
 
-/// Parses one file and collects its facts. Never fails: syntax errors are counted.
 pub fn scan(path: &str, source: &str) -> FileFacts {
-    // Native Node strips inline type bindings but loads their modules, even
-    // when a project's compiler would erase the entire import or re-export.
     collect(path, source, false, false)
 }
 
-/// A test containing only type bindings may never run the imported code under
-/// its test runner. Do not award direct test credit based on that syntax alone.
 pub(crate) fn test_imports(path: &str, source: &str) -> FileFacts {
     collect(path, source, true, false)
 }
 
-/// `scan` or `test_imports` for a file that Node runs as CommonJS, whose body sits inside a
-/// function: a top-level `return` is allowed. A file with `import` or `export` stays as it was.
 pub(crate) fn commonjs_facts(path: &str, source: &str, test_credit: bool) -> FileFacts {
     collect(path, source, test_credit, true)
 }
@@ -231,8 +210,6 @@ fn collect(path: &str, source: &str, test_credit: bool, commonjs: bool) -> FileF
     facts_of(source, &ret.program, ret.diagnostics.len(), test_credit)
 }
 
-/// The file's facts and its local types from **one** parse of `source`: the scan and
-/// `bridge::types_in_scope` would each parse the same text otherwise.
 pub fn scan_with_types(
     path: &str,
     source: &str,
@@ -248,7 +225,6 @@ pub fn scan_with_types(
 }
 
 fn facts_of(source: &str, program: &Program, errors: usize, test_credit: bool) -> FileFacts {
-    // Module-level `let` and `var`: a function that assigns to one has state of its own.
     let mut module_state = BTreeSet::new();
     for statement in &program.body {
         let vars = match statement {
@@ -335,7 +311,6 @@ impl Collector {
     }
 
     fn check_regex(&mut self, pattern: &str, flags: &str, span: Span) {
-        // `\d`, `\w` and `\b` are ASCII in JS and Unicode in the `regex` crate.
         if regex_needs_fancy(pattern, flags)
             || regex_folds_differently(pattern, flags)
             || regex_classes_differ(pattern)
@@ -352,7 +327,6 @@ fn line_at(line_starts: &[u32], span: Span) -> u32 {
     u32::try_from(line_starts.partition_point(|&s| s <= span.start)).unwrap_or(u32::MAX)
 }
 
-/// A top-level function, declared or assigned to a variable.
 #[derive(Clone, Copy)]
 enum Callable<'p, 'a> {
     Function(&'p Function<'a>),
@@ -376,7 +350,6 @@ impl<'p, 'a> Callable<'p, 'a> {
     }
 }
 
-/// The `const name = (...) => ...` declarations of a `const`, `let` or `var` statement.
 fn callables<'p, 'a>(
     vars: &'p oxc_ast::ast::VariableDeclaration<'a>,
 ) -> impl Iterator<Item = (&'a str, Callable<'p, 'a>)> {
@@ -388,8 +361,6 @@ fn callables<'p, 'a>(
     })
 }
 
-/// [`Decoded`] for every exported function of a module: `export function`, `export const f =`,
-/// and a local function named in `export { f as g }`.
 fn decoded_params(program: &Program<'_>, source: &str, line_starts: &[u32]) -> Vec<Decoded> {
     let mut local = BTreeMap::new();
     let mut exported = Vec::new();
@@ -460,7 +431,6 @@ fn decoded_params(program: &Program<'_>, source: &str, line_starts: &[u32]) -> V
     found
 }
 
-/// A call's source on one line, cut to a length that fits a note.
 fn one_line(code: &str) -> String {
     const MAX: usize = 80;
     let line = code.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -470,17 +440,13 @@ fn one_line(code: &str) -> String {
     line.chars().take(MAX - 3).chain("...".chars()).collect()
 }
 
-/// Finds the decoding calls that one function's parameters reach.
 struct DecodeFinder {
     params: Vec<String>,
-    /// Locals assigned from an expression that names a parameter, and that parameter.
     locals: BTreeMap<String, String>,
-    /// The first decoding call each parameter reaches.
     hits: Vec<(String, Span)>,
 }
 
 impl DecodeFinder {
-    /// The parameters an expression names, directly or through a local.
     fn reached(&self, arg: &Argument<'_>) -> Vec<String> {
         let mut names = Names(Vec::new());
         names.visit_argument(arg);
@@ -498,7 +464,6 @@ impl DecodeFinder {
         params
     }
 
-    /// Notes each parameter `arg` reaches; false when it reaches none.
     fn decodes(&mut self, arg: Option<&Argument<'_>>, span: Span) -> bool {
         let Some(arg) = arg else { return false };
         let reached = self.reached(arg);
@@ -540,8 +505,6 @@ impl<'a> Visit<'a> for DecodeFinder {
             }
             _ => false,
         };
-        // The outermost decode is the one named: `atob(raw)` inside `JSON.parse(atob(raw))` is
-        // not a second hit.
         if !(decoder && self.decodes(it.arguments.first(), it.span)) {
             walk::walk_call_expression(self, it);
         }
@@ -555,7 +518,6 @@ impl<'a> Visit<'a> for DecodeFinder {
     }
 }
 
-/// The names an expression reads, outside functions nested in it.
 struct Names(Vec<String>);
 
 impl<'a> Visit<'a> for Names {
@@ -568,7 +530,6 @@ impl<'a> Visit<'a> for Names {
     fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
 }
 
-/// `Intl.Segmenter` and its kin, as the callee of a `new` or a call.
 fn is_intl_member(expr: &Expression<'_>) -> bool {
     matches!(expr, Expression::StaticMemberExpression(m) if identifier(&m.object) == Some("Intl"))
 }
@@ -592,7 +553,6 @@ fn identifier<'a>(expr: &Expression<'a>) -> Option<&'a str> {
     }
 }
 
-/// Whether `expr` is `process.hrtime`, the object of `process.hrtime.bigint()`.
 fn is_process_hrtime(expr: &Expression) -> bool {
     matches!(
         expr,
@@ -601,7 +561,6 @@ fn is_process_hrtime(expr: &Expression) -> bool {
     )
 }
 
-/// Whether `expr` is `path.posix` or `path.win32`, the object of `path.posix.resolve()`.
 fn is_path_platform(expr: &Expression) -> bool {
     matches!(
         expr,
@@ -701,14 +660,11 @@ impl<'a> Visit<'a> for Collector {
                     ) => {
                         self.add(Risk::ClockAndRandom, it.span);
                     }
-                    // `process.hrtime.bigint()`
                     (None, "bigint")
                         if !self.process_param && is_process_hrtime(&member.object) =>
                     {
                         self.add(Risk::ClockAndRandom, it.span);
                     }
-                    // What `bridge` keeps for reading the environment (`lang::effects`), so
-                    // `analyze` does not call the unit ready over the same calls.
                     (Some("process"), "cwd")
                     | (Some("path"), "resolve")
                     | (
@@ -733,7 +689,6 @@ impl<'a> Visit<'a> for Collector {
                     ) => {
                         self.add(Risk::SharedState, it.span);
                     }
-                    // `path.posix.resolve()` and `path.win32.resolve()`.
                     (None, "resolve") if is_path_platform(&member.object) => {
                         self.add(Risk::SharedState, it.span);
                     }
@@ -750,7 +705,6 @@ impl<'a> Visit<'a> for Collector {
                     ) => {
                         self.add(Risk::Intl, it.span);
                     }
-                    // `s.normalize("NFC")` or `s.normalize()`, not `path.normalize(p)`.
                     (_, "normalize")
                         if it.arguments.is_empty()
                             || string_arg(it.arguments.first())
@@ -768,7 +722,6 @@ impl<'a> Visit<'a> for Collector {
                     (_, "toPrecision" | "toExponential") => {
                         self.add(Risk::NumberSemantics, it.span);
                     }
-                    // `a.sort()` compares as strings (UTF-16 code units); Rust's `sort` does not.
                     (_, "sort" | "toSorted") if it.arguments.is_empty() => {
                         self.add(Risk::OrderedCollections, it.span);
                     }
@@ -817,9 +770,7 @@ impl<'a> Visit<'a> for Collector {
             }
             Some("Map" | "Set") => self.add(Risk::OrderedCollections, it.span),
             Some("Date") if it.arguments.is_empty() => self.add(Risk::ClockAndRandom, it.span),
-            // `new Date(y, m, d)` is in the machine's time zone.
             Some("Date") if it.arguments.len() >= 2 => self.add(Risk::DateParsing, it.span),
-            // One argument that is not a number literal: a string the engine parses.
             Some("Date") if it.arguments.len() == 1 && !is_number_literal(it.arguments.first()) => {
                 self.add(Risk::DateParsing, it.span);
             }
@@ -838,9 +789,6 @@ impl<'a> Visit<'a> for Collector {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
-        // The identity calls of `process` (`getuid`, `geteuid`, `getgid`, `getegid`, `getgroups`)
-        // read the running process as `pid` and `ppid` do: `bridge` keeps such an export for the
-        // same reason (`lang::effects`), so `analyze` must list the risk beside it.
         if !self.process_param
             && identifier(&it.object) == Some("process")
             && matches!(
@@ -970,7 +918,6 @@ impl<'a> Visit<'a> for Collector {
                 BinaryOperator::Equality | BinaryOperator::Inequality
             )
         {
-            // `==` converts its operands: `0 == ''` and `null == undefined` are true.
             self.add(Risk::DynamicTyping, it.span);
         }
         walk::walk_binary_expression(self, it);
@@ -1076,8 +1023,6 @@ mod tests {
         assert_eq!(facts.risks[&Risk::SharedState], [3]);
     }
 
-    /// `analyze` and `map` count a file's lines the way `gate`'s size check does: a licence
-    /// header or JSDoc does not make a unit bigger.
     #[test]
     fn comment_lines_are_not_lines_of_code() {
         let source = "/**\n * Counts words.\n *\n * @param s the text\n */\n\
@@ -1151,7 +1096,6 @@ mod tests {
         assert_eq!(facts.risks[&Risk::NumberSemantics], [2, 3, 4, 5, 6, 7, 7]);
     }
 
-    /// One tiny file per trap: silence is a decision, so each trap must raise its risk.
     #[test]
     fn the_common_js_traps_each_raise_a_risk() {
         let traps: &[(&str, Risk)] = &[
@@ -1295,13 +1239,11 @@ mod tests {
             let facts = scan("t.ts", code);
             assert!(facts.risks.contains_key(risk), "{code}: {:?}", facts.risks);
         }
-        // Not traps: a comparator, strict equality, a constant.
         for code in [
             "export const a = (xs: number[]) => xs.sort((p, q) => p - q)",
             "export const a = (x: number, y: number) => x === y",
             "const k = 1\nexport const a = () => k",
             "export const a = (n: number) => n.toString()",
-            // A `process` of the code's own is not the running process.
             "export const a = (h: Registry) => h.process.getuid()",
         ] {
             assert!(scan("t.ts", code).risks.is_empty(), "{code}");
@@ -1333,7 +1275,6 @@ mod tests {
             .collect()
     }
 
-    /// The #679 shape: a date inside JSON inside base64url.
     #[test]
     fn a_parameter_decoded_inside_is_named_with_the_call() {
         let source = "export function payloadDate(raw: string): string | null {\n  \
@@ -1382,7 +1323,6 @@ mod tests {
                 "{local}"
             );
         }
-        // Exported through a list, under another name.
         assert_eq!(
             decoded(
                 "function g(q: string) { return new URLSearchParams(q).get('a') }\nexport { g as query }"
@@ -1399,17 +1339,12 @@ mod tests {
     #[test]
     fn building_json_or_decoding_something_else_is_not_a_decoded_parameter() {
         for code in [
-            // Only builds JSON.
             "export function f(o: object) { return JSON.stringify(o) }",
             "export const f = (s: string) => JSON.stringify({ s })",
-            // Encodes the string as UTF-8 bytes.
             "export function f(s: string) { return Buffer.from(s, 'utf8') }",
             "export function f(s: string) { return Buffer.from(s) }",
-            // Decodes a constant, not the parameter.
             "export function f(s: string) { return JSON.parse('{}') }",
-            // Not exported.
             "function f(s: string) { return JSON.parse(s) }",
-            // Two locals away.
             "export function f(raw: string) { const a = raw.trim(); const b = a + '}'; return JSON.parse(b) }",
         ] {
             assert!(decoded(code).is_empty(), "{code}: {:?}", decoded(code));
@@ -1418,8 +1353,6 @@ mod tests {
 
     #[test]
     fn a_subpath_names_the_same_builtin() {
-        // A Node subpath is the same module, and every builtin counts, not the ones a fixture
-        // happened to import.
         for spec in [
             "stream/web",
             "util/types",
@@ -1434,7 +1367,6 @@ mod tests {
         ] {
             assert_eq!(platform_of(spec), Some(Platform::Node), "{spec}");
         }
-        // A subpath of a third-party or UI package stays what its root says it is.
         assert_eq!(platform_of("react/jsx-runtime"), None);
         assert_eq!(platform_of("@scope/pkg/sub"), None);
         assert_eq!(platform_of("path-to-regexp"), None);

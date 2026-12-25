@@ -460,7 +460,6 @@ fn same_mail_with_different_mime_framing_matches_unless_smtp_raw() {
     )
     .unwrap();
 
-    // Default `smtp`: parsed parts view — different MIME framing still matches.
     let effects = EffectsConfig::from_args(&["smtp".into()], &[], None, None).unwrap();
     let outcome = app::record(&RecordOptions {
         repo: &repo,
@@ -487,7 +486,6 @@ fn same_mail_with_different_mime_framing_matches_unless_smtp_raw() {
     let replayed = replay(&repo, &format!("{python} mailer_b.py"));
     assert_eq!(replayed.passed, replayed.total, "{:?}", replayed.failures);
 
-    // `smtp-raw`: raw MIME bytes — different MIME framing fails on `effects`.
     let raw_effects = EffectsConfig::from_args(&["smtp-raw".into()], &[], None, None).unwrap();
     let raw_outcome = app::record(&RecordOptions {
         repo: &repo,
@@ -538,7 +536,6 @@ fn db_reset_and_dump_run_where_the_case_runs() {
         "import sys\nopen('notes.txt', 'a', newline='').write(sys.argv[1] + '\\n')\nprint('added')\n",
     )
     .unwrap();
-    // The repository's own notes.txt must be left alone by the reset and unseen by the dump.
     std::fs::write(repo.join("notes.txt"), "repo copy\n").unwrap();
     std::fs::write(
         repo.join("reset.py"),
@@ -555,7 +552,6 @@ fn db_reset_and_dump_run_where_the_case_runs() {
         "{\"name\": \"add\", \"args\": [\"hello\"]}\n",
     )
     .unwrap();
-    // Scripts named by a relative path still come from the repository.
     let effects = EffectsConfig::from_args(
         &[],
         &[],
@@ -688,7 +684,6 @@ else:
         "hook:err:410"
     );
 
-    // Even if the fixture file is deleted after recording, replay uses the saved response config.
     std::fs::remove_file(repo.join("fixtures/charge.json")).unwrap();
     let replayed = replay(&repo, &format!("{python} pay.py"));
     assert_eq!(replayed.passed, replayed.total, "{:?}", replayed.failures);
@@ -696,7 +691,6 @@ else:
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// A mail server that only counts the messages it accepts.
 fn counting_smtp() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::atomic::Ordering;

@@ -1,6 +1,3 @@
-//! `src/language-js/print/estree.js` with `literal.js`, `statement.js`, `block.js`,
-//! `expression-statement.js` and `semicolon.js`.
-
 use crate::value::Value;
 
 use crate::comments::Flags;
@@ -627,8 +624,6 @@ fn print_block(p: &mut Printer<'_>) -> R {
         if has_body {
             parts.push(print_statement_sequence(p, "body")?);
         }
-        // Babel keeps directives out of `body`, and `printBlockBody` puts a line between them and
-        // dangling comments when nothing else follows them.
         let last = node.list("body").iter().rfind(|n| !n.is("EmptyStatement"));
         if has_dangling
             && p.comments.babel
@@ -742,7 +737,6 @@ fn is_directive(p: &Printer<'_>) -> bool {
         })
 }
 
-/// `shouldPrintLeadingSemicolon` (`semicolon.js`).
 fn single_jsx_in_markdown(p: &Printer<'_>) -> bool {
     p.opts.parent_markdown
         && p.node().is("ExpressionStatement")

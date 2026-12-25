@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Clones ffmpeg n7.1, configures it, builds libavutil.a, and assembles the tree the ports were
-# recorded from: ffmpeg's config.h, libavutil's headers, the .c files the ported units need to
-# link, and the one-shot wrappers. Nothing from ffmpeg is copied into this repository.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${WORK:-$HERE/work}

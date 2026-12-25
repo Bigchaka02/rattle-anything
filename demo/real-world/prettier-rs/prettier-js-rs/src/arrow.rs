@@ -1,5 +1,3 @@
-//! `src/language-js/print/arrow-function.js`.
-
 use crate::value::Value;
 
 use crate::doc::*;

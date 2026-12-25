@@ -1,6 +1,3 @@
-//! A recording is the contract shared by the original and its independently built port.
-//! The caller passes the digest between jobs. Never trust a digest supplied by the port.
-
 use crate::{bridge, harness, recording};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -8,12 +5,8 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// A digest can be shared by the contracts of one evidence snapshot. Never
-/// keep the input bytes (recordings and include_bytes! assets can be large).
 pub(crate) type FileDigests = std::collections::HashMap<PathBuf, [u8; 32]>;
 
-/// Stream one file to one or both hashers, preserving the port's historical
-/// path + raw bytes format alongside the per-file contract digest.
 pub(crate) fn hash_file(
     path: &Path,
     hash: &mut Sha256,
@@ -39,8 +32,6 @@ pub(crate) fn hash_file(
     }
 }
 
-/// Fixed-size digests, file names and presence markers distinguish missing files from empty ones.
-/// Keep the byte identity of the manifest (including the comparison rules) across machines.
 pub(crate) fn fingerprint(dir: &Path, files: &[&str]) -> Result<String> {
     fingerprint_with(dir, files, &mut FileDigests::new())
 }
@@ -91,7 +82,6 @@ pub(crate) const FILES: &[&str] = &[
     crate::pin::FILE,
 ];
 
-/// Snapshot verification inputs while `go` still holds the recording lock.
 pub(crate) fn agent_inputs(dir: &Path) -> Result<String> {
     agent_inputs_with(dir, &mut FileDigests::new())
 }
@@ -122,8 +112,6 @@ pub struct Contract {
     pub passed: bool,
 }
 
-/// With no expected digest, validate the recorded side and issue a receipt. With a
-/// receipt, run the built bridge directly. No known-diff allowances or trend writes.
 pub fn check(dir: &Path, expected: Option<&str>) -> Result<Contract> {
     let _lock = crate::fuzz::RecordingLock::take_recovered(dir)?;
     let digest = fingerprint(dir, FILES)?;

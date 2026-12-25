@@ -1,17 +1,3 @@
-// Case generators for the differential test.
-//
-//   node oracle/gen.js random <count> <seed>   random patterns biased to tricky syntax
-//   node oracle/gen.js dense <count> <seed>    mostly valid random patterns over a small alphabet
-//   node oracle/gen.js str <count> <seed>      replace, replaceAll and split with string patterns
-//   node oracle/gen.js classes <count> <seed>  case-insensitive classes of ranges, over every code unit
-//   node oracle/gen.js unicode <count> <seed>  random patterns with the u flag, property escapes and astral text
-//   node oracle/gen.js udense <count> <seed>   valid u-flag patterns over a small alphabet with astral and case-folding characters
-//   node oracle/gen.js fixed                   hand-written cases for every feature
-//   MASKITO=<checkout> node oracle/gen.js maskito   every regex of maskito core/kit with mixed inputs
-//                                              (a Maskito checkout with node_modules, as scripts/prepare.sh of maskito-rs makes)
-//
-// Each line is a case: {id, p, f, inputs, li, tpl, mode}; strings are arrays of
-// UTF-16 code units.
 'use strict';
 
 const fs = require('fs');
@@ -127,7 +113,7 @@ function makeGen(rng, unicode = false) {
       else if (r < 0.9) s += pick(CLASS_ESC) + '-' + pick(LIT.filter((c) => c !== ']'));
       else s += pick(['-', '^', '[', '(', ')', '|', '.', '*', '$', '{', '}', '/']);
     }
-    if (chance(0.03)) return s; // unterminated
+    if (chance(0.03)) return s;
     return s + ']';
   }
 
@@ -171,7 +157,6 @@ function makeGen(rng, unicode = false) {
     let f = '';
     for (const c of ['g', 'i', 'm', 's', 'y', 'd']) if (chance(c === 'd' ? 0.05 : c === 'g' ? 0.4 : 0.25)) f += c;
     if (unicode) f += 'u';
-    // Invalid flags; v alone is valid but out of scope (jsre refuses it).
     if (chance(0.01)) f = pick(['gg', 'x', 'uv', 'G', 'l', ' ', 'gimsyd', 'dgimsuvy', 'yy', 'dgimsyx', 'gimsydgims', 'iui', 'vgv']);
     if (chance(0.05)) f = f.split('').reverse().join('');
     return f;
@@ -191,7 +176,6 @@ function makeGen(rng, unicode = false) {
   }
 
   function genInput(pattern, maxLen) {
-    // Literal characters of the pattern are likely to match.
     const alphabet = Array.from(pattern.replace(/\\./g, '')).flatMap((c) => (c.length > 1 ? [c[0], c[1]] : [c]));
     const extra = ['a', 'b', 'A', '1', '0', ' ', '-', '\n', '\u017F', '\u212A', 'k', '\u00DF', '\uD83D', '\uDE00', '_', '9', 'x', 'B'];
     if (unicode) extra.push(...U_EXTRA_INPUT, ...Array.from(pattern).filter((c) => c.length > 1));
@@ -210,7 +194,6 @@ function makeGen(rng, unicode = false) {
   }
 
   function nestedQuantifiers(p) {
-    // A quantified group that contains a quantifier: inputs stay short.
     let depth = 0;
     const quantAt = [];
     for (let i = 0; i < p.length; i++) {
@@ -244,15 +227,12 @@ function makeGen(rng, unicode = false) {
   return { genCase };
 }
 
-// Hand-written cases: every construct the task lists, with inputs chosen to
-// exercise it.
 function fixedCases() {
   const list = [];
   const add = (p, f, inputs, tpl = ['$&', '[$1|$2]', '$<a>']) => list.push({ p, f, inputs, tpl });
   const all = (p, inputs) => {
     for (const f of ['', 'g', 'i', 'gi', 'y', 'gy', 'm', 's', 'gimsy']) add(p, f, inputs);
   };
-  // Annex B literals and escapes.
   all(']', [']', 'a]b']);
   all('}', ['}', '{}']);
   all('{', ['{', 'a{']);
@@ -300,7 +280,6 @@ function fixedCases() {
   all('(?=(a)){2}a', ['a']);
   all('(?!a)*b', ['b']);
   all('(?=a){0}a', ['a']);
-  // Named groups.
   all('(?<a>x)\\k<a>', ['xx', 'xX']);
   all('\\k<a>(?<a>x)', ['x']);
   all('(?<\\u0061>x)\\k<a>', ['xx']);
@@ -319,7 +298,6 @@ function fixedCases() {
   all('(?<n>a(?<n>b))|c', ['ab']);
   all('(?:(?<n>a)|(?<m>b))(?<m>c)', ['ac']);
   all('(?<a>.)(?<b>.)', ['xy']);
-  // Lookbehind.
   all('(?<=\\$)\\d+', ['$12 34']);
   all('(?<!\\$)\\d+', ['$12 34']);
   all('(?<=(\\d+)(\\d+))$', ['1053']);
@@ -334,7 +312,6 @@ function fixedCases() {
   all('(?<=(a+?))b', ['aaab']);
   all('(?<=(?:(a)|b)+)c', ['abac', 'bac']);
   all('(?<=\\b)a', ['ba a']);
-  // Modifiers.
   all('(?i:a)b', ['Ab', 'AB']);
   all('(?-i:a)b', ['aB', 'AB']);
   all('(?i:a(?-i:b))', ['Ab', 'AB']);
@@ -347,7 +324,6 @@ function fixedCases() {
   all('(?i:(a)\\1)', ['aA']);
   all('(a)(?i:\\1)', ['aA']);
   all('(?i:[a-z])', ['K', '\u212a']);
-  // Backreferences.
   all('(a)|\\1b', ['b', 'ab']);
   all('\\1(a)', ['aa']);
   all('(a\\1)', ['aa']);
@@ -370,7 +346,6 @@ function fixedCases() {
   all('(a?)*?$', ['aa']);
   all('(?:a|()){2}b', ['b', 'ab']);
   all('(.*?)a(?!(a+)b\\2c)\\2(.*)', ['baaabaac']);
-  // Case-insensitive.
   all('\u017f', ['s', 'S', '\u017f']);
   all('K', ['k', '\u212a']);
   all('\u00df', ['SS', 'ss', '\u1e9e', '\u00df']);
@@ -388,7 +363,6 @@ function fixedCases() {
   all('\u0345', ['\u03b9', '\u0399', '\u1fbe']);
   all('\\b\u017f\\b', ['\u017f']);
   all('(\u017f)\\1', ['\u017fs', '\u017f\u017f']);
-  // Assertions and multiline.
   all('^a$', ['a', 'a\n', '\na', 'b\na\nc']);
   all('^$', ['', '\n', '\r\n', '\u2028']);
   all('a$|^b', ['ba', 'ab']);
@@ -397,7 +371,6 @@ function fixedCases() {
   all('.', ['\n', '\r', '\u2028', '\u2029', '\u0085', 'a']);
   all('\\s', ['\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\u0085\u180e\u200b']);
   all('\\S+', ['\u0085\u180e\u200b']);
-  // Quantifiers.
   all('a{2147483647}', ['aaa']);
   all('a{2147483648}', ['aaa']);
   all('a{99999999999,}', ['aaa']);
@@ -412,14 +385,12 @@ function fixedCases() {
   all('(?:ab){2,3}?', ['abababab']);
   all('x*y+$', ['xxyy', 'xxyyx']);
   all('(\\d{3})+(?!\\d)', ['1234567']);
-  // Surrogates.
   all('\uD83D', ['\u{1F600}', '\uD83D']);
   all('\uDE00', ['\u{1F600}']);
   all('.', ['\u{1F600}']);
   all('[\uD83D\uDE00]', ['\u{1F600}']);
   all('\u{1F600}+', ['\u{1F600}\u{1F600}']);
   all('[^x]', ['\uDE00']);
-  // Errors.
   for (const p of [
     '(', ')', 'a)', '(?', '(?<', '(?<a', '(?<a>', '(?<1>a)', '(?<a>a)(?<a>b)', '\\k<b>(?<a>x)', '\\k<a', '[', '[a', '[\\', '\\',
     'a**', 'a+*', '*', '+a', '?', '{1}', '{1,}', 'a{2,1}', '[b-a]', '[\\d-\\w', '(?<=a)*', '(?<=a)+', '(?<!a){2}', '(?i-i:a)',
@@ -433,7 +404,6 @@ function fixedCases() {
   return list;
 }
 
-// Every regular expression in maskito's core and kit sources.
 function maskitoCases() {
   if (!process.env.MASKITO) {
     process.stderr.write('gen.js maskito needs MASKITO=<a Maskito checkout with node_modules>\n');
@@ -484,8 +454,6 @@ function maskitoCases() {
   return { found, dynamic, fileCount: files.length };
 }
 
-// Patterns maskito builds at run time (the `dynamic` constructors above),
-// built the way its code builds them, over the option values it accepts.
 function maskitoDynamicPatterns() {
   const reRegExpChar = /[\\^$.*+?()[\]{}|]/g;
   const reHasRegExpChar = new RegExp(reRegExpChar.source);
@@ -551,7 +519,6 @@ function maskitoDynamicPatterns() {
   add('');
   add(String.raw`^\d+`);
   add(String.raw`\d+$`);
-  // generateMaskExpression
   for (const ds of ['.', ',']) {
     for (const ts of ['', ' ', NBSP, ds === '.' ? ',' : '.', '_']) {
       for (const mfd of [0, 2, Infinity]) {
@@ -574,7 +541,6 @@ function maskitoDynamicPatterns() {
       }
     }
   }
-  // Dates and times.
   for (const dateSeparator of ['.', '/', '-']) {
     for (const rangeSeparator of ['', `${NBSP}${EN}${NBSP}`, '~']) {
       add(String.raw`[^\d${escapeRegExp(dateSeparator)}${rangeSeparator}]`, 'g');
@@ -607,23 +573,12 @@ function maskitoInputs() {
   ];
 }
 
-// Mostly valid patterns over a small alphabet, with inputs over the same
-// alphabet, so that matching, backtracking, captures, backreferences,
-// lookarounds and case folding are exercised deeply rather than the parser.
-//
-// A pattern with a modifier group also gets a twin: the same pattern with
-// every flag applied by hand (case-folded characters and classes written out
-// as explicit sets, `.`, `^` and `$` written for the flags in force) and no
-// modifier groups, compiled without i, m and s. V8 13.6 mishandles the i flag
-// inside modifier groups (see the crate docs); its result for the twin is the
-// reference when jsre and V8 disagree on the original.
 const DENSE_TEMPLATES = TEMPLATES.concat(['$<x>', '$<y>', '[$<x>|$<y>]', '$<x>$1', '$<y>$<x>$2']);
 
 function makeDenseGen(rng) {
   const int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
   const pick = (a) => a[Math.floor(rng() * a.length)];
   const chance = (p) => rng() < p;
-  // [pattern text, code unit]
   const LITS = [
     ['a', 0x61], ['a', 0x61], ['b', 0x62], ['b', 0x62], ['c', 0x63], ['A', 0x41], ['B', 0x42], [' ', 0x20], ['s', 0x73], ['S', 0x53],
     ['k', 0x6b], ['K', 0x4b], ['1', 0x31], ['\\n', 0x0a], ['ß', 0xdf], ['ſ', 0x17f], ['\\u212A', 0x212a], ['σ', 0x3c3],
@@ -666,8 +621,6 @@ function makeDenseGen(rng) {
     }
     if (r < 0.74) {
       if (chance(0.25)) {
-        // `\k<x>` is a backreference only if the pattern has named groups,
-        // which is known at the end: the twin gets a marker until then.
         const name = pick(['x', 'y']);
         return { p: `\\k<${name}>`, t: `\uE000${name}${fl.i ? 'i' : 'n'}\uE001`, kind: 'named-ref' };
       }
@@ -676,7 +629,6 @@ function makeDenseGen(rng) {
     }
     if (depth < 3) {
       if (chance(0.08)) {
-        // Duplicate names in different alternatives.
         groups += 2;
         const a = alt(depth + 1, fl);
         const b = alt(depth + 1, fl);
@@ -708,7 +660,6 @@ function makeDenseGen(rng) {
     let prev = null;
     for (let i = 0; i < n; i++) {
       const x = term(depth, fl);
-      // `\1` then `1` would read as `\11`.
       if (prev === 'backref' && /^[0-9]/.test(x.p)) {
         p += '(?:)';
         t += '(?:)';
@@ -759,7 +710,6 @@ function makeDenseGen(rng) {
     const isNested = nested(p);
     const inputs = [];
     for (let i = 0; i < 3; i++) {
-      // Now and then a long input, where backtracking cannot blow up.
       const n = isNested ? int(0, 9) : chance(0.05) ? int(30, 120) : int(0, 14);
       let s = '';
       for (let j = 0; j < n; j++) s += pick(ALPHA);
@@ -773,7 +723,6 @@ function makeDenseGen(rng) {
       const named = p.includes('(?<x>') || p.includes('(?<y>');
       const twin = t.replace(/\uE000([xy])([in])\uE001/g, (_, name, i) => {
         if (named) return i === 'i' ? `(?i:\\k<${name}>)` : `\\k<${name}>`;
-        // An identity escape: the literal text `k<name>`.
         if (i === 'n') return `k<${name}>`;
         const fold = (ch) => unitsText(closedUnit(ch.charCodeAt(0)), false);
         return `${fold('k')}<${fold(name)}>`;
@@ -786,9 +735,6 @@ function makeDenseGen(rng) {
   return { genCase };
 }
 
-// Valid patterns with the u flag over a small alphabet: astral characters,
-// lone surrogates, characters that fold together only in Unicode mode, and
-// property escapes, in groups, lookarounds, back references and loops.
 function makeUnicodeDenseGen(rng) {
   const int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
   const pick = (a) => a[Math.floor(rng() * a.length)];
@@ -893,7 +839,6 @@ function makeUnicodeDenseGen(rng) {
   return { genCase };
 }
 
-// V8's non-Unicode Canonicalize (ES2025 22.2.2.7.3) and the sets it implies.
 function canonicalize(u) {
   const s = String.fromCharCode(u).toUpperCase();
   if (s.length !== 1) return u;
@@ -921,8 +866,6 @@ function closedUnit(u) {
   return set;
 }
 
-// The units a class (or class escape) matches without flags, closed under
-// Canonicalize: what it matches under the i flag, before inversion.
 const closedCache = new Map();
 function closedClass(contents) {
   if (closedCache.has(contents)) return closedCache.get(contents);
@@ -955,8 +898,6 @@ function flatSet(text, fl) {
   return unitsText(closedClass(invert ? '[' + text.slice(2) : text), invert);
 }
 
-// String patterns: `replace`, `replaceAll` and `split` with a string, over
-// inputs where the pattern occurs, overlaps itself, is empty or is absent.
 function makeStrGen(rng) {
   const int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
   const pick = (a) => a[Math.floor(rng() * a.length)];
@@ -982,12 +923,9 @@ function makeStrGen(rng) {
   return { genCase };
 }
 
-// Case-insensitive classes of ranges across the BMP, scanned over every
-// code unit (the `bmp` check covers single characters).
 function makeClassGen(rng) {
   const int = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
   const pick = (a) => a[Math.floor(rng() * a.length)];
-  // Blocks with case pairs, and the whole BMP.
   const AREAS = [
     [0x41, 0x24f], [0x370, 0x52f], [0x1e00, 0x1fff], [0x2c00, 0x2d2f], [0xa640, 0xa7ff], [0xff00, 0xff5f], [0x10a0, 0x10ff],
     [0x13a0, 0x13ff], [0xab70, 0xabbf], [0x2100, 0x218f], [0x24b0, 0x24ff], [0x0, 0xffff],
@@ -1075,7 +1013,6 @@ function main() {
     }
     let id = 0;
     for (const r of pats) {
-      // Every pattern on every input, in groups of 8 inputs per case.
       for (let k = 0; k < inputs.length; k += 8) {
         const chunk = inputs.slice(k, k + 8);
         for (const f of [r.f, r.f.includes('g') ? r.f.replace('g', '') : r.f + 'g']) {

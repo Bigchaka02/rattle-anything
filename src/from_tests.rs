@@ -1,20 +1,3 @@
-//! `record --from-tests -- <test command>`: runs the original's own test suite and keeps every
-//! call it makes to the unit's exported functions as recorded inputs, so the cases cover what
-//! the project's authors thought worth testing, not only generated values.
-//!
-//! TS/JS: test runners (Jest, Vitest, ts-jest) load sources through their own module systems, so
-//! no Node hook sees the calls. The unit's files get a few lines appended for the run instead,
-//! wrapping each exported function declaration, and are restored from a backup afterwards (also
-//! at the start of the next run, if a run was killed and the file was not edited since).
-//! Python: an import hook on `PYTHONPATH` wraps the functions when their module loads; no file
-//! changes. Ruby: a `TracePoint` loaded with `RUBYOPT` sees each call to the unit's module
-//! functions (RSpec, Minitest, any runner); no file changes. Go: `-overlay` in `GOFLAGS` builds
-//! copies of the unit's files that record each call; no file changes.
-//!
-//! Each captured call keeps where it came from as `from`: the test's name when the runner says
-//! it (Jest and Vitest `expect.getState()`, pytest's `PYTEST_CURRENT_TEST`, RSpec's current
-//! example, a unittest or Minitest `test_` method) and the test file and line that made the call.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,10 +9,8 @@ use crate::bridge::Manifest;
 use crate::lang::Lang;
 use crate::walk::Canonical;
 
-/// Captured calls kept per function: enough to cover a test suite, small enough to record.
 const PER_FUNCTION: usize = 1000;
 
-/// A stable hash of one captured line, used to recognise a repeat without keeping the line.
 fn seen_key(line: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in line.as_bytes() {
@@ -39,8 +20,6 @@ fn seen_key(line: &str) -> u64 {
     h
 }
 
-/// A deterministic 64-bit hash of a function name, so a capture is reproducible: the same run keeps
-/// the same sample.
 fn seed_of(name: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in name.bytes() {
@@ -57,9 +36,6 @@ fn splitmix64(x: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// The distinct calls kept for one function: a reservoir over the whole run, not the first
-/// `PER_FUNCTION`. Keeping the first N records one data source when a workload walks them in order
-/// (issue #1071: 1,000 calls, all from one source, caught 0 of 12 planted bugs).
 struct Reservoir {
     seed: u64,
     seen: u64,
@@ -81,7 +57,6 @@ impl Reservoir {
             self.slots.push(line.to_string());
             return;
         }
-        // The `seen`-th call replaces a random slot with probability `PER_FUNCTION / seen`.
         let pick = splitmix64(self.seed ^ self.seen) % self.seen;
         if (pick as usize) < PER_FUNCTION {
             self.slots[pick as usize] = line.to_string();
@@ -94,8 +69,6 @@ const DEFAULT_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 const MAX_SEEN_PER_FN: usize = 100_000;
 const MAX_SEEN_BYTES: usize = 64 * 1024 * 1024;
 const BACKUP: &str = ".rattle-anything-backup";
-/// Why `record --sandbox` refuses `--from-tests`, naming the two as the caller spells them:
-/// `--sandbox` and `--from-tests` on the command line, `sandbox` and `test_command` for the MCP tool.
 pub fn not_sandboxed(sandbox: &str, from_tests: &str) -> String {
     format!(
         "`{sandbox}` does not combine with `{from_tests}`: the project's own test suite would run \
@@ -127,14 +100,10 @@ pub fn format_bytes(bytes: u64) -> String {
 
 #[derive(Debug)]
 pub struct Capture {
-    /// The captured inputs, one `{"fn", "args"}` per line (with `"kwargs"` for Python arguments
-    /// passed by keyword), in the `--inputs` format.
     pub inputs: PathBuf,
     pub per_function: BTreeMap<String, usize>,
-    /// Exports the capture cannot see (not a function declaration), with why.
     pub skipped: Vec<String>,
     pub tests_passed: bool,
-    /// Present when the raw capture file hit its byte cap before the tests finished.
     pub stopped_at_bytes: Option<u64>,
 }
 
@@ -191,7 +160,6 @@ impl Drop for RemoveDirOnDrop {
     }
 }
 
-/// Removes temporary per-run input files created under `<crate>/target/from-tests` when dropped.
 pub struct RunInputsGuard {
     scope: PathBuf,
     paths: Vec<PathBuf>,
@@ -220,8 +188,6 @@ impl Drop for RunInputsGuard {
     }
 }
 
-/// Atomically publishes `from` (when it still exists) to `<crate>/test-inputs.jsonl` so callers
-/// holding the recording lock leave the crate's visible `test-inputs.jsonl` matching their run.
 pub fn publish_test_inputs(crate_dir: &Path, from: &Path) -> Result<()> {
     let text =
         std::fs::read_to_string(from).with_context(|| format!("reading {}", from.display()))?;
@@ -378,9 +344,6 @@ fn capture_with_max_bytes(
     }
     .with_context(|| format!("running `{}`", command.join(" ")))?;
 
-    // Read the capture line by line: a long run writes one line per call, and loading a million of
-    // them at once is gigabytes (review of #1104). `seen` holds a hash of each distinct line rather
-    // than the line itself, so the de-duplication set stays 8 bytes per call.
     let exported: HashSet<&str> = m.exports.iter().map(|f| f.name.as_str()).collect();
     let mut seen: HashSet<u64> = HashSet::new();
     let mut reservoirs: BTreeMap<String, Reservoir> = BTreeMap::new();
@@ -389,13 +352,9 @@ fn capture_with_max_bytes(
     {
         let reader: Box<dyn std::io::BufRead> = match std::fs::File::open(&raw) {
             Ok(file) => Box::new(std::io::BufReader::new(file)),
-            // The run wrote nothing: no calls to sample.
             Err(_) => Box::new(std::io::BufReader::new(std::io::empty())),
         };
         for line in std::io::BufRead::lines(reader) {
-            // A line that is not UTF-8 is skipped: `read_line` has already consumed it. Any other read
-            // error ends the capture: `Lines` would keep returning the same failure, and a half-read
-            // file is not a sample (review of #1104).
             let line = match line {
                 Ok(line) => line,
                 Err(e) if e.kind() == std::io::ErrorKind::InvalidData => continue,
@@ -429,7 +388,6 @@ fn capture_with_max_bytes(
     if raw_bytes >= max_bytes {
         capped = true;
     }
-    // Sorted by function name, so the file does not depend on the order the capture wrote them.
     let mut out = String::new();
     let mut per_function: BTreeMap<String, usize> = BTreeMap::new();
     for (name, reservoir) in reservoirs {
@@ -458,7 +416,6 @@ fn capture_with_max_bytes(
     ))
 }
 
-/// A captured call without where it came from: two tests that make the same call are one.
 fn call_key(call: &Value, line: &str) -> String {
     match call.get(crate::recording::FROM) {
         Some(_) => {
@@ -472,9 +429,6 @@ fn call_key(call: &Value, line: &str) -> String {
     }
 }
 
-/// The inputs file `record` takes: the captured calls, after `own` inputs when there are some.
-/// The `own` lines keep their file and line as `from`, since `record` reads them from another
-/// file.
 pub fn with_own_inputs(crate_dir: &Path, own: Option<&Path>, captured: &Path) -> Result<PathBuf> {
     let Some(own) = own else {
         return Ok(captured.to_path_buf());
@@ -504,7 +458,6 @@ pub fn with_own_inputs(crate_dir: &Path, own: Option<&Path>, captured: &Path) ->
     Ok(combined)
 }
 
-/// Restores the instrumented files when dropped, then lets go of their capture locks.
 struct Restore {
     files: Vec<PathBuf>,
     _locks: Vec<std::fs::File>,
@@ -526,9 +479,6 @@ fn backup_of(file: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Waits for, then holds, the capture lock of one source file: two captures (two MCP calls, two
-/// terminals) of units that share the file take turns instead of backing up each other's
-/// capture block.
 fn lock_source(file: &Path) -> Result<std::fs::File> {
     use sha2::{Digest, Sha256};
     let file = std::path::absolute(file)?;
@@ -552,8 +502,6 @@ fn is_ts(file: &Path) -> bool {
         .is_some_and(|e| e == "ts" || e == "tsx" || e == "mts")
 }
 
-/// `text` with the capture `block` appended and, for TypeScript, type checking off (after a
-/// `#!` line, which must stay first).
 fn instrumented(text: &str, ts: bool, block: &str) -> String {
     let split = if text.starts_with("#!") {
         text.find('\n').map_or(text.len(), |i| i + 1)
@@ -567,8 +515,6 @@ fn instrumented(text: &str, ts: bool, block: &str) -> String {
     )
 }
 
-/// Puts back the copy a capture took (this run's, or a killed run's) when the file is still that
-/// copy with the capture block; a file edited since keeps the edits, and the stale copy goes.
 fn restore(file: &Path) -> Result<()> {
     let backup = backup_of(file);
     let Ok(saved) = std::fs::read_to_string(&backup) else {
@@ -593,9 +539,6 @@ fn restore(file: &Path) -> Result<()> {
     std::fs::remove_file(&backup).with_context(|| format!("removing {}", backup.display()))
 }
 
-/// Whether `source` declares a top-level function with a body named `name`. Only such a binding
-/// can be reassigned at the end of the module. A comment, a named function expression or a
-/// `declare function` is not a declaration this hook can wrap.
 fn top_level_function_declaration(source: &str, file: &str, name: &str) -> bool {
     use oxc_allocator::Allocator;
     use oxc_ast::ast::{Declaration, ExportDefaultDeclarationKind, Statement};
@@ -689,7 +632,6 @@ fn instrument_js(m: &Manifest, skipped: &mut Vec<String>) -> Result<Restore> {
     Ok(guard)
 }
 
-/// The first and the last line of the capture block.
 const CAPTURE_HEAD: &str =
     "// rattle-anything record --from-tests: removed when the tests finish.\n";
 const CAPTURE_TAIL: &str = "/* c8 ignore stop */\n";
@@ -724,7 +666,6 @@ const JS_CAPTURE: &str = r#"// rattle-anything record --from-tests: removed when
     if (__raState.fd === null) __raState.fd = __raFs.openSync(__raOut, 'a')
     return __raState.fd
   }
-  // The built-in name of a typed array, which a subclass cannot change.
   const __raTypedName = globalThis.Object.getOwnPropertyDescriptor(globalThis.Object.getPrototypeOf(globalThis.Uint8Array.prototype), globalThis.Symbol.toStringTag).get
 __CODEC__
   const __raFrom = () => {
@@ -799,13 +740,6 @@ __WRAPS__}
 /* c8 ignore stop */
 "#;
 
-/// What the capture hook changes in the `enc` of `CODEC_JS`: a value `dec` cannot give back
-/// throws, so the call is left out. That is a function, symbol, cycle or Error, an
-/// object `dec` would rebuild as a plain one although it is not (a `URL`, an `ArrayBuffer`, a
-/// boxed string, anything with `toJSON`, or a RegExp, Error, Map, Set or Date from another
-/// realm), and a typed array keeps its built-in kind (a subclass is not a global `dec` can find).
-/// Array holes stay `undefined`, as `JSON.stringify` saw them before. A class instance is still
-/// captured as its own fields, as before.
 const JS_CAPTURE_ENC: &[(&str, &str)] = &[
     ("return { $function: v.name }", NOT_DATA),
     ("'$function' in plain", "false"),
@@ -825,11 +759,6 @@ const JS_CAPTURE_ENC: &[(&str, &str)] = &[
 
 const NOT_DATA: &str = "throw new Error('not data')";
 
-/// The `enc` of `CODEC_JS`, which `record` uses, for the capture hook, changed as
-/// `JS_CAPTURE_ENC` says. It runs inside the user's module: its names take a `__ra` prefix so
-/// they cannot shadow a wrapped function of the same name, and the built-ins it uses are read
-/// from `globalThis` so the module's own names cannot shadow them. Strings and comments are left
-/// as they are.
 fn js_codec() -> String {
     let codec = crate::harness::CODEC_JS;
     let end = codec.find("\nconst dec = ").unwrap_or(codec.len());
@@ -851,12 +780,9 @@ fn js_codec() -> String {
         .into_owned()
 }
 
-/// The built-ins the codec uses.
 const JS_GLOBALS: &str =
     "Array|ArrayBuffer|Buffer|DataView|Date|Error|Map|Number|Object|RegExp|Set|String|Uint8Array";
 
-/// The codec's own names and the built-ins it uses, outside strings and `//` comments (those
-/// match whole, without a group).
 fn js_names() -> regex::Regex {
     regex::Regex::new(&format!(
         r"'[^']*'|//[^\n]*|\b(enc|MARKERS|looksLikeMarker|{JS_GLOBALS})\b"
@@ -864,7 +790,6 @@ fn js_names() -> regex::Regex {
     .expect("valid regex")
 }
 
-/// The name of the Ruby capture hook, loaded with `RUBYOPT=-r<name>` from a folder on `RUBYLIB`.
 const RUBY_HOOK: &str = "rattle_anything_capture";
 
 fn ruby_hook() -> String {
@@ -1285,8 +1210,6 @@ func rattleAnythingCaptureCall(name string, ptrs ...any) {
 
 pub(crate) fn python_hook() -> String {
     let driver = crate::harness_py::DRIVER_PY;
-    // From the driver's first line to `dec`: the encoder, every name it uses and the modules it
-    // imports.
     let enc = driver
         .find("\ndef dec(")
         .map(|end| &driver[..end])
@@ -1428,15 +1351,11 @@ def _wrap(name, orig):
 
     @functools.wraps(orig)
     def wrapped(*args, **kwargs):
-        # Deduplicated identical calls stay in memory; distinct calls write through the open handle
-        # up to `_CAP` bytes, and the reservoir in `record` samples across the run (issue #1071).
         if sig is not None and not _CAPPED and not getattr(_BUSY, "on", False):
             _BUSY.on = True
             try:
                 bound = sig.bind(*args, **kwargs)
-                # The case calls the original again, which takes an enum member's value.
                 case = {"fn": name, "args": enc(list(bound.args), values=True)}
-                # Keyword-only arguments, and those named after a skipped default.
                 if bound.kwargs:
                     case["kwargs"] = {k: enc(v, values=True) for k, v in bound.kwargs.items()}
                 key = json.dumps(case, ensure_ascii=False, allow_nan=False)
@@ -1484,8 +1403,6 @@ class _Finder(importlib.abc.MetaPathFinder):
 
 if _OUT and _WANT:
     sys.meta_path.insert(0, _Finder())
-    # The finder sees only imports from now on: a unit already loaded, by the hook's own imports
-    # or before the hook ran, is wrapped where it is.
     _loaded = []
     for _module in list(sys.modules.values()):
         try:
@@ -1514,7 +1431,6 @@ mod tests {
         let hook = dir.join("hook.py");
         std::fs::write(&hook, python_hook()).unwrap();
         let capture = dir.join("capture.jsonl");
-        // `enc` reaches `dataclasses.is_dataclass` for an object; the call must not be dropped.
         let script = "import dataclasses, importlib.util, json, sys\n\
             spec = importlib.util.spec_from_file_location('hook', sys.argv[1])\n\
             m = importlib.util.module_from_spec(spec)\n\
@@ -1556,7 +1472,6 @@ mod tests {
         std::fs::write(&unit, "def bump(x):\n    return x + 1\n").unwrap();
         let unit = std::fs::canonicalize(&unit).unwrap();
         let capture = dir.join("capture.jsonl");
-        // The unit is in `sys.modules` before the hook runs, as one its own imports load would be.
         let script = "import importlib.util, json, sys\n\
             sys.path.insert(0, sys.argv[3])\n\
             import early_unit\n\
@@ -1598,7 +1513,6 @@ mod tests {
         let hook = dir.join("hook.py");
         std::fs::write(&hook, python_hook()).unwrap();
         let capture = dir.join("capture.jsonl");
-        // The original is called again with what the hook captured: it takes the member's value.
         let script = "import enum, importlib.util, json, sys\n\
             spec = importlib.util.spec_from_file_location('hook', sys.argv[1])\n\
             m = importlib.util.module_from_spec(spec)\n\
@@ -1719,7 +1633,6 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
-    /// A run killed in its tests: no `Drop` runs, so the capture block and the backup stay.
     fn killed_run(m: &Manifest) {
         let mut run = instrument_js(m, &mut Vec::new()).unwrap();
         run.files.clear();
@@ -1863,14 +1776,11 @@ mod tests {
 
     #[test]
     fn the_reservoir_keeps_a_sample_of_the_whole_run() {
-        // Issue #1071: the first 1,000 calls of a function that walks one source after another all
-        // came from the first source. A reservoir keeps the sample spread over the run.
         let mut r = Reservoir::new("translate");
         for i in 0..PER_FUNCTION {
             r.offer(&format!("{{\"fn\":\"translate\",\"args\":[{i}]}}"));
         }
         assert_eq!(r.slots.len(), PER_FUNCTION, "the reservoir fills first");
-        // Everything after the fill is a candidate for replacement.
         for i in PER_FUNCTION..(PER_FUNCTION * 4) {
             r.offer(&format!("{{\"fn\":\"translate\",\"args\":[{i}]}}"));
         }
@@ -1886,8 +1796,6 @@ mod tests {
             .collect();
         assert_eq!(kept.len(), PER_FUNCTION);
         let late = kept.iter().filter(|i| **i >= PER_FUNCTION).count();
-        // Three quarters of the run is after the fill, so most of the sample has to come from there:
-        // keeping the first N would give 0.
         assert!(
             late > PER_FUNCTION / 2,
             "{late} of {} came from the tail",
@@ -1907,7 +1815,6 @@ mod tests {
         assert_eq!(draw(), draw(), "the same name keeps the same sample");
     }
 
-    /// `CODEC_JS` and the capture hook's copy of its `enc` must not drift apart in silence.
     #[test]
     fn the_capture_codec_is_the_record_codec_with_its_changes() {
         let codec = crate::harness::CODEC_JS;
@@ -1921,7 +1828,6 @@ mod tests {
         for marker in ["$function", "$symbol", "$cycle", "$error"] {
             assert!(!capture.contains(marker), "{marker} is written:\n{capture}");
         }
-        // Every top-level name is prefixed, and nothing after `enc` came along.
         let declared: Vec<&str> = capture
             .lines()
             .filter_map(|l| l.strip_prefix("const "))
@@ -1929,7 +1835,6 @@ mod tests {
             .collect();
         let prefixed = ["__raEnc", "__raMarkers", "__raLooksLikeMarker"];
         assert_eq!(declared, prefixed, "{capture}");
-        // Built-ins outside strings and comments are read from `globalThis`; strings stay.
         let globals = regex::Regex::new(&format!(
             r"'[^']*'|//[^\n]*|(globalThis\.)?\b(enc|{JS_GLOBALS})\b"
         ))

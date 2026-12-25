@@ -1,13 +1,8 @@
-//! @eslint-community/eslint-utils 4.9.1: `getStaticValue`, `getStringIfConstant`,
-//! `getPropertyName` and `ReferenceTracker`, on a model of the JavaScript values they compute.
-//! Whatever the model cannot reproduce exactly comes back as `Unknown`.
-
 use crate::ast::{Ast, NodeId, Prop};
 use crate::eslint_utils::find_variable;
 use crate::scope::{DefType, ScopeId, ScopeManager, VarId};
 use std::rc::Rc;
 
-/// A JavaScript value `getStaticValue` can produce.
 #[derive(Debug, Clone)]
 pub enum V {
     Undefined,
@@ -16,24 +11,18 @@ pub enum V {
     Num(f64),
     Str(String),
     BigInt(i128),
-    /// An array; `None` is a hole.
     Arr(Rc<Vec<Option<V>>>),
-    /// A plain object with its own properties in JavaScript key order.
     Obj(Rc<Vec<(String, V)>>),
-    /// A RegExp object made from a literal: pattern and flags.
     RegExp(Rc<(String, String)>),
-    /// A built-in object or function, by its canonical path (`Math.max`, `String.prototype.slice`).
     Builtin(&'static str),
 }
 
-/// `{ value, optional }`.
 #[derive(Debug, Clone)]
 pub struct StaticValue {
     pub value: V,
     pub optional: bool,
 }
 
-/// The value cannot be computed faithfully: the caller must give up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Unknown;
 
@@ -76,7 +65,6 @@ impl V {
         matches!(self, V::Arr(_) | V::Obj(_) | V::RegExp(_) | V::Builtin(_))
     }
 
-    /// `Boolean(value)`.
     pub fn truthy(&self) -> bool {
         match self {
             V::Undefined | V::Null => false,
@@ -89,11 +77,6 @@ impl V {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Conversions
-// ---------------------------------------------------------------------------------------------
-
-/// `Number#toString()` (radix 10).
 pub fn num_to_string(n: f64) -> String {
     if n.is_nan() {
         return "NaN".into();
@@ -185,7 +168,6 @@ fn radix_digits_to_f64(digits: &str, radix: u32) -> Res<f64> {
     Ok(acc as f64)
 }
 
-/// `StringToNumber`.
 pub fn string_to_number(s: &str) -> f64 {
     str_to_num(s).unwrap_or(f64::NAN)
 }
@@ -229,7 +211,6 @@ fn to_primitive(v: &V) -> Res<V> {
     }
 }
 
-/// `ToString(value)`.
 fn to_string(v: &V) -> Res<String> {
     Ok(match v {
         V::Undefined => "undefined".into(),
@@ -278,7 +259,6 @@ fn canonical_flags(f: &str) -> String {
     "dgimsuvy".chars().filter(|c| f.contains(*c)).collect()
 }
 
-/// `ToNumber(value)`; BigInts throw.
 fn to_number(v: &V) -> Res<f64> {
     Ok(match v {
         V::Undefined => f64::NAN,
@@ -391,7 +371,6 @@ fn loose_eq(a: &V, b: &V) -> Res<bool> {
     }
 }
 
-/// `left < right` (`IsLessThan`); `None` is `undefined`.
 fn less_than(a: &V, b: &V, left_first: bool) -> Res<Option<bool>> {
     let (pa, pb) = if left_first {
         (to_primitive(a)?, to_primitive(b)?)
@@ -521,10 +500,6 @@ fn binary(op: &str, l: &V, r: &V) -> Res<V> {
         }
     })
 }
-
-// ---------------------------------------------------------------------------------------------
-// Built-ins
-// ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum BK {
@@ -922,7 +897,6 @@ fn proto_method(proto: &str, list: &[&str], key: &str) -> Res<Got> {
     Err(Stop::Unknown)
 }
 
-/// `value[key]`, and whether the property is a getter (`isGetter`).
 fn get_prop(v: &V, key: &str) -> Res<Got> {
     match v {
         V::Undefined | V::Null => Err(Stop::Throw),
@@ -1705,10 +1679,6 @@ fn global_value(name: &str) -> Option<V> {
     })
 }
 
-// ---------------------------------------------------------------------------------------------
-// The evaluator
-// ---------------------------------------------------------------------------------------------
-
 struct Ev<'a> {
     ast: &'a Ast,
     sm: &'a ScopeManager,
@@ -2244,11 +2214,6 @@ fn iterate(v: &V) -> Res<Vec<V>> {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------------------------
-
-/// `getStaticValue(node, initialScope)`. `Ok(None)` is `null`.
 pub fn get_static_value(
     ast: &Ast,
     sm: &ScopeManager,
@@ -2263,7 +2228,6 @@ pub fn get_static_value(
     }
 }
 
-/// `getStringIfConstant(node, initialScope)`.
 pub fn get_string_if_constant(
     ast: &Ast,
     sm: &ScopeManager,
@@ -2281,7 +2245,6 @@ pub fn get_string_if_constant(
     }
 }
 
-/// `getPropertyName(node, initialScope)` (`None` is `null` or `undefined`).
 pub fn get_property_name(
     ast: &Ast,
     sm: &ScopeManager,
@@ -2323,11 +2286,6 @@ pub fn get_property_name(
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// ReferenceTracker
-// ---------------------------------------------------------------------------------------------
-
-/// A trace map: `[READ]`, `[CALL]`, `[CONSTRUCT]` infos, `[ESM]`, and the string keys in order.
 #[derive(Debug, Clone, Default)]
 pub struct TraceMap {
     pub read: Option<usize>,
@@ -2370,7 +2328,6 @@ pub struct ReferenceTracker<'a> {
 }
 
 impl<'a> ReferenceTracker<'a> {
-    /// `new ReferenceTracker(globalScope)` with the default options (`mode: "strict"`).
     pub fn new(ast: &'a Ast, sm: &'a ScopeManager, global_scope: ScopeId) -> Self {
         ReferenceTracker {
             ast,
@@ -2416,7 +2373,6 @@ impl<'a> ReferenceTracker<'a> {
         }
     }
 
-    /// `iterateGlobalReferences(traceMap)`.
     pub fn iterate_global_references(
         &mut self,
         trace_map: &TraceMap,
@@ -2446,7 +2402,6 @@ impl<'a> ReferenceTracker<'a> {
         }
     }
 
-    /// `iterateCjsReferences(traceMap)`.
     pub fn iterate_cjs_references(
         &mut self,
         trace_map: &TraceMap,
@@ -2495,7 +2450,6 @@ impl<'a> ReferenceTracker<'a> {
         self.finish()
     }
 
-    /// `iterateEsmReferences(traceMap)`.
     pub fn iterate_esm_references(
         &mut self,
         trace_map: &TraceMap,

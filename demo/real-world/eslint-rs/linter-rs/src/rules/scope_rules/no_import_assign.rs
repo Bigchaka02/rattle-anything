@@ -1,5 +1,3 @@
-//! lib/rules/no-import-assign.js
-
 use super::common::no_options;
 use crate::ast::{Ast, NodeId};
 use crate::eslint_utils::{find_variable, is_specific_member_access, skip_chain_expression};

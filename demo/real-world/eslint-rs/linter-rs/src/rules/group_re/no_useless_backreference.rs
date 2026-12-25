@@ -1,5 +1,3 @@
-//! lib/rules/no-useless-backreference.js
-
 use super::util::{Static, regex_of, regexp_global_calls, string_if_constant, utf16};
 use crate::ast::NodeId;
 use crate::linter::Cx;

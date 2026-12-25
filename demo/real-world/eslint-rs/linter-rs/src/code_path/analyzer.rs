@@ -1,5 +1,3 @@
-//! lib/linter/code-path-analysis/code-path-analyzer.js
-
 use super::state::{LoopType, Sink, State};
 use super::{CodePath, EventKind, Graph, Raw};
 use crate::ast::{Ast, NodeId, Prop};

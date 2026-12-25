@@ -1,5 +1,3 @@
-// Records what Node answers for the JS behavior json-server-js reproduces, into
-// tests/node-oracle.json. Run from the json-server checkout: node rust/json-server-js/oracle.mjs
 import { writeFileSync } from 'node:fs'
 import querystring from 'node:querystring'
 import inflection from 'inflection'

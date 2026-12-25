@@ -93,7 +93,6 @@ test('trials alternate order with an event loop turn between complete pairs', as
     original() { mark('S'); return 0 },
     batch() { mark('B'); return [0] },
   })
-  // The first turn is preflight and warmup. The next five are timed pairs.
   assert.deepEqual(turns.slice(1), ['SB', 'BS', 'SB', 'BS', 'SB'])
 })
 

@@ -1,14 +1,8 @@
-//! How values cross between the bindings and the port. Written by rattle-anything.
-//!
-//! rustc compiles this file on one side and Rattle on the other, as its Rust dialect. Numbers are
-//! little-endian, and a string or a collection starts with its length.
-
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 
-/// A reply starts with its length and its capacity, which [`free`] needs.
 pub const REPLY_HEADER: usize = 16;
 
 pub struct Reader<'a> {
@@ -61,14 +55,12 @@ pub fn put_all<T: Wire>(items: &[T], out: &mut Vec<u8>) {
     T::put_each(items, out);
 }
 
-/// An empty reply, for [`finish`].
 pub fn reply() -> Vec<u8> {
     let mut out = Vec::with_capacity(64);
     out.extend_from_slice(&[0; REPLY_HEADER]);
     out
 }
 
-/// Gives a reply to the other side, which passes it to [`free`].
 pub fn finish(mut out: Vec<u8>) -> *mut u8 {
     let length = (out.len() as u64).to_le_bytes();
     let capacity = (out.capacity() as u64).to_le_bytes();

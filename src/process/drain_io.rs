@@ -1,12 +1,8 @@
-//! Stream reads that can be woken when their `Drain` is dropped.
-
 use super::Retention;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// A stream `Drain` knows how to read, with the platform handle it needs for a shutdown-aware
-/// read where one exists.
 pub(crate) trait DrainRead: Read {
     fn interruptible(&self) -> bool {
         false
@@ -34,7 +30,6 @@ fn append(kept: &Mutex<Vec<u8>>, bytes: &[u8], retention: Retention) -> bool {
     true
 }
 
-/// Reads `stream` to its end, or until `stop` when the stream has no interruptible handle.
 pub(super) fn drain<R: DrainRead>(
     mut stream: R,
     wake: Option<platform::Waiter>,
@@ -147,8 +142,6 @@ pub(crate) mod unix {
                 Some(Ok(Readiness::Stream)) => {}
                 Some(Ok(Readiness::Stop)) => return true,
                 Some(Err(Errno::AGAIN | Errno::INTR)) => {
-                    // Temporary resource exhaustion is not end of stream. The short sleep keeps
-                    // shutdown stop-aware because the top of this loop checks the flag next.
                     std::thread::sleep(std::time::Duration::from_millis(1));
                     continue;
                 }

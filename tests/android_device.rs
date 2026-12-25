@@ -1,6 +1,3 @@
-//! On-device recording over adb. Skips unless a device, kotlinc, d8, android.jar and `jar` are
-//! present, because CI has none of them; the same path was checked by hand on an Android 11 TV.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

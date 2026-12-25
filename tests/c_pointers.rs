@@ -1,9 +1,3 @@
-//! C functions that take buffers with lengths, write through out-pointers, return a pointer
-//! into an argument, or use typedef'd scalars: bridged with the original signatures, recorded,
-//! ported, diffed and gated. A port that takes a `const char *` as `CChars` gets it unmeasured
-//! after `refresh`. The project ships a `time.h` of its own, as ffmpeg does, which must
-//! not shadow `<time.h>`.
-
 mod common;
 
 use std::path::{Path, PathBuf};

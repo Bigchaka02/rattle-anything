@@ -1,6 +1,3 @@
-//! JS bindings for `src/pipeline.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod js;
@@ -37,7 +34,6 @@ async fn run_async<T>(f: impl std::future::Future<Output = Result<T, String>>) -
     }
 }
 
-/// `normalize`.
 #[napi(js_name = "normalize")]
 pub async fn normalize(entries: String, prefix: Option<String>) -> napi::Result<String> {
     run_async(async move {
@@ -48,7 +44,6 @@ pub async fn normalize(entries: String, prefix: Option<String>) -> napi::Result<
     .await
 }
 
-/// `countWords`.
 #[napi(js_name = "countWords")]
 pub async fn count_words(text: String) -> napi::Result<f64> {
     run_async(async move {
@@ -58,7 +53,6 @@ pub async fn count_words(text: String) -> napi::Result<f64> {
     .await
 }
 
-/// `upper`.
 #[napi(js_name = "upper")]
 pub fn upper(text: String) -> napi::Result<String> {
     run(move || {

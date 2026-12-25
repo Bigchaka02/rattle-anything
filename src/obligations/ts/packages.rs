@@ -1,8 +1,3 @@
-//! The imported packages that no detector reads and that are not known to be inert: each can
-//! declare commands, flags, routes or read the environment in place of the app
-//! (`@fastify/env`, `routing-controllers`, `cleye`...). The core makes a site of each in every
-//! family, and removes those that resolve inside the repository.
-
 use std::collections::HashSet;
 
 use super::{
@@ -10,8 +5,6 @@ use super::{
     UNSUPPORTED_PARSERS,
 };
 
-/// Node's built-in modules (also written `node:x`): neither a dependency nor a hidden surface.
-/// `process` is read by the environment and argument detector.
 pub(super) const NODE_BUILTINS: &[&str] = &[
     "assert",
     "async_hooks",
@@ -57,14 +50,7 @@ pub(super) const NODE_BUILTINS: &[&str] = &[
     "zlib",
 ];
 
-/// The common packages known to declare no command, flag or route, and not to read the
-/// environment for the app. When in doubt, a package is not in it: no argument parser, router,
-/// middleware, framework plugin, nor configuration or environment package (`debug`,
-/// `dotenv`...). Some read variables for themselves (colors, HTTP proxy): those names are not
-/// settings of the app.
 pub(super) const KNOWN_INERT: &[&str] = &[
-    // Interface (rendering, state, styles, components). Not `styled-components`, which reads
-    // SC_ATTR, REACT_APP_SC_ATTR and SC_DISABLE_SPEEDY for the app.
     "@chakra-ui/react",
     "@emotion/css",
     "@emotion/react",
@@ -117,7 +103,6 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "three",
     "vue",
     "zustand",
-    // Utilities, dates, identifiers, data validation.
     "@paralleldrive/cuid2",
     "ajv",
     "ajv-formats",
@@ -162,7 +147,6 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "validator",
     "yup",
     "zod",
-    // Text, terminal, file formats.
     "@iarna/toml",
     "ansi-colors",
     "ansi-styles",
@@ -217,7 +201,6 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "xlsx",
     "xml2js",
     "yaml",
-    // Files, archives, asynchrony, cache.
     "adm-zip",
     "archiver",
     "async",
@@ -248,7 +231,6 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "rimraf",
     "tar",
     "tmp",
-    // HTTP clients (they call routes, they do not declare any).
     "axios",
     "cross-fetch",
     "form-data",
@@ -261,7 +243,6 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "socket.io-client",
     "superagent",
     "supertest",
-    // Cryptography, tokens, templates, logs.
     "argon2",
     "bcrypt",
     "bcryptjs",
@@ -275,17 +256,11 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "pino",
     "pug",
     "winston",
-    // Databases (clients that do not read the environment). Not `pg` (PGHOST, PGUSER,
-    // PGPASSWORD... when the app does not pass them), nor what loads it for the app (`knex`,
-    // `sequelize`, `drizzle-orm`), nor `mongodb` and `mongoose` (AWS credentials read from the
-    // environment for MONGODB-AWS), nor `nodemailer` (ETHEREAL_API, ETHEREAL_API_KEY...
-    // for test accounts).
     "better-sqlite3",
     "ioredis",
     "mysql2",
     "redis",
     "sqlite3",
-    // Runtime and tests.
     "@babel/runtime",
     "@faker-js/faker",
     "@jest/globals",
@@ -305,11 +280,8 @@ pub(super) const KNOWN_INERT: &[&str] = &[
     "vitest",
 ];
 
-/// The servers the detector reads otherwise than through their calls: file-based routes
-/// (`file_convention`) or hand-written routing (`serves`).
 const FILE_ROUTED: &[&str] = &["koa", "next", "nuxt", "@sveltejs/kit"];
 
-/// A package the detector reads, or reports with its own site.
 fn is_read(package: &str) -> bool {
     FRAMEWORKS.contains(&package)
         || COMMANDER.contains(&package)
@@ -322,7 +294,6 @@ fn is_read(package: &str) -> bool {
         || package.starts_with("@remix-run/")
 }
 
-/// A read package that has a site only if it is used (`library_used`).
 fn reported_on_use(package: &str) -> bool {
     ENV_LIBRARIES.contains(&package)
         || OTHER_SERVERS.contains(&package)
@@ -330,10 +301,6 @@ fn reported_on_use(package: &str) -> bool {
 }
 
 impl Collector {
-    /// Fills `unknown_packages`: one package per file, at its first line. An environment library
-    /// or a server without a detector, loaded for its effect (`import "x/register"`), has no
-    /// site of use: it is set here, because the import alone runs it. An import that binds a
-    /// name never used has none: TypeScript erases it.
     pub(super) fn report_unknown_packages(&mut self) {
         let mut seen = HashSet::new();
         let mut unknown = Vec::new();
@@ -440,8 +407,6 @@ mod tests {
 
     #[test]
     fn packages_that_can_hide_a_surface_are_listed() {
-        // A4, A5, A8: an environment plugin, route decorators, an argument parser without a
-        // detector; and those that are never inert.
         let source = "import fastifyEnv from '@fastify/env';
             import { JsonController } from 'routing-controllers';
             import { controller } from 'inversify-express-utils';
@@ -468,8 +433,6 @@ mod tests {
 
     #[test]
     fn libraries_that_read_the_environment_for_the_app_are_not_inert() {
-        // They read variables for the app (PGHOST, AWS_ACCESS_KEY_ID, SC_ATTR, ETHEREAL_API):
-        // they stay listed. Controls: clients that read nothing of the kind.
         let source = "import knex from 'knex';
             import { Sequelize } from 'sequelize';
             import { drizzle } from 'drizzle-orm/node-postgres';
@@ -511,7 +474,6 @@ const a = process.env.A;");
         assert!(s.unknown_packages.is_empty());
         let s = run("require('socket.io');");
         assert_eq!(s.unresolved.len(), 1, "{:?}", s.unresolved);
-        // An imported name never used: TypeScript erases the import.
         assert!(run("import lib from 'convict';").unresolved.is_empty());
     }
 

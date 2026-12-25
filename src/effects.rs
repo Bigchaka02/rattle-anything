@@ -17,8 +17,6 @@ pub(crate) fn has_dump(effects: &[u8]) -> bool {
     String::from_utf8_lossy(effects).lines().any(|l| l == "db")
 }
 
-/// The `--db-dump` failure a case's effects text records, if it does: the dump did not run, so
-/// the text holds no database state to compare.
 pub fn dump_failure(effects: &[u8]) -> Option<String> {
     String::from_utf8_lossy(effects)
         .lines()
@@ -31,9 +29,7 @@ const SETTLE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HttpResponseRule {
-    /// HTTP method token (case-sensitive per RFC 9110), or `*` to match any method.
     pub method: String,
-    /// Path pattern (leading `/`), supporting `*` wildcards.
     pub path: String,
     pub status: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -51,7 +47,6 @@ fn is_http_token(s: &str) -> bool {
 }
 
 impl HttpResponseRule {
-    /// Parses `[METHOD ]/path=STATUS[ BODY|@FILE]`, loading `@FILE` relative to `repo`.
     pub fn parse(spec: &str, repo: &Path) -> Result<Self> {
         let trimmed = spec.trim_start();
         let (first, after_first) = match trimmed.find(char::is_whitespace) {
@@ -188,13 +183,10 @@ pub struct EffectsConfig {
     pub http: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smtp: bool,
-    /// Mail is recorded as decoded headers and MIME parts. Configs saved before it existed leave
-    /// it out and keep recording the raw DATA, so their cases still replay.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smtp_parts: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    /// Canned responses for the HTTP effect sink, matched in order; unmatched requests get `200 {}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http_responses: Vec<HttpResponseRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -207,8 +199,6 @@ pub struct EffectsConfig {
     pub named_dumped: bool,
     #[serde(skip)]
     pub probe_dump: bool,
-    /// Whether `--effects` named the kinds. `--effect-env` turns a sink on too, but that is inferred
-    /// from a variable, not a request to replace the saved kinds.
     #[serde(skip)]
     pub named_kinds: bool,
 }
@@ -295,8 +285,6 @@ impl EffectsConfig {
         Ok(Some(config))
     }
 
-    /// Merges field by field, as `http::merge_config` does for `--port` and `--arg`: a flag replaces
-    /// only what it names, so re-recording with one effect flag keeps the others it saved before.
     pub fn merge(saved: Option<Self>, given: Option<Self>) -> Option<Self> {
         let (mut saved, given) = match (saved, given) {
             (Some(saved), Some(given)) => (saved, given),
@@ -306,8 +294,6 @@ impl EffectsConfig {
                     .filter(|c| !c.is_empty() || c.db_reset.is_some());
             }
         };
-        // `--effects` names the kinds, so it replaces them. `--effect-env` also turns a sink on, but
-        // that is inferred: it must not switch the other sink off or change the saved mail mode.
         if given.named_kinds {
             saved.http = given.http;
             saved.smtp = given.smtp;
@@ -319,11 +305,9 @@ impl EffectsConfig {
             saved.http |= given.http;
             saved.smtp |= given.smtp;
         }
-        // `--effect-env` adds or replaces one variable at a time.
         for (var, kind) in given.env {
             saved.env.insert(var, kind);
         }
-        // The rules are tried in order, so the ones given replace the saved list as a whole.
         if !given.http_responses.is_empty() {
             saved.http_responses = given.http_responses;
         }
@@ -340,8 +324,6 @@ impl EffectsConfig {
     }
 }
 
-/// Two configs are equal when they save the same effects: `named_kinds` records how this run was
-/// called, not what is kept, and it is not serialized.
 impl PartialEq for EffectsConfig {
     fn eq(&self, other: &Self) -> bool {
         self.http == other.http
@@ -421,9 +403,6 @@ impl Sinks {
         let mut out = Vec::new();
         if let Some(h) = &self.http {
             let url = format!("http://127.0.0.1:{}", h.port);
-            // HTTPS goes through the same proxy variables: a client that honours them sends a
-            // CONNECT, which is recorded and refused, instead of reaching the real host. An
-            // inherited NO_PROXY would send the hosts it names straight there.
             for var in [
                 "RATTLE_ANYTHING_HTTP_SINK",
                 "HTTP_PROXY",
@@ -460,7 +439,6 @@ impl Sinks {
         out
     }
 
-    /// Runs `--db-reset` in `cwd`, the folder the case or server runs in.
     pub fn reset(&self, cwd: &Path, repo: &Path) -> Result<()> {
         if let Some(cmd) = &self.config.db_reset {
             let out = shell(cmd, cwd, repo, &self.env())?;
@@ -491,7 +469,6 @@ impl Sinks {
         })
     }
 
-    /// Collects the effects and runs `--db-dump` in `cwd`, the folder the case or server ran in.
     pub fn take(&self, cwd: &Path, repo: &Path) -> Vec<u8> {
         let (mut text, dump) = self.take_parts(cwd, repo);
         if let Some(dump) = dump {
@@ -529,24 +506,16 @@ impl Drop for Sinks {
     }
 }
 
-/// Extensions of the files `with_repo_scripts` points at the repository.
 const SCRIPTS: [&str; 14] = [
     "py", "sh", "bash", "js", "mjs", "cjs", "ts", "rb", "php", "pl", "ps1", "bat", "cmd", "sql",
 ];
 
-/// The command runs where the case runs, so a script it names by a relative path (`reset.py`,
-/// `"my scripts/reset.py"`, `< schema.sql`) is pointed at the repository's copy. Other words, such
-/// as `app.db`, the target of an output redirect (`> snapshot.sql`), a here-string and the body of a
-/// here-document stay as written: they name the case's own files or are input. Everything else in
-/// the command is kept as written.
 fn with_repo_scripts(cmd: &str, repo: &Path) -> String {
     let mut out = String::with_capacity(cmd.len());
     let mut kept = 0;
     let mut skip_next = false;
     for word in shell_words(cmd) {
         if word.op {
-            // The word after `>`, `>>` or `2>` is an output, after `<<` a here-document's
-            // delimiter, after `<<<` a here-string: none is a file to read.
             skip_next = word.text.contains('>') || word.text.starts_with("<<");
             continue;
         }
@@ -569,8 +538,6 @@ fn with_repo_scripts(cmd: &str, repo: &Path) -> String {
     out
 }
 
-/// A word of a shell command: where it sits in the command, its text without quotes, and whether
-/// it is a redirect operator (`<`, `>`, `>>`, `<<`, `<<-`, `<<<`) rather than a word.
 struct ShellWord {
     start: usize,
     end: usize,
@@ -578,30 +545,19 @@ struct ShellWord {
     op: bool,
 }
 
-/// Splits a command into words as the shell does: whitespace, `;`, `&` and `|` separate words
-/// outside quotes, an unquoted `<` or `>` starts a redirect operator of its own, and quotes group
-/// without being part of the text. The body of a here-document is input, so it gives no words.
-/// cmd quotes with `"` and escapes with `^`; sh also quotes with `'`, escapes with a backslash, and
-/// skips a comment (`#` at the start of a word) to the end of the line.
 fn shell_words(cmd: &str) -> Vec<ShellWord> {
     shell_words_as(cmd, cfg!(not(windows)))
 }
 
-/// `shell_words` as sh (`unix`) or cmd reads the command.
 fn shell_words_as(cmd: &str, unix: bool) -> Vec<ShellWord> {
     let mut words = Vec::new();
     let mut word: Option<ShellWord> = None;
     let mut quote = None;
-    // Here-documents whose bodies start on the next line: the delimiter, and whether it is `<<-`,
-    // which strips leading tabs.
     let mut heredocs = Vec::new();
-    // cmd blocks open, `(` at the start of a word, and not yet closed.
     let mut blocks = 0usize;
     let mut i = 0;
     while let Some(c) = cmd[i..].chars().next() {
         let len = c.len_utf8();
-        // A line continuation (`\` in sh, `^` in cmd, then a newline) joins the lines before the
-        // command is split into words, so it is part of no word and makes none of its own.
         let escape = if unix { '\\' } else { '^' };
         if quote.is_none() && c == escape {
             let rest = &cmd[i + len..];
@@ -612,8 +568,6 @@ fn shell_words_as(cmd: &str, unix: bool) -> Vec<ShellWord> {
         }
         let in_op = word.as_ref().is_some_and(|w| w.op);
         let redirect = quote.is_none() && matches!(c, '<' | '>');
-        // sh groups commands with `(` and `)`. cmd does with a `(` that starts a word and the `)`
-        // that closes it; elsewhere a parenthesis is part of a name (`my(1).py`).
         let opens = !unix && quote.is_none() && c == '(' && word.is_none();
         let closes = !unix && quote.is_none() && c == ')' && blocks > 0;
         let separator = quote.is_none()
@@ -631,7 +585,6 @@ fn shell_words_as(cmd: &str, unix: bool) -> Vec<ShellWord> {
         if separator || (redirect && !in_op) || (in_op && !op_goes_on) {
             finish(&mut words, &mut heredocs, word.take());
         }
-        // sh: an unquoted `#` that starts a word comments out the rest of the line.
         if unix && c == '#' && quote.is_none() && word.is_none() {
             i = cmd[i..].find('\n').map_or(cmd.len(), |n| i + n);
             continue;
@@ -651,7 +604,6 @@ fn shell_words_as(cmd: &str, unix: bool) -> Vec<ShellWord> {
         });
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
-            // sh: in double quotes a backslash escapes only these, and drops a newline.
             (Some('"'), '\\') if unix => match cmd[i + len..].chars().next() {
                 Some(next @ ('$' | '`' | '"' | '\\' | '\n')) => {
                     if next != '\n' {
@@ -666,7 +618,6 @@ fn shell_words_as(cmd: &str, unix: bool) -> Vec<ShellWord> {
             (Some(_), c) => w.text.push(c),
             (None, '"') => quote = Some('"'),
             (None, '\'') if unix => quote = Some('\''),
-            // A backslash (sh) or caret (cmd) escapes the next character.
             (None, c) if c == escape => {
                 if let Some(next) = cmd[i + len..].chars().next() {
                     w.text.push(next);
@@ -684,7 +635,6 @@ fn shell_words_as(cmd: &str, unix: bool) -> Vec<ShellWord> {
     words
 }
 
-/// Ends a word; a word right after `<<` or `<<-` is the delimiter of a here-document.
 fn finish(words: &mut Vec<ShellWord>, heredocs: &mut Vec<(String, bool)>, word: Option<ShellWord>) {
     let Some(w) = word.filter(|w| w.end > w.start) else {
         return;
@@ -699,8 +649,6 @@ fn finish(words: &mut Vec<ShellWord>, heredocs: &mut Vec<(String, bool)>, word: 
     words.push(w);
 }
 
-/// Skips the bodies of the pending here-documents, which start at `from`, through each closing
-/// delimiter line, and returns where the command goes on.
 fn past_heredocs(cmd: &str, mut from: usize, heredocs: &mut Vec<(String, bool)>) -> usize {
     for (delimiter, tabs) in heredocs.drain(..) {
         while from < cmd.len() {
@@ -747,8 +695,6 @@ fn shell_command(cmd: &str, cwd: &Path, repo: &Path, env: &[(String, String)]) -
     #[cfg(windows)]
     let mut c = {
         use std::os::windows::process::CommandExt as _;
-        // `/S` strips exactly the outer quotes, so the command keeps the quotes `quoted` added;
-        // `arg` would escape them as `\"`, which cmd does not read.
         let mut c = Command::new("cmd");
         c.args(["/S", "/C"]).raw_arg(format!("\"{cmd}\""));
         c
@@ -819,27 +765,20 @@ fn push(events: &Mutex<Vec<String>>, event: String) {
 fn body_text(body: &[u8]) -> String {
     match std::str::from_utf8(body) {
         Ok(t) => t.to_string(),
-        // A one-byte binary body said "1 bytes" (found while sweeping the report text).
         Err(_) => format!("({})", crate::report::count(body.len(), "byte")),
     }
 }
 
 const MAX_BODY: usize = 16 * 1024 * 1024;
 
-/// How many bytes the request line and headers may take together, and the trailers after a
-/// chunked body. A client that never ends a header line or never sends the blank line must not be
-/// able to grow the sink's memory the way an over-long body is already refused.
 const MAX_HEAD: usize = 256 * 1024;
 
 enum HeadLine {
-    /// End of input, or a line that is not text.
     End,
     Text(String),
-    /// The line, or the lines before it, used up the budget.
     TooLong,
 }
 
-/// One line with its ending, taken from `budget`, which it reduces by the bytes read.
 fn read_head_line(reader: &mut impl BufRead, budget: &mut usize) -> HeadLine {
     let mut buf = Vec::new();
     let n = reader
@@ -909,22 +848,15 @@ fn serve_http(mut stream: TcpStream, events: &Mutex<Vec<String>>, rules: &[HttpR
         return;
     }
     let mut body = Vec::new();
-    // A malformed chunked body must not be recorded as a received request.
     let mut complete = true;
-    // The trailers after a chunked body share one budget; the data has MAX_BODY.
     let mut trailer_budget = MAX_HEAD;
     if header("transfer-encoding").is_some_and(|t| t.eq_ignore_ascii_case("chunked")) {
         loop {
-            // Each size line has the whole budget: many small chunks are allowed, a long line is not.
             let HeadLine::Text(size) = read_head_line(&mut reader, &mut { MAX_HEAD }) else {
                 complete = false;
                 break;
             };
-            // Only a genuine hexadecimal `0` ends the body; a size that cannot
-            // be read is malformed framing, not an empty terminating chunk.
             let Some(n) = size.strip_suffix("\r\n").and_then(|line| {
-                // The size is one or more hex digits plus, where the chunk
-                // extension may follow, only spaces and tabs (RFC 9112 7.1).
                 let digits = match line.split_once(';') {
                     Some((digits, _ext)) => digits.trim_end_matches([' ', '\t']),
                     None => line,
@@ -938,10 +870,7 @@ fn serve_http(mut stream: TcpStream, events: &Mutex<Vec<String>>, rules: &[HttpR
                 break;
             };
             if n == 0 {
-                // The trailer section must run to its final empty line; EOF
-                // before that line is an incomplete body, not a complete one.
                 loop {
-                    // Bytes, not text: a trailer value may hold obs-text (RFC 9110, 5.5).
                     let mut trailer = Vec::new();
                     let n = reader
                         .by_ref()
@@ -977,9 +906,6 @@ fn serve_http(mut stream: TcpStream, events: &Mutex<Vec<String>>, rules: &[HttpR
                 complete = false;
                 break;
             }
-            // The two bytes past the data are the delimiter; anything but
-            // CRLF there means the framing is broken and the body cannot be
-            // split into data, so nothing gets recorded.
             if chunk[chunk.len() - 2..] != *b"\r\n" {
                 complete = false;
                 break;
@@ -1206,8 +1132,6 @@ fn read_smtp_data(reader: &mut impl BufRead) -> std::result::Result<Option<Strin
     let mut data = String::new();
     loop {
         let remaining = MAX_SMTP_DATA_BYTES.saturating_sub(data.len());
-        // Allow room for dot-stuffing, CRLF, and the normalized newline appended below.
-        // The limited reader also bounds a single unterminated DATA line.
         let limit = remaining.saturating_add(4) as u64;
         let mut line = Vec::new();
         let read = reader
@@ -1339,10 +1263,6 @@ fn serve_smtp_mode(stream: TcpStream, events: &Mutex<Vec<String>>, raw: bool) {
     }
 }
 
-/// A `--db-dump` command's output as it goes into the effects. Its line endings are the dump
-/// tool's, not the app's (Python's `print` and `sqlite3` end lines with `\r\n` on Windows), so
-/// they become `\n` like the rest of the effects, and a recording made on Windows replays on Linux
-/// and macOS.
 fn dump_text(stdout: &[u8]) -> String {
     String::from_utf8_lossy(stdout).replace("\r\n", "\n")
 }
@@ -1397,10 +1317,8 @@ mod tests {
 
     #[test]
     fn a_binary_body_counts_its_bytes_in_the_singular_for_one() {
-        // A one-byte binary body used to read "1 bytes" in the recording.
         assert_eq!(body_text(&[0xff]), "(1 byte)");
         assert_eq!(body_text(&[0xff, 0xfe]), "(2 bytes)");
-        // Text stays text, whatever its length.
         assert_eq!(body_text(b"hi"), "hi");
         assert_eq!(body_text(b""), "");
     }
@@ -1467,7 +1385,6 @@ mod tests {
             with_repo_scripts("sh scripts/seed.sh && sqlite3 app.db .dump", &repo),
             format!("sh {} && sqlite3 app.db .dump", at("scripts/seed.sh"))
         );
-        // Not in the repository, or not a relative path: left as written.
         assert_eq!(
             with_repo_scripts("python3 missing.py", &repo),
             "python3 missing.py"
@@ -1493,7 +1410,6 @@ mod tests {
             std::fs::write(repo.join(file), "").unwrap();
         }
         let at = |file: &str| quoted(&repo.join(file));
-        // Quoted, and quoted with a space.
         assert_eq!(
             with_repo_scripts(r#"python3 "reset.py""#, &repo),
             format!("python3 {}", at("reset.py"))
@@ -1502,7 +1418,6 @@ mod tests {
             with_repo_scripts(r#"python3 "my scripts/seed.py" --all"#, &repo),
             format!("python3 {} --all", at("my scripts/seed.py"))
         );
-        // An input is the repository's; an output stays in the case's folder.
         assert_eq!(
             with_repo_scripts("sqlite3 app.db < schema.sql", &repo),
             format!("sqlite3 app.db < {}", at("schema.sql"))
@@ -1519,7 +1434,6 @@ mod tests {
         ] {
             assert_eq!(with_repo_scripts(cmd, &repo), cmd);
         }
-        // Spacing and operators around the words are kept as written.
         assert_eq!(
             with_repo_scripts("python3  reset.py;  echo  ok", &repo),
             format!("python3  {};  echo  ok", at("reset.py"))
@@ -1535,7 +1449,6 @@ mod tests {
                 .map(|w| w.text)
                 .collect()
         };
-        // A line continuation is no part of any word, and makes none of its own.
         assert_eq!(words("python3 \\\nreset.py"), ["python3", "reset.py"]);
         assert_eq!(words("python3 \\\n  reset.py"), ["python3", "reset.py"]);
         assert_eq!(words("echo '' x"), ["echo", "", "x"]);
@@ -1554,10 +1467,8 @@ mod tests {
         );
         assert_eq!(words("python3 re\\\nset.py"), ["python3", "reset.py"]);
         assert_eq!(words("python3 \"re\\\nset.py\""), ["python3", "reset.py"]);
-        // Unquoted parentheses group commands; quoted ones are part of a name.
         assert_eq!(words("(python3 reset.py)"), ["python3", "reset.py"]);
         assert_eq!(words("python3 '(x).py'"), ["python3", "(x).py"]);
-        // In double quotes a backslash escapes only `$`, `` ` ``, `"`, `\` and a newline.
         assert_eq!(words(r#"echo "a\"b" "c\d""#), ["echo", "a\"b", "c\\d"]);
         assert_eq!(words(r"echo 'a\b'"), ["echo", "a\\b"]);
     }
@@ -1570,13 +1481,11 @@ mod tests {
                 .map(|w| w.text)
                 .collect()
         };
-        // A `(` that starts a word opens a block, and a `)` in a block closes it.
         assert_eq!(
             words("if exist app.db (python reset.py)"),
             ["if", "exist", "app.db", "python", "reset.py"]
         );
         assert_eq!(words("(python reset.py)"), ["python", "reset.py"]);
-        // Outside a block, and quoted or escaped with `^`, parentheses are part of a name.
         assert_eq!(words("python my(1).py"), ["python", "my(1).py"]);
         assert_eq!(words(r#"python "a (1).py""#), ["python", "a (1).py"]);
         assert_eq!(words("(echo ^(x^))"), ["echo", "(x)"]);
@@ -1590,15 +1499,12 @@ mod tests {
                 .map(|w| w.text)
                 .collect()
         };
-        // A comment's `<<EOF` starts no here-document, so the next line is still read.
         assert_eq!(words("# <<EOF\npython3 reset.py"), ["python3", "reset.py"]);
         assert_eq!(
             words("python3 reset.py # then <<EOF\necho ok"),
             ["python3", "reset.py", "echo", "ok"]
         );
-        // `#` inside a word or in quotes is text.
         assert_eq!(words("echo a#b '#c' \"#d\""), ["echo", "a#b", "#c", "#d"]);
-        // cmd has no `#` comments.
         assert_eq!(
             shell_words_as("echo # x", false)
                 .into_iter()
@@ -1616,7 +1522,6 @@ mod tests {
             std::fs::write(repo.join(file), "").unwrap();
         }
         let at = |file: &str| quoted(&repo.join(file));
-        // A redirect needs no space before it.
         assert_eq!(
             with_repo_scripts("sqlite3 app.db<schema.sql", &repo),
             format!("sqlite3 app.db<{}", at("schema.sql"))
@@ -1629,8 +1534,6 @@ mod tests {
         ] {
             assert_eq!(with_repo_scripts(cmd, &repo), cmd);
         }
-        // A here-document's body and a here-string are input, not words; the command goes on
-        // after the delimiter.
         let heredoc = "cat <<EOF > notes.txt\nschema.sql\nEOF\npython3 reset.py";
         assert_eq!(
             with_repo_scripts(heredoc, &repo),
@@ -1680,7 +1583,6 @@ mod tests {
         let env: BTreeMap<String, String> = sinks.env().into_iter().collect();
         let http: u16 = env["HOOK"].rsplit(':').next().unwrap().parse().unwrap();
 
-        // A body larger than the sink accepts must not be stored short and answered 200.
         let reply = send(
             http,
             &format!(
@@ -1691,7 +1593,6 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 413"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A body exactly at the limit is still accepted whole.
         let body = "a".repeat(MAX_BODY);
         let reply = send(
             http,
@@ -1723,7 +1624,6 @@ mod tests {
         (sinks, port)
     }
 
-    /// Like `send`, for a request the sink may answer before it has read all of it.
     fn send_ignoring_reset(port: u16, bytes: &[u8]) -> String {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -1737,13 +1637,11 @@ mod tests {
     fn request_headers_over_the_limit_are_refused_instead_of_buffered() {
         let (sinks, http) = http_sink();
 
-        // One header line that never ends.
         let mut endless = b"GET http://sink/x HTTP/1.1\r\nX-Long: ".to_vec();
         endless.extend(std::iter::repeat_n(b'a', MAX_HEAD + 1024));
         let reply = send_ignoring_reset(http, &endless);
         assert!(reply.starts_with("HTTP/1.1 431"), "{reply}");
 
-        // Many short headers that add up to more than the limit.
         let mut many = String::from("GET http://sink/x HTTP/1.1\r\n");
         while many.len() <= MAX_HEAD + 64 {
             many.push_str("X: y\r\n");
@@ -1753,7 +1651,6 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 431"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A head just inside the limit is read, and the sink still serves the next client.
         let mut inside = String::from("GET http://sink/ok HTTP/1.1\r\n");
         while inside.len() + 7 < MAX_HEAD - 64 {
             inside.push_str("X: y\r\n");
@@ -1770,13 +1667,11 @@ mod tests {
         let (sinks, http) = http_sink();
         let head = "POST http://sink/x HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
 
-        // A chunk size line that never ends.
         let mut endless = format!("{head}5;").into_bytes();
         endless.extend(std::iter::repeat_n(b'a', MAX_HEAD + 1024));
         let reply = send_ignoring_reset(http, &endless);
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
 
-        // Trailers that go on past the limit.
         let mut trailers = format!("{head}0\r\n");
         while trailers.len() <= MAX_HEAD + 256 {
             trailers.push_str("X: y\r\n");
@@ -1785,13 +1680,11 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A trailer that is not UTF-8 is still a trailer.
         let mut latin1 = format!("{head}1\r\na\r\n0\r\nX-Note: ").into_bytes();
         latin1.extend_from_slice(b"\xe9\r\n\r\n");
         let reply = send_ignoring_reset(http, &latin1);
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
 
-        // Many small chunks stay allowed: only a line is limited, not their number.
         let mut small = String::from(head);
         for _ in 0..40_000 {
             small.push_str("1\r\na\r\n");
@@ -1847,7 +1740,6 @@ mod tests {
         let sinks = Sinks::start(&config).unwrap();
         let env: BTreeMap<String, String> = sinks.env().into_iter().collect();
         let http: u16 = env["HOOK"].rsplit(':').next().unwrap().parse().unwrap();
-        // `XYZ` used to parse as 0 -- the terminator -- and the partial body was recorded.
         let reply = send(
             http,
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\nXYZ\r\n",
@@ -1855,7 +1747,6 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A valid chunked request with an extension still records and answers.
         let reply = send(
             http,
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n4;ext=1\r\nabcd\r\n0\r\n\r\n",
@@ -1876,8 +1767,6 @@ mod tests {
         let sinks = Sinks::start(&config).unwrap();
         let env: BTreeMap<String, String> = sinks.env().into_iter().collect();
         let http: u16 = env["HOOK"].rsplit(':').next().unwrap().parse().unwrap();
-        // Half-close after writing: the sink can only tell a truncated chunk
-        // from a slow one once the stream ends.
         let send_eof = |text: &str| {
             let mut s = TcpStream::connect(("127.0.0.1", http)).unwrap();
             s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -1894,14 +1783,12 @@ mod tests {
             assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
             assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
         }
-        // The stream ends before the terminator chunk: nothing is recorded.
         let reply = send_eof(
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nabc",
         );
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // Chunks arrive but a terminator never does: the same story.
         let reply = send_eof(
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhi\r\n",
         );
@@ -1918,8 +1805,6 @@ mod tests {
         let sinks = Sinks::start(&config).unwrap();
         let env: BTreeMap<String, String> = sinks.env().into_iter().collect();
         let http: u16 = env["HOOK"].rsplit(':').next().unwrap().parse().unwrap();
-        // `+0` used to read as the terminator, so the body was recorded and
-        // answered 200; a size is hex digits, not a signed number.
         let reply = send(
             http,
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n+0\r\n",
@@ -1927,8 +1812,6 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A form feed between the digits and the extension is not chunk
-        // extension whitespace: the size line is malformed, not a 4-byte chunk.
         let reply = send(
             http,
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n4\u{000c};ext=1\r\nabcd\r\n0\r\n\r\n",
@@ -1936,8 +1819,6 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // `1\r\naXX0\r\n\r\n`: the bytes past the data must be CRLF, else the
-        // data cannot be told apart from a broken delimiter.
         let reply = send(
             http,
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naXX0\r\n\r\n",
@@ -1945,8 +1826,6 @@ mod tests {
         assert!(reply.starts_with("HTTP/1.1 400"), "{reply}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A terminator whose trailer never ends is an incomplete body, even
-        // when the client half-closes right after it.
         let mut late = TcpStream::connect(("127.0.0.1", http)).unwrap();
         late.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         late.write_all(
@@ -1959,7 +1838,6 @@ mod tests {
         assert!(out.starts_with("HTTP/1.1 400"), "{out}");
         assert!(sinks.take(Path::new("."), Path::new(".")).is_empty());
 
-        // A complete trailer still records and answers normally.
         let reply = send(
             http,
             "POST http://sink/upload HTTP/1.1\r\nHost: sink\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX-Trailer: v\r\n\r\n",
@@ -2095,7 +1973,6 @@ mod tests {
         .unwrap();
         assert!(config.http);
         assert_eq!(config.http_responses.len(), 4);
-        // Round-trip through JSON (as saved in rattle-anything.json for replay).
         let saved: EffectsConfig =
             serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         assert_eq!(saved, config);
@@ -2104,7 +1981,6 @@ mod tests {
         let env: BTreeMap<String, String> = sinks.env().into_iter().collect();
         let port: u16 = env["API_URL"].rsplit(':').next().unwrap().parse().unwrap();
 
-        // Exact match with @fixture via proxy-style absolute URL + query string.
         let r1 = send(
             port,
             "POST http://pay.example/v1/charges?dry=1 HTTP/1.1\r\nHost: pay.example\r\nContent-Length: 2\r\n\r\n{}",
@@ -2113,7 +1989,6 @@ mod tests {
         assert!(r1.contains("Content-Type: application/json\r\n"), "{r1}");
         assert!(r1.ends_with(r#"{"id":"ch_123","ok":true}"#), "{r1}");
 
-        // First matching rule wins (`POST /hooks/ok` before `POST /hooks/*`).
         let r2 = send(
             port,
             "POST /hooks/ok HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n",
@@ -2121,7 +1996,6 @@ mod tests {
         assert!(r2.starts_with("HTTP/1.1 202 Accepted\r\n"), "{r2}");
         assert!(r2.ends_with("accepted"), "{r2}");
 
-        // Wildcard match with status only (empty body).
         let r3 = send(
             port,
             "POST /hooks/v2/fail HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n",
@@ -2132,7 +2006,6 @@ mod tests {
         );
         assert!(r3.contains("Content-Length: 0\r\n"), "{r3}");
 
-        // Method mismatch falls back to default `200 {}`.
         let r4 = send(
             port,
             "GET /hooks/v2/fail HTTP/1.1\r\nHost: localhost\r\n\r\n",
@@ -2140,12 +2013,10 @@ mod tests {
         assert!(r4.starts_with("HTTP/1.1 200 OK\r\n"), "{r4}");
         assert!(r4.ends_with("{}"), "{r4}");
 
-        // Inline JSON body.
         let r5 = send(port, "GET /token HTTP/1.1\r\nHost: localhost\r\n\r\n");
         assert!(r5.starts_with("HTTP/1.1 200 OK\r\n"), "{r5}");
         assert!(r5.ends_with(r#"{"token":"abc"}"#), "{r5}");
 
-        // Validation errors for malformed specs (including 1xx interim statuses).
         assert!(HttpResponseRule::parse("no-equals", &dir).is_err());
         assert!(HttpResponseRule::parse("POST relative=200", &dir).is_err());
         assert!(HttpResponseRule::parse("POST /x=103", &dir).is_err());
@@ -2158,7 +2029,6 @@ mod tests {
     #[test]
     fn http_effect_responses_follow_rfc_matching_and_body_rules() {
         let dir = Path::new(".");
-        // Query patterns with `=` inside the query string.
         let q_rule =
             HttpResponseRule::parse("GET /items?mode=full=201 {\"ok\":true}", dir).unwrap();
         assert_eq!(q_rule.method, "GET");
@@ -2168,7 +2038,6 @@ mod tests {
         assert!(q_rule.matches("GET", "/items?mode=full"));
         assert!(!q_rule.matches("GET", "/items?mode=short"));
 
-        // Case-sensitive HTTP methods and RFC 9110 method tokens with punctuation.
         let upper = HttpResponseRule::parse("POST /x=201", dir).unwrap();
         let lower = HttpResponseRule::parse("post /x=410", dir).unwrap();
         assert!(upper.matches("POST", "/x"));
@@ -2180,7 +2049,6 @@ mod tests {
         assert_eq!(msearch.method, "M-SEARCH");
         assert!(msearch.matches("M-SEARCH", "/devices"));
 
-        // Wildcard `*` when input contains a literal `*`, and absolute URI with query before `/`.
         let star = HttpResponseRule::parse("GET /a*b=201", dir).unwrap();
         assert!(star.matches("GET", "/axb"));
         assert!(star.matches("GET", "/a*xb"));
@@ -2188,7 +2056,6 @@ mod tests {
         assert!(abs_q.matches("GET", "/?next/foo"));
         assert!(abs_q.matches("GET", "http://example.test?next/foo"));
 
-        // RFC 9110 body & Content-Length suppression for 204, 304, and HEAD.
         let r204 = String::from_utf8(
             HttpResponseRule::parse("GET /x=204", dir)
                 .unwrap()
@@ -2237,8 +2104,6 @@ mod tests {
         assert!(!head_empty.contains("Content-Length"), "{head_empty}");
         assert!(head_empty.ends_with("\r\n\r\n"), "{head_empty}");
 
-        // Trailing whitespace preserved in inline body, case-insensitive HTTP:// scheme,
-        // and saved-config status validation in Sinks::start.
         let nl = HttpResponseRule::parse("GET /x=200 ready\n", dir).unwrap();
         assert_eq!(nl.body, "ready\n");
         assert!(nl.matches("GET", "HTTP://example.test/x"));
@@ -2267,8 +2132,6 @@ mod merge_tests {
 
     #[test]
     fn a_second_record_with_one_flag_keeps_the_saved_effects() {
-        // `--effects http --effect-env HOOK=http-url`, then only `--db-dump "echo x"`: the second run
-        // must keep the sink and the variable, or the webhook stops being recorded (issue #331).
         let saved =
             EffectsConfig::from_args(&["http".into()], &["HOOK=http-url".into()], None, None);
         let given = EffectsConfig::from_args(&[], &[], None, Some("echo x"));
@@ -2292,8 +2155,6 @@ mod merge_tests {
 
     #[test]
     fn an_environment_only_update_keeps_both_sinks_and_the_mail_mode() {
-        // Saved: http and smtp, recorded as raw MIME. A run that only sets `HOOK` infers `http`, but
-        // that is not a request to drop SMTP or to switch to decoded parts.
         let mut saved =
             EffectsConfig::from_args(&["http".into(), "smtp-raw".into()], &[], None, None)
                 .unwrap()
@@ -2407,7 +2268,7 @@ mod merge_tests {
     #[test]
     fn glob_match_star_matches_any_run_and_the_rest_matches_itself() {
         assert!(glob_match("/api/*", "/api/users"));
-        assert!(glob_match("/api/*", "/api/")); // the run may be empty
+        assert!(glob_match("/api/*", "/api/"));
         assert!(glob_match("*", ""));
         assert!(glob_match("/a/*/b/*", "/a/x/b/y/z"));
         assert!(glob_match("*.json", "data.json"));
@@ -2421,7 +2282,6 @@ mod merge_tests {
     fn infer_content_type_reads_the_extension_then_the_body() {
         const JSON: &str = "application/json";
         const TEXT: &str = "text/plain; charset=utf-8";
-        // The extension wins over the body.
         assert_eq!(infer_content_type(Some("json"), "ok"), JSON);
         assert_eq!(infer_content_type(Some("xml"), "{}"), "application/xml");
         assert_eq!(
@@ -2433,14 +2293,12 @@ mod merge_tests {
             "text/html; charset=utf-8"
         );
         assert_eq!(infer_content_type(Some("txt"), "{\"a\": 1}"), TEXT);
-        // No extension, or one the table does not name: the body decides.
         assert_eq!(infer_content_type(None, "{\"a\": 1}"), JSON);
         assert_eq!(infer_content_type(None, " \n\t[1, 2]"), JSON);
         assert_eq!(infer_content_type(None, "ok"), TEXT);
         assert_eq!(infer_content_type(None, ""), TEXT);
         assert_eq!(infer_content_type(Some("csv"), "[\"a\", \"b\"]"), JSON);
         assert_eq!(infer_content_type(Some("csv"), "a,b"), TEXT);
-        // The helper takes the extension in lower case; `parse` lowers it first (below).
         assert_eq!(infer_content_type(Some("JSON"), "ok"), TEXT);
     }
 
@@ -2450,7 +2308,6 @@ mod merge_tests {
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::write(repo.join("DATA.JSON"), "ok").unwrap();
         std::fs::write(repo.join("PAGE.HTM"), "{}").unwrap();
-        // Not UTF-8, so it goes through the binary branch and its own table.
         std::fs::write(repo.join("FEED.XML"), [0xff, 0xfe, b'<']).unwrap();
         std::fs::write(repo.join("BLOB.BIN"), [0xff]).unwrap();
         let content_type = |spec: &str| {
@@ -2479,7 +2336,6 @@ mod merge_tests {
         assert_eq!(status_reason(404), "Not Found");
         assert_eq!(status_reason(429), "Too Many Requests");
         assert_eq!(status_reason(503), "Service Unavailable");
-        // A status the table does not name reads `HTTP/1.1 418 Status`; change this on purpose.
         assert_eq!(status_reason(418), "Status");
         assert_eq!(status_reason(207), "Status");
     }

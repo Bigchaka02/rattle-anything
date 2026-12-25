@@ -1,7 +1,4 @@
 #!/bin/sh
-# Refuses keys, tokens and personal home-folder paths in what git would commit.
-# Staged files by default; --all checks every tracked file.
-# Enable once per clone: git config core.hooksPath .githooks
 set -u
 
 if [ "${1:-}" = "--all" ]; then

@@ -1,8 +1,3 @@
-//! A port whose errors behave like the original's passes `diff --messages` in Java, PHP, Ruby,
-//! C# and PowerShell: the glue raises the recorded class with exactly the recorded message, also
-//! for checked exceptions, constructors that take other arguments or rewrite the message, and
-//! classes the ported file declares. `record --ignore-key-order` is honoured by each driver.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -41,10 +36,8 @@ fn counts(out: &Path) -> (u64, u64) {
     )
 }
 
-/// `{"fn": "pairs"}` recorded as `{"a": 2, "b": 1}`, which every unit below returns as b, a.
 const PAIRS: &str = "{\"fn\":\"pairs\",\"args\":[1],\"ok\":{\"a\":2,\"b\":1},\"post\":true}\n";
 
-/// `force`: tree-sitter-powershell reads a constructor's `: base($m)` as a parse error.
 fn bridged(root: &Path, unit: &str, kind: Option<Kind>, name: &str, force: bool) -> PathBuf {
     let dir = root.join("port");
     bridge::bridge(&bridge::Options {
@@ -64,7 +57,6 @@ fn bridged(root: &Path, unit: &str, kind: Option<Kind>, name: &str, force: bool)
     dir
 }
 
-/// Replaces the one `unimplemented!` stub of the port with `body` and builds it.
 fn port_with(dir: &Path, body: &str) {
     let path = dir.join("src/port.rs");
     let port = std::fs::read_to_string(&path).unwrap();
@@ -127,8 +119,6 @@ public class Thrower {
 }
 "#;
 
-/// What the generated JNI glue does with each `Err` of a faithful port: `from` for the JSON
-/// dispatcher, the slot for typed calls (an `Err` without `": "` has an empty type there).
 const JAVA_PORT: &str = r#"import rattleanything.RattleAnythingError;
 
 public class Port {
@@ -480,7 +470,6 @@ function check_age(int $age): int
 }
 "#;
 
-/// Composer's loader in miniature: `files` it requires once by id, then an autoloader.
 const PHP_AUTOLOAD: &str = r#"<?php
 foreach ((require __DIR__ . '/composer/autoload_files.php') as $id => $file) {
     if (empty($GLOBALS['__composer_autoload_files'][$id])) {
@@ -766,8 +755,6 @@ fn ruby_ports_raise_classes_whose_initialize_takes_other_arguments() {
     );
 }
 
-/// The recorder names unit exceptions by their dotted path. Canonical bare
-/// names must keep selecting builtins even if the module shadows that name.
 #[test]
 fn python_ports_raise_the_units_own_exception_class() {
     let Some(python) = common::python() else {
@@ -858,9 +845,6 @@ for arg, cls in [("}", parse.ParseError), ("!", parse.TypeError), ("?", TypeErro
     succeeded(&out);
 }
 
-/// A Python exception's constructor arguments are part of the contract. `ValueError("negative", -2)`
-/// keeps `args == ("negative", -2)`: the recorder writes them next to the message, the wrapper
-/// calls the class with them, and a port that raises one string instead is not exact.
 #[test]
 fn python_ports_keep_exception_constructor_arguments() {
     let Some(python) = common::python() else {
@@ -948,7 +932,6 @@ impl PickIndex {
         serde_json::json!(["negative", -2]),
         "{cases}"
     );
-    // The raised exception carries the two arguments, not one string.
     let script = format!(
         "import sys\nsys.path[:0] = [{:?}, {:?}]\nimport pick_error_args_rs as m\n\
          try:\n    m.pick(-2)\nexcept BaseException as error:\n    print(repr(error.args))\n",
@@ -962,10 +945,6 @@ impl PickIndex {
         "('negative', -2)"
     );
 
-    // Without --messages the batch still has to raise the correct class.
-    // A malformed message marker on -4 changes the class to ValueError.
-    // -3 produces a text recording from a valid structured port payload.
-    // Exactly the reviewed structured error is permitted for 4.
     let inputs = dir.join("inputs.jsonl");
     std::fs::write(
         &inputs,
@@ -999,8 +978,6 @@ impl PickIndex {
     assert_eq!(batch.mismatches[0]["item"], "-4", "{batch:?}");
     assert_eq!(batch.used_known_diffs, [0]);
 
-    // Simulate an older wrapper without the replay helper. A missing binding
-    // is a setup error, even when a recorded exception is plain text.
     let wrapper = dir.join("python/pick_error_args_rs/__init__.py");
     let source = std::fs::read_to_string(&wrapper).unwrap();
     std::fs::write(
@@ -1018,7 +995,6 @@ impl PickIndex {
         "{detail}"
     );
 
-    // A port that returns one string is not exact: the arguments differ.
     let bad = project("py-error-args-bad", &files);
     let dir = bridged(&bad, "pick/", None, "pick-error-drops-rs", false);
     port_with(

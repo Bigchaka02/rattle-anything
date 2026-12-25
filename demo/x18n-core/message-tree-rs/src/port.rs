@@ -1,9 +1,3 @@
-//! The Rust port of `packages/core/src/message-tree.ts`.
-//!
-//! `walkLeaves` (a generator) and `sortTree` (takes a compare callback) stay in TS. Trees are
-//! JSON objects in JS key order; deletes use `shift_remove` so the other keys keep their order,
-//! as JS `delete` does. Invalid input returns an error where JS throws a TypeError.
-
 #![forbid(unsafe_code)]
 
 use serde_json::{Map, Value};
@@ -15,26 +9,21 @@ type Tree = Map<String, Value>;
 const NOT_OBJECT: &str = "TypeError: Cannot convert undefined or null to object";
 const NO_PATH: &str = "TypeError: path.slice is not a function";
 
-/// Port of `isMessageLeaf` (`packages/core/src/message-tree.ts:4`).
 pub fn is_message_leaf(value: Value) -> bool {
     is_leaf(&value)
 }
 
-/// Port of `isMessageTree` (`packages/core/src/message-tree.ts:9`).
 pub fn is_message_tree(value: Value) -> bool {
     is_tree(&value)
 }
 
-/// Port of `pathId` (`packages/core/src/message-tree.ts:16`).
 pub fn path_id(path: Vec<String>) -> String {
     path.join("\u{0}")
 }
 
-/// Port of `applyMessageOps` (`packages/core/src/message-tree.ts:76`): ops on a copy; emptied parents go.
 pub fn apply_message_ops(tree: Value, ops: Vec<Value>) -> Result<Value, String> {
     let mut out = clone_tree(&tree)?;
     for op in &ops {
-        // `op.type` throws for null and undefined; other non-objects have no `path` and throw later.
         let op = match op {
             Value::Object(o) if !is_marker(op) => o,
             _ => {
@@ -54,11 +43,9 @@ pub fn apply_message_ops(tree: Value, ops: Vec<Value>) -> Result<Value, String> 
     Ok(Value::Object(out))
 }
 
-/// Port of `buildTree` (`packages/core/src/message-tree.ts:100`): a tree from `{ path, value }` leaves.
 pub fn build_tree(leaves: Value) -> Result<Value, String> {
     let items: Vec<Value> = match &leaves {
         Value::Array(items) => items.clone(),
-        // A string iterates its UTF-16 units; each unit has no `path` and throws below.
         _ if js::string_units(&leaves).is_some() => {
             let units = js::string_units(&leaves).unwrap_or_default();
             units.iter().map(|u| js::utf16_string(&[*u])).collect()
@@ -78,7 +65,6 @@ pub fn build_tree(leaves: Value) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-/// `{"$undefined": true}` or `{"$utf16": [...]}`: values that are not objects in JS.
 fn is_marker(value: &Value) -> bool {
     js::is_undefined(value) || (value.is_object() && js::string_units(value).is_some())
 }
@@ -86,7 +72,6 @@ fn is_marker(value: &Value) -> bool {
 fn is_leaf(value: &Value) -> bool {
     match value {
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => true,
-        // A marked string is a string; `undefined` is not a leaf.
         Value::Object(_) => !js::is_undefined(value) && js::string_units(value).is_some(),
         Value::Array(_) => false,
     }
@@ -101,7 +86,6 @@ fn is_tree(value: &Value) -> bool {
     }
 }
 
-/// `Object.entries(value)`.
 fn object_entries(value: &Value) -> Result<Vec<(String, Value)>, String> {
     if js::is_undefined(value) || value.is_null() {
         return Err(NOT_OBJECT.into());
@@ -137,7 +121,6 @@ fn clone_tree(tree: &Value) -> Result<Tree, String> {
     Ok(out)
 }
 
-/// The segments of a `path` argument: an array, or a string (JS indexes its characters).
 fn path_segments(path: Option<&Value>) -> Result<Vec<String>, String> {
     let path = path.filter(|p| !js::is_undefined(p)).ok_or(NO_PATH)?;
     if let Some(units) = js::string_units(path) {
@@ -152,7 +135,6 @@ fn path_segments(path: Option<&Value>) -> Result<Vec<String>, String> {
     }
 }
 
-/// JS `ToPropertyKey`.
 fn property_key(value: &Value) -> String {
     if js::is_undefined(value) {
         return "undefined".into();
@@ -187,11 +169,9 @@ fn property_key(value: &Value) -> String {
     }
 }
 
-/// `setIn`: walks `path`, replacing missing children and leaves with objects.
 fn set_in(tree: &mut Tree, path: &[String], value: Value) {
     let (parents, last) = match path.split_last() {
         Some((last, parents)) => (parents, last.clone()),
-        // `path.at(-1)` of an empty path is `undefined`, a property named "undefined".
         None => (path, "undefined".to_string()),
     };
     let mut node = tree;
@@ -211,7 +191,6 @@ fn set_in(tree: &mut Tree, path: &[String], value: Value) {
     node.insert(last, value);
 }
 
-/// `deleteIn`: removes the leaf, then every parent the removal left empty.
 fn delete_in(tree: &mut Tree, path: &[String]) {
     let Some((last, parents)) = path.split_last() else {
         tree.shift_remove("undefined");
@@ -260,7 +239,6 @@ mod tests {
             json!({ "type": "delete", "path": ["a", "c"] }),
             json!({ "type": "set", "path": ["x", "y"], "value": null }),
         ];
-        // `a` is left empty and removed; `d` keeps its place.
         assert_eq!(
             apply_message_ops(tree, ops),
             Ok(json!({ "d": "3", "x": { "y": null } }))

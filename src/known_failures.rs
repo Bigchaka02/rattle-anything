@@ -1,12 +1,3 @@
-//! `known-failures.txt`: the recorded cases a port does not match yet, so a port can land a
-//! function at a time with `diff` and `gate` passing on what is done.
-//!
-//! One case per line, `<function> <case>`, where the case is the hash `diff --redact` prints
-//! for its arguments. A listed case that fails is a known failure, not a failure. A listed case
-//! that no longer fails fails the gate until its line is deleted, so the list only ever shrinks
-//! by hand and progress is never silently lost. Each gate also appends its counts to
-//! `.rattle-anything/progress.jsonl`, which `gate --history` prints.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -18,7 +9,6 @@ use crate::harness::{DiffOptions, DiffOutcome};
 
 pub const FILE: &str = "known-failures.txt";
 pub const HISTORY: &str = ".rattle-anything/progress.jsonl";
-/// Runs `progress.jsonl` keeps: older ones are dropped.
 pub const HISTORY_RUNS: usize = 100;
 
 const HEADER: &str = "\
@@ -28,50 +18,38 @@ const HEADER: &str = "\
 # deleted (`rattle-anything diff --prune-known-failures` deletes every such line).
 ";
 
-/// One line of `known-failures.txt`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// Line number, from 1.
     pub line: usize,
     pub name: String,
     pub case: String,
-    /// The line as written, without surrounding space.
     pub written: String,
 }
 
 impl Entry {
-    /// `<function> <case>`, as a baseline keeps it.
     pub fn id(&self) -> String {
         format!("{} {}", self.name, self.case)
     }
 }
 
-/// A listed case that did not fail in this run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Fixed {
     pub line: usize,
-    /// The line to delete, as written: `<function> <case>`.
     pub entry: String,
 }
 
-/// Where the port stands: what `gate` and `diff` print next to their verdict.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Progress {
     pub passing: usize,
-    /// Failing cases listed in `known-failures.txt`.
     pub known_failing: usize,
-    /// Failing cases that are not listed.
     pub failing: usize,
     pub total: usize,
-    /// Entries in `known-failures.txt`.
     pub listed: usize,
-    /// Listed cases that no longer fail: each line has to go.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fixed: Vec<Fixed>,
 }
 
 impl Progress {
-    /// Hide argument comments in the entries a redacted diff asks the reader to delete.
     pub fn redact(&mut self) {
         for fixed in &mut self.fixed {
             fixed.entry = fixed
@@ -84,7 +62,6 @@ impl Progress {
         }
     }
 
-    /// `passing 80, known-failing 15, failing 5 of 100 cases`.
     pub fn line(&self) -> String {
         format!(
             "passing {}, known-failing {}, failing {} of {}",
@@ -95,7 +72,6 @@ impl Progress {
         )
     }
 
-    /// One message per listed case that no longer fails, naming the line to delete.
     pub fn fixed_lines(&self) -> Vec<String> {
         self.fixed
             .iter()
@@ -110,14 +86,10 @@ impl Progress {
     }
 }
 
-/// The entries of `known-failures.txt`, empty when there is none. Blank lines and lines starting
-/// with `#` are skipped, and a `#` after an entry starts a comment. Anything else that is not
-/// `<function> <16 hex digits>` is refused with its line, as is a case listed twice.
 pub fn read(crate_dir: &Path) -> Result<Vec<Entry>> {
     read_list(crate_dir).map(|(_, entries)| entries)
 }
 
-/// Keep the exact text for destructive updates, including comments and line endings.
 fn read_list(crate_dir: &Path) -> Result<(Option<String>, Vec<Entry>)> {
     let path = crate_dir.join(FILE);
     let text = match std::fs::read_to_string(&path) {
@@ -169,7 +141,6 @@ pub fn parse(text: &str) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-/// The function (or class) and case hash a mismatch is listed under.
 pub fn id(mismatch: &Value) -> (String, String) {
     let name = mismatch["fn"]
         .as_str()
@@ -179,7 +150,6 @@ pub fn id(mismatch: &Value) -> (String, String) {
     (name, crate::mismatch::hash(&mismatch["args"]))
 }
 
-/// Absence of a mismatch is evidence of a fix only with complete replay results.
 fn require_complete(outcome: &DiffOutcome) -> Result<()> {
     anyhow::ensure!(
         outcome.missing.is_empty()
@@ -201,9 +171,6 @@ fn require_complete(outcome: &DiffOutcome) -> Result<()> {
     Ok(())
 }
 
-/// Counts the mismatches `entries` list as known failures, takes them out of `failed`, marks
-/// each with `"known_failure": true` and moves them after the unlisted ones, which are what
-/// broke. `outcome.mismatches` must hold every mismatch, not only the first ones.
 pub fn apply(outcome: &mut DiffOutcome, entries: &[Entry]) -> Progress {
     let mut progress = Progress {
         listed: entries.len(),
@@ -257,28 +224,20 @@ pub fn apply(outcome: &mut DiffOutcome, entries: &[Entry]) -> Progress {
     progress
 }
 
-/// What `diff` does to `known-failures.txt` besides reading it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Update {
     #[default]
     Read,
-    /// `--write-known-failures`: list every case failing now, replacing the list.
     Write,
-    /// `--prune-known-failures`: delete the entries that no longer fail.
     Prune,
 }
 
-/// `harness::diff` with `known-failures.txt` applied to every mismatch before the list is cut to
-/// the first ones.
 pub fn diff(opts: &DiffOptions) -> Result<(DiffOutcome, Progress)> {
     let (mut outcome, progress, _) = diff_updating(opts, Update::Read, &[])?;
     crate::harness::shown_only(&mut outcome);
     Ok((outcome, progress))
 }
 
-/// [`diff`] that writes or prunes the list first, as `update` says, and says what it changed.
-/// Every mismatch is kept. With `functions`, only their cases are compared and only their
-/// entries are counted.
 pub fn diff_updating(
     opts: &DiffOptions,
     update: Update,
@@ -336,7 +295,6 @@ pub fn diff_updating(
     Ok((outcome, progress, said))
 }
 
-/// A short look at a case's arguments for the comment after its entry.
 fn preview(name: &str, args: &Value) -> String {
     const MAX: usize = 60;
     let inner = match args {
@@ -354,7 +312,6 @@ fn preview(name: &str, args: &Value) -> String {
     text.replace(['\n', '\r'], " ")
 }
 
-/// The text of a list holding every failing case in `mismatches`, each once.
 pub fn listing(mismatches: &[Value]) -> (String, usize) {
     let mut text = HEADER.to_string();
     let mut seen = std::collections::HashSet::new();
@@ -373,9 +330,6 @@ pub fn listing(mismatches: &[Value]) -> (String, usize) {
     (text, seen.len())
 }
 
-/// Writes every case failing in `outcome` (which must hold every mismatch) to
-/// `known-failures.txt`, replacing what it held; removes the file when nothing fails. Returns
-/// how many cases it lists.
 pub fn write(crate_dir: &Path, outcome: &DiffOutcome) -> Result<usize> {
     require_complete(outcome)?;
     anyhow::ensure!(
@@ -396,7 +350,6 @@ pub fn write(crate_dir: &Path, outcome: &DiffOutcome) -> Result<usize> {
     Ok(n)
 }
 
-/// Deletes the lines of `fixed` from `known-failures.txt`, keeping every other line and comment.
 pub fn prune(crate_dir: &Path, fixed: &[Fixed]) -> Result<usize> {
     if fixed.is_empty() {
         return Ok(0);
@@ -423,10 +376,8 @@ pub fn prune(crate_dir: &Path, fixed: &[Fixed]) -> Result<usize> {
     Ok(drop.len())
 }
 
-/// One gate run in `progress.jsonl`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
-    /// UTC, to the second.
     pub at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
@@ -434,7 +385,6 @@ pub struct Run {
     pub known_failing: usize,
     pub failing: usize,
     pub total: usize,
-    /// The gate's verdict.
     pub passed: bool,
 }
 
@@ -458,9 +408,6 @@ impl Run {
     }
 }
 
-/// The stored runs, oldest first; a line that does not parse is skipped. A file that is there but
-/// cannot be read is an error, not an empty history: reading it as empty made the next gate run
-/// write the file without every run it could not see.
 fn stored(crate_dir: &Path) -> Result<Vec<Run>> {
     let path = crate_dir.join(HISTORY);
     let text = match std::fs::read_to_string(&path) {
@@ -478,13 +425,10 @@ fn stored(crate_dir: &Path) -> Result<Vec<Run>> {
         .collect())
 }
 
-/// The runs in `progress.jsonl`, oldest first; a line that does not parse is skipped.
 pub fn history(crate_dir: &Path) -> Result<Vec<Run>> {
     stored(crate_dir)
 }
 
-/// Appends `run` to `progress.jsonl`. A run with the same commit and counts as the last one
-/// replaces it, and only the last [`HISTORY_RUNS`] are kept, so the file stays small.
 pub fn append(crate_dir: &Path, run: Run) -> Result<()> {
     let mut runs = stored(crate_dir)?;
     match runs.last_mut() {
@@ -505,7 +449,6 @@ pub fn append(crate_dir: &Path, run: Run) -> Result<()> {
     crate::setup::write(&path, &text)
 }
 
-/// The history as `gate --history --json` prints it.
 #[derive(Debug, Serialize)]
 pub struct History {
     pub schema: String,
@@ -521,7 +464,6 @@ pub fn history_report(crate_dir: &Path) -> Result<History> {
     })
 }
 
-/// The runs as a table, oldest first, and the change from the first to the last.
 pub fn history_text(h: &History) -> String {
     use std::fmt::Write as _;
     if h.runs.is_empty() {
@@ -803,16 +745,12 @@ mod tests {
         }
     }
 
-    /// A `progress.jsonl` that is there but cannot be read is not "no runs yet": reading it as
-    /// empty made the next gate run write the file without every run it could not see.
     #[test]
     fn append_keeps_a_history_it_cannot_read() {
         let dir = temp("history-unreadable");
         append(&dir, run(2, "a")).unwrap();
         let path = dir.join(HISTORY);
         let text = std::fs::read_to_string(&path).unwrap();
-        // Not UTF-8, as a file written by PowerShell's `>` on Windows: `read_to_string` fails
-        // with `InvalidData`, which is not the file being absent.
         let mut misencoded = vec![0xff, 0xfe];
         misencoded.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
         std::fs::write(&path, &misencoded).unwrap();

@@ -1,8 +1,3 @@
-//! Whole-app error text: a case that fails only on the wording of its error says so, with the
-//! exit code or status that matched and what to do next, and `app record --stderr status-only`
-//! (CLIs) or `--error-bodies status-only` (servers) saves the looser comparison. Line endings,
-//! JSON written differently and the repository's own path are named or kept out of the cases.
-
 mod common;
 
 use std::path::Path;
@@ -20,7 +15,6 @@ fn write(repo: &Path, name: &str, text: &str) {
     std::fs::write(repo.join(name), text).unwrap();
 }
 
-/// `rattle-anything <args>` run in `repo`: whether it succeeded, and what it printed.
 fn run(repo: &Path, args: &[&str]) -> (bool, String) {
     let out = cli().args(args).current_dir(repo).output().unwrap();
     (
@@ -83,7 +77,6 @@ fn a_cli_that_fails_only_on_its_error_text_says_so_and_status_only_is_saved() {
     };
     record(&[]);
 
-    // Strict by default: the wording fails the case, and the output says why and what to do.
     let (ok, out) = run(&repo, &["app", "replay", ".", "--build", "sh port.sh"]);
     assert!(!ok, "{out}");
     assert!(
@@ -100,7 +93,6 @@ fn a_cli_that_fails_only_on_its_error_text_says_so_and_status_only_is_saved() {
         "{text}"
     );
 
-    // The opt-in is saved, and a later record without the flag keeps it.
     let out = record(&["--stderr", "status-only"]);
     assert!(
         out.contains("Saved: when a case fails with the original's exit code"),
@@ -112,7 +104,6 @@ fn a_cli_that_fails_only_on_its_error_text_says_so_and_status_only_is_saved() {
     let (ok, out) = run(&repo, &["app", "replay", ".", "--build", "sh port.sh"]);
     assert!(ok, "{out}");
 
-    // Status-only still asks for error text where the original printed some.
     let (ok, out) = run(&repo, &["app", "replay", ".", "--build", "sh silent.sh"]);
     assert!(!ok, "{out}");
     assert!(
@@ -123,14 +114,12 @@ fn a_cli_that_fails_only_on_its_error_text_says_so_and_status_only_is_saved() {
     );
     assert!(!out.contains("record with --stderr status-only"), "{out}");
 
-    // `--stderr exact` goes back to byte for byte.
     record(&["--stderr", "exact"]);
     let config = std::fs::read_to_string(repo.join("rust/app-cases/rattle-anything.json")).unwrap();
     assert!(!config.contains("\"stderr\""), "{config}");
     let (ok, out) = run(&repo, &["app", "replay", ".", "--build", "sh port.sh"]);
     assert!(!ok, "{out}");
 
-    // A setting for the other kind of app is not saved, and says so.
     let out = record(&["--error-bodies", "status-only"]);
     assert!(
         out.contains(
@@ -180,7 +169,6 @@ fn line_endings_json_formatting_and_the_repository_path_are_named_or_kept_out() 
     };
     record(&[]);
 
-    // The original's own path is recorded as `[REPO]`, so the recording moves with the repository.
     let cases = repo.join("rust/app-cases");
     let stderr = std::fs::read_to_string(cases.join("where.stderr")).unwrap();
     assert_eq!(stderr, "Traceback: [REPO]/orig.sh, line 9\n");
@@ -213,7 +201,6 @@ fn line_endings_json_formatting_and_the_repository_path_are_named_or_kept_out() 
         "{text}"
     );
 
-    // `--normalize json` is `key-order` under another name.
     record(&["--normalize", "json"]);
     let config = std::fs::read_to_string(cases.join("rattle-anything.json")).unwrap();
     assert!(config.contains("\"key-order\""), "{config}");
@@ -266,8 +253,6 @@ fn a_server_that_fails_only_on_its_error_bodies_says_so_and_status_only_is_saved
     record(&[]);
     let build = format!("{python} server.py port");
 
-    // `application/json` and `application/json; charset=utf-8` are the same media type, so only
-    // the wording fails, and the unknown-route trap is named in the report.
     let (ok, out) = run(&repo, &["app", "replay", ".", "--build", &build]);
     assert!(!ok, "{out}");
     assert!(

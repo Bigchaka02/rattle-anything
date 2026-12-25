@@ -1,5 +1,3 @@
-//! What a gate run says about the port in plain words, built from its claims.
-
 use std::io::Write as _;
 use std::path::Path;
 

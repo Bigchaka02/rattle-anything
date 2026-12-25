@@ -1,6 +1,3 @@
-//! Ask Clippy which calls resolve to process APIs, after rustc has selected
-//! targets, expanded macros and resolved methods. Source syntax is used only to
-//! recover literal arguments at the reported spans, never to infer a binding.
 use anyhow::{Context, Result, bail, ensure};
 use proc_macro2::{TokenStream, TokenTree};
 use serde_json::Value;
@@ -39,8 +36,6 @@ pub(super) type Spawns = BTreeSet<(PathBuf, usize, Option<String>)>;
 
 type Features = BTreeSet<String>;
 
-/// Cargo can build a path dependency more than once (e.g. build vs normal
-/// dependency). Keep the actual sets separate: a union can hide negative cfgs.
 #[derive(Default)]
 pub(super) struct HostGraph {
     dependencies: BTreeMap<PathBuf, BTreeSet<Features>>,
@@ -78,8 +73,6 @@ impl HostGraph {
     }
 }
 
-// One temporary tool per lift, built with the host rustc already required
-// by Cargo. No shell quoting, persistent installation or nightly APIs.
 struct ProbeTools {
     dir: PathBuf,
     wrapper: PathBuf,
@@ -136,9 +129,6 @@ impl Probe<'_> {
             .context("missing package directory")?;
         let report = scratch.join("messages.jsonl");
         let errors = scratch.join("stderr");
-        // Cargo's default targets include both lib and bins, but not test harnesses.
-        // Keep this probe separate from the normal, project-configured -D warnings
-        // gate. Force diagnostics even under a source-level allow attribute.
         let mut cmd = Command::new("cargo");
         cmd.args([
             "clippy",
@@ -154,9 +144,6 @@ impl Probe<'_> {
                 cmd.arg("--features").arg(feature);
             }
         }
-        // The driver sets bare `--cfg clippy`. Declare only a named value
-        // as expected so rustc reports actual uses of the bare predicate,
-        // including those expanded from macros, not strings or data inputs.
         cmd.args([
             "--",
             "--force-warn",
@@ -173,7 +160,6 @@ impl Probe<'_> {
         .env("RUSTC_WRAPPER", &self.tools.wrapper)
         .env("CLIPPY_CONF_DIR", scratch)
         .env("CARGO_TARGET_DIR", self.target)
-        // The usual tail capture could drop the first finding in a large crate.
         .stdout(File::create(&report)?)
         .stderr(File::create(&errors)?);
         let status = crate::process::status(&mut cmd, crate::process::BUILD)?;
@@ -287,8 +273,6 @@ impl Probe<'_> {
             let bytes =
                 std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
             let source = std::str::from_utf8(&bytes)?;
-            // Rustc reports offsets in the original bytes, including the BOM
-            // and shebang. Blank them rather than shifting every later span.
             let body = source.strip_prefix('\u{feff}').unwrap_or(source);
             let skip = if let Some(rest) = body.strip_prefix("#!")
                 && !rest.trim_start().starts_with('[')
@@ -350,8 +334,6 @@ enum Kind {
 
 type Sites = BTreeMap<usize, (usize, Kind)>;
 
-// Syntax belongs to the file. Resolution belongs to one target and expansion.
-// Record only syntactic relationships; never infer a method's identity by name.
 #[derive(Default)]
 struct Syntax {
     literals: BTreeMap<usize, String>,
@@ -428,8 +410,6 @@ impl<'ast> Visit<'ast> for Syntax {
         if !item.mac.path.is_ident("macro_rules") {
             return;
         }
-        // Only parse transcribers. Invocation tokens can be reordered or
-        // discarded and do not establish a receiver relationship.
         let mut tokens = item.mac.tokens.clone().into_iter();
         while let Some(token) = tokens.next() {
             if matches!(token, TokenTree::Punct(p) if p.as_char() == '>')
@@ -459,10 +439,6 @@ impl Syntax {
         }
     }
 
-    // A repetition can make the enclosing arm invalid as unexpanded Rust.
-    // Recover only self-contained literal arguments keyed by callee span;
-    // only a compiler-confirmed constructor can consume them. Neither macro
-    // invocation arguments nor this fallback establish receiver identity.
     fn literal_arguments(&mut self, tokens: TokenStream) {
         let mut previous = None;
         let mut statement_start = true;
@@ -474,8 +450,6 @@ impl Syntax {
                 {
                     self.literal(end, &arg);
                 } else if statement_start && group.delimiter() == proc_macro2::Delimiter::Brace {
-                    // Descend only into standalone blocks. A metavariable or
-                    // repetition can supply the `!` before an invocation group.
                     self.literal_arguments(group.stream());
                 }
             }
@@ -488,9 +462,6 @@ impl Syntax {
     }
 }
 
-// A sole argument like `.arg($a)` is opaque but does not obscure the
-// receiver. Never remove `$` between tokens: it can supply the `!` in a
-// nested invocation, where apparent calls are really arbitrary macro input.
 fn transcriber(tokens: TokenStream) -> TokenStream {
     tokens
         .into_iter()

@@ -1,17 +1,3 @@
-//! Step 6: turn a gated port into packages end users install, the way maturin and
-//! `@napi-rs/cli` lay them out. Writes files only: it never builds for other platforms (the
-//! generated GitHub Actions workflow does) and never publishes.
-//!
-//! - PyO3: a self-contained maturin project (abi3 wheel, importable under the original's module
-//!   name) and a workflow that builds wheels for macOS, Linux (manylinux) and Windows.
-//! - napi-rs: a main npm package whose loader picks `<name>-<platform>` from its
-//!   `optionalDependencies` and falls back to the original JS, one package per platform holding
-//!   one `.node`, and a workflow that builds and packs them.
-//! - wasm-bindgen: one npm package with the built `pkg/`, the same on every platform.
-//! - A CLI front door (`rust/app`) of an npm CLI: a main package whose command runs this
-//!   platform's front door binary, with the original pinned as a dependency for every case the
-//!   port does not cover, and one package per platform holding the binary (`cli.rs`).
-
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -22,37 +8,26 @@ use crate::bridge::{Kind, Manifest};
 
 mod cli;
 
-/// Written into the output folder; lists what the last run wrote, so a rerun replaces only that.
 pub const STAMP: &str = "rattle-anything-package.json";
 const STAMP_SCHEMA: &str = "rattle-anything/package@1";
 
 pub struct Options<'a> {
     pub crate_dir: &'a Path,
-    /// Package name on npm or PyPI; defaults to the crate name.
     pub name: Option<String>,
-    /// Package version; defaults to the original package's.
     pub version: Option<String>,
-    /// Output folder; defaults to `<crate>/package`.
     pub out: Option<PathBuf>,
-    /// List what would be written, write nothing.
     pub dry_run: bool,
-    /// napi: the module the loader requires when no binary fits the platform.
     pub fallback: Option<String>,
-    /// CLI: the commands the package installs; defaults to the package name without its scope.
     pub bin: Vec<String>,
-    /// CLI: the original npm package the front door falls back to, as `name@version`; defaults
-    /// to the one in `node_modules` of the repository the front door belongs to.
     pub original: Option<String>,
 }
 
-/// What a package folder holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Layout {
     Napi,
     Wasm,
     Pyo3,
-    /// A front door's binary per platform behind an npm command.
     Cli,
 }
 
@@ -72,16 +47,12 @@ pub struct Outcome {
     pub name: String,
     pub version: String,
     pub out: PathBuf,
-    /// Python: the module the wheel installs (`import <module>`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
-    /// napi: the platform packages, `<name>-<key>`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub platforms: Vec<String>,
-    /// CLI: the commands the package installs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bin: Vec<String>,
-    /// CLI: the original the package depends on, `name@version`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
     pub files: Vec<String>,
@@ -103,8 +74,6 @@ enum Content {
     Copy(PathBuf),
 }
 
-/// A platform a napi port ships a binary for: the npm key napi-rs uses, the Rust target, and
-/// the runner that builds it.
 pub struct Platform {
     pub key: &'static str,
     pub target: &'static str,
@@ -112,7 +81,6 @@ pub struct Platform {
     cpu: &'static str,
     libc: Option<&'static str>,
     runner: &'static str,
-    /// Whether the runner can load what it built (no cross-compiled check).
     native: bool,
 }
 
@@ -164,7 +132,6 @@ pub const PLATFORMS: &[Platform] = &[
     },
 ];
 
-/// The napi key of the machine running rattle-anything, if a package is built for it.
 pub fn host_key() -> Option<&'static str> {
     let target = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => "aarch64-apple-darwin",
@@ -406,8 +373,6 @@ fn write(
     stamp(written)
 }
 
-// Validate every existing parent component before create_dir_all: that call follows symlinks
-// and could otherwise create directories outside the package before a later check rejects it.
 fn ensure_package_parent_before_create(out: &Path, parent: &Path) -> Result<()> {
     let root = std::fs::canonicalize(out)
         .with_context(|| format!("resolving package output folder {}", out.display()))?;
@@ -446,8 +411,6 @@ fn ensure_package_parent_before_create(out: &Path, parent: &Path) -> Result<()> 
     Ok(())
 }
 
-// Check the resolved parent, not just the lexical path: a normal-looking child can traverse
-// outside the package when one of its parent directories is a symlink.
 fn ensure_package_parent(out: &Path, target: &Path) -> Result<()> {
     let root = std::fs::canonicalize(out)
         .with_context(|| format!("resolving package output folder {}", out.display()))?;
@@ -481,9 +444,6 @@ fn safe_relative(path: &str) -> bool {
 }
 
 fn validate_npm_name(name: &str, from_flag: bool) -> Result<()> {
-    // A scoped name is exactly `@scope/name`, and npm applies the `.`/`_` rule to each segment:
-    // `@x18n/.hidden`, `@x18n/_private`, `@x18n/fuzzy/extra`, `@x18n` and `@/fuzzy` are all
-    // refused at publish time, so they are refused here instead of in the generated package.
     let (scope, bare) = match name.strip_prefix('@') {
         Some(rest) => match rest.split_once('/') {
             Some((scope, pkg)) => (Some(scope), pkg),
@@ -512,8 +472,6 @@ fn validate_npm_name(name: &str, from_flag: bool) -> Result<()> {
     Ok(())
 }
 
-/// `MAJOR.MINOR.PATCH` with an optional `-prerelease`, as npm's semver takes it (and PyPI
-/// accepts): no whitespace, no leading zeros in a number.
 fn validate_version(version: &str) -> Result<()> {
     let number = |s: &str| {
         !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && (s == "0" || !s.starts_with('0'))
@@ -540,8 +498,6 @@ fn validate_version(version: &str) -> Result<()> {
     Ok(())
 }
 
-/// The version of the package the unit belongs to: the nearest `package.json` for JS, the
-/// `pyproject.toml` (or `setup.cfg`, or `__version__`) for Python.
 pub fn original_version(manifest: &Manifest) -> Option<String> {
     let root = &manifest.root;
     let unit = root.join(manifest.unit.trim_end_matches('/'));
@@ -553,8 +509,6 @@ pub fn original_version(manifest: &Manifest) -> Option<String> {
     }
 }
 
-/// What `read` takes from the nearest `package.json` that holds it, walking up from `start` to
-/// `root`.
 pub fn package_json_field(
     root: &Path,
     start: &Path,
@@ -629,9 +583,6 @@ fn cargo_version(crate_dir: &Path) -> Option<String> {
     Some(doc.get("package")?.get("version")?.as_str()?.to_string())
 }
 
-/// The dotted module the original unit is imported as: `src/textkit/` is `textkit`,
-/// `src/textkit/words.py` is `textkit.words`. Folders above count while they are packages
-/// (hold `__init__.py`); without the sources, a leading `src/` or `lib/` is dropped.
 pub fn python_module(manifest: &Manifest) -> String {
     let unit = manifest.unit.trim_end_matches('/');
     let unit = unit.strip_suffix("/__init__.py").unwrap_or(unit);
@@ -887,8 +838,6 @@ fn napi_files(
     Ok(())
 }
 
-/// The original unit as a file the package can ship and require: one JS file that imports
-/// nothing.
 fn original_fallback(manifest: &Manifest) -> Result<(String, PathBuf), String> {
     let path = manifest.root.join(&manifest.unit);
     if !path.is_file() {
@@ -901,8 +850,6 @@ fn original_fallback(manifest: &Manifest) -> Result<(String, PathBuf), String> {
     Ok((standalone_js(&path)?, path))
 }
 
-/// The file name of `path` when it is one JS file that imports nothing, so a package can ship
-/// it alone and Node can load it from `node_modules`.
 fn standalone_js(path: &Path) -> Result<String, String> {
     let file = path
         .file_name()
@@ -937,9 +884,6 @@ fn standalone_js(path: &Path) -> Result<String, String> {
     Ok(file)
 }
 
-/// Copies the unit's adapter guard (`<stem>.guard.js`) into the package as `guard/<file>` and
-/// points `loader`'s require at the copy: the crate's loader requires it from the original's
-/// source, which is not there once the package is installed. Whether there was a guard.
 fn ship_adapter_guard(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -958,7 +902,6 @@ fn ship_adapter_guard(
     })?;
     let from = format!("require({})", crate::bridge::guard_require(manifest, &file));
     if !loader.contains(&from) {
-        // A port with no functions loads no guard, so there is nothing to ship.
         if !loader.contains("adapterChecks") {
             return Ok(None);
         }
@@ -968,7 +911,6 @@ fn ship_adapter_guard(
             crate::app::cli_path(crate_dir)
         );
     }
-    // npm treats entries in files as globs. Never use the source name as a pattern.
     let shipped = String::from("guard/adapter.guard.js");
     *loader = loader.replacen(
         &from,
@@ -1051,9 +993,6 @@ module.exports = {{ load, key, supported }}
     )
 }
 
-/// Runs the recorded cases through the package that was just written, with its loader forbidden
-/// to fall back to the original (`RATTLE_ANYTHING_MODE=new`): a package that only works because the
-/// original answers fails here. Returns the note to print, and an error when a case differs.
 fn smoke_run(crate_dir: &Path, manifest: &Manifest, out: &Path) -> Result<String> {
     use crate::harness::{DiffOptions, diff_exact};
     if !crate_dir.join(crate::harness::CASES).is_file() {
@@ -1171,8 +1110,6 @@ fn wasm_files(
     Ok(())
 }
 
-/// The GitHub Actions workflow, written inside the output folder; GitHub runs workflows only
-/// from the repository's `.github/workflows`, so the note says where to move it.
 fn workflow_file(
     manifest: &Manifest,
     name: &str,
@@ -1378,7 +1315,6 @@ fn git_root(from: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `to` relative to `from`, with `/` separators; `.` when they are the same folder.
 fn relative(from: &Path, to: &Path) -> Option<String> {
     let from: Vec<Component> = from.components().collect();
     let to: Vec<Component> = to.components().collect();
@@ -1399,7 +1335,6 @@ fn relative(from: &Path, to: &Path) -> Option<String> {
     })
 }
 
-/// Resolve a package source and refuse symlinks that escape their input directory.
 fn source_within(root: &Path, source: &Path) -> Result<PathBuf> {
     let root = root
         .canonicalize()
@@ -1416,7 +1351,6 @@ fn source_within(root: &Path, source: &Path) -> Result<PathBuf> {
     Ok(source)
 }
 
-/// Every file under `dir`, relative to it, sorted.
 fn tree(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     let mut stack = vec![PathBuf::new()];
@@ -1565,7 +1499,6 @@ mod tests {
         assert!(validate_npm_name("@x18n/fuzzy", true).is_ok());
         assert!(validate_npm_name("Fuzzy", true).is_err());
         assert!(validate_npm_name("@x18n/", true).is_err());
-        // npm applies the `.`/`_` rule to each segment, and a scope is `@scope/name` exactly.
         assert!(validate_npm_name("@x18n/.hidden", true).is_err());
         assert!(validate_npm_name("@x18n/_private", true).is_err());
         assert!(validate_npm_name("@x18n/fuzzy/extra", true).is_err());

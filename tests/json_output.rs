@@ -1,9 +1,3 @@
-//! What tools read from `--json`: results carry the time and the port version where applicable,
-//! `map` says which units are on, `clean` says why it removed nothing, a failure under `--json` is
-//! JSON on stdout, and `--version --json` lists the schemas. The gate's saved result, its events
-//! and `report.json` need a recorded port; they are checked where one is built, in `tests/fuzz.rs`
-//! and `tests/report.rs`.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -51,7 +45,6 @@ fn bridged(name: &str) -> (PathBuf, PathBuf) {
         allocator: Default::default(),
     })
     .unwrap();
-    // A stand-in for the built module: `enable` loads it before it edits a file.
     std::fs::write(
         crate_dir.join("index.cjs"),
         "exports.rangeOf = () => 0\nexports.words = () => 0\nexports.count = () => 0\n",
@@ -181,7 +174,6 @@ fn map_says_which_units_are_on_and_which_port_version_it_saw() {
     assert_eq!(version.len(), 16);
     assert!(port.get("last_gate").is_none());
 
-    // `enable` loads the module before it says On: a stand-in takes the place of the build.
     std::fs::write(
         crate_dir.join("index.cjs"),
         "exports.rangeOf = () => 0\nexports.words = () => 0\nexports.count = () => 0\n",
@@ -273,9 +265,6 @@ fn a_failure_under_json_is_json_on_stdout() {
     assert!(plain.stdout.is_empty(), "without --json stdout stays empty");
 }
 
-/// `clean` leaves a folder `CARGO_TARGET_DIR` names alone and asks for `--force` in words. The
-/// JSON said `"removed": false` with nothing saying why, so a refused run and a `--dry-run`
-/// measurement came out byte for byte the same and both exited 0 (#1613).
 #[test]
 fn clean_json_says_why_it_removed_nothing() {
     let scratch = common::Scratch::new(
@@ -285,7 +274,6 @@ fn clean_json_says_why_it_removed_nothing() {
     std::fs::create_dir_all(&shared).unwrap();
     std::fs::write(shared.join("file"), "x").unwrap();
 
-    // `CARGO_TARGET_DIR` in the child only: it decides the folder `clean` works on.
     let clean = |flags: &[&str]| -> Output {
         let mut cmd = common::cli();
         cmd.arg("clean")
@@ -609,8 +597,6 @@ fn bench_compare_joins_saved_reports_without_a_crate() {
     ] {
         assert!(!compare(&[arg]).status.success(), "{arg}");
     }
-    // A non-finite timing is saved as null. Keep the unaffected function
-    // comparable and preserve the original null for machine readers.
     for field in ["rust_ns", "original_ns", "speedup"] {
         let mut saved: Value = serde_json::from_str(old).unwrap();
         saved[0][field] = Value::Null;
@@ -624,7 +610,6 @@ fn bench_compare_joins_saved_reports_without_a_crate() {
         std::fs::write(&after, saved.to_string()).unwrap();
         assert!(!compare(&["--json"]).status.success());
     }
-    // A benchmark can skip every function if the port exports none of them.
     std::fs::write(&after, "[]").unwrap();
     let one_empty = compare(&["--json"]);
     let warning = String::from_utf8_lossy(&one_empty.stderr);

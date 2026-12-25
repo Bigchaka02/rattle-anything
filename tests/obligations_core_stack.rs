@@ -1,12 +1,8 @@
-//! The registry does not crash on very deeply nested files, and its reasons tell the truth:
-//! `analyze`, called first, ran on the main thread and overflowed its stack.
-
 use std::path::PathBuf;
 use std::process::Command;
 
 use rattle_anything::obligations::{self, Family, Ledger};
 
-/// A throwaway repository that holds `files`, removed at the end of the test.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -38,8 +34,6 @@ impl Drop for Repo {
 const PACKAGE: &str = r#"{"name":"t","version":"1.0.0","main":"src/index.js"}"#;
 const PYPROJECT: &str = "[project]\nname = \"t\"\nversion = \"1.0.0\"\n";
 
-/// Runs `rattle-anything obligations --json` on `repo`: a stack overflow would kill the process
-/// there, which a library call would not let us observe.
 fn run(repo: &Repo) -> (bool, String, Vec<String>) {
     let out = Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(["obligations", "--json"])
@@ -72,7 +66,6 @@ fn assert_survives(repo: &Repo, what: &str) {
     let (ok, stderr, stdout) = run(repo);
     assert!(ok, "{what}: {stderr}");
     let ledger: Ledger = serde_json::from_str(&stdout[0]).unwrap();
-    // The file is read in full or becomes a site: never a registry that passes over it in silence.
     let read = ledger
         .obligations
         .iter()

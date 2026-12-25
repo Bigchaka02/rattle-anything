@@ -1,10 +1,3 @@
-//! JS `Date` as its time value (milliseconds since the epoch, NaN when invalid).
-//!
-//! maskito reads and builds dates in local time (`getFullYear`, `setHours`, `new Date(y, m, d)`).
-//! The port follows the process's time zone as V8 does: `tz` finds the zone ICU finds and gives
-//! ICU's offsets, and the functions here run V8's builtins around them (`ToLocal`, `ToUTC` with
-//! V8's range check, `TimeClip`).
-
 use std::sync::OnceLock;
 
 use super::err::{JsError, JsResult};
@@ -13,17 +6,13 @@ use super::tz::{self, Zone};
 
 pub const MS_PER_DAY: f64 = 86_400_000.0;
 const MAX_TIME: f64 = 8.64e15;
-/// V8's `kMaxTimeBeforeUTCInMs`: a local time further out is NaN before it is made UTC.
 const MAX_TIME_BEFORE_UTC: f64 = MAX_TIME + 30.0 * MS_PER_DAY;
 
-/// maskito's `DEFAULT_MIN_DATE`, `new Date('0001-01-01T00:00')`: a local time, made when the
-/// module loads, in the zone of that moment.
 pub fn default_min_date() -> f64 {
     static MIN: OnceLock<f64> = OnceLock::new();
     *MIN.get_or_init(|| from_local(&tz::at_load(), make_date(make_day(1.0, 0.0, 1.0), 0.0)))
 }
 
-/// maskito's `DEFAULT_MAX_DATE`, `new Date('9999-12-31T23:59:59.999')`.
 pub fn default_max_date() -> f64 {
     static MAX: OnceLock<f64> = OnceLock::new();
     *MAX.get_or_init(|| {
@@ -35,12 +24,10 @@ pub fn default_max_date() -> f64 {
     })
 }
 
-/// `ToIntegerOrInfinity` for a finite or infinite number (NaN gives 0).
 fn to_int(x: f64) -> f64 {
     if x.is_nan() { 0.0 } else { x.trunc() + 0.0 }
 }
 
-/// Days from 1970-01-01 to the first day of `month` (1-12) of `year`, proleptic Gregorian.
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
@@ -51,7 +38,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// (year, month 1-12, day 1-31) of a day number.
 fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -65,7 +51,6 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// `MakeDay`, with V8's limits on the year and month.
 pub fn make_day(year: f64, month: f64, date: f64) -> f64 {
     if !year.is_finite() || !month.is_finite() || !date.is_finite() {
         return f64::NAN;
@@ -80,7 +65,6 @@ pub fn make_day(year: f64, month: f64, date: f64) -> f64 {
     (days_from_civil(ym, mn + 1, 1) - 1) as f64 + dt
 }
 
-/// `MakeTime`.
 pub fn make_time(hour: f64, min: f64, sec: f64, ms: f64) -> f64 {
     if !hour.is_finite() || !min.is_finite() || !sec.is_finite() || !ms.is_finite() {
         return f64::NAN;
@@ -88,7 +72,6 @@ pub fn make_time(hour: f64, min: f64, sec: f64, ms: f64) -> f64 {
     to_int(hour) * 3_600_000.0 + to_int(min) * 60_000.0 + to_int(sec) * 1000.0 + to_int(ms)
 }
 
-/// `MakeDate`.
 pub fn make_date(day: f64, time: f64) -> f64 {
     if !day.is_finite() || !time.is_finite() {
         return f64::NAN;
@@ -97,7 +80,6 @@ pub fn make_date(day: f64, time: f64) -> f64 {
     if tv.is_finite() { tv } else { f64::NAN }
 }
 
-/// `TimeClip`.
 pub fn time_clip(t: f64) -> f64 {
     if !t.is_finite() || t.abs() > MAX_TIME {
         return f64::NAN;
@@ -105,13 +87,10 @@ pub fn time_clip(t: f64) -> f64 {
     to_int(t)
 }
 
-/// V8's `DateCache::ToLocal`: the local time of a time value.
 fn to_local(zone: &Zone, t: f64) -> f64 {
     t + zone.offset(t)
 }
 
-/// The end of V8's `Date` constructor and of `SetLocalDateValue`: a local time value, range
-/// checked, made UTC (`DateCache::ToUTC`) and clipped.
 fn from_local(zone: &Zone, local: f64) -> f64 {
     if (-MAX_TIME_BEFORE_UTC..=MAX_TIME_BEFORE_UTC).contains(&local) {
         time_clip(local - zone.offset_from_local(local))
@@ -120,7 +99,6 @@ fn from_local(zone: &Zone, local: f64) -> f64 {
     }
 }
 
-/// `new Date(year, month, day, hours, minutes, seconds, ms)` (years 0-99 mean 1900-1999).
 pub fn new_local(y: f64, m: f64, d: f64, h: f64, mi: f64, s: f64, ms: f64) -> f64 {
     new_local_in(&tz::current(), y, m, d, h, mi, s, ms)
 }
@@ -143,7 +121,6 @@ fn new_local_in(zone: &Zone, y: f64, m: f64, d: f64, h: f64, mi: f64, s: f64, ms
     )
 }
 
-/// `new Date(value)` for a number.
 pub fn from_number(value: f64) -> f64 {
     time_clip(value)
 }
@@ -152,16 +129,12 @@ fn day_of(t: f64) -> f64 {
     (t / MS_PER_DAY).floor()
 }
 
-/// `TimeWithinDay(t)`: `+0`, never `-0`, at a midnight before 1970 (`rem_euclid` keeps the sign
-/// of a zero remainder).
 fn time_within_day(t: f64) -> f64 {
     t.rem_euclid(MS_PER_DAY) + 0.0
 }
 
-/// The fields of a time value: of its local time from `local`, of UTC from `fields`.
 pub struct Fields {
     pub year: f64,
-    /// 0-11.
     pub month: f64,
     pub date: f64,
     pub hours: f64,
@@ -195,8 +168,6 @@ fn fields(t: f64) -> Fields {
     }
 }
 
-/// `getFullYear()`, `getMonth()`, `getDate()`, `getHours()` and the rest, NaN for an invalid
-/// date.
 pub fn local(t: f64) -> Fields {
     local_in(&tz::current(), t)
 }
@@ -208,7 +179,6 @@ fn local_in(zone: &Zone, t: f64) -> Fields {
     fields(to_local(zone, t))
 }
 
-/// `date.setFullYear(year, month, day)`: the new time value (an invalid date counts as +0).
 pub fn set_full_year(t: f64, year: f64, month_arg: Option<f64>, date_arg: Option<f64>) -> f64 {
     set_full_year_in(&tz::current(), t, year, month_arg, date_arg)
 }
@@ -232,7 +202,6 @@ fn set_full_year_in(
     from_local(zone, make_date(make_day(year, month, date), within))
 }
 
-/// `date.setHours(h, m, s, ms)`: the new time value.
 pub fn set_hours(t: f64, h: f64, m: Option<f64>, s: Option<f64>, ms: Option<f64>) -> f64 {
     set_hours_in(&tz::current(), t, h, m, s, ms)
 }
@@ -259,7 +228,6 @@ fn set_hours_in(
     from_local(zone, make_date(day_of(local), time))
 }
 
-/// `date.toISOString()`, or `None` for an invalid date.
 pub fn to_iso_string(t: f64) -> Option<String> {
     if t.is_nan() {
         return None;
@@ -284,7 +252,6 @@ pub fn to_iso_string(t: f64) -> Option<String> {
     ))
 }
 
-/// The time value of an ISO string as the codec writes it (`toISOString` output).
 pub fn from_iso_string(s: &str) -> Option<f64> {
     let (sign, rest) = match s.as_bytes().first()? {
         b'+' => (1, &s[1..]),
@@ -307,10 +274,6 @@ pub fn from_iso_string(s: &str) -> Option<f64> {
     Some(time_clip(make_date(day, make_time(h, mi, sec, ms))))
 }
 
-/// The parts maskito's `Intl.DateTimeFormat('en-US', {month: '2-digit', day: '2-digit', year:
-/// 'numeric'})` gives for a date, as (month, day, year): the year of the era, so 1 BC (year 0) is
-/// `1`. The formatter was made when the module loaded and keeps that moment's zone; ICU's calendar
-/// takes its offset straight from the zone, without V8's cache.
 pub fn en_us_parts(t: f64) -> JsResult<(S, S, S)> {
     en_us_parts_in(&tz::at_load(), t)
 }
@@ -368,8 +331,6 @@ mod tests {
 
     #[test]
     fn follows_the_zone() {
-        // Node with TZ=America/New_York: new Date(2024, 2, 10, 2, 30) is 2024-03-10T07:30Z (the
-        // gap reads with the offset before it), new Date(2024, 10, 3, 1, 30) the earlier 05:30Z.
         let ny = Zone::named(b"America/New_York").unwrap();
         let gap = new_local_in(&ny, 2024.0, 2.0, 10.0, 2.0, 30.0, 0.0, 0.0);
         assert_eq!(
@@ -383,7 +344,6 @@ mod tests {
             to_iso_string(twice).as_deref(),
             Some("2024-11-03T05:30:00.000Z")
         );
-        // setHours(0, 0, 0, 0) on that day, and setFullYear keeping the local time of day.
         let midnight = set_hours_in(&ny, twice, 0.0, Some(0.0), Some(0.0), Some(0.0));
         assert_eq!(
             to_iso_string(midnight).as_deref(),
@@ -394,7 +354,6 @@ mod tests {
             to_iso_string(moved).as_deref(),
             Some("2023-11-03T05:30:00.000Z")
         );
-        // 0001-01-01T00:00 local is LMT there, -4:56:02.
         assert_eq!(
             to_iso_string(from_local(&ny, make_date(make_day(1.0, 0.0, 1.0), 0.0))).as_deref(),
             Some("0001-01-01T04:56:02.000Z")
@@ -405,11 +364,6 @@ mod tests {
         );
     }
 
-    /// V8's answers for every zone ID ICU knows and for `TZ` values ICU reads another way (unset,
-    /// empty, a POSIX rule, a path...), at every transition of ICU's data and of the final rules,
-    /// and at random instants and local times, each with V8's cache emptied:
-    /// `scripts/tz-oracle.js` writes them, on the machine that runs this. Run with
-    /// `MASKITO_TZ_ORACLE=oracle.jsonl cargo test --release zone_oracle -- --ignored --test-threads=1`.
     #[test]
     #[ignore = "needs MASKITO_TZ_ORACLE"]
     #[allow(unsafe_code)]

@@ -1,23 +1,13 @@
-//! JS strings as UTF-16 code units, with the `String.prototype` methods ports call most.
-//!
-//! JS indexes, slices and measures strings in UTF-16 units and can cut a surrogate pair in two,
-//! so every string here is `Vec<u16>` and the functions follow the spec's algorithms (clamping,
-//! negative indexes, `ToLength`, V8's maximum string length).
-
 use crate::error::{JsError, JsResult};
 
-/// A JS string.
 pub type S = Vec<u16>;
 
-/// V8's maximum string length on 64-bit platforms (`String::kMaxLength`).
 pub const MAX_LENGTH: f64 = 536_870_888.0;
 
-/// The UTF-16 units of a Rust string literal.
 pub fn u(s: &str) -> S {
     s.encode_utf16().collect()
 }
 
-/// The length of `s` in UTF-16 units, at compile time.
 pub const fn utf16_len(s: &str) -> usize {
     let b = s.as_bytes();
     let (mut i, mut n) = (0, 0);
@@ -38,7 +28,6 @@ pub const fn utf16_len(s: &str) -> usize {
     n
 }
 
-/// `s` as UTF-16 units, at compile time; `N` is [`utf16_len`]`(s)`.
 pub const fn utf16<const N: usize>(s: &str) -> [u16; N] {
     let b = s.as_bytes();
     let mut out = [0u16; N];
@@ -77,7 +66,6 @@ pub const fn utf16<const N: usize>(s: &str) -> [u16; N] {
     out
 }
 
-/// A string literal as `&'static [u16]`, converted at compile time (`u` converts per call).
 #[macro_export]
 macro_rules! w {
     ($s:literal) => {{
@@ -87,7 +75,6 @@ macro_rules! w {
     }};
 }
 
-/// Concatenation of several strings (template literals, `+`).
 pub fn cat(parts: &[&[u16]]) -> S {
     let mut out = Vec::with_capacity(parts.iter().map(|p| p.len()).sum());
     for p in parts {
@@ -96,12 +83,10 @@ pub fn cat(parts: &[&[u16]]) -> S {
     out
 }
 
-/// A string as Rust text: lone surrogates become U+FFFD (for error messages only).
 pub fn lossy(s: &[u16]) -> String {
     String::from_utf16_lossy(s)
 }
 
-/// `ToIntegerOrInfinity` of a relative index, resolved against `len` as `slice` does.
 fn relative(index: f64, len: usize) -> usize {
     let len_f = len as f64;
     let index = if index.is_nan() { 0.0 } else { index.trunc() };
@@ -112,7 +97,6 @@ fn relative(index: f64, len: usize) -> usize {
     }
 }
 
-/// `s.slice(start, end)`; `end` absent is `None`.
 pub fn slice_f(s: &[u16], start: f64, end: Option<f64>) -> S {
     let from = relative(start, s.len());
     let to = end.map_or(s.len(), |e| relative(e, s.len()));
@@ -123,17 +107,14 @@ pub fn slice_f(s: &[u16], start: f64, end: Option<f64>) -> S {
     }
 }
 
-/// `s.slice(start, end)` with integer arguments (negative counts from the end).
 pub fn slice(s: &[u16], start: i64, end: i64) -> S {
     slice_f(s, start as f64, Some(end as f64))
 }
 
-/// `s.slice(start)`.
 pub fn slice_from(s: &[u16], start: i64) -> S {
     slice_f(s, start as f64, None)
 }
 
-/// `s[i]`: one code unit, or `undefined`.
 pub fn at(s: &[u16], i: i64) -> Option<u16> {
     if i < 0 {
         None
@@ -142,7 +123,6 @@ pub fn at(s: &[u16], i: i64) -> Option<u16> {
     }
 }
 
-/// `s.indexOf(search, from)`.
 pub fn index_of_from(s: &[u16], search: &[u16], from: usize) -> i64 {
     let start = from.min(s.len());
     if search.is_empty() {
@@ -163,12 +143,10 @@ pub fn index_of_from(s: &[u16], search: &[u16], from: usize) -> i64 {
     -1
 }
 
-/// `s.indexOf(search)`.
 pub fn index_of(s: &[u16], search: &[u16]) -> i64 {
     index_of_from(s, search, 0)
 }
 
-/// `s.lastIndexOf(search)`.
 pub fn last_index_of(s: &[u16], search: &[u16]) -> i64 {
     if search.len() > s.len() {
         return -1;
@@ -185,22 +163,18 @@ pub fn last_index_of(s: &[u16], search: &[u16]) -> i64 {
     }
 }
 
-/// `s.includes(search)`.
 pub fn includes(s: &[u16], search: &[u16]) -> bool {
     index_of(s, search) >= 0
 }
 
-/// `s.startsWith(search)`.
 pub fn starts_with(s: &[u16], search: &[u16]) -> bool {
     s.starts_with(search)
 }
 
-/// `s.endsWith(search)`.
 pub fn ends_with(s: &[u16], search: &[u16]) -> bool {
     s.ends_with(search)
 }
 
-/// `ToLength` of a `padStart`/`padEnd` length.
 fn to_length(n: f64) -> f64 {
     if n.is_nan() || n <= 0.0 {
         0.0
@@ -231,17 +205,14 @@ fn pad(s: &[u16], max_length: f64, fill: &[u16], at_start: bool) -> JsResult<S> 
     })
 }
 
-/// `s.padStart(maxLength, fill)`.
 pub fn pad_start(s: &[u16], max_length: f64, fill: &[u16]) -> JsResult<S> {
     pad(s, max_length, fill, true)
 }
 
-/// `s.padEnd(maxLength, fill)`.
 pub fn pad_end(s: &[u16], max_length: f64, fill: &[u16]) -> JsResult<S> {
     pad(s, max_length, fill, false)
 }
 
-/// `s.repeat(count)`.
 pub fn repeat(s: &[u16], count: f64) -> JsResult<S> {
     let n = if count.is_nan() { 0.0 } else { count.trunc() };
     if n < 0.0 || n.is_infinite() {
@@ -259,7 +230,6 @@ pub fn repeat(s: &[u16], count: f64) -> JsResult<S> {
     Ok(s.repeat(n as usize))
 }
 
-/// `s.split(separator)` with a string separator and no limit.
 pub fn split(s: &[u16], sep: &[u16]) -> Vec<S> {
     if sep.is_empty() {
         return s.iter().map(|&c| vec![c]).collect();
@@ -278,7 +248,6 @@ pub fn split(s: &[u16], sep: &[u16]) -> Vec<S> {
     }
 }
 
-/// `parts.join(sep)`.
 pub fn join(parts: &[S], sep: &[u16]) -> S {
     let mut out = Vec::new();
     for (i, p) in parts.iter().enumerate() {
@@ -290,7 +259,6 @@ pub fn join(parts: &[S], sep: &[u16]) -> S {
     out
 }
 
-/// `Array.from(s)` / `[...s]`: code points, a surrogate pair as one element.
 pub fn code_points(s: &[u16]) -> Vec<&[u16]> {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
@@ -311,7 +279,6 @@ pub fn is_low(u: u16) -> bool {
     (0xdc00..=0xdfff).contains(&u)
 }
 
-/// Splits `s` into runs that are well-formed text and single lone surrogates.
 fn segments(s: &[u16]) -> Vec<Result<String, u16>> {
     let mut out = Vec::new();
     let mut text = String::new();
@@ -332,7 +299,6 @@ fn segments(s: &[u16]) -> Vec<Result<String, u16>> {
     out
 }
 
-/// `s.toLowerCase()`: full Unicode mapping (final sigma included); lone surrogates stay.
 pub fn to_lower(s: &[u16]) -> S {
     if s.iter().all(|&c| c < 0x80) {
         return s
@@ -350,7 +316,6 @@ pub fn to_lower(s: &[u16]) -> S {
     out
 }
 
-/// Whether `c` is JS `WhiteSpace` or `LineTerminator` (what `trim` and `\s` take).
 pub fn is_js_space(c: u16) -> bool {
     matches!(
         c,
@@ -359,7 +324,6 @@ pub fn is_js_space(c: u16) -> bool {
     )
 }
 
-/// `s.trim()`.
 pub fn trim(s: &[u16]) -> &[u16] {
     let start = s.iter().position(|&c| !is_js_space(c)).unwrap_or(s.len());
     let end = s
@@ -369,8 +333,6 @@ pub fn trim(s: &[u16]) -> &[u16] {
     &s[start..end.max(start)]
 }
 
-/// `s.replace(search, replacement)` with a string pattern: the first occurrence, through
-/// `GetSubstitution` (so `$&`, `` $` `` and `$'` in `replacement` are expanded).
 pub fn replace_str(s: &[u16], search: &[u16], replacement: &[u16]) -> S {
     let found = index_of(s, search);
     if found < 0 {
@@ -383,7 +345,6 @@ pub fn replace_str(s: &[u16], search: &[u16], replacement: &[u16]) -> S {
     out
 }
 
-/// `s.replaceAll(search, replacement)` with a string pattern.
 pub fn replace_all_str(s: &[u16], search: &[u16], replacement: &[u16]) -> S {
     let mut positions = Vec::new();
     let advance = search.len().max(1);
@@ -408,8 +369,6 @@ pub fn replace_all_str(s: &[u16], search: &[u16], replacement: &[u16]) -> S {
     out
 }
 
-/// `GetSubstitution` for a string pattern (no captures): appends the expansion of
-/// `replacement` for the match `s[start..end]`.
 pub fn substitute(out: &mut S, s: &[u16], start: usize, end: usize, replacement: &[u16]) {
     let dollar = u16::from(b'$');
     if !replacement.contains(&dollar) {

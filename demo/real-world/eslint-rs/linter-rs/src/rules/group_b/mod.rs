@@ -30,7 +30,6 @@ rules!(
     yoda,
 );
 
-/// `schema: []`.
 fn no_options(options: &[Value]) -> Result<(), String> {
     if options.is_empty() {
         Ok(())
@@ -39,7 +38,6 @@ fn no_options(options: &[Value]) -> Result<(), String> {
     }
 }
 
-/// An object of boolean properties with `additionalProperties: false`, at `options[index]`.
 fn bool_props(
     options: &[Value],
     index: usize,
@@ -64,13 +62,10 @@ fn bool_props(
     Ok(out)
 }
 
-/// `sourceCode.isGlobalReference(node)` for an identifier naming a builtin global, when it can be
-/// decided without scope analysis: `None` when it cannot.
 fn builtin_global_reference(cx: &Cx, ident: NodeId) -> Option<bool> {
     Some(cx.sm().is_global_reference(&cx.sc.ast, ident))
 }
 
-/// `\s` of a JavaScript regular expression.
 fn is_js_whitespace(c: char) -> bool {
     matches!(
         c,

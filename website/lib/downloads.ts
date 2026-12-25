@@ -67,7 +67,6 @@ export async function downloads(store: Store, now = Date.now()) {
     console.warn('downloads badge cache read failed')
   }
 
-  // Bound the whole refresh, including response bodies and subsequent npm windows.
   const signal = AbortSignal.timeout(3500)
   const [crates, npm] = await Promise.all([
     read('crates.io', 'https://crates.io/api/v1/crates/rust-anything', signal),
@@ -77,7 +76,6 @@ export async function downloads(store: Store, now = Date.now()) {
     return previous ? { ...previous, state: 'stale' } : null
   }
 
-  // A partial refresh must never overwrite or extend the last complete result.
   const snapshot = { total: crates + npm, at: now }
   try {
     await store.put(KEY, snapshot, { ttl: RETENTION / 1000 })

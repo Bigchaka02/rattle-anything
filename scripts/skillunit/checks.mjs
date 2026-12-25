@@ -1,5 +1,3 @@
-// tests/cli_help.rs checks the help snapshot against the binary. Use those option
-// declarations here, including flattened clap arguments, without parsing Rust syntax.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -19,8 +17,6 @@ export const bound = requiredNumber('src/from_tests.rs', /const PER_FUNCTION: us
 export const bits = requiredNumber('src/contract.rs', /Sha(\d+)::new\(\)/);
 export const errorStatus = requiredNumber('src/http.rs', /spec\.status >= (\d+)/);
 
-// The offline check validates the checked-in text. SkillUnit validates the
-// replacement text before writing anything, using exactly the same rules.
 export const checks = new Map();
 
 function unit(id, file, requirements, validate) {
@@ -39,9 +35,7 @@ function unit(id, file, requirements, validate) {
         allowed.add(flag);
       }
     }
-    // Check both directions. Bare flags in the guide (e.g. --partial) also count.
     assert.deepEqual(new Set(text.match(/--[a-z][a-z0-9-]*/g) ?? []), allowed);
-    // A valid flag on the wrong command can slip through a block-wide comparison.
     for (const [, cmd, args] of text.matchAll(/`rattle-anything ((?:app )?[\w-]+)\b([^`]*)`/g)) {
       assert.ok(Object.hasOwn(requirements, cmd), `${id}: unexpected command ${cmd}`);
       for (const flag of args.match(/--[a-z][a-z0-9-]*/g) ?? []) {

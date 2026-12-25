@@ -1,5 +1,3 @@
-//! The parts of lib/rules/utils/ast-utils.js the ported rules use.
-
 use crate::ast::{Ast, NodeId, Prop};
 use crate::source::{TokKind, Token};
 
@@ -10,18 +8,15 @@ pub fn is_function(ast: &Ast, n: NodeId) -> bool {
     )
 }
 
-/// `isSpecificId(node, name)`.
 pub fn is_specific_id(ast: &Ast, n: NodeId, name: &str) -> bool {
     ast.is(n, "Identifier") && ast.name(n) == Some(name)
 }
 
-/// `isCallee(node)`.
 pub fn is_callee(ast: &Ast, n: NodeId) -> bool {
     ast.parent(n)
         .is_some_and(|p| ast.is(p, "CallExpression") && ast.child(p, "callee") == Some(n))
 }
 
-/// `couldBeError(node)`.
 pub fn could_be_error(ast: &Ast, n: NodeId) -> bool {
     let op = ast.str(n, "operator").unwrap_or("");
     let c = |k: &str| ast.child(n, k).is_some_and(|x| could_be_error(ast, x));
@@ -57,21 +52,18 @@ pub fn could_be_error(ast: &Ast, n: NodeId) -> bool {
     }
 }
 
-/// `isNullOrUndefined(node)`.
 pub fn is_null_or_undefined(ast: &Ast, n: NodeId) -> bool {
     is_null_literal(ast, n)
         || (ast.is(n, "Identifier") && ast.name(n) == Some("undefined"))
         || (ast.is(n, "UnaryExpression") && ast.str(n, "operator") == Some("void"))
 }
 
-/// `getUpperFunction(node)`.
 pub fn get_upper_function(ast: &Ast, n: NodeId) -> Option<NodeId> {
     std::iter::once(n)
         .chain(ast.ancestors(n))
         .find(|x| is_function(ast, *x))
 }
 
-/// `startsWithUpperCase(s)`.
 pub fn starts_with_upper_case(s: &str) -> bool {
     s.chars()
         .next()
@@ -145,7 +137,6 @@ fn get_jsdoc_comment(sc: &crate::source::SourceCode, n: NodeId) -> Option<&Token
     }
 }
 
-/// `isDefaultThisBinding(node, sourceCode, { capIsConstructor })`.
 pub fn is_default_this_binding(
     sc: &crate::source::SourceCode,
     node: NodeId,
@@ -318,7 +309,6 @@ pub fn is_default_this_binding(
     }
 }
 
-/// `getBooleanValue(node)` of a Literal (`None` is `null`).
 pub fn literal_boolean_value(ast: &Ast, n: NodeId) -> Option<bool> {
     if ast.prop(n, "regex").is_some() {
         return Some(true);
@@ -338,7 +328,6 @@ pub fn literal_boolean_value(ast: &Ast, n: NodeId) -> Option<bool> {
     }
 }
 
-/// `isLogicalIdentity(node, operator)`.
 pub fn is_logical_identity(ast: &Ast, n: NodeId, operator: &str) -> bool {
     match ast.kind(n) {
         "Literal" => {
@@ -367,7 +356,6 @@ pub fn is_logical_identity(ast: &Ast, n: NodeId, operator: &str) -> bool {
     }
 }
 
-/// `isReferenceToGlobalVariable(scope, node)` of ast-utils.
 pub fn is_reference_to_global_variable(
     sm: &crate::scope::ScopeManager,
     scope: crate::scope::ScopeId,
@@ -384,7 +372,6 @@ pub fn is_reference_to_global_variable(
         })
 }
 
-/// `isConstant(scope, node, inBooleanPosition)`.
 pub fn is_constant(
     ast: &Ast,
     sm: &crate::scope::ScopeManager,
@@ -466,7 +453,6 @@ pub fn is_constant(
     }
 }
 
-/// eslint-utils `getParentSyntaxParen(node, sourceCode)`: the start offset of the paren.
 fn parent_syntax_paren(sc: &crate::source::SourceCode, node: NodeId) -> Option<u32> {
     use crate::tokens::{N, Opts};
     let ast = &sc.ast;
@@ -517,7 +503,6 @@ fn parent_syntax_paren(sc: &crate::source::SourceCode, node: NodeId) -> Option<u
     }
 }
 
-/// eslint-utils `isParenthesized(times, node, sourceCode)`.
 pub fn is_parenthesized_times(sc: &crate::source::SourceCode, times: u32, node: NodeId) -> bool {
     use crate::tokens::N;
     let ast = &sc.ast;
@@ -551,12 +536,10 @@ pub fn is_closing_bracket(t: &Token) -> bool {
     t.kind == TokKind::Punctuator && t.value == "]"
 }
 
-/// `isLogicalAssignmentOperator(operator)`.
 pub fn is_logical_assignment_operator(op: &str) -> bool {
     matches!(op, "&&=" | "||=" | "??=")
 }
 
-/// `isMixedLogicalAndCoalesceExpressions(left, right)`.
 pub fn is_mixed_logical_and_coalesce_expressions(ast: &Ast, l: NodeId, r: NodeId) -> bool {
     let op = |n: NodeId| {
         if ast.is(n, "LogicalExpression") {
@@ -581,7 +564,6 @@ pub fn is_static_template_literal(ast: &Ast, n: NodeId) -> bool {
     ast.is(n, "TemplateLiteral") && ast.list(n, "expressions").is_empty()
 }
 
-/// `typeof node.value` of a Literal.
 pub fn literal_typeof(ast: &Ast, n: NodeId) -> &'static str {
     if ast.prop(n, "regex").is_some() {
         return "object";
@@ -645,7 +627,6 @@ pub fn skip_chain_expression(ast: &Ast, n: NodeId) -> NodeId {
     }
 }
 
-/// The `cooked` value of a TemplateElement (`None` when it is `null`).
 pub fn template_element_cooked(ast: &Ast, n: NodeId) -> Option<&str> {
     ast.other(n, "value")
         .and_then(|v| v.get("cooked"))
@@ -658,7 +639,6 @@ pub fn template_element_raw(ast: &Ast, n: NodeId) -> Option<&str> {
         .and_then(|v| v.as_str())
 }
 
-/// `getStaticStringValue(node)`.
 pub fn get_static_string_value(ast: &Ast, n: NodeId) -> Option<String> {
     match ast.kind(n) {
         "Literal" => match ast.prop(n, "value") {
@@ -690,7 +670,6 @@ pub fn get_static_string_value(ast: &Ast, n: NodeId) -> Option<String> {
     }
 }
 
-/// `getStaticPropertyName(node)`.
 pub fn get_static_property_name(ast: &Ast, n: NodeId) -> Option<String> {
     let prop = match ast.kind(n) {
         "ChainExpression" => return get_static_property_name(ast, ast.child(n, "expression")?),
@@ -727,7 +706,6 @@ fn equal_literal_value(ast: &Ast, l: NodeId, r: NodeId) -> bool {
     }
 }
 
-/// `isSameReference(left, right, disableStaticComputedKey)`.
 pub fn is_same_reference(
     ast: &Ast,
     l: NodeId,
@@ -775,7 +753,6 @@ pub fn is_same_reference(
     }
 }
 
-/// `isSpecificMemberAccess(node, objectName, propertyName)` with plain string names.
 pub fn is_specific_member_access(
     ast: &Ast,
     n: NodeId,
@@ -802,7 +779,6 @@ pub fn is_specific_member_access(
     true
 }
 
-/// `isParenthesised(sourceCode, node)`.
 pub fn is_parenthesised(sc: &crate::source::SourceCode, n: NodeId) -> bool {
     let (s, e) = sc.ast.range(n);
     let (Some(prev), Some(next)) = (
@@ -814,7 +790,6 @@ pub fn is_parenthesised(sc: &crate::source::SourceCode, n: NodeId) -> bool {
     prev.value == "(" && prev.end <= s && next.value == ")" && next.start >= e
 }
 
-/// `getParenthesisedText(sourceCode, node)`.
 pub fn get_parenthesised_text(sc: &crate::source::SourceCode, n: NodeId) -> String {
     use crate::tokens::N;
     let (Some(mut left), Some(mut right)) = (sc.first_token(n, N), sc.last_token(n, N)) else {
@@ -830,7 +805,6 @@ pub fn get_parenthesised_text(sc: &crate::source::SourceCode, n: NodeId) -> Stri
     sc.slice16(left.start, right.end).to_string()
 }
 
-/// `getPrecedence(node)` for ESTree nodes (every ESTree type is in eslint-visitor-keys).
 pub fn get_precedence(ast: &Ast, n: NodeId) -> i32 {
     let op = ast.str(n, "operator").unwrap_or("");
     let binary = |op: &str| match op {
@@ -863,7 +837,6 @@ pub fn get_precedence(ast: &Ast, n: NodeId) -> i32 {
     }
 }
 
-/// `canTokensBeAdjacent(leftToken, rightToken)` for two tokens (or comments).
 pub fn can_tokens_be_adjacent(left: &Token, right: &Token) -> bool {
     use TokKind::*;
     if left.kind == Shebang {
@@ -893,7 +866,6 @@ pub fn can_tokens_be_adjacent(left: &Token, right: &Token) -> bool {
     right.kind == PrivateIdentifier
 }
 
-/// `hasOctalOrNonOctalDecimalEscapeSequence(rawString)`: `/^(?:[^\\]|\\.)*\\(?:[1-9]|0\d)/su`.
 pub fn has_octal_or_non_octal_decimal_escape_sequence(raw: &str) -> bool {
     let c: Vec<char> = raw.chars().collect();
     let mut i = 0;
@@ -912,7 +884,6 @@ pub fn has_octal_or_non_octal_decimal_escape_sequence(raw: &str) -> bool {
     false
 }
 
-/// `isStartOfExpressionStatement(node)`.
 pub fn is_start_of_expression_statement(ast: &Ast, n: NodeId) -> bool {
     let start = ast.range(n).0;
     for a in ast.ancestors(n) {
@@ -926,14 +897,12 @@ pub fn is_start_of_expression_statement(ast: &Ast, n: NodeId) -> bool {
     false
 }
 
-/// `canContinueExpressionInClassBody(token)`.
 pub fn can_continue_expression_in_class_body(t: &Token) -> bool {
     (t.kind == TokKind::Punctuator && (t.value == "[" || t.value == "*"))
         || (matches!(t.kind, TokKind::Identifier | TokKind::Keyword)
             && (t.value == "in" || t.value == "instanceof"))
 }
 
-/// `sourceCode.getNodeByRangeIndex(index)`.
 pub fn node_by_range_index(sc: &crate::source::SourceCode, index: u32) -> Option<NodeId> {
     let ast = &sc.ast;
     let contains = |n: NodeId| {
@@ -950,7 +919,6 @@ pub fn node_by_range_index(sc: &crate::source::SourceCode, index: u32) -> Option
     Some(n)
 }
 
-/// `needsPrecedingSemicolon(sourceCode, node)` for JavaScript (no TypeScript nodes).
 pub fn needs_preceding_semicolon(sc: &crate::source::SourceCode, n: NodeId) -> bool {
     let ast = &sc.ast;
     let Some(prev) = sc.token_before(n, crate::tokens::N) else {
@@ -1031,7 +999,6 @@ pub fn is_opening_bracket(t: &Token) -> bool {
     t.kind == TokKind::Punctuator && t.value == "["
 }
 
-/// `\s` of a JS regular expression: WhiteSpace and LineTerminator.
 pub fn is_js_whitespace(c: char) -> bool {
     matches!(
         c,
@@ -1046,12 +1013,10 @@ pub fn is_js_whitespace(c: char) -> bool {
     )
 }
 
-/// `String.prototype.trim`.
 pub fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_whitespace)
 }
 
-/// `equalTokens(left, right, sourceCode)`.
 pub fn equal_tokens(sc: &crate::source::SourceCode, a: NodeId, b: NodeId) -> bool {
     let l = sc.tokens_of(a, crate::tokens::N);
     let r = sc.tokens_of(b, crate::tokens::N);
@@ -1061,7 +1026,6 @@ pub fn equal_tokens(sc: &crate::source::SourceCode, a: NodeId, b: NodeId) -> boo
             .all(|(x, y)| x.kind == y.kind && x.value == y.value)
 }
 
-/// `areBracesNecessary(node, sourceCode)` for a `BlockStatement` with one statement.
 pub fn are_braces_necessary(sc: &crate::source::SourceCode, block: NodeId) -> bool {
     fn has_unsafe_if(ast: &Ast, n: NodeId) -> bool {
         match ast.kind(n) {
@@ -1097,7 +1061,6 @@ pub fn are_braces_necessary(sc: &crate::source::SourceCode, block: NodeId) -> bo
                 .is_some_and(|t| t.value == "else" && t.kind == TokKind::Keyword))
 }
 
-/// `getFunctionNameWithKind(node)`.
 pub fn get_function_name_with_kind(ast: &Ast, node: NodeId) -> String {
     let Some(parent) = ast.parent(node) else {
         return String::new();
@@ -1155,7 +1118,6 @@ pub fn get_function_name_with_kind(ast: &Ast, node: NodeId) -> String {
     tokens.join(" ")
 }
 
-/// `isDecimalInteger(node)`.
 pub fn is_decimal_integer(ast: &Ast, n: NodeId) -> bool {
     if !ast.is(n, "Literal") || literal_typeof(ast, n) != "number" {
         return false;
@@ -1185,7 +1147,6 @@ pub fn is_decimal_integer(ast: &Ast, n: NodeId) -> bool {
     }
 }
 
-/// lib/rules/utils/keywords.js
 pub const KEYWORDS: &[&str] = &[
     "abstract",
     "boolean",
@@ -1248,7 +1209,6 @@ pub const KEYWORDS: &[&str] = &[
     "with",
 ];
 
-/// `getOpeningParenOfParams(node, sourceCode)`.
 pub fn get_opening_paren_of_params(sc: &crate::source::SourceCode, n: NodeId) -> Option<&Token> {
     let ast = &sc.ast;
     use crate::tokens::N;
@@ -1264,7 +1224,6 @@ pub fn get_opening_paren_of_params(sc: &crate::source::SourceCode, n: NodeId) ->
     }
 }
 
-/// `getFunctionHeadLoc(node, sourceCode)` for JavaScript functions.
 pub fn get_function_head_loc(
     sc: &crate::source::SourceCode,
     n: NodeId,

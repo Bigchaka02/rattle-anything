@@ -1,5 +1,3 @@
-//! lib/rules/no-dupe-args.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

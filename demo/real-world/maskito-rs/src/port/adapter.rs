@@ -1,6 +1,3 @@
-//! `projects/rust-adapter/src/maskito.ts`: the checks at the top of each function, with the
-//! adapter's messages and in its order, and the options each mask spec stands for.
-
 use std::rc::Rc;
 
 use super::core::{self, Expr, Item, Mask, Options, State};
@@ -17,7 +14,6 @@ use super::rx;
 
 type Entries = [(String, V)];
 
-/// What a field must hold.
 enum Check {
     Str,
     Num,
@@ -140,7 +136,6 @@ fn type_error(message: String) -> JsError {
     JsError::type_error(message)
 }
 
-/// Where a checked value sits (`params.min`, `params.mask[2]`), spelled out only for a message.
 #[derive(Clone, Copy)]
 enum Name<'a> {
     Root(&'a str),
@@ -209,8 +204,6 @@ fn check(c: &Check, v: &V, name: &Name) -> JsResult<()> {
     }
 }
 
-/// The entries of an object checked against `spec`: no other key, no `null`, each defined value
-/// of the kind its key wants.
 fn fields<'a>(spec: &[(&str, Check)], v: &'a V, name: &Name) -> JsResult<&'a Entries> {
     let Some(entries) = v.as_obj() else {
         return Err(type_error(format!("{name} must be an object")));
@@ -250,7 +243,6 @@ fn check_strings(v: &V, name: &Name) -> JsResult<()> {
     }
 }
 
-/// `/^(?!.*(.).*\1)[gimsy]*$/.test(flags)`: distinct flags of `gimsy`.
 fn distinct_flags(flags: &[u16]) -> bool {
     flags
         .iter()
@@ -272,7 +264,6 @@ fn check_regex(v: &V, name: &Name) -> JsResult<()> {
     Ok(())
 }
 
-/// `required(params, key)`.
 fn required(params: &V, key: &str) -> JsResult<()> {
     if let Some(entries) = params.as_obj()
         && jsv::defined(entries, key).is_none()
@@ -288,8 +279,6 @@ fn checked<'a>(params: &'a V, key: Option<&str>, spec: &[(&str, Check)]) -> JsRe
     }
     fields(spec, params, &Name::Root("params"))
 }
-
-/* What a checked object holds. */
 
 fn str_of(e: &Entries, key: &str) -> Option<S> {
     jsv::defined(e, key).and_then(V::as_str).cloned()
@@ -329,7 +318,6 @@ fn date_of(e: &Entries, key: &str) -> Option<f64> {
     }
 }
 
-/// The segments an object of numbers gives, in the order of `names`.
 fn segments_of(e: &Entries, key: &str, names: &[(&str, Seg)]) -> Option<Vec<(Seg, f64)>> {
     let inner = jsv::defined(e, key)?.as_obj()?;
     Some(
@@ -422,7 +410,6 @@ fn date_range_raw(e: &Entries) -> DateRangeRaw {
     }
 }
 
-/// `patternOptions(params)`: the regexes are built in the mask's order.
 fn pattern_options(e: &Entries) -> JsResult<Options> {
     let to_rx = |item: &V| -> JsResult<rx::Rx> {
         let spec = item.as_obj().unwrap_or_default();
@@ -454,7 +441,6 @@ fn pattern_options(e: &Entries) -> JsResult<Options> {
     })
 }
 
-/// `optionsOf(spec)`.
 pub fn options_of(spec: &V) -> JsResult<Options> {
     let Some(entries) = spec.as_obj() else {
         return Err(type_error("spec must be an object".into()));
@@ -488,7 +474,6 @@ pub fn options_of(spec: &V) -> JsResult<Options> {
     }
 }
 
-/// `checkSelection(value, from, to)` for a string value.
 fn check_selection(value: &[u16], from: f64, to: f64) -> JsResult<()> {
     for (name, position) in [("from", from), ("to", to)] {
         let integer = position.is_finite() && position.trunc() == position;

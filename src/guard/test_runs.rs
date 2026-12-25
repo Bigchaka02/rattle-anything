@@ -445,7 +445,6 @@ fn split(tokens: TokenStream) -> Vec<Vec<TokenTree>> {
 fn holds(condition: &[TokenTree]) -> Option<bool> {
     match condition {
         [TokenTree::Ident(name)] if name == "test" || name == "true" => Some(true),
-        // Only a Rattle build sets `rattle`, and `cargo test` runs the port's Rust copy.
         [TokenTree::Ident(name)] if name == "false" || name == "rattle" => Some(false),
         [TokenTree::Ident(name), TokenTree::Group(inner)] => {
             let parts: Vec<_> = split(inner.stream())

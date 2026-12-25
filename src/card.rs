@@ -1,9 +1,3 @@
-//! `report`: a unit's result as Markdown and an SVG card, for a pull request or a README.
-//!
-//! Every number comes from a run made for the report: `diff` for the recorded cases that
-//! match, `bench` for the speedup, and the cases of functions the Rust module does not provide
-//! for the fallback rate. The machine and its core count go next to the timing.
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -24,44 +18,28 @@ pub const SCHEMA: &str = "rattle-anything/report@2";
 #[derive(Debug, Serialize)]
 pub struct Card {
     pub schema: &'static str,
-    /// When the report ran, UTC.
     pub at: String,
-    /// The port version it ran on ([`crate::state::port_version`]).
     pub port: String,
     pub crate_name: String,
     pub unit: String,
-    /// The language's display name; `language_id` is the id `map` prints.
     pub language: String,
     pub language_id: String,
     pub functions: Vec<String>,
     pub cases: usize,
-    /// Cases that match the original, the ones `known-diffs.jsonl` accepts included.
     pub matched: usize,
-    /// Of `matched`, the cases the port answers differently and a person accepted as intended.
     pub accepted: usize,
-    /// What the cases were compared under: `comparison: exact`, or the float tolerance, key order
-    /// and known differences that loosened it.
     pub comparison: String,
-    /// What the card leans on besides a clean diff: a recording that is not verified, cases
-    /// accepted as known differences.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
-    /// Geometric mean of `original_ns / rust_ns` over the timed functions, call included.
     pub speedup: f64,
     pub bench: Vec<BenchRow>,
-    /// Recorded cases whose function the Rust module does not provide, so the original answers.
     pub fallback_cases: usize,
-    /// `Some(true)` while `enable` has switched the unit on; `None` where `enable` does not apply.
     pub enabled: Option<bool>,
-    /// The distinct differences still left, most cases first (at most five).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub differences: Vec<crate::mismatch::Group>,
-    /// What the bindings are for once the port is done (`bridge --end-state`).
     pub end_state: Option<crate::bridge::EndState>,
-    /// The entries of `known-diffs.jsonl`: inputs the port is meant to answer differently.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub intended: Vec<Intended>,
-    /// Exports kept in the original language, with the reason.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<crate::bridge::JsOnly>,
     pub checked: Checked,
@@ -71,25 +49,19 @@ pub struct Card {
     pub svg: PathBuf,
 }
 
-/// One `known-diffs.jsonl` entry, as reviewers read it.
 #[derive(Debug, Serialize)]
 pub struct Intended {
     pub function: String,
-    /// The hash of the recorded arguments, never the arguments, or the class of inputs an entry
-    /// with `when` covers.
     pub args: String,
     pub line: usize,
     pub reason: String,
 }
 
 impl Card {
-    /// Every benched function was left out of the timing because its cases do not match, so the
-    /// card has no speed to claim.
     fn nothing_timed(&self) -> bool {
         self.bench.iter().all(|b| b.failing)
     }
 
-    /// Cases that match with no accepted difference among them.
     fn exact(&self) -> usize {
         self.matched - self.accepted.min(self.matched)
     }
@@ -103,17 +75,10 @@ impl Card {
     }
 }
 
-/// The noun for a count of cases a `known-diffs.jsonl` entry accepts: "difference" for one.
-///
-/// REPORT.md, the card's headline and its `aria-label` all count this number, and one of them
-/// said "1 accepted as known differences" while another said "1 accepted as known difference".
-/// Every one of them reads the noun from here, so the same card cannot word it two ways.
 fn known_differences(n: usize) -> &'static str {
     if n == 1 { "difference" } else { "differences" }
 }
 
-/// The note under the table for cases an accepted entry explains. They are counted in `matched`,
-/// so the card has to say how many of those were not a match.
 fn accepted_note(accepted: usize, total: usize) -> Option<String> {
     (accepted > 0).then(|| {
         format!(
@@ -132,7 +97,6 @@ pub struct Options<'a> {
     pub out: Option<&'a Path>,
     pub min_ms: u64,
     pub node_args: &'a [String],
-    /// Resolve npm packages the original imports from this folder's `node_modules`, as `bench` does.
     pub resolve_from: Option<&'a Path>,
 }
 
@@ -146,9 +110,6 @@ pub fn report(opts: &Options) -> Result<Card> {
         .with_context(|| format!("resolving {}", opts.crate_dir.display()))?;
     let port = crate::state::port_version(&crate_dir);
     let _lock = crate::fuzz::RecordingLock::take_recovered(&crate_dir)?;
-    // A card says what the recorded cases showed, so the recording has to be the one `record`
-    // wrote from this original: a card for a stale or edited recording would be a green number
-    // for a port nobody checked against it.
     let verified = crate::recording::verify(
         &crate_dir,
         &manifest,
@@ -203,9 +164,6 @@ pub fn report(opts: &Options) -> Result<Card> {
     let comparison = crate::recording::Loosening::read(&crate_dir);
     let mut notes = verified.notes.clone();
     notes.extend(accepted_note(diff.accepted, diff.total));
-    // `diff`, `gate` and the MCP tool all print this line; the card said `Comparison | exact` and
-    // "same result as the original on all N recorded cases" without it, which reads as a stronger
-    // claim than the run made when errors were compared by class only.
     notes.extend(comparison.messages_line());
     notes.extend(crate::explore::gate_notes(&crate_dir, &manifest));
     let fallback_cases = diff
@@ -295,9 +253,6 @@ fn left_as_it_was(out: &Path, port: &str, recording: bool, root: &Path) -> Strin
     )
 }
 
-/// Whether `enable` has switched the unit on: `None` for a unit it cannot switch (the card says
-/// so), its state otherwise. A failure to read the state is an error, not `None`: that would show
-/// the "not switched by enable" label for a unit `enable` can switch.
 fn switch_state(supported: bool, read: impl FnOnce() -> Result<bool>) -> Result<Option<bool>> {
     if !supported {
         return Ok(None);
@@ -320,7 +275,6 @@ fn cases_per_function(crate_dir: &Path) -> BTreeMap<String, usize> {
     out
 }
 
-/// The CPU's name and its core count, as `bench` numbers must be published with.
 pub fn machine() -> String {
     let cores = std::thread::available_parallelism().map_or(0, std::num::NonZero::get);
     let mut cmd = std::process::Command::new("sysctl");
@@ -349,8 +303,6 @@ pub fn machine() -> String {
 }
 
 fn times(x: f64) -> String {
-    // The boundary is where the one-decimal form would read `10.0x`: print the whole number it
-    // already shows instead of a decimal that adds nothing.
     if x >= 9.95 {
         format!("{x:.0}x")
     } else {
@@ -358,10 +310,8 @@ fn times(x: f64) -> String {
     }
 }
 
-/// What the card says instead of a speed when no function's cases all match.
 const NOTHING_TO_COMPARE: &str = "nothing to compare";
 
-/// "Nx faster" at or above parity, "Nx slower" below it, the way the card's headline reads.
 fn speed_phrase(speedup: f64) -> String {
     if speedup >= 1.0 {
         format!("{} faster", times(speedup))
@@ -370,8 +320,6 @@ fn speed_phrase(speedup: f64) -> String {
     }
 }
 
-/// A table cell keeps the bare `Nx` for a faster port; below parity it names the slowdown so a
-/// speedup like 0.04 can never print as `0.0x`.
 fn table_speed(speedup: f64) -> String {
     if speedup >= 1.0 {
         times(speedup)
@@ -380,8 +328,6 @@ fn table_speed(speedup: f64) -> String {
     }
 }
 
-/// Each threshold is the value at which the unit below it would print as `1000` of that unit,
-/// rounded: `999_999 ns` is `1000.0 µs`, so it belongs in `ms`.
 fn ns(v: f64) -> String {
     if v >= 999_950_000.0 {
         format!("{:.2} s", v / 1e9)
@@ -545,7 +491,6 @@ fn escape_markdown(s: &str) -> String {
     s.replace('`', "'").replace('|', "\\|")
 }
 
-/// Text safe inside a Markdown table cell, in or out of backticks.
 fn cell(s: &str) -> String {
     escape_markdown(&s.replace("\r\n", " ").replace(['\r', '\n'], " "))
 }
@@ -557,8 +502,6 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Light card in the v3 style: white, an outlined panel for the original, a tinted orange one
-/// for Rust, the headline result below.
 pub fn svg(card: &Card) -> String {
     const W: u32 = 1200;
     const H: u32 = 600;
@@ -590,8 +533,6 @@ pub fn svg(card: &Card) -> String {
         speed_phrase(card.speedup)
     };
     let all = card.matched == card.cases && card.cases > 0 && card.accepted == 0;
-    // A crate recorded from one input has one case, so every count here reads singular for one
-    // (issue #887).
     let headline = if all {
         format!(
             "Same result as the original on all {}",
@@ -678,8 +619,6 @@ pub fn svg(card: &Card) -> String {
         rust_t = esc(&timing(rust)),
         orig_w = bar(orig),
         rust_w = bar(rust),
-        // A unit `enable` cannot switch (Go, C, Ruby, ...) is not "switched off": that would say
-        // it could be turned on. REPORT.md says the same words.
         state = match card.enabled {
             Some(true) => "switched on",
             Some(false) => "switched off",
@@ -714,12 +653,10 @@ mod tests {
         assert_eq!(ns(999_999.0), "1.0 ms");
         assert_eq!(ns(999_999_999.0), "1.00 s");
         assert_eq!(times(9.96), "10x");
-        // Just under each boundary stays where it is.
         assert_eq!(ns(999.0), "999 ns");
         assert_eq!(ns(999_000.0), "999.0 µs");
         assert_eq!(ns(999_000_000.0), "999.0 ms");
         assert_eq!(times(9.94), "9.9x");
-        // The ordinary cases are unchanged.
         assert_eq!(ns(500.0), "500 ns");
         assert_eq!(ns(1_500_000.0), "1.5 ms");
         assert_eq!(times(31.4), "31x");
@@ -783,15 +720,12 @@ mod tests {
 
     #[test]
     fn an_unreadable_switch_state_is_an_error_not_the_unsupported_label() {
-        // A unit `enable` cannot switch: no state, and the state is not even read.
         assert_eq!(
             switch_state(false, || panic!("not read for an unsupported unit")).unwrap(),
             None
         );
-        // One it can: its state.
         assert_eq!(switch_state(true, || Ok(true)).unwrap(), Some(true));
         assert_eq!(switch_state(true, || Ok(false)).unwrap(), Some(false));
-        // A failed read must not become `None`, which the card words as "not switched by enable".
         let err = switch_state(true, || anyhow::bail!("rattle-anything.json changed")).unwrap_err();
         assert!(
             format!("{err:#}").contains("reading whether the unit is switched on"),
@@ -806,15 +740,12 @@ mod tests {
             c.enabled = enabled;
             svg(&c)
         };
-        // Go, C, Ruby and the others `enable` does not support are not "switched off": that
-        // reads as if they could be turned on, and REPORT.md says "not switched by `enable`".
         let none = state_of(None);
         assert!(none.contains("not switched by enable"), "no such label");
         assert!(
             !none.contains("switched off") && !none.contains("switched on"),
             "the card says the unit is switched on or off"
         );
-        // The units it can switch still show their state.
         assert!(state_of(Some(true)).contains(">switched on<"));
         assert!(state_of(Some(false)).contains(">switched off<"));
     }
@@ -848,8 +779,6 @@ mod tests {
 
     #[test]
     fn a_one_case_report_reads_singular_in_the_fallback_row() {
-        // The card's SVG said "1 recorded case" after #890, but the markdown table kept
-        // "(1 of 1 cases)".
         let mut one = card();
         one.cases = 1;
         one.matched = 1;
@@ -959,7 +888,6 @@ mod tests {
             markdown(&c)
                 .contains("| Fallback to the original | >99.9% (1999 of 2000 recorded cases) |")
         );
-        // None and all still print as they are, and so does a share that rounds to neither.
         c.fallback_cases = 0;
         assert!(svg(&c).contains("Fallback to the original: 0.0% of cases"));
         c.fallback_cases = 2000;
@@ -970,7 +898,6 @@ mod tests {
 
     #[test]
     fn a_card_whose_functions_all_fail_claims_no_speed() {
-        // #341 review: every row left out of the timing left verdict's 1.0 as a speed claim.
         let mut c = card();
         c.bench[0].failing = true;
         c.speedup = 1.0;
@@ -1059,8 +986,6 @@ mod tests {
 
     #[test]
     fn one_recorded_case_reads_singular_in_the_headline_and_the_label() {
-        // Issue #887: `record --count 0 --inputs one.jsonl` gives a crate one case, and the card said
-        // "all 1 recorded cases".
         let mut one = card();
         one.cases = 1;
         one.matched = 1;
@@ -1071,15 +996,12 @@ mod tests {
         );
         assert!(!out.contains("1 recorded cases"), "{out}");
         assert!(out.contains("1 of 1 recorded case match"), "{out}");
-        // The plural is unchanged.
         let many = svg(&card());
         assert!(many.contains("all 412 recorded cases"), "{many}");
     }
 
     #[test]
     fn cases_accepted_as_known_differences_are_never_called_the_same_result() {
-        // A port that answers 12 of 412 cases differently, each accepted in known-diffs.jsonl,
-        // does not have "the same result on all 412 recorded cases".
         let mut c = card();
         c.accepted = 12;
         c.comparison = "comparison loosened: 12 known differences in known-diffs.jsonl".into();
@@ -1106,7 +1028,6 @@ mod tests {
             "{md}"
         );
         assert!(md.contains("Note: 12 of 412 cases are accepted"), "{md}");
-        // One accepted case reads singular.
         c.accepted = 1;
         assert!(
             svg(&c).contains("1 accepted as known difference:"),
@@ -1115,9 +1036,6 @@ mod tests {
         );
     }
 
-    /// REPORT.md's "Recorded cases matched" row, the card's headline and its `aria-label` are
-    /// three renderings of one count: report ran a crate with one accepted case and two of them
-    /// said "1 accepted as known differences" while the third said "difference".
     #[test]
     fn every_render_of_the_accepted_count_agrees_on_the_number() {
         let mut c = card();
@@ -1131,8 +1049,6 @@ mod tests {
             .and_then(|(_, rest)| rest.split_once('"'))
             .map(|(l, _)| l.to_string())
             .expect("the card has an aria-label");
-        // The visible headline is the line between the last `text-anchor="middle"` and its
-        // `: <tspan>`.
         let headline = out
             .split_once("text-anchor=\"middle\">")
             .map(|(_, rest)| rest.split_once(':').map_or(rest, |(h, _)| h).to_string())
@@ -1155,7 +1071,6 @@ mod tests {
             headline.contains("1 accepted as known difference"),
             "the headline does not say one difference: {headline}\n{out}"
         );
-        // Two or more stay plural in all three.
         c.accepted = 2;
         c.cases = 2;
         c.matched = 2;
@@ -1169,8 +1084,6 @@ mod tests {
         }
     }
 
-    /// The note under the table is the fourth place the accepted count is worded, and it said
-    /// "1 of 1 cases are accepted as known differences".
     #[test]
     fn the_accepted_note_counts_one_case_as_one_case() {
         assert_eq!(
@@ -1181,7 +1094,6 @@ mod tests {
             accepted_note(12, 412).unwrap(),
             "12 of 412 cases are accepted as known differences (known-diffs.jsonl), not matches"
         );
-        // No accepted case, no note: the card does not claim a difference nobody accepted.
         assert_eq!(accepted_note(0, 412), None);
     }
 
@@ -1195,7 +1107,6 @@ mod tests {
             "{md}"
         );
         assert!(svg(&c).contains("comparison loosened: float tolerance 0.5"));
-        // Exact reads exact.
         assert!(markdown(&card()).contains("| Comparison | exact |"));
     }
 

@@ -1,5 +1,3 @@
-//! lib/rules/no-useless-catch.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

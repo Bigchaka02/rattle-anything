@@ -1,13 +1,3 @@
-//! `enable` and `disable`: switch a ported unit in and out of the app with one command.
-//!
-//! `enable` puts one marked block in each original source file of the unit (TS/JS, Python or PowerShell).
-//! The block loads the built Rust module and rebinds the ported functions, so every caller gets
-//! Rust without an import changing. `disable` removes exactly the lines `enable` added. At run
-//! time `RATTLE_ANYTHING_MODE=old` or the unit's `RATTLE_ANYTHING_UNIT_<NAME>=original` keeps the
-//! original, and a module that fails to load, or lacks one of the unit's functions, leaves all of
-//! them in the original (`RATTLE_ANYTHING_MODE=new` makes that an error instead). A block that was
-//! edited or lost a marker line is never removed or replaced: both commands stop and say where.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,33 +20,18 @@ const EOF_NOTE: &str = " (newline added)";
 
 #[derive(Debug, Serialize)]
 pub struct Switched {
-    /// Version of this JSON ([`crate::state::schema`]).
     pub schema: String,
-    /// When the switch happened, UTC.
     pub at: String,
     pub crate_name: String,
     pub on: bool,
-    /// Source files that changed.
     pub files: Vec<PathBuf>,
-    /// Functions that run in Rust while the unit is on.
     pub functions: Vec<String>,
-    /// Exports left to the original, with why.
     pub skipped: Vec<String>,
-    /// The variable that sends this unit back to the original for one run.
     pub switch: String,
-    /// What the switch leaned on besides a clean diff: a loosened comparison, cases accepted as
-    /// known differences, a recording without a fingerprint, and with `--force` every check it
-    /// went past. On disable, warns about missing sources that may have moved.
-    /// Also in the audit log.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
 
-/// The checks of `gate` that read no build, before `enable` edits a source file: the recording is
-/// still the one `record` wrote from this original, every export has recorded cases, and the port
-/// does not start the original or read the recording (`whole`: all exports go on, so each needs a
-/// recorded case; false for `--partial` and `--only`). They fail the switch-on; `--force` goes
-/// past them, and the notes it returns say so, so the verdict and the audit log do too.
 pub fn guard(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -66,8 +41,6 @@ pub fn guard(
     guard_as(crate_dir, manifest, force, whole, "--force")
 }
 
-/// `guard`, naming the way past a failing check as the caller spells it: `--force` on the command
-/// line, `force` for the MCP tool.
 pub fn guard_as(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -107,8 +80,6 @@ pub fn guard_as(
     Ok(notes)
 }
 
-/// After the diff: cases accepted through `known-diffs.jsonl` that nobody named at a gate, or
-/// more than a tenth of the recording, stop the switch-on (`--force` notes them instead).
 pub fn guard_cases(
     crate_dir: &Path,
     accepted: usize,
@@ -138,8 +109,6 @@ pub fn guard_cases(
     Ok(())
 }
 
-/// Compare bytes, not decoded strings. An editor can change just the encoding
-/// between reading the source and committing or rolling back the switch.
 type Edit = (PathBuf, Vec<u8>, Vec<u8>);
 
 fn source_text(bytes: &[u8], lang: Lang) -> Result<std::borrow::Cow<'_, str>> {
@@ -159,7 +128,6 @@ fn edit(path: &Path, read: Vec<u8>, replacement: String, lang: Lang) -> Edit {
     (path.to_path_buf(), read, next)
 }
 
-/// Whether `enable` left its block, whole or damaged, in any of the unit's files.
 pub fn is_enabled(crate_dir: &Path) -> Result<bool> {
     let manifest = Manifest::load(crate_dir)?;
     Ok(files(&manifest).iter().any(|f| {
@@ -180,8 +148,6 @@ pub(crate) fn is_damaged(crate_dir: &Path, manifest: &Manifest) -> bool {
     }) && is_enabled(crate_dir).unwrap_or(false)
 }
 
-/// Sets the unit's kill switch on a command that runs the original, so a recording, diff or
-/// bench of an enabled unit measures the original, not the port.
 pub fn original_only(cmd: &mut Command, manifest: &Manifest) {
     cmd.env(
         crate::front_door::kill_switch(&manifest.crate_name),
@@ -193,9 +159,6 @@ pub fn enable(crate_dir: &Path) -> Result<Switched> {
     enable_only(crate_dir, None, &[])
 }
 
-/// Switches on either all exports (`only = None`) or a specific subset (`only = Some(names)`).
-/// `extra_skipped` holds human-readable skip reasons already decided by the caller (e.g.
-/// per-function diff counts under `--partial`).
 pub fn enable_only(
     crate_dir: &Path,
     only: Option<&[String]>,
@@ -389,15 +352,10 @@ pub fn enable_only(
             out.skipped.join("; ")
         );
     }
-    // The block falls back to the original on any load error, by design, so a module that does
-    // not load would leave every caller on the original while this command said "On". Load it
-    // the way the block will, before a file is edited.
     probe(&manifest, &crate_dir, &out.functions)?;
     commit(&crate_dir, "enable", out, &edits)
 }
 
-/// Writes the switch's files; when some of them could not be put back after a failure, the audit
-/// log gets what did change.
 fn commit(crate_dir: &Path, command: &str, mut out: Switched, edits: &[Edit]) -> Result<Switched> {
     match write_files(edits) {
         Ok(()) => Ok(out),
@@ -414,9 +372,6 @@ fn commit(crate_dir: &Path, command: &str, mut out: Switched, edits: &[Edit]) ->
     }
 }
 
-/// Writes each `(path, bytes read, new bytes)`, all or none: a file that changed since it was read
-/// (saved in an editor while the module was probed) is not overwritten, and a failed write puts
-/// back the files already written. On failure, also returns the files that keep the new text.
 fn write_files(edits: &[Edit]) -> Result<(), (anyhow::Error, Vec<PathBuf>)> {
     for (done, (path, read, text)) in edits.iter().enumerate() {
         let written = match std::fs::read(path) {
@@ -453,8 +408,6 @@ fn write_files(edits: &[Edit]) -> Result<(), (anyhow::Error, Vec<PathBuf>)> {
     Ok(())
 }
 
-/// Loads the built Rust module as the switched-on block does and checks it provides each of
-/// `names`; PowerShell units are not probed (their wrapper is dot-sourced).
 fn probe(manifest: &Manifest, crate_dir: &Path, names: &[String]) -> Result<()> {
     let (mut cmd, what) = match manifest.language {
         Lang::Ts => {
@@ -491,21 +444,10 @@ fn probe(manifest: &Manifest, crate_dir: &Path, names: &[String]) -> Result<()> 
     Ok(())
 }
 
-/// Run by `node -e`: `argv[1]` is the module, the rest the functions it must provide. The block
-/// loads it through `process.getBuiltinModule`, which older Nodes lack; there the block's own
-/// `catch` would hide the failure.
 const NODE_PROBE: &str = "if (typeof process.getBuiltinModule !== 'function') { console.error('this Node has no process.getBuiltinModule (Node 20.16 or 22.3 and later), which the switched-on block loads the module with'); process.exit(3) } let m; try { m = require(process.argv[1]) } catch (e) { console.error('cannot load ' + process.argv[1] + ': ' + (e && e.message)); process.exit(4) } const missing = process.argv.slice(2).filter((n) => typeof m[n] !== 'function'); if (missing.length) { console.error('the module does not provide ' + missing.join(', ')); process.exit(5) }";
 
-/// Run by `python -c`: `argv[1]` is the folder with the package, `argv[2]` its name, the rest the
-/// functions it must provide.
 const PYTHON_PROBE: &str = "import importlib, sys\nsys.path.insert(0, sys.argv[1])\ntry:\n    m = importlib.import_module(sys.argv[2])\nexcept Exception as e:\n    print('cannot import ' + sys.argv[2] + ': ' + str(e), file=sys.stderr)\n    sys.exit(4)\nmissing = [n for n in sys.argv[3:] if not callable(getattr(m, n, None))]\nif missing:\n    print('the module does not provide ' + ', '.join(missing), file=sys.stderr)\n    sys.exit(5)\n";
 
-/// Picks which exports to switch on from per-function diff counts.
-///
-/// - When `only` is non-empty (`--only`), validates each requested export exists and that all of
-///   its recorded cases match, returning `(selected, skipped_reasons)`.
-/// - When `only` is empty (`--partial`), selects every export whose recorded cases all match and
-///   lists the rest as `"<name>: <passed>/<total> match, kept in the original"`.
 pub fn select_matching(
     manifest: &Manifest,
     outcome: &crate::harness::DiffOutcome,
@@ -619,8 +561,6 @@ pub fn select_matching(
     Ok((selected, skipped))
 }
 
-// A read can report NotFound for a dangling symlink anywhere along the path.
-// Only skip a missing entry beneath a directory we can still resolve.
 fn missing_export(root: &Path, path: &Path) -> bool {
     if !path.starts_with(root) {
         return false;
@@ -665,8 +605,6 @@ pub fn disable(crate_dir: &Path) -> Result<Switched> {
     let mut damaged = Vec::new();
     for file in files(&manifest) {
         let path = manifest.root.join(file);
-        // A deleted export must not prevent restoring the remaining files.
-        // All existing sources must still pass preflight before any write.
         let bytes = match std::fs::read(&path) {
             Err(e)
                 if e.kind() == std::io::ErrorKind::NotFound
@@ -791,16 +729,11 @@ pub fn is_supported(manifest: &Manifest) -> bool {
     )
 }
 
-/// Ok when `enable` can switch this crate in place; the shadow-module error otherwise.
-/// Callers that build or diff before switching on check this first.
 pub fn supported(manifest: &Manifest) -> Result<()> {
     if is_supported(manifest) {
         return Ok(());
     }
     let lang = manifest.language;
-    // The Java and Kotlin shadow reads the JVM property, never `RATTLE_ANYTHING_MODE`, and a Ruby
-    // shadow is required after the original files rather than imported in their place. Everything
-    // else keeps Go's sentence; C, PHP, C# and Swift are answered earlier, by `supported_in`.
     let how = match lang {
         Lang::Java | Lang::Kotlin => {
             "run `rattle-anything shadow` and call the generated `<Class>Shadow` classes in place \
@@ -821,7 +754,6 @@ pub fn supported(manifest: &Manifest) -> Result<()> {
     )
 }
 
-/// Checks whether `enable` supports the crate and points to its wrapper when a manual switch is needed.
 pub fn supported_in(crate_dir: &Path, manifest: &Manifest) -> Result<()> {
     let crate_dir = crate_dir
         .canonical()
@@ -856,7 +788,6 @@ fn bindings(manifest: &Manifest, file: &str, text: &str, names: &[&str]) -> Bind
         .collect()
 }
 
-/// A function the block can rebind: a top-level `def` (Python) or a `function` declaration.
 fn declared(text: &str, name: &str, lang: Lang) -> bool {
     let name = regex::escape(name);
     let pattern = if lang == Lang::Python {
@@ -900,9 +831,6 @@ fn js_block(
     bindings: &Bindings,
 ) -> String {
     let (start, end) = marker("//", &manifest.crate_name, crate_dir, dir);
-    // `index.cjs` for every kind, including wasm: the raw `pkg/<crate>.js` wasm-bindgen module
-    // takes pre-serialized JSON strings, while the wrapper accepts the JS values a caller passes
-    // and maps the `$num`/`$undefined` markers.
     let module = crate_dir.join("index.cjs");
     let rel = format!("{:?}", crate::shadow::relative(dir, &module));
     let here = if esm {
@@ -957,19 +885,8 @@ fn powershell_block(manifest: &Manifest, crate_dir: &Path, dir: &Path, switch: &
     format!("{start}\n{}{end}\n", block::powershell(switch, &rel))
 }
 
-/// Where a Python file's module guard is: the byte offset of the line that holds the first
-/// top-level `if __name__ == "__main__":`, read from the syntax tree.
-///
-/// The guard is a statement, not a line of text. `analyze` reads it from this same tree
-/// ([`crate::lang::python::exports`]), so a docstring that spells the guard out is not a script
-/// there. Read as two spelled-out line prefixes instead, `enable` disagreed with `analyze`: the
-/// block went inside the docstring, and after the guard when it was written without spaces
-/// around `==` or the other way round — so the script ran its body first, every caller kept
-/// running the original, and `enable` still said the unit was on.
 fn python_main_guard(text: &str) -> Option<usize> {
     let Some(tree) = crate::lang::python::parse(text) else {
-        // The grammar did not load, so there is no tree to read the guard from: the lines spelled
-        // out below are the degraded answer, and the one that matched a docstring.
         return line_starts(text).find(|&i| {
             let line = &text[i..];
             line.starts_with("if __name__ == \"__main__\"")
@@ -982,9 +899,6 @@ fn python_main_guard(text: &str) -> Option<usize> {
     Some(text[..guard.start_byte()].rfind('\n').map_or(0, |i| i + 1))
 }
 
-/// Puts the block on its own lines: Python before a top-level `if __name__ == "__main__":`
-/// (else at the end, after every `def`), JS after a shebang and `"use strict"`, where hoisted
-/// function declarations can already be rebound.
 fn insert(text: &str, block: &str, lang: Lang) -> String {
     let at = if lang == Lang::Powershell {
         crate::lang::powershell::after_functions(text).unwrap_or(text.len())
@@ -1024,7 +938,6 @@ fn line_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
         .filter(move |&i| i < text.len())
 }
 
-/// The byte range of the unit's block, from its first line to the end of its last.
 fn find_block(text: &str, crate_name: &str) -> Option<(usize, usize, bool)> {
     let start_tag = format!("{START} {crate_name} is on.");
     let end_tag = format!("{END} {crate_name}");
@@ -1304,7 +1217,6 @@ mod tests {
         std::fs::create_dir_all(dir.join(".rattle-anything")).unwrap();
         let entry = r#"{"fn":"add","args":[1000,2000],"actual":{"ok":1},"reason":"demo"}"#;
         std::fs::write(dir.join("known-diffs.jsonl"), format!("{entry}\n{entry}\n")).unwrap();
-        // A count without identities cannot establish which entries the gate accepted.
         std::fs::write(
             dir.join(".rattle-anything/tests.json"),
             r#"{"known_diffs":2,"known_diffs_accepted":2}"#,
@@ -1490,7 +1402,6 @@ mod tests {
             ("missing_fn".into(), (0, 10)),
         ]);
 
-        // --partial picks only `slug` and reports per-function skip reasons for the rest.
         let (selected, skipped) = select_matching(&manifest, &outcome, &counts, &[]).unwrap();
         assert_eq!(selected, ["slug"]);
         assert_eq!(
@@ -1501,13 +1412,11 @@ mod tests {
             ]
         );
 
-        // --only accepts a matching function even while others fail.
         let (selected, skipped) =
             select_matching(&manifest, &outcome, &counts, &["slug".into()]).unwrap();
         assert_eq!(selected, ["slug"]);
         assert_eq!(skipped.len(), 2);
 
-        // --only rejects a failing requested function (singular for 1, plural for 2+).
         let err = select_matching(&manifest, &outcome, &counts, &["words".into()]).unwrap_err();
         assert!(
             format!("{err:#}").contains("requested function does not match all recorded cases"),
@@ -1528,7 +1437,6 @@ mod tests {
             "{err_multi:#}"
         );
 
-        // --only rejects an unknown export name (singular for 1, plural for 2+).
         let err = select_matching(&manifest, &outcome, &counts, &["nope".into()]).unwrap_err();
         assert!(
             format!("{err:#}").contains("unknown export in util-rs: nope"),
@@ -1551,7 +1459,6 @@ mod tests {
             "{err_two:#}"
         );
 
-        // --partial fails clearly when nothing matches.
         let none_counts = BTreeMap::from([("slug".into(), (1, 2)), ("words".into(), (0, 223))]);
         let err = select_matching(&manifest, &outcome, &none_counts, &[]).unwrap_err();
         assert!(
@@ -1615,8 +1522,6 @@ mod tests {
         assert_eq!(find_block("x = 1\n", "fuzzy-rs"), None);
     }
 
-    /// The guard is a statement in the syntax tree, not a line of text: written without spaces
-    /// around `==` it is the same guard, and Python runs the body of that guard as the script.
     #[test]
     fn python_goes_before_a_main_guard_written_without_spaces() {
         let text = "def f(a):\n    return a\n\nif __name__==\"__main__\":\n    print(f(1))\n";
@@ -1628,8 +1533,6 @@ mod tests {
         assert_eq!(remove(&on, "fuzzy-rs").unwrap(), text);
     }
 
-    /// A docstring that spells the guard out is a string, not the module's main guard: the block
-    /// inserted there is text inside the string, never runs, and `enable` says the unit is on.
     #[test]
     fn python_does_not_put_the_block_inside_a_docstring_that_names_the_guard() {
         let text = "\"\"\"Runs as a script:\nif __name__ == \"__main__\":\n    print(f()) \"\"\"\n\n\ndef f(a):\n    return a\n";
@@ -1649,7 +1552,6 @@ mod tests {
         assert_eq!(remove(&on, "fuzzy-rs").unwrap(), text);
     }
 
-    /// The guard the other way round is the same guard.
     #[test]
     fn python_goes_before_a_main_guard_that_compares_the_other_way() {
         let text = "def f(a):\n    return a\n\nif '__main__' == __name__:\n    print(f(1))\n";

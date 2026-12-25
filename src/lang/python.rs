@@ -1,6 +1,3 @@
-//! Python: packages, imports, risks, the PyPI-to-crate table, and exported functions and
-//! classes with type hints mapped into the TS-like type dialect.
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
@@ -34,8 +31,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "examples",
     "docs",
 ];
-
-// ---- discovery -------------------------------------------------------------------------------
 
 pub fn discover(root: &Path) -> Result<Workspace> {
     let mut manifests = Vec::new();
@@ -231,14 +226,10 @@ fn read_package(root: &Path, dir: &str) -> Package {
     }
 }
 
-/// A string literal, implicitly joined literals or either in parentheses: the left side of `%`
-/// formatting.
 fn is_string_literal(node: Node) -> bool {
     match node.kind() {
         "string" | "concatenated_string" => true,
         "parenthesized_expression" => {
-            // Comments and `\` line continuations are extras in tree-sitter's Python grammar:
-            // `("%s"  # note\n) % x`.
             let mut cursor = node.walk();
             let inner: Vec<Node> = node
                 .named_children(&mut cursor)
@@ -250,10 +241,6 @@ fn is_string_literal(node: Node) -> bool {
     }
 }
 
-/// `requests>=2.0; python_version>"3"` -> `requests`.
-/// `None` when the line points at a VCS checkout, an archive URL or a local file. Those are not
-/// packages a registry serves: reading the first run of letters names `git+https://...` as `git`
-/// and `./vendor/foo.whl` as `.`.
 fn requirement_name(spec: &str) -> Option<String> {
     let spec = spec.trim();
     let name: String = spec
@@ -264,15 +251,11 @@ fn requirement_name(spec: &str) -> Option<String> {
         return None;
     }
     let rest = spec[name.len()..].trim_start();
-    // A trailing `# comment` after the name leaves the name intact.
     let carried = rest.is_empty()
         || rest.starts_with(['[', '(', '=', '<', '>', '!', '~', ';', ',', '@', '#']);
     carried.then(|| normalized_name(&name))
 }
 
-/// `install_requires` under `[options]` in a `setup.cfg`: a single value on the `=` line,
-/// indented continuation lines, or both. Comments (`#` or `;`) and blank lines inside the block
-/// do not end it; `[options.extras_require]` and other sections are ignored.
 fn setup_cfg_requirements(text: &str) -> Vec<String> {
     let values = setup_cfg_install_requires(text);
     if values.first().is_some_and(|v| v.starts_with("file:")) {
@@ -281,8 +264,6 @@ fn setup_cfg_requirements(text: &str) -> Vec<String> {
     values.iter().filter_map(|v| requirement_name(v)).collect()
 }
 
-/// The files of `install_requires = file: a.txt, b.txt`, which setuptools reads the requirements
-/// from.
 fn setup_cfg_requirement_files(text: &str) -> Vec<String> {
     setup_cfg_install_requires(text)
         .join(",")
@@ -294,7 +275,6 @@ fn setup_cfg_requirement_files(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The lines of the `install_requires` value, without its comments and blank lines.
 fn setup_cfg_install_requires(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_options = false;
@@ -334,7 +314,6 @@ fn setup_cfg_install_requires(text: &str) -> Vec<String> {
     out
 }
 
-/// String literals inside `install_requires=[...]` of a `setup(...)` call in `setup.py`.
 fn setup_py_requirements(raw: &str) -> Vec<String> {
     let source = super::without_bom(raw);
     let Some(tree) = syntax::parse(&language(), source) else {
@@ -381,9 +360,6 @@ fn setup_py_requirements(raw: &str) -> Vec<String> {
     out
 }
 
-/// The packages a requirements file names, following `-r` / `--requirement` includes: a file that
-/// is reached twice is read once, and a cycle stops instead of recursing. `pip` resolves an include
-/// against the directory of the file that names it, not the project root.
 fn requirements_from(
     root_canon: &Path,
     file: &Path,
@@ -410,7 +386,6 @@ fn requirements_from(
                 continued.push_str(prefix);
                 continue;
             }
-            // With no line left to join, pip reads what it has.
             physical = prefix;
         }
         let joined;
@@ -427,22 +402,17 @@ fn requirements_from(
             .or_else(|| line.strip_prefix("-r"))
         {
             let rest = rest.trim_start_matches(['=', ' ', '\t']);
-            // Pip starts an inline comment only when whitespace precedes the hash.
             let included = rest
                 .match_indices('#')
                 .find(|(index, _)| *index == 0 || rest[..*index].ends_with(char::is_whitespace))
                 .map_or(rest, |(index, _)| &rest[..index])
                 .trim();
-            // Only send quoted paths through the shell lexer. Plain paths retain
-            // their original spelling, including Windows path separators.
             let quoted;
             let included = if let Some(quote @ ('\'' | '"')) = included.chars().next() {
                 quoted = crate::app::shell_split(included).ok();
                 if let Some([path]) = quoted.as_deref() {
                     path
                 } else {
-                    // The command lexer rejects shell syntax even in some quoted
-                    // literals. Keep the simple quoted spelling for those filenames.
                     included[1..].strip_suffix(quote).unwrap_or("")
                 }
             } else {
@@ -456,8 +426,6 @@ fn requirements_from(
         if line.is_empty() || line.starts_with(['#', '-']) {
             continue;
         }
-        // Pip treats a bare archive argument as a file, even without a directory prefix.
-        // An explicit project requirement such as `local.whl==1.0` still names a package.
         let candidate = line
             .match_indices('#')
             .find(|(index, _)| line[..*index].ends_with(char::is_whitespace))
@@ -488,7 +456,6 @@ fn requirements_from(
     }
 }
 
-/// A distribution name as pip compares it (PEP 503): `Core_Lib.x` -> `core-lib-x`.
 fn normalized_name(name: &str) -> String {
     name.split(['-', '_', '.'])
         .filter(|part| !part.is_empty())
@@ -497,9 +464,6 @@ fn normalized_name(name: &str) -> String {
         .to_lowercase()
 }
 
-// ---- scanning --------------------------------------------------------------------------------
-
-/// The names `from module import *` binds that `scan` reads the environment or the machine by.
 const READ_BY_NAME: &[(&str, &str)] = &[
     ("os", "environ"),
     ("os", "getpid"),
@@ -561,8 +525,6 @@ const READ_BY_NAME: &[(&str, &str)] = &[
     ("sys", "executable"),
 ];
 
-/// Attributes that read the running process however they are used, not only when called: the
-/// environment, the command line and interpreter it was started with, and the time zone.
 const READ_AS_VALUE: &[&str] = &[
     "os.environ",
     "sys.argv",
@@ -574,9 +536,6 @@ const READ_AS_VALUE: &[&str] = &[
     "time.daylight",
 ];
 
-/// Local names of imported modules and functions, to the dotted name they have in their module:
-/// `import re as regex` gives `regex` -> `re`; `from re import sub as s` gives `s` -> `re.sub`.
-/// Only the imports `keep` accepts count; a later binding of a name replaces an earlier one.
 fn import_aliases(
     root: Node,
     source: &str,
@@ -599,8 +558,6 @@ fn import_aliases(
                             );
                         }
                     }
-                    // `import datetime` binds `datetime`; `import a.b` binds `a`. A later
-                    // import of the name replaces what an earlier one bound.
                     "dotted_name" | "identifier" => {
                         let name = text(child, source);
                         let first = name.split('.').next().unwrap_or(name).trim();
@@ -652,8 +609,6 @@ fn import_aliases(
     out
 }
 
-// A conditional import or copy adds a possible target for just that name.
-// Keeping alternative targets on the name avoids branching the whole scope.
 type ImportedBindings = HashMap<String, BTreeSet<String>>;
 
 fn primary_bindings(aliases: &ImportedBindings) -> HashMap<String, String> {
@@ -674,8 +629,6 @@ fn resolved_names(name: &str, aliases: &ImportedBindings) -> BTreeSet<String> {
     }
 }
 
-/// Exported functions use the final module bindings. Replay the same ordered
-/// imports and assignments as the scan, without rechecking nested bodies.
 fn module_bindings(root: Node, source: &str) -> ImportedBindings {
     walk_imported_uses(root, source, HashMap::new(), None)
 }
@@ -687,12 +640,10 @@ pub(super) fn module_import_aliases(source: &str) -> HashMap<String, String> {
     primary_bindings(&module_bindings(tree.root_node(), source))
 }
 
-/// The function a node is written inside, if any.
 fn enclosing_function(node: Node) -> Option<Node> {
     std::iter::successors(node.parent(), |n| n.parent()).find(|n| n.kind() == "function_definition")
 }
 
-/// `callee` with its first segment replaced by what that name was imported as.
 fn resolve_alias(callee: &str, aliases: &HashMap<String, String>) -> String {
     let (first, rest) = callee.split_once('.').map_or((callee, ""), |(f, r)| (f, r));
     match aliases.get(first) {
@@ -702,7 +653,6 @@ fn resolve_alias(callee: &str, aliases: &HashMap<String, String>) -> String {
     }
 }
 
-/// A dotted reference without formatting or parentheses around it.
 fn dotted_reference(node: Node, source: &str) -> Option<String> {
     let mut node = unwrap_parens(node);
     let mut parts = Vec::new();
@@ -722,13 +672,7 @@ fn dotted_reference(node: Node, source: &str) -> Option<String> {
     }
 }
 
-/// A use of `os.environ`, `sys.argv` or another of [`READ_AS_VALUE`]: written out, or by the name
-/// it was imported as. The import itself, an attribute that is only called `environ`
-/// (`request.environ`) and a keyword's label, in a call or a `case` pattern, are not uses.
 fn process_values(node: Node, source: &str, aliases: &ImportedBindings) -> BTreeSet<String> {
-    // Each value above is a module and a member. Replacing the first
-    // segment with an alias cannot shorten a longer chain. We still visit
-    // the object below, so os.environ.get and (sys.argv).copy are covered.
     if node.kind() == "attribute"
         && node
             .child_by_field_name("object")
@@ -754,9 +698,6 @@ fn process_values(node: Node, source: &str, aliases: &ImportedBindings) -> BTree
     values
 }
 
-/// A set written as the last operand of `in` or `not in` is gone once it has answered, so its order
-/// is never seen. In `x in {'a'} in y` the set goes on to `y`, and a set held by a name may be
-/// iterated anywhere, so both stay a risk.
 fn only_tested(set: Node) -> bool {
     let mut node = set;
     while let Some(parent) = node.parent()
@@ -764,7 +705,6 @@ fn only_tested(set: Node) -> bool {
     {
         node = parent;
     }
-    // Comments and line continuations are siblings too.
     let code = |n: &Node| !n.is_extra();
     node.parent()
         .is_some_and(|p| p.kind() == "comparison_operator")
@@ -776,7 +716,6 @@ fn only_tested(set: Node) -> bool {
             .is_some_and(|op| matches!(op.kind(), "in" | "not in"))
 }
 
-/// Parses a Python file; `None` only when the grammar cannot be loaded.
 pub fn parse(source: &str) -> Option<tree_sitter::Tree> {
     #[cfg(test)]
     if source.contains(COUNTED_PARSE) {
@@ -796,7 +735,6 @@ pub fn scan(source: &str) -> FileFacts {
     scan_in(source, parse(source).as_ref())
 }
 
-/// `scan` on a tree the caller already parsed from `source`.
 pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
     let mut facts = FileFacts {
         loc: syntax::loc(source, crate::lang::Lang::Python),
@@ -816,8 +754,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
             .or_default()
             .push(syntax::line(node));
     };
-    // Resolve references under the same bindings as the export check. A
-    // module-wide alias table confuses parameter declarations with reads.
     let mut uses = HashMap::<_, BTreeSet<_>>::new();
     visit_imported_uses(root, source, HashMap::new(), |node, resolved| {
         uses.entry(node.id()).or_default().insert(resolved);
@@ -847,7 +783,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
                 type_only: false,
                 dynamic: false,
             });
-            // `from pkg import sub` may name a submodule.
             let mut cursor = node.walk();
             for name in node.children_by_field_name("name", &mut cursor) {
                 let name = name.child_by_field_name("name").unwrap_or(name);
@@ -866,9 +801,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
             let Some(function) = node.child_by_field_name("function") else {
                 return;
             };
-            // `from re import sub`, `import re as regex`: the scan judges the name the module has.
-            // A closure may be called before and after an import changes
-            // its binding. Count each risk once at this call site.
             let mut reported = BTreeSet::new();
             let mut add = |facts: &mut FileFacts, risk, node| {
                 if reported.insert(risk) {
@@ -901,7 +833,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
                     let pattern = node
                         .child_by_field_name("arguments")
                         .and_then(|a| named_children(a).into_iter().next())
-                        // An f-string builds its pattern at runtime.
                         .filter(|a| {
                             a.kind() == "string"
                                 && !named_children(*a)
@@ -919,7 +850,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
                         None => add(&mut facts, Risk::DynamicRegex, node),
                     }
                 }
-                // `os.environ` and `sys.argv` themselves are read below, however they are used.
                 "os.getenv"
                 | "os.getcwd"
                 | "os.getcwdb"
@@ -975,7 +905,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
                 .child_by_field_name("operator")
                 .map_or("", |o| text(o, source));
             match op {
-                // `"..." % args` formats a string; only a number's `%` is modulo.
                 "%" if node
                     .child_by_field_name("left")
                     .is_some_and(is_string_literal) => {}
@@ -1042,7 +971,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
             if writes_shared(node) {
                 add(&mut facts, Risk::SharedState, node);
             }
-            // Keep the existing monkeypatching diagnostic independent.
             if node.kind() == "assignment"
                 && let Some(left) = node.child_by_field_name("left")
             {
@@ -1060,7 +988,6 @@ pub fn scan_in(source: &str, tree: Option<&tree_sitter::Tree>) -> FileFacts {
     facts
 }
 
-/// Direct module bindings initialized with mutable containers.
 fn module_container_names<'s>(root: Node, source: &'s str) -> BTreeSet<&'s str> {
     let mut containers = BTreeSet::new();
     syntax::walk(root, |node| {
@@ -1080,8 +1007,6 @@ fn module_container_names<'s>(root: Node, source: &'s str) -> BTreeSet<&'s str> 
             };
             right = unwrap_parens(value);
         }
-        // Only zip exact, static tuple/list displays. A subscript target
-        // writes through an existing object and never introduces a name.
         let mut pairs = vec![(left, right)];
         while let Some((target, value)) = pairs.pop() {
             let target = unwrap_grouped_target(target);
@@ -1136,7 +1061,6 @@ fn mutable_initializer(value: Node, source: &str) -> bool {
             {
                 return true;
             }
-            // Repetition produces a list whether it appears on the left or right.
             "binary_operator"
                 if node
                     .child_by_field_name("operator")
@@ -1157,8 +1081,6 @@ enum ContainerBinding {
     Outer,
 }
 
-/// Resolve direct writes consistently for the risk ledger and the bridge.
-/// The recording can see mutated arguments, but it cannot replay a module cache.
 fn container_write<'s>(
     node: Node,
     source: &'s str,
@@ -1213,8 +1135,6 @@ fn container_write<'s>(
         if target.kind() == "subscript"
             && let Some(value) = target.child_by_field_name("value")
         {
-            // In `*CACHE[:], = rows`, tree-sitter attaches the star to
-            // the receiver. In a for target it wraps the whole subscript.
             let receiver = if value.kind() == "list_splat" {
                 value.named_child(0).unwrap_or(value)
             } else {
@@ -1257,11 +1177,9 @@ fn module_container<'s>(
     }
     std::iter::successors(target.parent(), |node| node.parent())
         .filter(|scope| match scope.kind() {
-            // Defaults and base expressions execute in the enclosing scope.
             "function_definition" | "lambda" | "class_definition" => scope
                 .child_by_field_name("body")
                 .is_some_and(|body| body.byte_range().contains(&target.start_byte())),
-            // Only the first iterable is evaluated outside the comprehension.
             "list_comprehension"
             | "dictionary_comprehension"
             | "set_comprehension"
@@ -1276,15 +1194,12 @@ fn module_container<'s>(
             _ => false,
         })
         .enumerate()
-        // Nested scopes do not capture the class namespace.
         .filter(|(depth, scope)| *depth == 0 || scope.kind() != "class_definition")
         .find_map(|(_, scope)| {
             match bindings
                 .entry((scope.id(), name))
                 .or_insert_with(|| scope_container_binding(scope, name, source))
             {
-                // A class-level global bypasses its namespace, even after
-                // assignment. Only ordinary class bindings depend on order.
                 ContainerBinding::Global => Some(true),
                 _ if scope.kind() == "class_definition" => {
                     class_name_is_bound(scope, target, name, source).then_some(false)
@@ -1310,8 +1225,6 @@ fn class_name_is_bound(scope: Node, target: Node, name: &str, source: &str) -> b
         if node.kind() == "assignment" && node.child_by_field_name("right").is_none() {
             continue;
         }
-        // Class names resolve at runtime. A possibly empty loop cannot
-        // establish a new class binding after the loop or in its else arm.
         let loop_body = if node.kind() == "for_statement" {
             node.child_by_field_name("body")
         } else {
@@ -1333,8 +1246,6 @@ fn class_name_is_bound(scope: Node, target: Node, name: &str, source: &str) -> b
             }
         }
         for child in scope_binding_children(node).into_iter().rev() {
-            // Preserve fallback to the module if a conditional can skip the
-            // assignment. A use in the same arm implies the arm was entered.
             let mut runs = !may_skip || Some(child) != loop_body;
             if child.kind() == "case_clause" {
                 runs = child.byte_range().contains(&target.start_byte());
@@ -1383,8 +1294,6 @@ fn scope_container_binding(scope: Node, name: &str, source: &str) -> ContainerBi
             | "set_comprehension"
             | "generator_expression"
     ) {
-        // The iteration targets are local even in the element expression,
-        // which precedes them in the source. A walrus binds outside instead.
         return if named_children(scope)
             .into_iter()
             .filter(|child| child.kind() == "for_in_clause")
@@ -1412,7 +1321,6 @@ fn scope_container_binding(scope: Node, name: &str, source: &str) -> ContainerBi
     let mut binding = ContainerBinding::Outer;
     let mut stack: Vec<_> = scope.child_by_field_name("body").into_iter().collect();
     while let Some(node) = stack.pop() {
-        // A global declaration applies to the whole scope, including +=.
         if node.kind() == "global_statement"
             && named_children(node)
                 .into_iter()
@@ -1467,8 +1375,6 @@ fn node_binding_position(node: Node, name: &str, source: &str) -> Option<usize> 
     target
         .filter(|target| binding_target_contains(*target, name, source))
         .map(|target| match node.kind() {
-            // A class uses its namespace in execution order. The RHS and
-            // default argument values can still read the earlier binding.
             "assignment"
             | "augmented_assignment"
             | "named_expression"
@@ -1520,7 +1426,6 @@ fn binding_target_contains(target: Node, name: &str, source: &str) -> bool {
     }
 }
 
-/// Where a Python import points.
 pub enum Resolution {
     File(usize),
     External(String),
@@ -1528,15 +1433,9 @@ pub enum Resolution {
     Unresolved,
 }
 
-/// What [`resolve`] asks of the set of file paths, worked out once for a run: without it every
-/// import that is neither a stdlib module nor a library the crate table knows scans every path
-/// of the workspace, so a repository of thousands of files takes minutes.
 pub struct PathIndex<'a> {
-    /// The package source roots and the workspace root (`""`), sorted, without repeats.
     roots: Vec<&'a str>,
-    /// Every folder name on a path (all of its components but the file name).
     dir_names: std::collections::HashSet<&'a str>,
-    /// The `<module>.py` files by module name: the path and its place in the index.
     modules: HashMap<&'a str, Vec<(&'a str, usize)>>,
 }
 
@@ -1566,12 +1465,10 @@ impl<'a> PathIndex<'a> {
     }
 }
 
-/// Resolves `pkg.mod`, `.mod` and `..mod` against the files of the workspace.
 pub fn resolve(from: &str, spec: &str, index: &HashMap<&str, usize>, ws: &Workspace) -> Resolution {
     resolve_with(from, spec, index, &PathIndex::new(index, ws))
 }
 
-/// [`resolve`] with the lookups of `paths`, which a run builds once and shares.
 pub fn resolve_with(
     from: &str,
     spec: &str,
@@ -1611,9 +1508,6 @@ pub fn resolve_with(
         }
     }
     let segments: Vec<&str> = spec.split('.').collect();
-    // A script's own folder is first on `sys.path`: a module beside the importing file is the
-    // workspace's, whatever the package roots are. A module compiled into the interpreter is
-    // found before any path is searched, so a sibling `sys.py` never answers `import sys`.
     if !BUILT_IN.contains(&segments[0])
         && let Some((dir, _)) = from.rsplit_once('/')
         && !in_package(dir, index)
@@ -1632,19 +1526,14 @@ pub fn resolve_with(
     if STDLIB.contains(&top) {
         Resolution::Stdlib
     } else if has_folder(top, index, paths) {
-        // A local package imported by a shorter path than its files: still local.
         Resolution::Unresolved
     } else if let Some(module) = module_elsewhere(top, index, paths) {
-        // A module in a folder the code puts on `sys.path` itself.
         module
     } else {
         Resolution::External(top.to_lowercase().replace('_', "-"))
     }
 }
 
-/// Modules compiled into CPython on Linux, macOS and Windows (`sys.builtin_module_names`): the
-/// import system finds them before it looks at `sys.path`, so no file can stand in for them.
-/// Other standard-library modules are files, and a script's sibling of the same name wins.
 const BUILT_IN: &[&str] = &[
     "sys",
     "builtins",
@@ -1661,9 +1550,6 @@ fn in_package(dir: &str, index: &HashMap<&str, usize>) -> bool {
     index.contains_key(format!("{dir}/__init__.py").as_str())
 }
 
-/// The workspace's own `<top>.py` in some other folder, for an import no root and no sibling
-/// answered: the file when there is one, unresolved when several share the name. A name the
-/// crate table knows stays the library.
 fn module_elsewhere(
     top: &str,
     index: &HashMap<&str, usize>,
@@ -1678,7 +1564,6 @@ fn module_elsewhere(
             .is_some_and(|(dir, _)| in_package(dir, index))
     };
     let mut found: Vec<usize> = if top.contains('/') {
-        // Not a module name, so not in the table by name: the scan the table replaces.
         let file = format!("{top}.py");
         let nested = format!("/{file}");
         each_path(index.iter())
@@ -1695,8 +1580,6 @@ fn module_elsewhere(
                 .collect()
         })
     };
-    // One file is the module, several make it ambiguous; the order they were found in is not
-    // part of the answer.
     let first = found.pop()?;
     Some(if found.is_empty() {
         Resolution::File(first)
@@ -1722,19 +1605,14 @@ fn each_path<I: Iterator>(paths: I) -> impl Iterator<Item = I::Item> {
     })
 }
 
-/// Whether some path of the workspace has a folder called `top`: a local package imported by a
-/// shorter path than its files.
 fn has_folder(top: &str, index: &HashMap<&str, usize>, paths: &PathIndex) -> bool {
     if top.is_empty() || top.contains('/') {
-        // Not a folder name, so not in the set by name: the scan the set replaces.
         return each_path(index.keys())
             .any(|p| p.starts_with(&format!("{top}/")) || p.contains(&format!("/{top}/")));
     }
     paths.dir_names.contains(top)
 }
 
-// The version-agnostic list includes Python 3 stdlib modules removed across 3.8–3.13;
-// imports of them or their backports therefore still resolve as stdlib.
 const STDLIB: &[&str] = &[
     "__future__",
     "__main__",
@@ -2054,16 +1932,10 @@ const STDLIB: &[&str] = &[
     "zoneinfo",
 ];
 
-// ---- dependencies ----------------------------------------------------------------------------
-
-/// The Rust counterpart of a PyPI package (or import name).
 pub fn lookup(package: &str) -> Option<CrateMatch> {
     crate::crates::find("python", package)
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// Decorators that keep a function's behavior as seen by callers.
 const SAFE_DECORATORS: &[&str] = &[
     "cache",
     "lru_cache",
@@ -2102,8 +1974,6 @@ enum ImportedUseWork<'tree> {
     LeaveComprehension,
 }
 
-/// Python evaluates the first iterable in the enclosing scope. The element
-/// appears first in the syntax tree but runs after all clauses and filters.
 fn comprehension_work<'tree>(
     node: Node<'tree>,
     source: &str,
@@ -2134,7 +2004,6 @@ fn comprehension_work<'tree>(
                         if let ImportedUseWork::Bind(name, _) = task {
                             targets.insert(name);
                         } else {
-                            // A subscript or attribute target evaluates its object.
                             clauses.push(task);
                         }
                     }
@@ -2151,10 +2020,6 @@ fn comprehension_work<'tree>(
     stack.extend(first.into_iter().rev());
 }
 
-// Exact lookups use at most three segments. Keep one representative
-// per prefix and terminal method for deeper paths (random.*, *.find,
-// etc.). Keep existing representatives first so a loop that repeatedly
-// appends a member always converges, even for lexicographically earlier paths.
 fn join_paths(known: &mut BTreeSet<String>, incoming: BTreeSet<String>) -> bool {
     fn deep_key(path: &str) -> Option<(String, String, String)> {
         let mut parts = path.splitn(4, '.');
@@ -2191,7 +2056,6 @@ fn target_work<'tree>(
                 .filter(|right| aliases.contains_key(right.split('.').next().unwrap_or(right)))
                 .map(|right| resolved_names(&right, aliases));
             if conditional {
-                // An unexecuted assignment leaves the prior binding intact.
                 let Some(incoming) = paths.take() else { return };
                 let mut joined = aliases.get(name).cloned().unwrap_or_default();
                 join_paths(&mut joined, incoming);
@@ -2206,8 +2070,6 @@ fn target_work<'tree>(
         }
         "subscript" => out.extend(named_children(node).into_iter().map(ImportedUseWork::Visit)),
         _ => {
-            // Evaluate all matching RHS elements against the same pre-store
-            // bindings. Only then execute the queued targets left to right.
             let elements = |n| {
                 named_children(n)
                     .into_iter()
@@ -2285,8 +2147,6 @@ fn bindings(root: Node<'_>, source: &str, out: &mut Vec<String>) {
             target_names(target, source, out);
         }
         if matches!(node.kind(), "import_statement" | "import_from_statement") {
-            // Only the local bound names count: `import a.b` binds `a`, and
-            // `from a.b import c` binds `c`, not the module path parts.
             let items: Vec<Node> = if node.kind() == "import_statement" {
                 named_children(node)
             } else {
@@ -2490,7 +2350,6 @@ fn python_aliases(root: Node<'_>, source: &str) -> Vec<super::TypeAlias> {
             type_vars.insert(text(left, source).into());
         }
     });
-    // A bare Text can also name a dataclass. Only expand names imported from typing.
     let mut found: Vec<_> = imports
         .iter()
         .filter(|(_, target)| target.as_str() == "typing.Text")
@@ -2500,8 +2359,6 @@ fn python_aliases(root: Node<'_>, source: &str) -> Vec<super::TypeAlias> {
             generic: false,
         })
         .collect();
-    // An alias inside a module-level block (`if TYPE_CHECKING:`, `try:`) names its type too; a
-    // name bound in two branches is left out with the other names bound more than once, below.
     let mut statements = Vec::new();
     syntax::walk(root, |node| {
         if matches!(node.kind(), "type_alias_statement" | "expression_statement")
@@ -2555,8 +2412,6 @@ fn python_aliases(root: Node<'_>, source: &str) -> Vec<super::TypeAlias> {
         if found.is_empty() {
             return found;
         }
-        // The alias table is file-wide. Drop a name if an annotation uses it
-        // before its own explicit import after the last wildcard.
         let mut imported = BTreeSet::new();
         syntax::walk(root, |node| match node.kind() {
             "import_statement" | "import_from_statement"
@@ -3029,12 +2884,10 @@ fn is_class_var_hint(
         })
 }
 
-/// Public module-level functions and classes, honoring `__all__`.
 pub fn exports(path: &str, source: &str) -> (Vec<ExportedFn>, Vec<ExportedClass>) {
     exports_in(path, source, parse(source).as_ref())
 }
 
-/// `exports` on a tree the caller already parsed from `source`.
 pub fn exports_in(
     path: &str,
     source: &str,
@@ -3058,8 +2911,6 @@ pub fn exports_in(
     let project = ProjectImports::of(root, source, path);
     let containers = module_container_names(root, source);
     let mut container_bindings = HashMap::new();
-    // A class crosses as one unit. Its constructor and methods can write the
-    // same module state as a function, even if the instance looks unchanged.
     let mut shared_state_blocker = |definition: Node| {
         if containers.is_empty() {
             return None;
@@ -3128,9 +2979,6 @@ pub fn exports_in(
                 let parser = definition
                     .child_by_field_name("return_type")
                     .is_some_and(|t| text(t, source).ends_with("ArgumentParser"));
-                // A module can try its own API under the main guard. A function `__all__` lists
-                // that cannot be called without an argument is that API, not the program, unless
-                // the guard hands it the command line.
                 let public_api = !main_module
                     && !guard_is_program
                     && all.as_ref().is_some_and(|names| names.contains(&f.name))
@@ -3142,8 +2990,6 @@ pub fn exports_in(
                             .into(),
                     );
                 }
-                // The wire mapping can erase tuple members or introduce the dialect
-                // name `string`. Inspect only type positions in the original annotation.
                 if f.blocker.is_none()
                     && !class_names.is_empty()
                     && let Some(hint) = definition.child_by_field_name("return_type")
@@ -3183,7 +3029,6 @@ pub fn exports_in(
             _ => {}
         }
     }
-    // An export's own reason is the one its callers quote, so the two messages name the same read.
     let stated: HashMap<String, String> = functions
         .iter()
         .filter_map(|f| {
@@ -3199,7 +3044,6 @@ pub fn exports_in(
             f.blocker = module.inherited(&f.name);
         }
     }
-    // A class's constructor and public methods, like a function, may reach a read through a call.
     for item in named_children(root) {
         let (_, definition) = unwrap_decorated(item, source);
         let Some(c) = (definition.kind() == "class_definition")
@@ -3240,8 +3084,6 @@ pub fn exports_in(
     (functions, classes)
 }
 
-/// Python evaluates a logger initializer and a parameter default in the
-/// surrounding scope, before later imports and assignments can change it.
 fn definition_effects(root: Node, source: &str) -> (Vec<String>, HashMap<usize, String>) {
     let mut definition_reads = HashMap::new();
     if !source.contains('=') {
@@ -3252,8 +3094,6 @@ fn definition_effects(root: Node, source: &str) -> (Vec<String>, HashMap<usize, 
         if node.kind() == "call" && matches!(resolved.as_str(), "logging.getLogger" | "getLogger") {
             initializers.insert(node.id());
         }
-        // A default or class attribute captures the value at definition
-        // time, regardless of how many arguments a later call supplies.
         let read = machine_read_reason(node, &resolved).or_else(|| {
             (node.kind() == "call" && super::effects::python_clock_read(&resolved)).then(|| {
                 format!(
@@ -3268,8 +3108,6 @@ fn definition_effects(root: Node, source: &str) -> (Vec<String>, HashMap<usize, 
                     "lambda" | "function_definition" => break,
                     "assignment" | "augmented_assignment" => initializer = true,
                     "class_definition" => {
-                        // A private attribute can supply a public method with
-                        // the machine value captured when the class was built.
                         if initializer {
                             definition_reads.entry(parent.id()).or_insert(reason);
                         }
@@ -3330,11 +3168,6 @@ fn definition_effects(root: Node, source: &str) -> (Vec<String>, HashMap<usize, 
     )
 }
 
-/// Port warnings for an exported function. Imports inside it shadow the module's, and a nested
-/// function's own imports apply to its body, so each scope that has imports gets the enclosing
-/// scope's aliases plus its own. Every call is read once, with the innermost such scope's
-/// aliases: a scope is analysed with the nested import-bearing scopes blanked out. One walk of
-/// this subtree, not the whole file.
 fn function_warnings(
     definition: Node,
     source: &str,
@@ -3347,7 +3180,6 @@ fn function_warnings(
             functions.push(n);
         }
     });
-    // Parents come before their children, so an enclosing scope's aliases are ready.
     let mut visible: HashMap<usize, HashMap<String, String>> = HashMap::new();
     let mut scopes = Vec::new();
     for f in functions {
@@ -3397,9 +3229,6 @@ fn function_warnings(
         .iter()
         .any(|warning| warning == super::effects::LOGS_THROUGH_LOGGING);
     }
-    // A logger object may come from getLogger rather than a module import.
-    // Keep that evidence from the text pass. For imported calls check every
-    // path reaching the call, including conditional imports and later resets.
     visit_imported_uses(definition, source, module_aliases.clone(), |node, name| {
         if node.kind() != "call" {
             return;
@@ -3409,7 +3238,6 @@ fn function_warnings(
             .strip_prefix("logging.")
             .is_some_and(|method| super::effects::PYTHON_LOG_METHODS.contains(&method));
     });
-    // The order `port_warnings` gives.
     [
         (found[0], super::effects::PYTHON_WARNS),
         (found[1], super::effects::LOGS_THROUGH_LOGGING),
@@ -3420,9 +3248,6 @@ fn function_warnings(
     .collect()
 }
 
-/// Dataclasses declared at the top level of a file, as types `record` can build values of:
-/// `{ $object: "Name"; attrs: { field: type; defaulted?: type } }`, which the Python driver
-/// turns into an instance of the class.
 pub fn dataclass_types(source: &str) -> Vec<crate::ts::exports::LocalType> {
     let Some(tree) = syntax::parse(&language(), source) else {
         return Vec::new();
@@ -3499,8 +3324,6 @@ pub fn dataclass_types(source: &str) -> Vec<crate::ts::exports::LocalType> {
     out
 }
 
-/// These machine reads need a real module binding in addition to the
-/// matching spelling. The same rule applies during scanning and bridging.
 pub(super) fn requires_import(name: &str) -> bool {
     super::effects::python_clock_read(name)
         || matches!(
@@ -3546,7 +3369,6 @@ fn is_pathlib_read(name: &str) -> bool {
 
 fn machine_read_reason(node: Node, resolved: &str) -> Option<String> {
     if node.kind() != "call" || is_pathlib_read(resolved) {
-        // The binding walker only visits values in READ_AS_VALUE.
         return Some(format!(
             "reads the environment (`{resolved}`): the recording would hold this machine's value"
         ));
@@ -3554,16 +3376,9 @@ fn machine_read_reason(node: Node, resolved: &str) -> Option<String> {
     super::effects::environment_call_reason(super::Lang::Python, resolved)
 }
 
-/// The names a module imports from its own project, for the calls `bridge` follows into the
-/// project's other files (`ExportedFn::calls`, matched by `bridge::outside_state`): wcwidth's
-/// `wcstwidth` calls `resolve_terminal` from `._constants`, which reads `TERM_PROGRAM`. A relative
-/// import is the project's, and so is an absolute one whose first package is a folder of the unit's
-/// path.
 #[derive(Default)]
 struct ProjectImports {
-    /// A local name and the call it stands for: `resolve_terminal` -> `_constants.resolve_terminal`.
     functions: HashMap<String, String>,
-    /// A local name bound to a module: `_constants` after `from . import _constants`.
     modules: HashMap<String, String>,
 }
 
@@ -3598,7 +3413,6 @@ impl ProjectImports {
                             continue;
                         };
                         let (orig, local) = (text(orig, source), text(local, source));
-                        // `from . import m` and `from .pkg import m` may bind a module.
                         out.modules.insert(local.to_string(), orig.to_string());
                         if !last.is_empty() {
                             out.functions
@@ -3633,7 +3447,6 @@ impl ProjectImports {
         out
     }
 
-    /// The calls of `definition` into the project's other modules, as `module.name`.
     fn calls(&self, definition: Node, source: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         if self.functions.is_empty() && self.modules.is_empty() {
@@ -3692,31 +3505,18 @@ fn imported_environment_read(
     found
 }
 
-/// What [`ModuleCalls`] binds a name to for one of the module's definitions, followed by its index:
-/// an import path never holds a NUL.
 const MODULE_FUNCTION: &str = "\0module.";
 
-/// How the reason of a function that reads the machine starts.
 const MACHINE_READ: &str = "reads the environment (";
 
-/// The module's own functions as a call reaches them once the module has run, and those that read
-/// the machine, directly or through such a call: posixpath's `realpath` calls `abspath`, which
-/// reads `os.getcwd()`. A private helper counts too.
 struct ModuleCalls<'t> {
-    /// Each `def` of the module, in order, at module level or under its `if`, `try`, `with` or a
-    /// loop; two definitions of one name are two entries.
     names: Vec<&'t str>,
-    /// The module's imports, and each name bound to the definitions a call of it can reach.
     bindings: ImportedBindings,
-    /// The definitions that read the machine, by index, with the reason.
     reads: HashMap<usize, String>,
-    /// The definitions each name is bound to when the module has run.
     bound: HashMap<String, BTreeSet<usize>>,
 }
 
 impl<'t> ModuleCalls<'t> {
-    /// `stated` holds the exports' own reasons, which a chain quotes. Only environment reads
-    /// travel, as with `imported_environment_read`: a clock read is not passed on.
     fn new(
         root: Node<'t>,
         source: &'t str,
@@ -3753,7 +3553,6 @@ impl<'t> ModuleCalls<'t> {
                     read = machine_read_reason(node, &resolved);
                 }
             });
-            // An export's own message and its callers' chains name the same read.
             if let Some(read) = read {
                 reads.insert(i, stated.get(*name).cloned().unwrap_or(read));
             }
@@ -3786,8 +3585,6 @@ impl<'t> ModuleCalls<'t> {
         }
     }
 
-    /// Why a function the module binds to `name` reads the machine, if one does: through a call,
-    /// or itself when it replaces the definition the export was read from (a `def` under `if`).
     fn inherited(&self, name: &str) -> Option<String> {
         self.bound
             .get(name)?
@@ -3795,7 +3592,6 @@ impl<'t> ModuleCalls<'t> {
             .find_map(|i| self.reads.get(i).cloned())
     }
 
-    /// The first read that a call in `definition` (a method) reaches through the module's functions.
     fn read_through(&self, definition: Node, source: &str) -> Option<String> {
         let mut called = Vec::new();
         visit_imported_uses(
@@ -3815,7 +3611,6 @@ impl<'t> ModuleCalls<'t> {
     }
 }
 
-/// "calls `x`, which ..." for the first of `called` that reads the machine.
 fn chain(names: &[&str], called: &[usize], reads: &HashMap<usize, String>) -> Option<String> {
     called.iter().find_map(|callee| {
         reads
@@ -3824,15 +3619,10 @@ fn chain(names: &[&str], called: &[usize], reads: &HashMap<usize, String>) -> Op
     })
 }
 
-/// The definition a resolved name stands for, when it is one of the module's functions.
 fn module_function(resolved: &str) -> Option<usize> {
     resolved.strip_prefix(MODULE_FUNCTION)?.parse().ok()
 }
 
-/// Binds the names `block`'s statements define, in order: a `def`, a class, or an assignment
-/// (`_alias = _helper` takes the helper's definitions; any other value, none). A binding that
-/// may not run (`maybe`: under an `if`, a `try`, a `with` or a loop) adds to what the name had,
-/// so a call can reach either; one that always runs replaces it.
 fn bind_module_names<'t>(
     block: Node<'t>,
     source: &'t str,
@@ -3872,8 +3662,6 @@ fn bind_module_names<'t>(
                     .into_iter()
                     .filter(|n| n.kind() == "assignment")
                 {
-                    // `a = b = value` stores one value in each target; a bare annotation
-                    // (`_cwd: object`) stores nothing.
                     let mut targets = Vec::new();
                     let mut value = assignment;
                     while value.kind() == "assignment" {
@@ -3883,7 +3671,6 @@ fn bind_module_names<'t>(
                         targets.extend(value.child_by_field_name("left"));
                         value = right;
                     }
-                    // Every value is read before any target is stored (`_a, _b = _b, _a`).
                     let mut stores = Vec::new();
                     for target in targets {
                         target_definitions(target, Some(value), source, bound, &mut stores);
@@ -3894,7 +3681,6 @@ fn bind_module_names<'t>(
                 }
             }
             "import_statement" | "import_from_statement" => {
-                // An imported name is none of the module's functions from here on.
                 let mut names = Vec::new();
                 bindings(statement, source, &mut names);
                 for name in names {
@@ -3906,9 +3692,6 @@ fn bind_module_names<'t>(
     }
 }
 
-/// The definitions each name in `target` takes from `value`: a name given another name takes its
-/// definitions, one given anything else none, and a tuple target matched item by item when the
-/// value is a tuple of the same length.
 fn target_definitions<'t>(
     target: Node<'t>,
     value: Option<Node<'t>>,
@@ -3954,8 +3737,6 @@ fn target_definitions<'t>(
     }
 }
 
-/// The blocks of a compound statement at module level (`if`, `try`, `with`, a loop, `match`), and
-/// of its clauses, whose bindings may not run.
 fn bind_nested<'t>(
     statement: Node<'t>,
     source: &'t str,
@@ -3971,9 +3752,6 @@ fn bind_nested<'t>(
     }
 }
 
-/// Resolve imported calls and process values in lexical scope. A nested
-/// function evaluates defaults when defined, but reads captured names when
-/// called. A local import or parameter never changes a sibling's bindings.
 fn visit_imported_uses(
     definition: Node,
     source: &str,
@@ -3997,8 +3775,6 @@ fn walk_imported_uses(
             f(node, name);
         }
     };
-    // An assignment can copy between two captured names. Check complete
-    // snapshots together, excluding names never mentioned in this scope.
     let mut seen = HashMap::<usize, Vec<ImportedBindings>>::new();
     let mut module_exit = None;
     let mut scopes = vec![(definition, aliases)];
@@ -4020,9 +3796,6 @@ fn walk_imported_uses(
         if snapshots.contains(&aliases) {
             continue;
         }
-        // Bound the number of distinct snapshots retained per nested body.
-        // For large call trees widen the final snapshot, visiting it again
-        // only when an additional import can reach the body.
         if snapshots.len() < 16 {
             snapshots.push(aliases.clone());
         } else {
@@ -4039,8 +3812,6 @@ fn walk_imported_uses(
             }
             aliases = merged.clone();
         }
-        // A method can close over the scope containing its class, but bare
-        // names in its body do not resolve through the class namespace.
         let aliases_outside_class = if scope.kind() == "class_definition" {
             aliases.clone()
         } else {
@@ -4063,8 +3834,6 @@ fn walk_imported_uses(
             let node = match work {
                 ImportedUseWork::Visit(node) => node,
                 ImportedUseWork::Invoke(inner) => {
-                    // The callee was selected before evaluating arguments.
-                    // Its free variables are looked up after those arguments.
                     if called.insert(inner.id(), revision) == Some(revision) {
                         continue;
                     }
@@ -4072,8 +3841,6 @@ fn walk_imported_uses(
                     if scope.kind() == "class_definition" {
                         captured = aliases_outside_class.clone();
                     } else {
-                        // A call inside a comprehension still sees updates
-                        // from walrus arguments, but not iteration variables.
                         for (targets, outer) in comprehensions.iter().rev() {
                             for name in targets {
                                 if let Some(paths) = outer.get(name) {
@@ -4089,8 +3856,6 @@ fn walk_imported_uses(
                 }
                 ImportedUseWork::Iterate(statement, previous, remaining) => {
                     if let Some(mut entry) = previous {
-                        // The next iteration can observe writes from the last.
-                        // Join instead of replacing to preserve the empty path.
                         let mut changed = false;
                         for (name, paths) in aliases {
                             changed |= join_paths(entry.entry(name).or_default(), paths);
@@ -4133,8 +3898,6 @@ fn walk_imported_uses(
                     if scope.kind() == "class_definition" && comprehensions.is_empty() {
                         aliases = outer;
                     } else {
-                        // Only iteration targets are local. A walrus in a
-                        // comprehension can rebind a name outside it.
                         outer.retain(|name, _| targets.contains(name));
                         aliases.extend(outer);
                     }
@@ -4152,8 +3915,6 @@ fn walk_imported_uses(
                     continue;
                 }
             };
-            // Definitions replace copied names, but default arguments and
-            // class bases are evaluated before the new name becomes visible.
             if matches!(node.kind(), "function_definition" | "class_definition")
                 && let Some(name) = node.child_by_field_name("name")
                 && !inside_conditional(node, scope)
@@ -4175,8 +3936,6 @@ fn walk_imported_uses(
                         closures.insert(text(name, source), node);
                     }
                     if !bindings_only && !comprehensions.is_empty() {
-                        // Lambdas capture iteration variables even if they
-                        // escape and are called after the loop has ended.
                         scopes.push((node, aliases.clone()));
                     } else {
                         nested.push(node);
@@ -4212,8 +3971,6 @@ fn walk_imported_uses(
                     continue;
                 }
                 "assignment" | "named_expression" => {
-                    // The assignment target itself is not a read. Its previous
-                    // binding is still visible in the right hand expression.
                     let left = node
                         .child_by_field_name("left")
                         .or_else(|| node.child_by_field_name("name"));
@@ -4231,8 +3988,6 @@ fn walk_imported_uses(
                     continue;
                 }
                 "augmented_assignment" => {
-                    // The target is read before the right hand expression, then
-                    // the in-place result is stored back into the target.
                     if let Some(left) = node.child_by_field_name("left").map(unwrap_grouped_target)
                         && left.kind() == "identifier"
                     {
@@ -4273,8 +4028,6 @@ fn walk_imported_uses(
                                 .then(|| values.iter().filter(|v| !v.is_extra()).count())
                         });
                     stack.push(ImportedUseWork::Iterate(node, None, remaining));
-                    // Unlike the condition of a while loop, a for iterable
-                    // is evaluated only once, even if its body is revisited.
                     if let Some(iterable) = iterable {
                         stack.push(ImportedUseWork::Visit(iterable));
                     }
@@ -4384,9 +4137,6 @@ fn walk_imported_uses(
                 }
                 _ => {}
             }
-            // Only the object is evaluated. A member label cannot bind a
-            // name or read a separate process value. Avoid a parent lookup
-            // for every label in a long attribute chain.
             if node.kind() == "attribute"
                 && let Some(obj) = node.child_by_field_name("object")
             {
@@ -4406,16 +4156,11 @@ fn walk_imported_uses(
         if scope.kind() == "module" {
             module_exit = Some(aliases.clone());
         }
-        // Escaping functions (including top-level exports) can see imports
-        // made after their definition. Defer bodies until their scope ends.
         for inner in nested {
             if (!called.contains_key(&inner.id()) || escaped.contains(&inner.id()))
                 && inner.child_by_field_name("body").is_some()
             {
                 let aliases = if scope.kind() == "class_definition" {
-                    // The class body and defaults ran with the entry snapshot.
-                    // A method called after module initialization sees the
-                    // later globals, outside the class's own namespace.
                     if enclosing_function(scope).is_none() {
                         module_exit
                             .as_ref()
@@ -4463,7 +4208,6 @@ pub(crate) fn is_main_guard(statement: Node, source: &str) -> bool {
     )
 }
 
-/// Names that read the command line or set the exit status.
 const PROGRAM_NAMES: [&str; 7] = [
     "argv",
     "ArgumentParser",
@@ -4474,11 +4218,8 @@ const PROGRAM_NAMES: [&str; 7] = [
     "SystemExit",
 ];
 
-/// Whether a main guard reads the command line or sets the exit status, itself or through the
-/// module's functions it calls, as a program does and a demo or a benchmark does not.
 fn main_guard_is_program(root: Node, source: &str) -> bool {
     let mut program: HashSet<&str> = PROGRAM_NAMES.into();
-    // `from sys import argv as args` reads the command line under another name.
     syntax::walk(root, |n| {
         if n.kind() == "aliased_import"
             && let Some(name) = n.child_by_field_name("name")
@@ -4511,7 +4252,6 @@ fn main_guard_is_program(root: Node, source: &str) -> bool {
             if n.kind() == "identifier" {
                 let name = text(n, source);
                 found |= program.contains(name);
-                // Taken out, so that each function is read once.
                 pending.extend(functions.remove(name));
             }
         });
@@ -4519,8 +4259,6 @@ fn main_guard_is_program(root: Node, source: &str) -> bool {
     found
 }
 
-/// Functions the file runs as a program: the calls inside `if __name__ == "__main__":`, or
-/// every top-level call in a package's `__main__.py`.
 fn entry_calls<'s>(root: Node, source: &'s str, main_module: bool) -> Vec<&'s str> {
     let mut out = Vec::new();
     let mut collect = |node: Node| {
@@ -4545,20 +4283,12 @@ fn entry_calls<'s>(root: Node, source: &'s str, main_module: bool) -> Vec<&'s st
     out
 }
 
-/// The names a module's `__all__` lists, when its top level sets it from string literals only:
-/// `__all__ = [...]` (with or without a type; the last one wins) and `__all__ += [...]`. `None`
-/// when there is no `__all__`, or when it is built or changed any other way (`+ other.__all__`,
-/// `sorted(...)`, `__all__.extend(...)`, inside an `if` or `try` block), so the caller falls
-/// back to the names without a leading underscore instead of trusting a partial list.
 pub(crate) fn dunder_all(root: Node, source: &str) -> Option<Vec<String>> {
     let mut names: Option<Vec<String>> = None;
     for statement in named_children(root) {
         match statement.kind() {
             "expression_statement" => {}
-            // Their bodies are not the module's top level.
             "function_definition" | "class_definition" | "decorated_definition" => continue,
-            // A change inside a block (`if sys.platform == ...: __all__ += [...]`) cannot be
-            // followed.
             _ if mentions_all(statement, source) => return None,
             _ => continue,
         }
@@ -4566,7 +4296,6 @@ pub(crate) fn dunder_all(root: Node, source: &str) -> Option<Vec<String>> {
             let left = node.child_by_field_name("left").map(|l| text(l, source));
             match node.kind() {
                 "assignment" | "augmented_assignment" if left == Some("__all__") => {
-                    // `__all__: list[str]` alone declares it without a value.
                     let Some(right) = node.child_by_field_name("right") else {
                         continue;
                     };
@@ -4602,10 +4331,8 @@ fn plain_string_literal(item: Node, source: &str) -> Option<String> {
     let mut content = String::new();
     for part in named_children(item) {
         match part.kind() {
-            // Bytes are not names.
             "string_start" if text(part, source).contains(['b', 'B']) => return None,
             "string_start" | "string_end" => {}
-            // Escape sequences and f-string interpolations would need evaluation.
             "string_content" if part.named_child_count() > 0 => return None,
             "string_content" => content.push_str(text(part, source)),
             _ => return None,
@@ -4614,7 +4341,6 @@ fn plain_string_literal(item: Node, source: &str) -> Option<String> {
     Some(content)
 }
 
-/// The values of a list or tuple made only of plain string literals (comments allowed).
 fn string_literals(node: Node, source: &str) -> Option<Vec<String>> {
     if !matches!(node.kind(), "list" | "tuple" | "expression_list") {
         return None;
@@ -4630,15 +4356,10 @@ fn string_literals(node: Node, source: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Whether the module's own `__all__` appears inside `node`; `other.__all__` and a keyword
-/// argument named `__all__` do not count. Below 256 levels the answer is "yes": a tree that deep
-/// cannot be read to the end, and the caller then falls back to the names without an underscore.
 pub(crate) fn mentions_all(node: Node, source: &str) -> bool {
     mentions_all_checked(node, source).unwrap_or(true)
 }
 
-/// Like `mentions_all`, but `None` when the tree is too deep to be read to the end: a caller
-/// that wants an exact reason tells this case apart from a truly built `__all__`.
 pub(crate) fn mentions_all_checked(node: Node, source: &str) -> Option<bool> {
     mentions_all_at(node, source, 0)
 }
@@ -4689,8 +4410,6 @@ fn unwrap_decorated<'t>(node: Node<'t>, source: &str) -> (Vec<String>, Node<'t>)
     )
 }
 
-/// The `@overload` signatures of functions the module implements further down. They only tell a
-/// type checker what the implementation accepts; the implementation is the one that runs.
 fn overload_stubs(root: Node, source: &str, aliases: &HashMap<String, String>) -> HashSet<usize> {
     let mut implemented = HashSet::new();
     let mut stubs = HashSet::new();
@@ -4717,10 +4436,6 @@ fn overload_stubs(root: Node, source: &str, aliases: &HashMap<String, String>) -
     stubs
 }
 
-/// Unannotated parameters the body uses as numbers (`r - g`, `x * 0.5`, `max(r, g)`, `x < 1`)
-/// become `number`: generated inputs then fit what the code expects. `int(s)`, `float(s)` and
-/// `s * n` also take strings, so they say nothing: a parameter typed `number` is never recorded
-/// with a string.
 pub fn infer_numbers(params: &mut [Param], body: Node, source: &str) {
     let unknown: Vec<String> = params
         .iter()
@@ -4746,7 +4461,6 @@ pub fn infer_numbers(params: &mut [Param], body: Node, source: &str) {
                 };
                 match op {
                     "-" | "/" | "//" | "**" => vec![l, r],
-                    // `s * n` repeats a string: only a float literal says the other side is a number.
                     "*" if l.kind() == "float" || r.kind() == "float" => vec![l, r],
                     "+" if is_number(l) || is_number(r) => vec![l, r],
                     "%" if is_number(l) => vec![l, r],
@@ -4833,7 +4547,6 @@ fn function(
         infer_numbers(&mut params, body, source);
     }
     let generator = body.is_some_and(yields_in_own_scope);
-    // An untyped parameter that the body calls is a callable: it cannot cross a bridge.
     if let Some(body) = body {
         let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
         syntax::walk(body, |n| {
@@ -4856,8 +4569,6 @@ fn function(
     {
         blocker = blocker.or_else(|| Some(format!("decorated with `@{d}`")));
     }
-    // No return annotation, but the body returns a `lambda` or an inner `def`: a function
-    // cannot cross a bridge.
     if blocker.is_none()
         && node.child_by_field_name("return_type").is_none()
         && let Some(body) = body
@@ -4884,7 +4595,6 @@ fn function(
             mapped
         },
     );
-    // The annotation says `None`, or there is none and the body never returns a value.
     if !generator
         && returns == "unknown"
         && let Some(body) = body
@@ -4894,8 +4604,6 @@ fn function(
     }
     if blocker.is_none() {
         let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
-        // A method's effects stay unseen (the calls after it show the instance, not the
-        // arguments); a top-level function's are recorded.
         blocker = super::effects::python_text_reason(&names, text(node, source), method);
     }
     let (mutates, prints) = if method {
@@ -4918,7 +4626,6 @@ fn function(
     })
 }
 
-/// Whether the body `return`s a `lambda` or a `def` inside the function, at its own level.
 fn returns_function(body: Node, source: &str) -> bool {
     let mut inner_defs: Vec<String> = Vec::new();
     collect_inner_defs(body, source, &mut inner_defs);
@@ -4942,7 +4649,6 @@ fn returns_function(body: Node, source: &str) -> bool {
     returns_function
 }
 
-/// Collect `def`s bound in this scope, incl. in control-flow blocks; not inside nested `def`/`class`.
 fn collect_inner_defs(node: Node, source: &str, out: &mut Vec<String>) {
     for child in named_children(node) {
         match child.kind() {
@@ -4957,7 +4663,6 @@ fn collect_inner_defs(node: Node, source: &str, out: &mut Vec<String>) {
     }
 }
 
-/// Whether a `name` in `inner_defs` is definitely reassigned in this scope before `ret`.
 fn reassigned_before(name: &str, ret: Node, body: Node, source: &str) -> bool {
     let mut found = false;
     syntax::walk(body, |n| {
@@ -4973,7 +4678,6 @@ fn reassigned_before(name: &str, ret: Node, body: Node, source: &str) -> bool {
     found
 }
 
-/// Whether `n` rebinds `name`, excluding `name = name`.
 fn is_reassignment_of(n: Node, name: &str, source: &str) -> bool {
     let bound = match n.kind() {
         "assignment" | "augmented_assignment" | "for_statement" => n
@@ -4987,13 +4691,11 @@ fn is_reassignment_of(n: Node, name: &str, source: &str) -> bool {
     if !bound {
         return false;
     }
-    // `name = name` leaves the binding unchanged.
     !(n.kind() == "assignment"
         && n.child_by_field_name("right")
             .is_some_and(|r| r.kind() == "identifier" && text(r, source) == name))
 }
 
-/// Whether `name` appears in an assignment target (incl. tuple/list destructuring).
 fn target_contains(target: Node, name: &str, source: &str) -> bool {
     if target.kind() == "identifier" {
         return text(target, source) == name;
@@ -5003,7 +4705,6 @@ fn target_contains(target: Node, name: &str, source: &str) -> bool {
         .any(|c| target_contains(c, name, source))
 }
 
-/// Whether `node` sits inside a conditional/loop, so a reassignment is not definite.
 fn inside_conditional(node: Node, body: Node) -> bool {
     inside_conditional_from(node.parent(), body)
 }
@@ -5062,14 +4763,12 @@ fn inside_conditional_from(mut parent: Option<Node>, body: Node) -> bool {
     false
 }
 
-/// First named child, ignoring comments/continuation extras.
 fn named_expr(node: Node) -> Option<Node> {
     named_children(node)
         .into_iter()
         .find(|c| c.kind() != "comment" && c.kind() != "line_continuation")
 }
 
-/// Unwrap parentheses around an expression, keeping calls/tuples opaque.
 fn unwrap_parens(mut node: Node) -> Node {
     while node.kind() == "parenthesized_expression"
         && let Some(inner) = named_expr(node)
@@ -5079,7 +4778,6 @@ fn unwrap_parens(mut node: Node) -> Node {
     node
 }
 
-/// Whether `node` sits inside a nested `def`, not just inside `body`.
 fn inside_inner_def(node: Node, body: Node) -> bool {
     let mut parent = node.parent();
     while let Some(p) = parent {
@@ -5094,7 +4792,6 @@ fn inside_inner_def(node: Node, body: Node) -> bool {
     false
 }
 
-/// Infer the dialect type of an unannotated default value expression.
 fn default_literal_type(value: Option<Node>, source: &str) -> &'static str {
     let Some(value) = value else {
         return "unknown";
@@ -5133,7 +4830,6 @@ fn default_literal_type(value: Option<Node>, source: &str) -> &'static str {
         }
         "integer" => "int",
         "float" => "number",
-        // `b"..."` is a `string` node too; only its prefix says it holds bytes.
         "string" if is_bytes_literal(literal, source) => "pybytes",
         "string" => "string",
         "true" | "false" => "boolean",
@@ -5141,14 +4837,12 @@ fn default_literal_type(value: Option<Node>, source: &str) -> &'static str {
     }
 }
 
-/// Whether a string literal has a `b` or `B` in its prefix (`b"x"`, `rb'x'`, `Br"x"`).
 fn is_bytes_literal(string: Node, source: &str) -> bool {
     named_children(string)
         .into_iter()
         .any(|part| part.kind() == "string_start" && text(part, source).contains(['b', 'B']))
 }
 
-/// Parameters in the type dialect, and a reason when the signature cannot cross a bridge.
 fn parameters(
     node: Node,
     source: &str,
@@ -5302,8 +4996,6 @@ fn class(
                 let method_name = definition
                     .child_by_field_name("name")
                     .map_or("", |n| text(n, source));
-                // `self.name = ...` with a public name: callers can read the attribute, and the
-                // wrapper exposes methods only, so the class cannot cross unchanged.
                 if let Some(body) = definition.child_by_field_name("body") {
                     public_attribute_writes(body, source, method_name, &mut blockers);
                 }
@@ -5395,12 +5087,8 @@ fn class(
     })
 }
 
-/// Public attributes a method writes: `self.name = ...`, `self.name += ...`,
-/// `setattr(self, "name", ...)`, or a write through `self.__dict__`. The bindings expose
-/// methods, not attributes, so such a class would lose the attribute for its callers.
 fn public_attribute_writes(body: Node, source: &str, method: &str, out: &mut Vec<String>) {
     fn visit(node: Node, source: &str, method: &str, out: &mut Vec<String>) {
-        // A nested function can capture the outer receiver, or bind its own.
         if node.kind() == "function_definition"
             && let Some(params) = node.child_by_field_name("parameters")
             && named_children(params).iter().any(|p| {
@@ -5413,9 +5101,6 @@ fn public_attribute_writes(body: Node, source: &str, method: &str, out: &mut Vec
         {
             return;
         }
-        // A nested class body runs in the enclosing method, so a bare `self.value = 1`
-        // there writes this class's attribute. Its methods have their own `self` and do
-        // not run here, so skip them.
         if node.kind() == "class_definition" {
             if let Some(body) = node.child_by_field_name("body") {
                 for child in named_children(body) {
@@ -5472,9 +5157,7 @@ fn public_attribute_writes(body: Node, source: &str, method: &str, out: &mut Vec
     visit(body, source, method, out);
 }
 
-/// The first class of this unit that a return hint names, if any.
 fn named_class(hint: &str, classes: &[String], aliases: &[super::TypeAlias]) -> Option<String> {
-    // Hide Literal values and Annotated metadata, but retain quoted forward references.
     let protect = |hint: &str| protect_hint(hint, &mut Vec::new(), &mut false);
     let hint = protect(hint);
     let aliases = aliases
@@ -5492,10 +5175,6 @@ fn named_class(hint: &str, classes: &[String], aliases: &[super::TypeAlias]) -> 
         .map(str::to_string)
 }
 
-/// The integer values of a `Literal[...]` hint, also under `Annotated[...]`, so `record` can
-/// draw them: the hint maps to `int`, which says nothing about which ints the function takes.
-/// `None` among the values is skipped (the type already says `undefined`); any other value that
-/// is not an integer gives `None`.
 pub fn literal_ints(hint: &str) -> Option<Vec<i64>> {
     let mut hint = hint.to_string();
     loop {
@@ -5532,23 +5211,17 @@ fn union_ints(members: &[String]) -> Option<Vec<i64>> {
     (!ints.is_empty()).then_some(ints)
 }
 
-/// The `native_type` of a parameter with this hint: the integer values of a `Literal`, written
-/// `Literal[1, 2, 3]`, which `record` draws from (`harness::args_for`).
 fn literal_native(hint: &str) -> Option<String> {
     let ints = literal_ints(hint)?;
     let ints: Vec<String> = ints.iter().map(i64::to_string).collect();
     Some(format!("Literal[{}]", ints.join(", ")))
 }
 
-/// A Python type hint in the TS-like dialect: `list[str]` -> `string[]`, `Optional[int]` ->
-/// `int | undefined`, `Callable[...]` -> a function type (which keeps the export in Python).
 pub fn to_ts_type(hint: &str) -> String {
-    // Standalone hints use the standard typing names, as in the type reference.
     map_type(hint, true)
 }
 
 fn source_type(hint: &str) -> String {
-    // mapped_hint has already expanded visible imports and aliases in a source file.
     map_type(hint, false)
 }
 
@@ -5618,9 +5291,6 @@ fn map_type(hint: &str, assume_typing_names: bool) -> String {
         "float" => "number".into(),
         "bool" => "boolean".into(),
         "bytes" | "bytearray" | "memoryview" => "pybytes".into(),
-        // A path object, not a string: code calls `.stem` and `.is_dir()` on it. The classes
-        // that name a flavour (`PureWindowsPath`, `PosixPath`, ...) stay named classes: a value
-        // rebuilt as `pathlib.Path` would follow this platform's rules, not theirs.
         "Path" | "PurePath" | "PathLike" | "pathlib.Path" | "pathlib.PurePath" | "os.PathLike" => {
             "pypath".into()
         }
@@ -5637,10 +5307,8 @@ fn map_type(hint: &str, assume_typing_names: bool) -> String {
         "dict" | "Dict" | "Mapping" | "MutableMapping" if arg(0) == "string" => {
             format!("Record<string, {}>", arg(1))
         }
-        // `Annotated[T, metadata...]` is `T`; the metadata is for tools that read it.
         "Annotated" => arg(0),
         "Literal" => {
-            // String values may hold `,`, `[` or `|`, so they are split as Python strings (#2617).
             let values = match hint.find('[') {
                 Some(i) if hint.ends_with(']') => literal_values(&hint[i + 1..hint.len() - 1]),
                 _ => Vec::new(),
@@ -5666,7 +5334,6 @@ fn map_type(hint: &str, assume_typing_names: bool) -> String {
         }
         "Callable" => "(...args: unknown[]) => unknown".into(),
         "Any" | "object" => "unknown".into(),
-        // Tuples, sets, other dicts and named classes cross as JSON.
         other => other.to_string(),
     }
 }
@@ -5679,10 +5346,6 @@ fn wrap(ts: &str) -> String {
     }
 }
 
-/// The values of a `Literal[...]`, split on `,` outside brackets and outside Python strings
-/// (`'...'`, `"..."`, `'''...'''`, `"""..."""`, with backslash escapes), so a comma, bracket or `|`
-/// in a string value stays part of it. Other hints keep using `split_top`.
-/// Escaped-quoted values (`\'...\'`, from forward references) stay whole, and line comments are skipped.
 fn literal_values(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -5780,7 +5443,6 @@ fn split_top(text: &str, sep: char) -> Vec<String> {
         if at < skip_to {
             continue;
         }
-        // The strings of a `Literal[...]` may hold brackets, so it is taken whole.
         if c == '['
             && current.trim_end().ends_with("Literal")
             && let Some(close) = delimiter(&text[at + 1..], ']')
@@ -5834,10 +5496,8 @@ mod tests {
                 "{import}"
             );
         }
-        // Another library's `overload` can register an implementation that runs.
         let other = stubs("from multimethod import overload", "overload");
         assert_eq!(names(&other).len(), 4);
-        // Without an implementation, or defined again by hand, nothing is hidden.
         let alone = "from typing import overload\n@overload\ndef f(x: int) -> int: ...\n";
         assert_eq!(names(alone).len(), 1);
         assert_eq!(names("def f(): return 1\ndef f(): return 2\n").len(), 2);
@@ -5906,8 +5566,6 @@ mod tests {
                 "pybytes", "pybytes", "pybytes", "pybytes", "string", "string"
             ]
         );
-        // An unannotated parameter with a default is optional, so the port takes an `Option` and
-        // an explicit `None` from Python is accepted, as it is for every other default.
         assert_eq!(
             crate::bridge::param_type(&fns[0].params[0]).rust(),
             "Option<Vec<u8>>"
@@ -6071,7 +5729,6 @@ def g(a: Shared) -> None: pass
         assert_eq!(types, ["int[]", "int[]", "int[]", "Both"]);
         assert_eq!(fns[0].returns, "int[]");
         assert_eq!(classes[0].methods[0].params[0].ts_type, "int[]");
-        // An alias inside a function is not the module's, even when the module binds the name once.
         let g = fns.iter().find(|f| f.name == "g").unwrap();
         assert_eq!(g.params[0].ts_type, "Shared");
     }
@@ -6199,9 +5856,6 @@ class Reader:
 
     #[test]
     fn imported_typevar_alias_matches_the_same_inline_hint() {
-        // Imported type variables cannot be identified without loading the imported module.
-        // Such aliases currently map exactly as the equivalent inline hint rather than being
-        // refused as generic.
         let src = r#"from typing import TypeAlias
 from .types import T
 Pair: TypeAlias = tuple[T, T]
@@ -6879,7 +6533,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
         assert_eq!(to_ts_type(r#"Literal["a|b"] | None"#), "'a|b' | undefined");
         assert_eq!(to_ts_type(r#"Optional[Literal["]"]]"#), "']' | undefined");
         assert_eq!(to_ts_type("Literal['a,b', 1]"), "'a,b' | int");
-        // An escaped quote, a triple-quoted value and a quote of the other kind stay in one value.
         assert_eq!(literal_values(r#""a\",b", 'c'"#), [r#""a\",b""#, "'c'"]);
         assert_eq!(
             literal_values(r#"'''a,'b''', "c""#),
@@ -6893,7 +6546,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
 
     #[test]
     fn literal_forward_reference_escapes_match_main() {
-        // Main preserves the outer annotation string's escapes in these values.
         assert_eq!(
             [
                 to_ts_type(r#"'Literal[\'a\', \'b\']'"#),
@@ -6942,7 +6594,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
 
     #[test]
     fn hints_outside_literal_values_split_as_before() {
-        // Only `Literal` values are read as strings; these hints take the same path as before.
         assert_eq!(to_ts_type(r#""int" | None"#), "int | undefined");
         assert_eq!(to_ts_type("'int' | str"), "int | string");
         assert_eq!(
@@ -7065,8 +6716,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
 
     #[test]
     fn unix_stdlib_is_not_external() {
-        // `import fcntl` in a pure-Python package must not surface as an unknown
-        // (npm) dependency: it is Unix stdlib with no PyPI counterpart to look up.
         for module in [
             "fcntl", "termios", "resource", "grp", "pwd", "posix", "syslog",
         ] {
@@ -7149,8 +6798,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
             Resolution::External(name) => assert_eq!(name, "boltons"),
             _ => panic!("boltons: not external"),
         }
-        // A module compiled into the interpreter is found before `sys.path` is searched; any
-        // other standard-library module is a file, and the script's sibling comes first.
         assert!(matches!(
             resolve("hooks/stop_guard.py", "sys", &index, &ws),
             Resolution::Stdlib
@@ -7159,27 +6806,22 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
             resolve("hooks/stop_guard.py", "json", &index, &ws),
             Resolution::File(7)
         ));
-        // `import _kit` from a script in the same folder: the script's folder is on `sys.path`.
         assert!(matches!(
             resolve("hooks/stop_guard.py", "_kit", &index, &ws),
             Resolution::File(0)
         ));
-        // `import gates` after `sys.path.insert(0, ".../bin")`: the only `gates.py` there is.
         assert!(matches!(
             resolve("hooks/stop_guard.py", "gates", &index, &ws),
             Resolution::File(2)
         ));
-        // The sibling wins over a module of the same name elsewhere.
         assert!(matches!(
             resolve("b/main.py", "util", &index, &ws),
             Resolution::File(4)
         ));
-        // Two candidates and no sibling: local, but not one file.
         assert!(matches!(
             resolve("hooks/stop_guard.py", "util", &index, &ws),
             Resolution::Unresolved
         ));
-        // A library the crate table knows is not hidden by a file of its name elsewhere.
         match resolve("hooks/stop_guard.py", "yaml", &index, &ws) {
             Resolution::External(name) => assert_eq!(name, "yaml"),
             _ => panic!("yaml: not external"),
@@ -7226,7 +6868,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
         assert!(ws.packages[0].deps.contains(&"httpx".to_string()));
     }
 
-    /// The scans `has_folder` and `module_elsewhere` replaced, as they were.
     fn folder_by_scan(top: &str, index: &HashMap<&str, usize>) -> bool {
         index
             .keys()
@@ -7453,7 +7094,6 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
                 .collect::<Vec<_>>()
         };
         assert_eq!(kept("m.py", source), ["main", "serve", "parser"]);
-        // A guard that passes the command line on, or exits with the answer, runs a program.
         for call in [
             "import sys\n    round_to(sys.argv[1])",
             "raise SystemExit(round_to(2.675))",
@@ -7469,13 +7109,11 @@ def total(xs: collections.abc.Sequence[int], m: collections.abc.Mapping[str, int
                 "{call}"
             );
         }
-        // Without `__all__` nothing says the function is public API.
         let unlisted = &source[source.find("def round_to").unwrap()..];
         assert_eq!(
             kept("m.py", unlisted),
             ["round_to", "main", "serve", "parser"]
         );
-        // A package's `__main__.py` is the program itself.
         assert_eq!(
             kept("pkg/__main__.py", source),
             ["round_to", "main", "serve", "parser"]
@@ -8074,8 +7712,6 @@ class Store:
                 .is_some_and(|s| s.contains("os.getenv"))
         );
 
-        // Each name separately has appeared in another snapshot. Even a
-        // change in just their combination must reach the nested reader.
         let tree = parse(source).unwrap();
         let mut captures = Vec::new();
         visit_imported_uses(tree.root_node(), source, HashMap::new(), |node, name| {
@@ -9844,13 +9480,11 @@ def nested_shadow() -> str:
         let types: Vec<&str> = fns[0].params.iter().map(|p| p.ts_type.as_str()).collect();
         assert_eq!(types, ["number", "number", "number"]);
         assert_eq!(fns[1].params[0].ts_type, "unknown");
-        // `x * 2` also repeats a string, so it does not make `x` a number.
         assert_eq!(fns[2].params[0].ts_type, "unknown");
     }
 
     #[test]
     fn risks_are_found_however_the_module_was_imported() {
-        // Each risk written four ways: plain, aliased module, from-import, aliased from-import.
         let cases: &[(&str, Risk)] = &[
             (
                 "import re\ndef f(s):\n    return re.sub(r'(?<=a)b', '', s)\n",
@@ -10128,7 +9762,6 @@ def nested_shadow() -> str:
                 facts.risks
             );
         }
-        // An attribute or a local that is only called `environ` is not the environment.
         for code in [
             "def f(request):\n    return request.environ['PATH_INFO']\n",
             "def f(environ):\n    return environ['PATH_INFO']\n",
@@ -10148,7 +9781,6 @@ def nested_shadow() -> str:
                 facts.risks
             );
         }
-        // `re.escape` and the method on a result are not patterns.
         let facts = scan(
             "import re\ndef f(s, x):\n    return re.sub('a', 'b', s).strip() + re.escape(x)\n",
         );
@@ -10170,7 +9802,6 @@ def nested_shadow() -> str:
 
     #[test]
     fn a_parameter_that_may_be_a_string_is_not_typed_as_a_number() {
-        // `int(s)` parses a string, `s * n` repeats one: the recording must be free to pass strings.
         let src = "def parse(s):\n    return int(s) + 1\n\n\
                    def rep(s, n):\n    return s * n\n\n\
                    def halve(x):\n    return x * 0.5\n";
@@ -10192,7 +9823,6 @@ def nested_shadow() -> str:
         for path in ["Path", "pathlib.Path", "PurePath", "os.PathLike"] {
             assert_eq!(to_ts_type(path), "pypath", "{path}");
         }
-        // A class that names its flavour is not rebuilt as this platform's `Path`.
         for flavour in ["PureWindowsPath", "PosixPath", "pathlib.PurePosixPath"] {
             assert_eq!(to_ts_type(flavour), flavour);
         }
@@ -10200,7 +9830,6 @@ def nested_shadow() -> str:
         assert_eq!(to_ts_type("Path | None"), "pypath | undefined");
         assert_eq!(to_ts_type("Optional[Path]"), "pypath | undefined");
         assert_eq!(to_ts_type("list[Path]"), "pypath[]");
-        // A project's own class that only ends in `Path` is still a named class.
         assert_eq!(to_ts_type("DataPath"), "DataPath");
     }
 
@@ -10252,7 +9881,6 @@ def nested_shadow() -> str:
         let pkg = read_package(&dir, "");
         assert_eq!(pkg.deps, ["requests", "pyyaml"]);
 
-        // Single-line value on the `=` line, and mixed same-line + continuation.
         assert_eq!(
             setup_cfg_requirements("[options]\ninstall_requires = httpx>=0.25\n"),
             ["httpx"]
@@ -10422,7 +10050,6 @@ def nested_shadow() -> str:
 
     #[test]
     fn a_function_that_calls_a_machine_read_of_its_module_stays() {
-        // posixpath: `realpath` and `relpath` call `abspath`, which reads `os.getcwd()`.
         let source = "import os\n\n\
             def here(name: str) -> str:\n    return os.path.join(os.getcwd(), name)\n\n\
             def _home() -> str:\n    return os.environ['HOME']\n\n\
@@ -10464,7 +10091,6 @@ def nested_shadow() -> str:
         );
         assert_eq!(get("rebound").blocker, None);
         assert_eq!(get("plain").blocker, None);
-        // The chain quotes the read the callee's own message names.
         let absolute = get("absolute").blocker.clone().unwrap();
         assert!(absolute.starts_with("reads the environment"), "{absolute}");
         assert_eq!(
@@ -10508,8 +10134,6 @@ def nested_shadow() -> str:
                     && crate::lang::reads_outside_input(&b)
             })
         };
-        // An alias, a definition under `if` or `try`, and the later of two definitions are what a
-        // call reaches; when either branch may define it, a read in one of them counts.
         assert!(reads(get("via_alias"), "_cwd"), "{:?}", get("via_alias"));
         assert!(reads(get("via_if"), "_maybe"), "{:?}", get("via_if"));
         assert!(reads(get("via_try"), "_tried"), "{:?}", get("via_try"));
@@ -10523,13 +10147,10 @@ def nested_shadow() -> str:
             "{:?}",
             get("via_either")
         );
-        // A parameter that shadows the alias, a helper the module replaced, a definition replaced
-        // by a pure one, and a clock read at definition time pass nothing on.
         assert_eq!(get("shadowed_alias"), None);
         assert_eq!(get("via_replaced"), None);
         assert_eq!(get("via_redefined"), None);
         assert_eq!(get("via_stamp"), None);
-        // A class whose constructor, or a method whose body, calls such a helper stays too.
         let class = |name: &str| classes.iter().find(|c| c.name == name).unwrap();
         let boxed = class("Box").blocker.clone().unwrap_or_default();
         assert!(
@@ -10587,20 +10208,15 @@ def nested_shadow() -> str:
                 "{name}: {blocker:?}"
             );
         };
-        // A bare annotation stores nothing; a grouped, chained or unpacked store passes the helper
-        // on; an import that may not run leaves the helper reachable.
         reads("via_annotated", "_kept");
         reads("via_grouped", "_cwd");
         reads("via_chained", "_cwd");
         reads("via_other", "_cwd");
         reads("via_left", "_cwd");
         reads("via_maybe_imported", "_maybe_imported");
-        // A tuple item that is no helper, a helper an unpacking replaced and one an import
-        // replaced pass nothing on.
         assert_eq!(get("via_right"), None);
         assert_eq!(get("via_swapped"), None);
         assert_eq!(get("via_imported"), None);
-        // An export redefined under `if` with a read of its own keeps that read.
         let label = get("label").unwrap_or_default();
         assert!(
             label.starts_with(MACHINE_READ) && label.contains("`os.getcwd`"),

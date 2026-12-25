@@ -33,7 +33,6 @@ def build(project, name, target):
 
 
 def recording(cases):
-    """Bind names and bytes, including the HTTP settings and starting files."""
     digest = hashlib.sha256()
     for path in sorted(cases.rglob("*"), key=lambda p: p.relative_to(cases).as_posix()):
         if path.is_file() and path != cases / "replay-report.md":
@@ -43,8 +42,6 @@ def recording(cases):
 
 
 def run_cli(command, work, timeout=300):
-    # A killed CLI cannot run the HTTP server's normal cleanup. Keep its scratch
-    # files inside the temporary directory and stop the whole tree on timeout.
     env = dict(os.environ, JSON_SERVER_LOOPBACK_ONLY="1", TMPDIR=str(work), TEMP=str(work), TMP=str(work))
     with subprocess.Popen(
         command, cwd=work, env=env, stdout=subprocess.PIPE, start_new_session=os.name == "posix",
@@ -67,14 +64,12 @@ def run_cli(command, work, timeout=300):
 
 
 def replay(work, cli, server, *, changed):
-    # --build accepts a command line. The CLI parses this argument a second time.
     command = [cli, "app", "replay", ".", "--build", shlex.quote(str(server)), "--json"]
     if changed:
         command.extend(["--case", CASE])
     code, stdout = run_cli(command, work)
     check(code == (1 if changed else 0), f"Unexpected replay exit {code}")
     data = json.loads(stdout)
-    # Only the machine-specific paths are omitted from the two CLI reports.
     del data["report"], data["build"]
     check(data["skipped"] == 0, "Replay skipped cases")
     return data

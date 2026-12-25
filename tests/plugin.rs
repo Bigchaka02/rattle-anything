@@ -85,7 +85,6 @@ fn the_directory_skill_never_asks_for_the_mcp_server() {
     );
 }
 
-/// The help of a command of the binary, as a person reads it; `None` if it does not exist.
 fn help(args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_rattle-anything"))
         .args(args)
@@ -97,7 +96,6 @@ fn help(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// `--option` written as a whole word in the help: `--repo` is not found in `--repository`.
 fn has_option(help: &str, option: &str) -> bool {
     let pattern = format!(
         r"(^|[^A-Za-z0-9-]){}([^A-Za-z0-9-]|$)",
@@ -106,9 +104,6 @@ fn has_option(help: &str, option: &str) -> bool {
     regex::Regex::new(&pattern).unwrap().is_match(help)
 }
 
-/// Each `rattle-anything ...` command written between backticks in a text of the skill (even when
-/// split by a line break; code blocks, which carry comments and commands of the ported project,
-/// are left out).
 fn cited_commands(text: &str) -> Vec<Vec<String>> {
     let spans = regex::Regex::new(r"`([^`]+)`").unwrap();
     text.split("```")
@@ -130,7 +125,6 @@ fn every_command_and_option_the_skill_cites_exists_as_a_whole_word_in_the_binary
     for file in ["SKILL.md", "whole-app.md"] {
         for words in cited_commands(&read(&format!("skills/rattle-anything/{file}"))) {
             let shown = words.join(" ");
-            // The subcommand, and the sub-subcommand when there is one (`app lift`).
             let mut path: Vec<&str> = Vec::new();
             let mut rest = words[1..].iter().map(String::as_str).peekable();
             while let Some(word) = rest.peek().copied() {
@@ -189,7 +183,6 @@ fn the_skill_names_the_registry_commands_files_variable_and_tools_of_the_binary(
             "the guide does not cite `obligations {sub}`"
         );
     }
-    // The journal variable and the files are those of the code, not copies.
     assert!(guide.contains(rattle_anything::app::JOURNAL_ENV));
     assert!(guide.contains(rattle_anything::obligations::evidence::BINDINGS_FILE));
     for file in [
@@ -198,7 +191,6 @@ fn the_skill_names_the_registry_commands_files_variable_and_tools_of_the_binary(
     ] {
         assert!(guide.contains(file), "the guide no longer cites {file}");
     }
-    // The three MCP tools of the registry, as `tools/list` names them.
     let skill = read("skills/rattle-anything/SKILL.md");
     for tool in ["obligations", "obligations_check", "obligations_fallbacks"] {
         assert!(
@@ -206,7 +198,6 @@ fn the_skill_names_the_registry_commands_files_variable_and_tools_of_the_binary(
             "SKILL.md omits {tool}"
         );
     }
-    // What a binding is: the three keys that the file's reader requires.
     for key in ["`obligation`", "`cases`", "`reason`", "[[bind]]"] {
         assert!(guide.contains(key), "the guide does not describe {key}");
     }
@@ -272,7 +263,6 @@ fn the_plugin_version_is_the_crate_version() {
 fn plugin_install_docs_use_marketplace_id_not_flag() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut paths = vec![root.join("docs/install.md")];
-    // The other languages are still rust-anything's pages.
     for lang in [root.join("website/pages/en")] {
         for page in ["install.md", "agents.md"] {
             let p = lang.join("docs/introduction").join(page);

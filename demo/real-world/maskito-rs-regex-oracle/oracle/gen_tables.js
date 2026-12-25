@@ -1,9 +1,3 @@
-// Generates ../maskito-rs/src/port/jsre/unicode_tables.rs from the running V8: the identifier tables
-// used for capture group names (\p{ID_Start} / \p{ID_Continue} plus the
-// extra characters ECMAScript allows), cross-checked against V8's own
-// acceptance of `(?<name>)`, and the case-insensitive Canonicalize of
-// non-Unicode mode, cross-checked against what /c/i matches for every code
-// unit c. Run `cargo fmt` afterwards.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -17,12 +11,11 @@ function ranges(pred) {
 }
 const isStart = (cp) => { const ch = String.fromCodePoint(cp); return /\p{ID_Start}/u.test(ch) || ch === '$' || ch === '_'; };
 const isPart = (cp) => { const ch = String.fromCodePoint(cp); return /\p{ID_Continue}/u.test(ch) || ch === '$' || ch === '_' || cp === 0x200C || cp === 0x200D; };
-// Cross-check against V8's group name parser.
 function ok(src) { try { new RegExp(src); return true; } catch (e) { return false; } }
 let bad = 0;
 for (let cp = 0; cp <= 0x10FFFF; cp++) {
   if (cp >= 0xD800 && cp <= 0xDFFF) continue;
-  if (cp === 0x21 || cp === 0x3D || cp === 0x3E) continue; // (?<! (?<= and '>' are not names
+  if (cp === 0x21 || cp === 0x3D || cp === 0x3E) continue;
   const ch = String.fromCodePoint(cp);
   if (ok('(?<' + ch + '>)') !== isStart(cp)) bad++;
   if (ok('(?<a' + ch + '>)') !== isPart(cp)) bad++;
@@ -35,9 +28,6 @@ const fmt = (name, rs) => {
   }
   return s + '];\n';
 };
-// Canonicalize(rer, ch) for a non-Unicode, ignoreCase pattern (ECMA-262
-// 22.2.2.7.3): toUpperCase of the single code unit, unless that is not one
-// code unit or maps a non-ASCII unit to an ASCII one.
 function canonicalize(ch) {
   const u = String.fromCharCode(ch).toUpperCase();
   if (u.length !== 1) return ch;
@@ -45,8 +35,6 @@ function canonicalize(ch) {
   return ch >= 128 && cu < 128 ? ch : cu;
 }
 const canon = Array.from({ length: 0x10000 }, (_, c) => canonicalize(c));
-// Cross-check: /c/gi must match exactly the units with the same canonical
-// value as c, over a string that holds every code unit.
 {
   const byCanon = new Map();
   for (let c = 0; c <= 0xffff; c++) {

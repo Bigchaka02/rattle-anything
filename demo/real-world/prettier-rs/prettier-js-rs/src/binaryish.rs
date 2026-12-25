@@ -1,5 +1,3 @@
-//! `src/language-js/print/binaryish.js`.
-
 use crate::value::Value;
 
 use crate::comments::Flags;

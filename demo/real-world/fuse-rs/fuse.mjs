@@ -1,6 +1,3 @@
-// A drop-in for `Fuse` that searches string lists in Rust (all cores) and hands everything else
-// (object lists with keys, extended or token search, includeMatches, custom sortFn or getFn) to
-// the original Fuse, so results are always Fuse's.
 import { createRequire } from 'node:module'
 
 const { RelevanceBatch } = createRequire(import.meta.url)('./index.cjs')

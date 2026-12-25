@@ -1,8 +1,3 @@
-//! The Go side of record, build, diff and bench. A generated driver calls the package's
-//! functions by name: built against the original package to record, and against the cgo
-//! wrapper over the Rust library to diff. Both builds are separate modules under `.rattle-anything/`
-//! with `replace` directives, so nothing is written into the original repository.
-
 use crate::walk::Canonical;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,7 +25,6 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// The folder of the unit's package.
 fn unit_dir(m: &Manifest) -> PathBuf {
     let dir = m.root.join(m.unit.trim_end_matches('/'));
     if dir.is_file() {
@@ -40,7 +34,6 @@ fn unit_dir(m: &Manifest) -> PathBuf {
     }
 }
 
-/// The module that holds the unit: its folder, `go.mod` text and module path.
 pub(crate) fn module_of(m: &Manifest) -> Result<(PathBuf, String, String)> {
     let mut dir = unit_dir(m);
     loop {
@@ -58,7 +51,6 @@ pub(crate) fn module_of(m: &Manifest) -> Result<(PathBuf, String, String)> {
     }
 }
 
-/// The import path of the unit's package.
 pub fn import_path(m: &Manifest) -> Result<String> {
     let (dir, _, module) = module_of(m)?;
     let rel = unit_dir(m)
@@ -72,10 +64,6 @@ pub fn import_path(m: &Manifest) -> Result<String> {
     })
 }
 
-/// The `go` directive of the driver module: the original's, but never older than 1.21, the
-/// version the wrapper module declares and the tool writes when there is no directive. A module
-/// with an older directive (say `go 1.16`) still builds with a newer toolchain, but the generated
-/// driver is compiled at the declared language version and uses `any` (Go 1.18), so it fails.
 fn go_version(go_mod: &str) -> &str {
     let declared = crate::lang::go::mod_directive(go_mod, "go").unwrap_or("1.21");
     let minor = declared
@@ -88,7 +76,6 @@ fn go_version(go_mod: &str) -> &str {
     }
 }
 
-/// The wrapper module's path.
 pub fn wrapper_module(m: &Manifest) -> String {
     format!("rattle-anything.local/{}", m.lib_name())
 }
@@ -103,7 +90,6 @@ fn go() -> Command {
     cmd
 }
 
-/// A local replacement still requires a version compatible with the module path.
 fn local_module_version(module: &str) -> String {
     let suffix = if module.starts_with("gopkg.in/") {
         module.trim_end_matches("-unstable").rsplit_once(".v")
@@ -115,14 +101,11 @@ fn local_module_version(module: &str) -> String {
         .map_or_else(|| "v0.0.0".into(), |major| format!("v{major}.0.0"))
 }
 
-/// Writes and builds a driver module for the original (`rust: false`) or the wrapper.
 fn build_driver(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
     let crate_dir = &crate_dir.canonical()?;
     let name = if rust { "go-rust" } else { "go-original" };
     let dir = crate_dir.join(WORK_DIR).join(name);
     std::fs::create_dir_all(&dir)?;
-    // A Rust replay may have only the generated crate. Both the driver module
-    // and the sentinel lookup must describe the wrapper it actually imports.
     let (target_dir, go_mod, target_module, source) = if rust {
         let wrapper = crate_dir.join("go").canonical()?;
         let bytes = std::fs::read(wrapper.join("go.mod")).context("reading wrapper go/go.mod")?;
@@ -147,7 +130,6 @@ fn build_driver(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<PathBuf> {
         serde_json::to_string(&target_dir.to_str().context("Go module path is not UTF-8")?)?
     );
     std::fs::write(dir.join("go.mod"), text)?;
-    // Never carry the original module's checksums into a wrapper-only build.
     let sum = dir.join("go.sum");
     match std::fs::read(target_dir.join("go.sum")) {
         Ok(bytes) => std::fs::write(sum, bytes)?,
@@ -194,8 +176,6 @@ fn remove_stale(crate_dir: &Path, m: &Manifest, bin: &Path, rust: bool) -> Resul
     Ok(())
 }
 
-/// The driver built over the Rust wrapper loads the port's shared library. Windows finds a DLL
-/// through `PATH`, not a path recorded in the binary, so its folder goes first there.
 fn driver_command(crate_dir: &Path, bin: &Path) -> Command {
     let mut cmd = Command::new(bin);
     if cfg!(windows) {

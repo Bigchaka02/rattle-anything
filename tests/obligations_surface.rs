@@ -1,12 +1,7 @@
-//! The surface read by the detectors, end to end: the forms that a review found lost in silence
-//! (environment aliases, argv read next to a parser, a router coming from another module, routing
-//! by files or by hand, libraries without a detector).
-
 use std::path::PathBuf;
 
 use rattle_anything::obligations::{self, Completeness, Family, Ledger};
 
-/// A throwaway repository containing `files`, removed at the end of the test.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -53,7 +48,6 @@ fn completeness(ledger: &Ledger, family: Family) -> Completeness {
         .completeness
 }
 
-/// The unenumerated sites of a family: (file:line, reason).
 fn sites(ledger: &Ledger, family: Family) -> Vec<(&str, &str)> {
     ledger
         .unresolved
@@ -147,7 +141,6 @@ fn argv_read_by_hand_next_to_a_parser_keeps_commands_and_flags_from_complete() {
             Completeness::Partial,
             "{family:?}"
         );
-        // The read on line 2 is a site; `program.parse(process.argv)` is not one.
         assert_eq!(
             sites(&ledger, family),
             [("src/cli.ts:2", "process.argv is read directly")],
@@ -245,7 +238,6 @@ fn a_ui_component_of_a_file_routed_framework_is_not_a_route_site() {
         "next-ui",
         &[
             ("package.json", PACKAGE),
-            // A file that is read (component `.tsx` files are not) outside any convention.
             (
                 "src/links.ts",
                 "import Link from 'next/link';\nexport const HomeLink = Link;\n",
@@ -284,7 +276,6 @@ fn python_argv_read_next_to_argparse_keeps_commands_and_flags_from_complete() {
         ],
     );
     let ledger = repo.ledger();
-    // The positional carries its angle brackets, as on the TypeScript side.
     assert_eq!(
         ids(&ledger, Family::Flag),
         ["flag:tool/cli.py#--out", "flag:tool/cli.py#<path>"]
@@ -351,7 +342,6 @@ fn a_click_command_nobody_attaches_or_calls_scopes_its_flags_and_is_no_command()
         ],
     );
     let ledger = repo.ledger();
-    // Nothing says that `first` is a subcommand: naming it would be a false obligation.
     assert!(
         ids(&ledger, Family::Command).is_empty(),
         "{:?}",

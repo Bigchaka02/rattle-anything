@@ -1,5 +1,3 @@
-//! lib/rules/constructor-super.js
-
 use super::segs;
 use crate::ast::{Ast, NodeId};
 use crate::code_path::{CpId, Event, EventKind, Graph, SegId};

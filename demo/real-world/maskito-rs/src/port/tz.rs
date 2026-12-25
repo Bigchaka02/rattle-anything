@@ -1,37 +1,12 @@
-//! The local time zone as V8 sees it, through ICU.
-//!
-//! V8 asks ICU for every local time: `getOffset(t, false)` for the local time of an instant, and
-//! `getOffsetFromLocal(t, FORMER, FORMER)` for the instant of a local time (in a gap, the offset
-//! before it; in a repeated hour, the earlier instant). This module carries ICU's zone data
-//! (`tzdata.rs`, written by `scripts/tzdata.py`), the parts of ICU's `OlsonTimeZone` and
-//! `SimpleTimeZone` those two calls run, and ICU's `TimeZone::detectHostTimeZone` on Unix, which
-//! picks the zone from `TZ`, then `/etc/localtime`, then the C library.
-//!
-//! What it does not copy: V8 keeps the offsets it has looked up in a cache (`DateCache`) that
-//! assumes no two offset changes lie within 19 days of each other, so for an instant in such a
-//! period (Noronha's week of summer time in October 2000, for one) V8 can answer with the offset
-//! around it, depending on what was looked up before. This module answers what ICU answers, which
-//! is what V8 answers for the same instant with an empty cache.
-//!
-//! When it looks again: `current` finds the zone again when the value of `TZ` changes. Node has
-//! V8 do so on every assignment to `process.env.TZ`, the same value included, and never when
-//! native code changes the variable: a program that points `/etc/localtime` elsewhere and assigns
-//! `TZ` the value it had, or sets `TZ` without `process.env`, sees the two differ.
-
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::tzdata;
 
-/// One zone of `tzdata::ZONES`: ICU's `OlsonTimeZone` data.
 pub(super) struct ZoneData {
-    /// Transition times, in seconds.
     pub trans: &'static [i64],
-    /// The type each transition starts.
     pub types: &'static [u8],
-    /// Raw and saving offset of each type, in seconds.
     pub offsets: &'static [i32],
-    /// The rule that follows the transitions from January 1 of `year`, UTC.
     pub fin: Option<Final>,
 }
 
@@ -42,7 +17,6 @@ pub(super) struct Final {
     pub year: i32,
 }
 
-/// A zone ICU can be in: one of its data, or a `SimpleTimeZone` it makes itself.
 pub struct Zone {
     kind: Kind,
 }
@@ -50,21 +24,18 @@ pub struct Zone {
 enum Kind {
     Olson {
         data: &'static ZoneData,
-        /// The final rule, and the time (`finalStartMillis`) it takes over from.
         fin: Option<(Simple, f64)>,
     },
     Simple(Simple),
 }
 
 impl Zone {
-    /// UTC, ICU's zone when nothing else is found (`Etc/Unknown`).
     pub fn utc() -> Self {
         Zone {
             kind: Kind::Simple(Simple::fixed(0)),
         }
     }
 
-    /// The zone ICU's `createSystemTimeZone` makes for an ID it has data for.
     pub fn named(id: &[u8]) -> Option<Self> {
         let at = tzdata::NAMES
             .binary_search_by(|(name, _)| name.as_bytes().cmp(id))
@@ -95,15 +66,11 @@ impl Zone {
         }
     }
 
-    /// The offset of local time from UTC at the instant `t`, in milliseconds: ICU's
-    /// `getOffset(t, false, raw, dst)` as `raw + dst`.
     pub fn offset(&self, t: f64) -> f64 {
         let (raw, dst) = self.offsets(t);
         f64::from(raw + dst)
     }
 
-    /// The offset for the local time `local`: ICU's
-    /// `getOffsetFromLocal(local, UCAL_TZ_LOCAL_FORMER, UCAL_TZ_LOCAL_FORMER, raw, dst)`.
     pub fn offset_from_local(&self, local: f64) -> f64 {
         let (raw, dst) = match &self.kind {
             Kind::Olson {
@@ -127,7 +94,6 @@ impl Zone {
         }
     }
 
-    /// `getRawOffset()`: an `OlsonTimeZone`'s raw offset now, a `SimpleTimeZone`'s own.
     fn raw_offset_now(&self) -> i32 {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -138,10 +104,6 @@ impl Zone {
 
 const MS_PER_DAY: f64 = 86_400_000.0;
 
-/// `OlsonTimeZone::getHistoricalOffset` with the options V8 gives: for a local time, the
-/// transition counts from the local time it starts at, after the jump for a positive one (a gap
-/// reads with the offset before it) and before the jump for a negative one (a repeated time reads
-/// as the earlier instant).
 fn historical(zone: &ZoneData, date: f64, local: bool) -> (i32, i32) {
     let at = |idx: isize| -> (i32, i32) {
         let ty = if idx >= 0 {
@@ -156,9 +118,6 @@ fn historical(zone: &ZoneData, date: f64, local: bool) -> (i32, i32) {
         return scaled(at(-1));
     }
     let sec = (date / 1000.0).floor();
-    // ICU walks the transitions from the last one down and stops at the first that `sec` is at
-    // or after; one later than `sec` (a day later, for a local time, which is more than any
-    // offset) is passed over without being looked at, so the walk starts below them.
     let limit = if local { sec + 86_400.0 } else { sec };
     let mut idx = zone.trans.partition_point(|&t| t as f64 <= limit) as isize - 1;
     while idx >= 0 {
@@ -177,7 +136,6 @@ fn historical(zone: &ZoneData, date: f64, local: bool) -> (i32, i32) {
     scaled(at(idx))
 }
 
-/// ICU's `SimpleTimeZone`: a raw offset, and maybe a rule for daylight saving time.
 #[derive(Clone, Copy)]
 struct Simple {
     raw: i32,
@@ -185,16 +143,11 @@ struct Simple {
     savings: i32,
 }
 
-/// How a rule names its day, as ICU's `SimpleTimeZone` modes do.
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
-    /// A day of the month (`DOM_MODE`).
     Dom,
-    /// The n-th weekday of the month, or from its end (`DOW_IN_MONTH_MODE`).
     DowInMonth,
-    /// The first weekday on or after a day (`DOW_GE_DOM_MODE`).
     DowGeDom,
-    /// The last weekday on or before a day (`DOW_LE_DOM_MODE`).
     DowLeDom,
 }
 
@@ -212,7 +165,6 @@ struct Rule {
 }
 
 impl Rule {
-    /// `decodeStartRule` / `decodeEndRule`: the sign of the day and day of week names the mode.
     fn decode(month: i32, day: i32, day_of_week: i32, time: i32, time_mode: i32) -> Rule {
         let (day, day_of_week, mode) = if day_of_week == 0 {
             (day, day_of_week, Mode::Dom)
@@ -235,7 +187,6 @@ impl Rule {
 }
 
 impl Simple {
-    /// `SimpleTimeZone(rawOffset, id)`: no daylight saving time, an hour of saving all the same.
     fn fixed(raw: i32) -> Simple {
         Simple {
             raw,
@@ -244,8 +195,6 @@ impl Simple {
         }
     }
 
-    /// `TimeZone::getOffset(date, false, raw, dst)`, which `SimpleTimeZone` keeps: the fields of
-    /// the local standard time, compared with the rules.
     fn offsets(&self, date: f64) -> (i32, i32) {
         match fields(date + f64::from(self.raw)) {
             Some(f) => (self.raw, self.offset_at(f) - self.raw),
@@ -253,8 +202,6 @@ impl Simple {
         }
     }
 
-    /// `SimpleTimeZone::getOffsetFromLocal` with `FORMER` for both options: whether or not the
-    /// local time reads as saving time, ICU looks again one saving earlier and keeps that answer.
     fn offsets_from_local(&self, date: f64) -> (i32, i32) {
         if fields(date).is_none() {
             return (0, 0);
@@ -265,7 +212,6 @@ impl Simple {
         }
     }
 
-    /// The nine-argument `getOffset` (era AD; `startYear` 0, so no saving before year 0).
     fn offset_at(&self, f: Fields) -> i32 {
         let Some((start, end)) = &self.rules else {
             return self.raw;
@@ -299,7 +245,6 @@ impl Simple {
     }
 }
 
-/// `SimpleTimeZone::compareToRule`: 1, 0 or -1 as the date is after, at or before the rule.
 fn compare_to_rule(f: Fields, millis_delta: i32, rule: &Rule) -> i32 {
     let month_len = month_length(f.year, f.month);
     let prev_month_len = if f.month > 0 {
@@ -362,7 +307,6 @@ fn compare_to_rule(f: Fields, millis_delta: i32, rule: &Rule) -> i32 {
     }
 }
 
-/// What ICU's `Grego::timeToFields` gives: month 0-11, day of week 1 (Sunday) to 7.
 #[derive(Clone, Copy)]
 struct Fields {
     year: i32,
@@ -388,14 +332,12 @@ fn month_length(year: i32, month: i32) -> i32 {
     MONTH_LENGTH[(month + if is_leap(year) { 12 } else { 0 }) as usize]
 }
 
-/// `Grego::timeToFields`, `None` where ICU fails (a day outside 32 bits).
 fn fields(time: f64) -> Option<Fields> {
     let day = (time / MS_PER_DAY).floor();
     if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&day) {
         return None;
     }
     let millis = (time.floor() - day * MS_PER_DAY) as i32;
-    // `Grego::dayToYear`, on days since 1 CE.
     let day = i64::from(day as i32) + 719_162;
     if i32::try_from(day).is_err() {
         return None;
@@ -417,7 +359,6 @@ fn fields(time: f64) -> Option<Fields> {
     } + 1;
     let year = year as i32;
     let doy = doy as i32;
-    // `Grego::dayToFields`: day zero of 1 CE is a Monday.
     let mut day_of_week = ((day + 1) % 7) as i32;
     day_of_week += if day_of_week < 0 { 8 } else { 1 };
     let leap = is_leap(year);
@@ -438,9 +379,7 @@ fn fields(time: f64) -> Option<Fields> {
     })
 }
 
-/// Days from 1970-01-01 to the given day (month 0-11), proleptic Gregorian.
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    // Years start in March here, so that February's leap day ends one.
     let (y, from_march) = if month < 2 {
         (year - 1, month + 10)
     } else {
@@ -453,8 +392,6 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// The zone ICU finds for the process now: found again when `TZ` changes, as Node has V8 do when
-/// `process.env.TZ` is set.
 pub fn current() -> Arc<Zone> {
     static CURRENT: Mutex<Option<(Option<OsString>, Arc<Zone>)>> = Mutex::new(None);
     thread_local! {
@@ -484,30 +421,21 @@ pub fn current() -> Arc<Zone> {
     zone
 }
 
-/// The zone maskito's module-level values (its default min and max dates, its
-/// `Intl.DateTimeFormat`) were made in: the zone when the library loaded (`port.rs` asks then), or
-/// of the first call that asked, in a program that links the port as a Rust library.
 pub fn at_load() -> Arc<Zone> {
     static AT_LOAD: OnceLock<Arc<Zone>> = OnceLock::new();
     AT_LOAD.get_or_init(current).clone()
 }
 
-/// ICU's `TimeZone::detectHostTimeZone`.
 fn detect() -> Zone {
     let (id, raw_offset) = host::id_and_raw_offset();
     if id.is_empty() {
-        // ICU looks up `Etc/Unknown`, which its data holds as UTC.
         return Zone::named(b"Etc/Unknown").unwrap_or_else(Zone::utc);
     }
     let zone = Zone::named(&id)
         .filter(|zone| !((3..=4).contains(&id.len()) && zone.raw_offset_now() != raw_offset));
-    // An ID ICU does not know, or a short one whose offset is not the C library's: a zone of the
-    // C library's raw offset, without daylight saving time.
     zone.unwrap_or_else(|| Zone::fixed(raw_offset))
 }
 
-/// `isValidOlsonID` of ICU's `putil.cpp`: no digits but at most two at the end, no comma, or one
-/// of four POSIX zones. (Unix only, as the way ICU finds the zone that uses it.)
 #[cfg(any(unix, test))]
 fn is_valid_olson_id(id: &[u8]) -> bool {
     let mut i = 0;
@@ -521,7 +449,6 @@ fn is_valid_olson_id(id: &[u8]) -> bool {
     i == id.len() || matches!(id, b"PST8PDT" | b"MST7MDT" | b"CST6CDT" | b"EST5EDT")
 }
 
-/// `skipZoneIDPrefix`.
 #[cfg(any(unix, test))]
 fn skip_zone_id_prefix(id: &[u8]) -> &[u8] {
     id.strip_prefix(b"posix/")
@@ -532,8 +459,6 @@ fn skip_zone_id_prefix(id: &[u8]) -> &[u8] {
 #[cfg(unix)]
 #[allow(unsafe_code)]
 mod host {
-    //! ICU's `uprv_tzname(0)` and `uprv_timezone()` on Linux and macOS.
-
     use std::ffi::{CStr, c_char, c_int, c_long};
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     use std::path::Path;
@@ -593,8 +518,6 @@ mod host {
     const TZZONEINFO: &str = "/usr/share/zoneinfo/";
     const TZZONEINFOTAIL: &[u8] = b"/zoneinfo/";
 
-    /// The host's zone ID as ICU reads it (`uprv_tzname(0)`, after `uprv_tzset()`), and the raw
-    /// offset ICU then takes from the C library (`uprv_timezone()`), in milliseconds east.
     pub(super) fn id_and_raw_offset() -> (Vec<u8>, i32) {
         // SAFETY: `tzset` reads `TZ` and sets the C library's zone variables, as ICU has it do.
         unsafe { tzset() };
@@ -614,8 +537,6 @@ mod host {
             Ok(real) if real.as_os_str().as_bytes() != TZDEFAULT.as_bytes() => {
                 let mut buffer = real.into_os_string().into_vec();
                 let mut tail = find(&buffer, TZZONEINFOTAIL);
-                // macOS 14 links through a folder not named `zoneinfo`, and a link to
-                // `posixrules` says nothing: ICU reads the link's own text then.
                 if tail.is_none_or(|at| &buffer[at + TZZONEINFOTAIL.len()..] == b"posixrules")
                     && let Ok(link) = std::fs::read_link(TZDEFAULT)
                     && !link.as_os_str().is_empty()
@@ -645,8 +566,6 @@ mod host {
         haystack.windows(needle.len()).position(|w| w == needle)
     }
 
-    /// `searchForTZFile`: the first file under `/usr/share/zoneinfo`, in directory order, with the
-    /// bytes of `/etc/localtime`.
     fn search_for_tz_file() -> Option<Vec<u8>> {
         let wanted = std::fs::read(TZDEFAULT).ok()?;
         search(Path::new(TZZONEINFO), &wanted).map(|found| {
@@ -677,8 +596,6 @@ mod host {
         None
     }
 
-    /// The end of `uprv_tzname`: the C library's names, mapped to an ID by ICU's table when one
-    /// matches with the offset and the half of the year with daylight saving time.
     fn from_tzname() -> Vec<u8> {
         let mut june = Tm::zeroed();
         let mut december = Tm::zeroed();
@@ -717,15 +634,12 @@ mod host {
             .map_or(std_name, |m| m.4.as_bytes().to_vec())
     }
 
-    /// `uprv_timezone()`: seconds west of UTC of standard time, as the C library has it.
     #[cfg(any(target_env = "gnu", target_os = "macos", target_os = "android"))]
     fn uprv_timezone() -> i32 {
         // SAFETY: a plain read of the C library's `timezone`, which `tzset` sets.
         unsafe { timezone as i32 }
     }
 
-    /// `uprv_timezone()` where ICU has no `timezone` to read (musl, the BSDs): `mktime` of the
-    /// local and the UTC fields of now, an hour more when daylight saving time is on.
     #[cfg(not(any(target_env = "gnu", target_os = "macos", target_os = "android")))]
     fn uprv_timezone() -> i32 {
         let now = std::time::SystemTime::now()
@@ -754,8 +668,6 @@ mod host {
         }
     }
 
-    /// ICU's `OFFSET_ZONE_MAPPINGS`: offset west, the half of the year with daylight saving time
-    /// (1 June, 2 December), the two names, the ID.
     const OFFSET_ZONE_MAPPINGS: [(i32, i32, &str, &str, &str); 59] = [
         (-45900, 2, "CHAST", "CHADT", "Pacific/Chatham"),
         (-43200, 1, "PETT", "PETST", "Asia/Kamchatka"),
@@ -821,9 +733,6 @@ mod host {
 
 #[cfg(not(unix))]
 mod host {
-    //! ICU finds the zone through Windows' own settings, which this port does not read: it follows
-    //! `TZ` when ICU knows the ID, and UTC otherwise.
-
     pub(super) fn id_and_raw_offset() -> (Vec<u8>, i32) {
         let id = std::env::var("TZ").unwrap_or_default().into_bytes();
         match super::Zone::named(&id) {
@@ -843,12 +752,10 @@ mod tests {
 
     #[test]
     fn reads_transitions_and_final_rules() {
-        // 2024-01-15 and 2024-07-15, 12:00 UTC.
         assert_eq!(at("America/New_York", 1_705_320_000_000.0), -5.0);
         assert_eq!(at("America/New_York", 1_721_044_800_000.0), -4.0);
         assert_eq!(at("Europe/Berlin", 1_721_044_800_000.0), 2.0);
         assert_eq!(at("Australia/Sydney", 1_705_320_000_000.0), 11.0);
-        // 1990-07-15 12:00 UTC, before New York's final rule.
         assert_eq!(at("America/New_York", 648_043_200_000.0), -4.0);
         assert_eq!(at("Etc/Unknown", 0.0), 0.0);
         assert!(Zone::named(b"Mars/Olympus").is_none());
@@ -857,13 +764,10 @@ mod tests {
     #[test]
     fn reads_local_times_in_gaps_and_repeats_as_v8() {
         let ny = Zone::named(b"America/New_York").unwrap();
-        // 2024-03-10 02:30 local is in the gap: the offset before it, -5.
         let gap = days_from_civil(2024, 2, 10) as f64 * MS_PER_DAY + 2.5 * 3_600_000.0;
         assert_eq!(ny.offset_from_local(gap), -5.0 * 3_600_000.0);
-        // 2024-11-03 01:30 local happens twice: the earlier instant, -4.
         let repeat = days_from_civil(2024, 10, 3) as f64 * MS_PER_DAY + 1.5 * 3_600_000.0;
         assert_eq!(ny.offset_from_local(repeat), -4.0 * 3_600_000.0);
-        // The same in 1990, from the transitions.
         let repeat = days_from_civil(1990, 9, 28) as f64 * MS_PER_DAY + 1.5 * 3_600_000.0;
         assert_eq!(ny.offset_from_local(repeat), -4.0 * 3_600_000.0);
         let gap = days_from_civil(1990, 3, 1) as f64 * MS_PER_DAY + 2.5 * 3_600_000.0;
@@ -895,7 +799,6 @@ mod tests {
             (f.year, f.month, f.day, f.day_of_week, f.millis),
             (1969, 11, 31, 4, 86_399_999)
         );
-        // 0000-02-29, a Tuesday.
         let f = fields(days_from_civil(0, 1, 29) as f64 * MS_PER_DAY).unwrap();
         assert_eq!((f.year, f.month, f.day, f.day_of_week), (0, 1, 29, 3));
     }

@@ -1,7 +1,3 @@
-//! Non-ASCII identifier characters as Prettier's parsers accept them, generated from
-//! `@babel/parser` (`isIdentifierStart`/`isIdentifierChar`) and `typescript`
-//! (`isIdentifierStart`/`isIdentifierPart`, ES next). Inclusive ranges, sorted.
-
 pub(crate) const BABEL_ID_START: &[(u32, u32)] = &[
     (0xaa, 0xaa),
     (0xb5, 0xb5),

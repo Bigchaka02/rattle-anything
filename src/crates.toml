@@ -1,9 +1,3 @@
-# Rust crates for the libraries each source language's code imports. `analyze` reports the
-# first entry that matches: `names` match exactly, `prefixes` match the start of the name.
-# A library missing here is reported as `unknown`, never guessed. fit: good (a maintained crate
-# does the same job), partial (the common case; check the rest), none (keep it in the source
-# language).
-
 [[ts]]
 names = ["yaml", "js-yaml"]
 crates = "saphyr, serde_yaml_ng"

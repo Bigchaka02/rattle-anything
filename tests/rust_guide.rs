@@ -1,4 +1,3 @@
-//! The terminal and both MCP prompts offer the same offline behavior check.
 mod common;
 
 use rattle_anything::mcp_prompts;
@@ -79,7 +78,6 @@ fn assert_move_error(language: &str, kind: &str, extra_source: &str) {
     use std::io::Write as _;
     use std::process::Stdio;
 
-    // No network or language runtime needed. A compiler error occurs before linking.
     let dir = common::Scratch::new(
         std::env::temp_dir().join(format!("ra-build-hint-{kind}-{}", std::process::id())),
     );

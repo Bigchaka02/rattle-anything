@@ -1,6 +1,3 @@
-//! The skill tells an agent which commands to run, so a command it names that the CLI does not
-//! have sends every run down a dead end. These checks read the skill files like an agent would.
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -10,7 +7,6 @@ fn skill_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("skills/rattle-anything")
 }
 
-/// Subcommand names listed under `Commands:` of `rattle-anything <args> --help`.
 fn subcommands(args: &[&str]) -> BTreeSet<String> {
     let out = common::cli().args(args).arg("--help").output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -31,7 +27,6 @@ fn subcommands(args: &[&str]) -> BTreeSet<String> {
     names
 }
 
-/// The code in a markdown file: fenced lines whole, and inline backtick spans.
 fn code_snippets(markdown: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut in_fence = false;
@@ -318,7 +313,6 @@ fn links_between_skill_files_resolve() {
     assert!(broken.is_empty(), "{broken:?}");
 }
 
-/// The names of the tools `rattle-anything mcp` lists.
 fn mcp_tool_names() -> Vec<String> {
     use std::io::Write as _;
     use std::process::Stdio;
@@ -560,7 +554,6 @@ fn the_skill_names_every_language_profile_refuses() {
         Lang::Powershell,
         Lang::Swift,
     ] {
-        // Refused before the workload runs, so `true` is never started.
         let err = rattle_anything::profile::profile(&dir, &["true".into()], Some(lang))
             .expect_err(&format!("{} should be refused", lang.name()))
             .to_string();

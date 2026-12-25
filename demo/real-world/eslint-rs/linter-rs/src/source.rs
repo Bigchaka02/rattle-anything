@@ -1,6 +1,3 @@
-//! `SourceCode` (lib/languages/js/source-code/source-code.js) on oxc: text, lines, espree-style
-//! tokens and comments, locations in UTF-16 code units.
-
 use crate::ast::{Ast, NodeId};
 use oxc_parser::Kind;
 
@@ -91,7 +88,6 @@ pub struct SourceCode {
     pub line_starts: Vec<u32>,
     pub lines: Vec<String>,
     pub source_type: SourceType,
-    /// `parserOptions.ecmaFeatures.globalReturn` (forced off for modules).
     pub global_return: bool,
     byte_of_u16: Vec<u32>,
     u16_of_byte: Vec<u32>,
@@ -355,7 +351,6 @@ impl SourceCode {
                 _ => TokKind::Punctuator,
             };
             if tk == TokKind::JSXIdentifier {
-                // `<a-b>`: a JSX name may span several lexer tokens.
                 if let Ok(i) = jsx_ident_ranges.binary_search_by(|r| r.0.cmp(&start)) {
                     let target = jsx_ident_ranges[i].1;
                     while end < target {
@@ -487,8 +482,6 @@ impl SourceCode {
 
 const INFINITE: &str = "\u{0}infinite";
 
-/// Number literals beyond f64 (`1e400`) come out of oxc as `1e+400`, which serde_json rejects:
-/// written as a marker string here, read back as infinity in `fix_ast`.
 fn mask_infinite_numbers(json: &str) -> String {
     let b = json.as_bytes();
     let mut out = String::with_capacity(json.len());

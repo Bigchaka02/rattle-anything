@@ -1,16 +1,11 @@
-//! Ported core rules. Each module ports `lib/rules/<name>.js` of ESLint 10.15.0.
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use serde_json::Value;
 
 pub trait Rule {
-    /// The keys of the object `create()` returns, in order.
     fn listeners(&self) -> &'static [&'static str];
     fn on(&mut self, listener: usize, node: NodeId, cx: &mut Cx);
-    /// Code path events (`onCodePathStart`, ...), when `listeners()` names them.
     fn on_code_path(&mut self, _listener: usize, _event: &crate::code_path::Event, _cx: &mut Cx) {}
-    /// Set when the rule met input it does not port; the whole case then goes to ESLint.
     fn unsupported(&self) -> Option<&str> {
         None
     }

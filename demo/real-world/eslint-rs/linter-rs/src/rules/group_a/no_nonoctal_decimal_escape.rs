@@ -1,5 +1,3 @@
-//! lib/rules/no-nonoctal-decimal-escape.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::report::SugVal;
@@ -60,8 +58,6 @@ fn suggestion(
     }
 }
 
-/// The matches of `/(?:[^\\]|(?<previousEscape>\\.))*?(?<decimalEscape>\\[89])/suy` over `raw`:
-/// (UTF-16 end of the match, previousEscape, the escaped digit).
 fn decimal_escapes(raw: &str) -> Vec<(u32, Option<char>, char)> {
     let chars: Vec<char> = raw.chars().collect();
     let mut out = Vec::new();

@@ -65,14 +65,11 @@ const ACCEPTED_DIAGNOSTICS: [&str; 16] = [
 const AWAIT_DIAGNOSTIC: &str =
     "`await` is only allowed within async functions and at the top levels of modules";
 
-/// Formats `text` as Prettier does with `opts`, or says why this port cannot.
 pub fn format(text: &str, opts: &Options) -> R<String> {
     let (has_bom, text) = match text.strip_prefix('\u{FEFF}') {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    // Prettier resolves `auto` (`guessEndOfLine`) before printing, and printers that render docs
-    // to strings (template literal interpolations) print with the resolved line ending.
     let end_of_line = match opts.end_of_line {
         options::EndOfLine::Auto => match text.find('\r') {
             Some(i) if text.as_bytes().get(i + 1) == Some(&b'\n') => options::EndOfLine::Crlf,
@@ -114,7 +111,6 @@ fn format_text(text: &str, opts: &Options, eol: &'static str) -> R<String> {
     print_doc(&doc, opts, eol)
 }
 
-/// The doc Prettier prints for `text` with `opts.parser`, before `printDocToString`.
 pub fn text_to_doc(text: &str, opts: &Options) -> R<doc_printer_rs::port::Doc> {
     if matches!(
         opts.parser,
@@ -174,7 +170,6 @@ pub fn text_to_doc(text: &str, opts: &Options) -> R<doc_printer_rs::port::Doc> {
         .any(|d| {
             let d = d.to_string();
             !ACCEPTED_DIAGNOSTICS.contains(&d.as_str())
-                // Babel rejects `await` outside async functions and module top levels.
                 || (d == AWAIT_DIAGNOSTIC && !source_type.is_typescript())
         })
     {

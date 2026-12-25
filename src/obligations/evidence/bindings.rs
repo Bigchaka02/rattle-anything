@@ -1,16 +1,3 @@
-//! The declared bindings: `rust/obligations-bindings.toml`, where a person attaches to an
-//! obligation the cases that exercise it when no automatic rule can read the link.
-//!
-//! ```toml
-//! [[bind]]
-//! obligation = "flag:src/cli.ts#serve/--port"
-//! cases = ["cli:serve-port"]
-//! reason = "the port is read from a config file the rules do not follow"
-//! ```
-//!
-//! The file is read strictly, and every fault is reported at once: a wrong binding would make an
-//! obligation look covered.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -22,8 +9,6 @@ use super::sources::{Opened, open};
 
 const KEYS: [&str; 3] = ["obligation", "cases", "reason"];
 
-/// The cases declared per obligation. A missing file declares nothing; a faulty file is an
-/// error that lists every fault.
 pub(super) fn read(
     root: &Path,
     ids: &BTreeSet<&str>,

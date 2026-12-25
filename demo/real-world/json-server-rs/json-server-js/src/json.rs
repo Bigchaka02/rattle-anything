@@ -1,5 +1,3 @@
-//! `JSON.parse` with V8's error messages, and `JSON.stringify(value, null, indent)`.
-
 use serde_json::{Map, Value};
 
 use crate::number::number_to_string;
@@ -74,7 +72,6 @@ impl Parser<'_> {
         }
     }
 
-    /// V8's message for an unexpected token with no more specific message.
     fn unexpected(&self) -> String {
         match self.token() {
             Token::Eos => "Unexpected end of JSON input".into(),
@@ -303,7 +300,6 @@ impl Parser<'_> {
     }
 }
 
-/// `JSON.parse(text)`, failing with the message V8 gives.
 pub fn parse(text: &str) -> Result<Value, String> {
     let src: Vec<u16> = text.encode_utf16().collect();
     let mut p = Parser { src: &src, pos: 0 };
@@ -315,7 +311,6 @@ pub fn parse(text: &str) -> Result<Value, String> {
     Ok(value)
 }
 
-/// A JSON string literal, as `JSON.stringify` writes it.
 pub fn escape(s: &str, out: &mut String) {
     out.push('"');
     let bytes = s.as_bytes();
@@ -368,7 +363,6 @@ fn write_number(x: f64, out: &mut String) {
     }
 }
 
-/// `JSON.stringify` of `v` nested `level` deep, appended to `out`.
 pub fn write(v: &Value, indent: usize, level: usize, out: &mut String) {
     match v {
         Value::Null => out.push_str("null"),
@@ -395,7 +389,6 @@ pub fn write(v: &Value, indent: usize, level: usize, out: &mut String) {
     }
 }
 
-/// `JSON.stringify` of an object, nested `level` deep, appended to `out`.
 pub fn write_map(map: &Map<String, Value>, indent: usize, level: usize, out: &mut String) {
     if map.is_empty() {
         out.push_str("{}");
@@ -427,7 +420,6 @@ pub fn write_map(map: &Map<String, Value>, indent: usize, level: usize, out: &mu
     out.push('}');
 }
 
-/// `JSON.stringify` of an array of `items`, nested `level` deep, appended to `out`.
 pub fn write_list<'a>(
     items: impl ExactSizeIterator<Item = &'a Value>,
     indent: usize,
@@ -450,7 +442,6 @@ pub fn write_list<'a>(
     out.push(']');
 }
 
-/// `JSON.stringify(value, null, indent)`.
 pub fn stringify(v: &Value, indent: usize) -> String {
     let mut out = String::with_capacity(1024);
     write(v, indent, 0, &mut out);

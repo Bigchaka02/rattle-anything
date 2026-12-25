@@ -1,5 +1,3 @@
-//! lib/rules/no-fallthrough.js
-
 use crate::rules::group_a::mini_regex::Regex;
 use super::segs;
 use crate::ast::NodeId;
@@ -79,7 +77,6 @@ fn create(options: &[Value]) -> Result<Box<dyn Rule>, String> {
     Ok(Box::new(r))
 }
 
-/// `/falls?\s?through/iu.test(s)`.
 fn default_pattern(s: &str) -> bool {
     let c: Vec<char> = s.chars().collect();
     let eq = |x: char, l: char| x.to_ascii_lowercase() == l || (l == 's' && x == '\u{17f}');
@@ -111,7 +108,6 @@ fn default_pattern(s: &str) -> bool {
     false
 }
 
-/// `directivesPattern` (lib/shared/directives.js).
 fn is_directive(s: &str) -> bool {
     let words = [
         "eslint-disable-next-line",

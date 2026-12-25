@@ -1,9 +1,3 @@
-//! App-level record and replay for CLIs, in any language: the program is a black box.
-//!
-//! `record` runs the original on cases (the app's own examples, an inputs file, semantic traps)
-//! twice, marks what differs between the two runs as noise, and writes each case as trycmd files
-//! in `rust/app-cases/`. `replay` runs any build against those files and reports what differs.
-
 pub mod handoff;
 
 use crate::walk::Canonical;
@@ -27,8 +21,6 @@ pub const CASES_DIR: &str = "rust/app-cases";
 pub const CONFIG_FILE: &str = "rattle-anything.json";
 pub const REPORT_FILE: &str = "replay-report.md";
 pub const FALLBACK_ENV: &str = "RATTLE_ANYTHING_FALLBACK_LOG";
-/// The variable that makes a generated front door journal its fallbacks (`obligations fallbacks`
-/// reads the file). The writer is `front_door_journal.rs.in`, which spells the same name.
 pub const JOURNAL_ENV: &str = "RATTLE_ANYTHING_FALLBACK_JOURNAL";
 pub const BUILTIN_NORMALIZERS: [&str; 4] = ["timestamps", "uuids", "key-order", "json"];
 pub(crate) const SCHEMA: &str = "rattle-anything/app-cases@1";
@@ -80,7 +72,6 @@ pub(crate) const STDIN_TRAPS: [&str; 4] = [
 pub(crate) const JSON_TRAPS: [&str; 6] = [
     r#"{"zebra":1,"apple":2,"10":3,"2":4,"é":5,"Apple":6}"#,
     r#"{"n":9007199254740993,"f":1e21,"t":0.1,"neg":-7}"#,
-    // Keep every other member identical to isolate omission, clearing and falsy values.
     r#"{"extra":{"keep":"v1"}}"#,
     r#"{"extra":{"keep":"v1"},"value":null}"#,
     r#"{"extra":{"keep":"v1"},"value":false}"#,
@@ -92,7 +83,6 @@ const NOT_APP_NAMES: [&str; 29] = [
     "bundle", "run", "exec", "env", "sudo", "php", "dotnet",
 ];
 
-/// `rust/app-cases/rattle-anything.json`: how to run the original, and the normalizers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub schema: String,
@@ -104,52 +94,33 @@ pub struct Config {
     pub normalizers: BTreeMap<String, String>,
     #[serde(default = "default_timeout")]
     pub timeout_secs: u64,
-    /// Set when the app is a server: cases are requests, in `http/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http: Option<crate::http::HttpConfig>,
-    /// Numbers in the output match within this relative tolerance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub float_tolerance: Option<f64>,
-    /// Written files holding raw floats, by path: compared value by value (`f32le`, `f64le`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub float_files: BTreeMap<String, String>,
-    /// Outputs whose line order the original's own runs disagreed on, by case: their lines must
-    /// match in any order.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unordered: BTreeMap<String, Vec<String>>,
-    /// With a normalizer that can match a line break saved: the outputs in which one did, by case
-    /// (`stdout`, `stderr`, `file <path>`), so the lifted `cargo test` skips only those cases.
-    /// Absent in a recording made before it was kept: every case with a `[..]` is skipped then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub across_lines: Option<BTreeMap<String, Vec<String>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effects: Option<crate::effects::EffectsConfig>,
-    /// CLIs: repository paths copied (from the snapshot in `files/`) into the working directory
-    /// before every case; a path ending in `/` gives its contents.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fresh: Vec<String>,
-    /// The cases the last `app record` wrote, so the next one can remove those it no longer
-    /// writes without touching cases written by hand.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recorded: Vec<String>,
-    /// CLIs: how standard error is compared when the case failed with the exit code the original
-    /// failed with (`app record --stderr`). Exact unless `status-only` was saved.
     #[serde(default, skip_serializing_if = "ErrorText::is_exact")]
     pub stderr: ErrorText,
-    /// Servers: how the body of an answer with status 400 or above is compared when the status
-    /// matches (`app record --error-bodies`). Exact unless `status-only` was saved.
     #[serde(default, skip_serializing_if = "ErrorText::is_exact")]
     pub error_bodies: ErrorText,
 }
 
-/// How the text of an error (a failing CLI's standard error, a server's error body) is compared.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorText {
-    /// Byte for byte, like every other output.
     #[default]
     Exact,
-    /// Only that there is one: both sides print some error text, or both print none.
     StatusOnly,
 }
 
@@ -158,7 +129,6 @@ impl ErrorText {
         *self == ErrorText::Exact
     }
 
-    /// `exact` or `status-only`, as `app record --stderr` and `--error-bodies` take it.
     pub fn parse(text: &str) -> Result<ErrorText> {
         match text {
             "exact" => Ok(ErrorText::Exact),
@@ -167,19 +137,13 @@ impl ErrorText {
         }
     }
 
-    /// Whether two error texts pass under this mode once the status matched: never for `exact`
-    /// (the caller compares them), and for `status-only` when both or neither are empty.
     pub(crate) fn passes(self, expected: &[u8], actual: &[u8]) -> bool {
         self == ErrorText::StatusOnly && expected.is_empty() == actual.is_empty()
     }
 }
 
-/// The cause a difference in error text alone carries: `error message; exit code 2 matches`.
 pub(crate) const ERROR_TEXT_CAUSE: &str = "error message";
 
-/// Save how error text is compared (`app record --stderr`, `--error-bodies`, each `exact` or
-/// `status-only`) in the recording's config. The lines to print: what is now saved, or why a
-/// setting for the other kind of app was left out.
 pub fn save_error_text(
     repo: &Path,
     stderr: Option<&str>,
@@ -282,18 +246,12 @@ pub fn cases_dir(repo: &Path) -> PathBuf {
     }
 }
 
-/// `rust/app-cases/rattle-anything.cases.json`: what `app record` wrote for each case, kept next to
-/// the cases so a replay can tell an edited, skipped or removed case from the recording, and
-/// which fields hold wildcards the recording made (every other field is compared as written).
-/// A recording without it is a legacy one: its `[..]` and `...` lines are read as wildcards.
 pub(crate) const META_FILE: &str = "rattle-anything.cases.json";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct CaseMeta {
     #[serde(default)]
     pub schema: String,
-    /// What the original ran on when it was recorded: `runtime` (the interpreter's version line)
-    /// and `package` (`name@version` of the npm package the command runs), when they are known.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub original: BTreeMap<String, String>,
     #[serde(default)]
@@ -302,10 +260,7 @@ pub(crate) struct CaseMeta {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct CaseEntry {
-    /// SHA-256 over the case's files as `app record` wrote them.
     pub digest: String,
-    /// The fields whose `[..]` and `...` lines are the recording's noise: `stdout`, `stderr`,
-    /// `effects`, `file <path>`.
     #[serde(default)]
     pub wild: Vec<String>,
 }
@@ -326,8 +281,6 @@ impl CaseMeta {
         })?))
     }
 
-    /// The file's text as `load` reads it, for a caller that opens the file itself (the
-    /// obligations' wildcard sweep, under its own guard).
     pub(crate) fn parse(text: &str) -> serde_json::Result<CaseMeta> {
         serde_json::from_str(text)
     }
@@ -342,20 +295,14 @@ impl CaseMeta {
     }
 }
 
-/// Whether `replay` reads `[..]` and `...` lines as wildcards in `field` of a case, given what
-/// `app record` kept of it: a case it wrote reads them only where it made them, and a legacy or
-/// hand-written case (no entry) reads them everywhere, as it always did. The one definition:
-/// `check` compares with it, and the obligations' wildcard sweep asks it which fields to examine.
 pub(crate) fn wild_in(entry: Option<&CaseEntry>, field: &str) -> bool {
     entry.is_none_or(|e| e.wild.iter().any(|f| f == field))
 }
 
-/// The name of a written file's field, as `check` compares it and as a case's `wild` list holds it.
 pub(crate) fn file_field(path: &Path) -> String {
     format!("file {}", path.display())
 }
 
-/// A fingerprint of everything that makes up one case: its `.toml`, input and expected output.
 pub(crate) fn case_digest(dir: &Path, name: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
@@ -382,7 +329,6 @@ pub(crate) fn case_digest(dir: &Path, name: &str) -> String {
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Whether this process already said a recording is a legacy one.
 static LEGACY_NOTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn note_once(text: &str) {
@@ -391,7 +337,6 @@ fn note_once(text: &str) {
     }
 }
 
-/// One line of an `--inputs` file.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
@@ -539,8 +484,6 @@ impl Normalizers {
         })
     }
 
-    /// Whether `path` (relative to the case's `.out` folder) is a float file: it is compared as
-    /// floats of this width, never as text.
     pub(crate) fn float_file(&self, path: &Path) -> Option<usize> {
         self.float_files.get(path).copied()
     }
@@ -549,7 +492,6 @@ impl Normalizers {
         self.dumped.contains(path)
     }
 
-    /// Whether the original's runs disagreed on the line order of this case's `field`.
     pub(crate) fn unordered(&self, case: &str, field: &str) -> bool {
         self.unordered
             .get(case)
@@ -560,7 +502,6 @@ impl Normalizers {
         self.apply_tracked(text).0
     }
 
-    /// `apply`, and whether a pattern replaced a match that holds a line break.
     fn apply_tracked(&self, text: &str) -> (String, bool) {
         let mut out = text.to_string();
         let mut across = false;
@@ -575,7 +516,6 @@ impl Normalizers {
         (out, across)
     }
 
-    /// Whether a normalizer folded a line break into a `[..]` in either run of `a` and `b`.
     fn crosses_lines(&self, a: &[u8], b: &[u8]) -> bool {
         [a, b]
             .iter()
@@ -583,9 +523,6 @@ impl Normalizers {
             .any(|text| self.apply_tracked(text).1)
     }
 
-    /// Which file of `actual` each file of `expected` is: the one at the same path, or else one
-    /// whose path differs only where a normalizer matches (a file named by a time or an id).
-    /// Several such files with the same shape pair up in sorted order.
     pub(crate) fn pair_files<'a>(
         &self,
         expected: impl Iterator<Item = &'a PathBuf>,
@@ -605,7 +542,6 @@ impl Normalizers {
             }
         }
         for (shape, wanted) in loose {
-            // A file already paired by its exact path is a key of `pairs` (it maps to itself).
             let found: Vec<&PathBuf> = actual
                 .clone()
                 .filter(|path| {
@@ -673,8 +609,6 @@ pub(crate) fn temp_dir(tag: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Whether a folder set to `0o555` refuses a new file on this machine: not when the tests run as
-/// root, which writes through permissions. A test that needs a write to fail skips without it.
 #[cfg(all(test, unix))]
 pub(crate) fn read_only_folders_refuse_writes() -> bool {
     use std::os::unix::fs::PermissionsExt;
@@ -693,7 +627,6 @@ pub(crate) fn read_only_folders_refuse_writes() -> bool {
     refused
 }
 
-/// Removes the `temp_dir(tag)` folders whose process is gone.
 pub(crate) fn sweep_temp_dirs(tag: &str) {
     if !cfg!(unix) {
         return;
@@ -801,8 +734,6 @@ fn run_in(
         }
         std::fs::write(&target, bytes)?;
     }
-    // The database lives where the case runs, so reset it there, before taking the snapshot that
-    // tells the case's own writes apart.
     let sinks = effects
         .map(|config| -> Result<_> {
             let sinks = crate::effects::Sinks::start(config)?;
@@ -834,12 +765,8 @@ fn run_in(
     if is_python_program(program)
         && (!case.inherit_env || std::env::var_os("PYTHONIOENCODING").is_none())
     {
-        // Python otherwise inherits the legacy Windows console code page even though its stdio
-        // is piped. UTF-8 keeps generated Unicode traps recordable; a case can still override it.
         cmd.env("PYTHONIOENCODING", "utf-8");
     }
-    // The fallback journal belongs to a front door started by hand: a variable exported in the
-    // shell must not make replays (or the original) write to a journal.
     cmd.env_remove(JOURNAL_ENV);
     for key in &case.env_remove {
         cmd.env_remove(key);
@@ -1122,7 +1049,6 @@ pub(crate) fn shell_tokens(line: &str) -> Option<Vec<Tok>> {
     Some(toks)
 }
 
-/// Splits a command line into words, shell-style quoting, no shell operators.
 pub fn shell_split(line: &str) -> Result<Vec<String>> {
     let toks = shell_tokens(line).with_context(|| format!("cannot split `{line}`"))?;
     if let Some(op) = toks.iter().find(|t| t.op) {
@@ -1134,9 +1060,6 @@ pub fn shell_split(line: &str) -> Result<Vec<String>> {
     Ok(toks.into_iter().map(|t| t.text).collect())
 }
 
-/// `text` as one Markdown code span: CommonMark closes a span only at a run of
-/// backticks as long as the one that opened it, and drops one space on each
-/// side, so the padding keeps a backtick at either end apart from the fence.
 pub(crate) fn code_span(text: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     if longest == 0 {
@@ -1146,7 +1069,6 @@ pub(crate) fn code_span(text: &str) -> String {
     format!("{ticks} {text} {ticks}")
 }
 
-/// A case's arguments for a report line: one code span, or "none" when there are no arguments.
 pub(crate) fn arguments(words: &[String]) -> String {
     if words.is_empty() {
         return "none".to_string();
@@ -1167,8 +1089,6 @@ pub(crate) fn shell_quote(word: &str) -> String {
     }
 }
 
-/// Format a path for a suggested command. Keep a cmd-compatible spelling for simple Windows
-/// paths with backticks or typographic quotes when the hint previously printed them bare.
 pub fn cli_path(path: impl AsRef<Path>) -> String {
     let word = path.as_ref().to_string_lossy();
     if word.starts_with('-') {
@@ -1197,14 +1117,10 @@ fn format_cli_word(word: &str, kind: HintWord) -> String {
     cli_word(word, native_windows, kind)
 }
 
-/// Native Windows hints use PowerShell syntax. Prefer double quotes for ordinary paths with
-/// spaces so the same hint also works in cmd. Git Bash uses the POSIX form.
 fn cli_word(word: &str, native_windows: bool, kind: HintWord) -> String {
     if !native_windows {
         return shell_quote(word);
     }
-    // A terminal separator describes a directory. The dot keeps the closing quote away from
-    // the backslash in the native argument parser (notably in Windows PowerShell 5.1).
     if kind != HintWord::Argument && word.ends_with('\\') && !word.starts_with(r"\\?\") {
         return cli_word(&format!("{word}."), true, kind);
     }
@@ -1215,8 +1131,6 @@ fn cli_word(word: &str, native_windows: bool, kind: HintWord) -> String {
     if bare {
         word.to_string()
     } else if word.contains(['"', '“', '”', '„', '`']) || word.ends_with('\\') {
-        // cmd reads PowerShell's single quotes literally. Preserve a previously bare argument
-        // only if it contains no whitespace, interpolation or command operators.
         if kind == HintWord::BarePath
             && !word.ends_with('`')
             && word
@@ -1227,13 +1141,9 @@ fn cli_word(word: &str, native_windows: bool, kind: HintWord) -> String {
         }
         powershell_literal(word)
     } else if word.contains('$') {
-        // PowerShell expands $name inside double quotes. Leave each dollar just outside a
-        // quoted segment, where it cannot start a variable. cmd joins the same segments.
-        // Start with an unquoted prefix so PowerShell keeps all the pieces in one argument.
         let plain = word
             .find(|c: char| !c.is_alphanumeric() && !r"\/:._-".contains(c))
             .unwrap_or(word.len());
-        // A backslash immediately before an opening quote escapes that quote in native argv.
         let first = if word[plain..].starts_with('$') {
             plain
         } else {
@@ -1241,12 +1151,9 @@ fn cli_word(word: &str, native_windows: bool, kind: HintWord) -> String {
         };
         let mut out = if first == 0 && !word.starts_with('$') {
             if kind == HintWord::Argument || plain > 1 {
-                // A literal ID cannot gain a path prefix. Keep UNC and device prefixes intact.
                 return powershell_literal(word);
             }
             if plain == 1 {
-                // The quoted segment starts with the single root separator. A rooted dot
-                // anchors it without putting a backslash directly before the opening quote.
                 String::from(r"\.")
             } else {
                 String::from("./")
@@ -1285,7 +1192,6 @@ fn powershell_literal(word: &str) -> String {
     literal
 }
 
-/// Format a repository path argument for CLI hints, omitted when the caller passed `.`.
 pub fn cli_root_arg(root: &Path) -> String {
     if root == Path::new(".") {
         String::new()
@@ -1294,8 +1200,6 @@ pub fn cli_root_arg(root: &Path) -> String {
     }
 }
 
-/// The spellings of the case's folder that become `[CWD]`: resolved, as given, and each of those
-/// with its backslashes doubled.
 fn cwd_forms(work: &Path) -> Vec<String> {
     let mut forms = vec![work.to_string_lossy().into_owned()];
     if let Ok(real) = work.canonical() {
@@ -1304,8 +1208,6 @@ fn cwd_forms(work: &Path) -> Vec<String> {
     with_escaped_backslashes(forms)
 }
 
-/// `forms`, then each one that holds a `\` with it doubled, the way a JSON string or a JS error's
-/// `path` prints a Windows path.
 fn with_escaped_backslashes(mut forms: Vec<String>) -> Vec<String> {
     let escaped: Vec<String> = forms
         .iter()
@@ -1323,9 +1225,6 @@ fn redact_cwd(mut text: String, forms: &[String]) -> String {
     text
 }
 
-/// The spellings of the repository's root that become `[REPO]`: resolved and as given (when it is
-/// absolute), and each of those with its backslashes doubled. A root of one component (`/`) has
-/// none: every absolute path would hold it.
 pub(crate) fn repo_forms(repo: &Path) -> Vec<String> {
     let mut forms = Vec::new();
     if let Ok(real) = repo.canonical() {
@@ -1339,8 +1238,6 @@ pub(crate) fn repo_forms(repo: &Path) -> Vec<String> {
     with_escaped_backslashes(forms)
 }
 
-/// `text` with each of `forms` that stands as a whole path (not part of a longer name, such as
-/// `/work/app` in `/work/app-old`) replaced by `[REPO]`.
 pub(crate) fn redact_repo(text: &str, forms: &[String]) -> String {
     let name_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
     let mut text = text.to_string();
@@ -1365,7 +1262,6 @@ pub(crate) fn redact_repo(text: &str, forms: &[String]) -> String {
     text
 }
 
-/// `bytes` with the repository's root as `[REPO]` (`redact_repo`), when they are text.
 pub(crate) fn redact_repo_bytes(bytes: &[u8], forms: &[String]) -> Vec<u8> {
     match std::str::from_utf8(bytes) {
         Ok(text) if !forms.is_empty() => redact_repo(text, forms).into_bytes(),
@@ -1373,8 +1269,6 @@ pub(crate) fn redact_repo_bytes(bytes: &[u8], forms: &[String]) -> Vec<u8> {
     }
 }
 
-/// The lines of `text`, each as it is: a `\r` stays, and a lone `\n` is one empty line, not none.
-/// Whether the text ends with a newline is for the caller to compare.
 fn lines(text: &str) -> Vec<&str> {
     if text.is_empty() {
         return Vec::new();
@@ -1461,10 +1355,6 @@ pub(crate) fn line_matches(expected: &str, actual: &str) -> bool {
     true
 }
 
-/// Pair each expected line with a distinct actual line. An exact match is a useful
-/// starting assignment, but a wildcard or a tolerance can make it necessary to move
-/// that assignment later. For example, with tolerance 0.1, [1.0, 1.09] matches
-/// [1.0, 0.91] only by assigning the first expected line to the second actual one.
 fn lines_match_in_any_order(expected: &[&str], actual: &[&str], tol: Option<f64>) -> bool {
     if expected.len() != actual.len() {
         return false;
@@ -1483,15 +1373,12 @@ fn lines_match_in_any_order(expected: &[&str], actual: &[&str], tol: Option<f64>
         {
             unpaired.push(want);
         } else {
-            // This line can only match its own text, which has already run out.
             return false;
         }
     }
     if unpaired.is_empty() {
         return true;
     }
-    // Try free slots first. A long run of identical wildcard lines can then take
-    // the next free slot immediately, without walking through every previous match.
     let mut free: Vec<usize> = (0..actual.len()).filter(|&i| holder[i].is_none()).collect();
     for want in unpaired {
         if let Some(i) = free
@@ -1509,8 +1396,6 @@ fn lines_match_in_any_order(expected: &[&str], actual: &[&str], tol: Option<f64>
     true
 }
 
-/// Breadth-first search for an augmenting path. Each slot is visited at most once
-/// per search, and the path is unwound iteratively even on very long outputs.
 fn reassign_lines(
     want: usize,
     expected: &[&str],
@@ -1542,7 +1427,6 @@ fn reassign_lines(
     None
 }
 
-/// A line within the float tolerance, for lines without wildcards.
 fn line_matches_within(expected: &str, actual: &str, tol: Option<f64>) -> bool {
     line_matches(expected, actual)
         || tol.is_some_and(|t| {
@@ -1550,41 +1434,28 @@ fn line_matches_within(expected: &str, actual: &str, tol: Option<f64>) -> bool {
         })
 }
 
-/// The expected line that stands for any number of lines (trycmd's `...`). The one definition:
-/// `text_matches` reads it, and the obligations' standing asks `has_line_wildcard` which recorded
-/// files hold one.
 const LINE_WILDCARD: &str = "...";
 
-/// Whether an expected line is the any-number-of-lines wildcard.
 fn is_line_wildcard(line: &str) -> bool {
     line == LINE_WILDCARD
 }
 
-/// Whether expected text holds a line `text_matches` takes for any number of lines.
 pub(crate) fn has_line_wildcard(text: &str) -> bool {
     lines(text).into_iter().any(is_line_wildcard)
 }
 
-/// Whether `compare` reads `...` lines as wildcards in an expected file, given what the recording
-/// says of that file: `binary` text is compared as bytes, and a file whose line order the
-/// original's own runs disagreed on (`unordered`) is compared line against line. A float file is
-/// compared by value and never reaches `compare`, so the caller leaves it out. Content that is
-/// not UTF-8 is compared as bytes too; the caller checks that, since it holds the bytes.
 pub(crate) fn reads_line_wildcards(binary: bool, unordered: bool) -> bool {
     !binary && !unordered
 }
 
-/// trycmd's matching: `[..]` is any text within a line, a `...` line is any number of lines.
 fn text_matches(expected: &str, actual: &str, tol: Option<f64>) -> bool {
     if expected == actual {
         return true;
     }
-    // The final newline is part of the output, and `lines` leaves it out.
     if expected.ends_with('\n') != actual.ends_with('\n') {
         return false;
     }
     let (e, a) = (lines(expected), lines(actual));
-    // Without a whole-line wildcard the only possible pairing is positional.
     if !e.iter().any(|line| is_line_wildcard(line)) {
         return e.len() == a.len()
             && e.iter()
@@ -1608,7 +1479,6 @@ fn text_matches(expected: &str, actual: &str, tol: Option<f64>) -> bool {
     next[0]
 }
 
-/// A diff line with its carriage returns shown as `␍`, so a CRLF line and an LF line read apart.
 fn shown_cr(line: &str) -> std::borrow::Cow<'_, str> {
     if line.contains('\r') {
         line.replace('\r', "\u{240d}").into()
@@ -1683,8 +1553,6 @@ fn tokens(line: &str) -> Vec<&str> {
 pub(crate) fn merge_line(a: &str, b: &str) -> String {
     let (ta, tb) = (tokens(a), tokens(b));
     if ta.len() != tb.len() {
-        // A different number of tokens (a random number of words): what both lines start with
-        // and end with stays, and only the middle is noise. Nothing in common is the whole line.
         let prefix = ta.iter().zip(&tb).take_while(|(x, y)| x == y).count();
         let room = ta.len().min(tb.len()) - prefix;
         let suffix = ta
@@ -1704,9 +1572,6 @@ pub(crate) fn merge_line(a: &str, b: &str) -> String {
     let mut out = String::new();
     for (i, x) in ta.iter().enumerate() {
         if same[i] {
-            // A separator two random values happen to share (`k2Pq_x9Lm4` and `Zt7w_bR3nV` both hold
-            // `_`) is part of the noise, not of the format: keeping it makes a replay fail on an id
-            // that has no `_`. It stays when a neighbour still matches, so `id=[..]` keeps its `=`.
             let fixed_neighbour = [i.checked_sub(1), Some(i + 1)]
                 .into_iter()
                 .flatten()
@@ -1723,7 +1588,6 @@ pub(crate) fn merge_line(a: &str, b: &str) -> String {
     out
 }
 
-/// Two runs of the original: what they agree on stays, what differs becomes a wildcard.
 fn merge_noise(a: &str, b: &str) -> String {
     if a == b {
         return a.to_string();
@@ -1790,7 +1654,6 @@ fn script_command<'a>(repo: &Path, run: &'a [String]) -> Option<ScriptCommand<'a
     })
 }
 
-/// Names the app is invoked by, most specific first.
 fn app_names(repo: &Path, run: &[String], explicit: Option<&str>) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let mut add = |name: &str| {
@@ -1939,7 +1802,6 @@ fn parse_example(
         {
             return None;
         }
-        // The runner already supplies these arguments before appending the case arguments.
         tail.strip_prefix(script.fixed)?
     } else {
         if !names.contains(&name) {
@@ -1978,7 +1840,6 @@ fn find_examples(repo: &Path, names: &[String], run: &[String]) -> Vec<Case> {
     })
 }
 
-/// The documented examples no recorded case runs, as the command line the docs show.
 pub(crate) fn unrecorded_examples(
     repo: &Path,
     repo_arg: &Path,
@@ -2009,8 +1870,6 @@ pub(crate) fn unrecorded_examples(
     .collect())
 }
 
-/// Shell lines in the repository's Markdown code blocks and `.sh` files, each given to `parse`
-/// with the folder of the file it came from.
 pub(crate) fn scan_examples<T>(repo: &Path, parse: impl Fn(&str, &Path) -> Option<T>) -> Vec<T> {
     let skip = ["node_modules", "target", "vendor", ".git"];
     let walker = crate::walk::filtered(repo, move |e| {
@@ -2040,7 +1899,6 @@ pub(crate) fn scan_examples<T>(repo: &Path, parse: impl Fn(&str, &Path) -> Optio
         };
         let doc_dir = path.parent().unwrap_or(repo);
         let mut fence: Option<String> = None;
-        // A command wrapped with trailing backslashes, joined so far.
         let mut pending = String::new();
         for raw in text.lines() {
             let line = raw.trim();
@@ -2060,8 +1918,6 @@ pub(crate) fn scan_examples<T>(repo: &Path, parse: impl Fn(&str, &Path) -> Optio
                     continue;
                 }
                 let Some(lang) = &fence else { continue };
-                // Continuation lines carry no `$ ` prompt, and keep their indentation: it is what
-                // separates them from the previous word, as the shell adds no space when joining.
                 if !pending.is_empty() {
                     raw
                 } else {
@@ -2078,7 +1934,6 @@ pub(crate) fn scan_examples<T>(repo: &Path, parse: impl Fn(&str, &Path) -> Optio
                 let start = raw.trim_start();
                 start.strip_prefix("$ ").unwrap_or(start)
             };
-            // The line's end is untrimmed, so `\ ` (an escaped space) does not continue.
             if !ends_in_comment(candidate)
                 && let Some(head) = continued(candidate)
             {
@@ -2095,8 +1950,6 @@ pub(crate) fn scan_examples<T>(repo: &Path, parse: impl Fn(&str, &Path) -> Optio
     out
 }
 
-/// Whether a shell line ends inside a comment: an unquoted `#` that starts a word. A `\` at the
-/// end of a comment is part of the comment, not a continuation.
 fn ends_in_comment(line: &str) -> bool {
     let (mut single, mut double, mut escaped, mut word_start) = (false, false, false, true);
     for c in line.chars() {
@@ -2117,8 +1970,6 @@ fn ends_in_comment(line: &str) -> bool {
     false
 }
 
-/// The line without its trailing `\` when the shell would join it with the next line. An even
-/// number of trailing backslashes ends in a literal one (`C:\\`), not a continuation.
 fn continued(line: &str) -> Option<&str> {
     let head = line.strip_suffix('\\')?;
     let escaped = (head.len() - head.trim_end_matches('\\').len()) % 2 == 1;
@@ -2186,9 +2037,6 @@ pub(crate) fn interleave<T>(groups: Vec<Vec<T>>) -> Vec<T> {
     out
 }
 
-/// Spreads traps round-robin across bases, deduplicating against `existing` and earlier traps
-/// before capping at `limit`. `reserved` traps (such as the unknown-route probe) are always kept
-/// first. Returns `(kept, dropped)` where `dropped` counts unique traps excluded by `limit`.
 pub(crate) fn spread_traps<T, K, F>(
     per_base: Vec<Vec<T>>,
     reserved: Vec<T>,
@@ -2236,11 +2084,6 @@ where
     (out, dropped)
 }
 
-/// The traps for `bases`, at most [`MAX_TRAPS`]. Traps whose key is in `recorded` (the traps the
-/// last recording kept, in the order it named them) are kept first and in that order, so
-/// recording again with more inputs fills only the room left instead of swapping out cases that
-/// were recorded and passing (#2802). Names are assigned from the new order, so a kept trap
-/// can get another name if an earlier trap is no longer kept.
 fn trap_cases(bases: &[Case], recorded: &[String]) -> (Vec<Case>, usize) {
     let mut per_base = Vec::with_capacity(bases.len());
     for base in bases {
@@ -2312,9 +2155,6 @@ fn trap_cases(bases: &[Case], recorded: &[String]) -> (Vec<Case>, usize) {
     spread_traps(per_base, kept_before, &existing, Case::key, MAX_TRAPS)
 }
 
-/// The keys of the trap cases already in `dir`, the cases folder a new recording replaces, in the
-/// order of their case numbers (`trap-001-...`). A case that cannot be read is left out: it is then
-/// treated like any new trap.
 fn recorded_trap_keys(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -2346,8 +2186,6 @@ pub(crate) fn slug(text: &str) -> String {
     slug_max(text, 24)
 }
 
-/// A case name the user gave in `--inputs`: longer than a generated one, so names that differ
-/// only past the 24th character stay apart.
 pub(crate) fn given_slug(text: &str) -> String {
     slug_max(text, 96)
 }
@@ -2370,46 +2208,22 @@ fn slug_max(text: &str, max: usize) -> String {
 
 pub struct RecordOptions<'a> {
     pub repo: &'a Path,
-    /// The command that runs the original; taken from the saved config when empty.
     pub run: &'a [String],
     pub inputs: Option<&'a Path>,
-    /// Built-in normalizer names, or `name=regex` for your own.
     pub normalize: &'a [String],
     pub name: Option<&'a str>,
     pub traps: bool,
     pub timeout_secs: Option<u64>,
-    /// `Some(true)` records as a server, `Some(false)` drops any saved server setting and records
-    /// as a CLI, and `None` keeps the saved mode (or enables server mode if server-only options
-    /// such as `port`, non-empty `server_args`, or `pace_ms` are given).
     pub http: Option<bool>,
-    /// The port a server always listens on (implies `http`); unset keeps the saved port, `Some(0)`
-    /// removes it so the server gets a free port through `PORT` and `{port}`.
     pub port: Option<u16>,
-    /// Servers: arguments every start gets after its command, the original's and every build's
-    /// (non-empty implies `http`); `None` keeps the saved list, `Some(&[])` clears it.
     pub server_args: Option<&'a [String]>,
-    /// Repository files or folders copied into a fresh working directory before every case (CLIs)
-    /// or start (servers); `None` keeps the saved list, `Some(&[])` clears it.
     pub fresh: Option<&'a [String]>,
-    /// Servers: milliseconds to wait after each response, for work the server does after
-    /// answering (a file watcher, a write-behind); kept from the last recording when `None`.
     pub pace_ms: Option<u64>,
-    /// Numbers in the output match within this tolerance; kept from the last recording when
-    /// `None`, removed with 0.
     pub float_tolerance: Option<f64>,
-    /// Written files of raw floats, `path=f32le` or `path=f64le`; kept from the last recording
-    /// when empty.
     pub float_files: &'a [String],
     pub effects: Option<crate::effects::EffectsConfig>,
-    /// Servers: seconds to wait for the port before giving up; kept from the last recording when
-    /// `None`; 0 restores the default, a minute.
     pub ready_secs: Option<u64>,
-    /// Servers: a request that says the app is ready once it answers, e.g. `GET /health`; kept from
-    /// the last recording when `None`.
     pub ready_request: Option<&'a str>,
-    /// Run the original with no network, the repository read-only and a CPU limit and, on Linux only, a memory limit
-    /// ([`crate::process::Sandbox`]); loopback stays open for a server and effect sinks where
-    /// the sandbox allows it (macOS).
     pub sandbox: bool,
 }
 
@@ -2419,7 +2233,6 @@ fn is_zero(n: &usize) -> bool {
 
 #[derive(Debug, Serialize)]
 pub struct RecordOutcome {
-    /// How the trycmd test in a lifted app was refreshed, or what to change by hand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trycmd_test: Option<String>,
     pub dir: PathBuf,
@@ -2427,58 +2240,34 @@ pub struct RecordOutcome {
     pub cases: usize,
     pub examples: usize,
     pub inputs: usize,
-    /// `--inputs` lines not recorded because an earlier case had the same arguments, stdin,
-    /// environment and files: each as `name (the case it repeats)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub duplicate_inputs: Vec<String>,
-    /// Runs with no arguments, recorded because no examples or inputs were found (the
-    /// `no-args` case).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub no_args: usize,
     pub traps: usize,
-    /// Unique traps dropped after hitting `MAX_TRAPS`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub traps_dropped: usize,
-    /// Cases where the two runs of the original differed.
     pub noisy: Vec<String>,
-    /// What differed in each noisy case, and how: `values` became wildcards, `order` is compared
-    /// in any order, `lines` became a `...` that matches anything.
     pub noise: Vec<Noise>,
-    /// Cases whose exit code or written files differed between the two runs.
     pub unstable: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dumped: Vec<crate::dumped::Dumped>,
-    /// Every case (two or more) failed with the same exit code and the same standard error: the
-    /// original most likely never ran (a missing module, a wrong path in the command). The last
-    /// line of that error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub same_failure: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_missing: Option<crate::fresh_missing::FreshMissing>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed_examples: Vec<String>,
-    /// Cases not written: the original timed out or did not answer.
     pub timed_out: Vec<String>,
-    /// The cases made from `--inputs`.
     #[serde(skip)]
     pub supplied: Vec<String>,
-    /// The cases this recording wrote.
     pub recorded: Vec<String>,
-    /// `curl` lines in the README or scripts the recorder could not read (an option it does not
-    /// know, a shell operator): they are not cases, so nothing checks what they show.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped_examples: Vec<String>,
-    /// Cases the last recording in this folder wrote and this one did not (a timeout included):
-    /// removed, apart from files a case that stays reads (`fs.base`).
     pub stale: Vec<String>,
-    /// Cases in the folder that no recording wrote (by hand, or before the list was kept):
-    /// left in place.
     pub kept: Vec<String>,
 }
 
-/// What to do when the recording holds only the run with no arguments (no example was found and
-/// no `--inputs` given): for a CLI that takes arguments that run is its usage error, which says
-/// nothing about what it does. The line names `--inputs` with its format and the command to run.
 pub fn only_no_args_hint(outcome: &RecordOutcome, repo: &Path) -> Option<String> {
     if outcome.cases == 0
         || outcome.no_args != outcome.cases
@@ -2502,7 +2291,6 @@ pub fn only_no_args_hint(outcome: &RecordOutcome, repo: &Path) -> Option<String>
     ))
 }
 
-/// What each case's files are called after its name.
 const CASE_FILES: [&str; 9] = [
     "toml",
     "stdin",
@@ -2515,11 +2303,6 @@ const CASE_FILES: [&str; 9] = [
     "out",
 ];
 
-/// Removes the cases the last recording in this folder wrote (`previous`) that this one did not
-/// write, and names the cases in the folder that did not come from a recording, which it keeps.
-/// Only `previous` marks a case as a recording's: a case written by hand stays even when an input
-/// of its name timed out now. Files a case that stays reads through `fs.base` (that folder, or one
-/// inside it) stay too.
 pub(crate) fn drop_stale(outcome: &mut RecordOutcome, previous: &[String]) -> Result<()> {
     let written: BTreeSet<&str> = outcome.recorded.iter().map(String::as_str).collect();
     let ours: BTreeSet<&str> = previous
@@ -2538,9 +2321,6 @@ pub(crate) fn drop_stale(outcome: &mut RecordOutcome, previous: &[String]) -> Re
         }
         for ext in CASE_FILES {
             let path = outcome.dir.join(format!("{name}.{ext}"));
-            // A folder a case that stays reads, holds one it reads, or is on the way to it as
-            // written: `two.in/sub`, `../app-cases/two.in/sub` (resolved) and `two.in/../shared`
-            // (on Unix only found while `two.in` exists) all keep `two.in`.
             let resolved = path.canonicalize().ok();
             if any_base_reads(&read, &path, resolved.as_deref()) {
                 continue;
@@ -2580,8 +2360,6 @@ fn any_base_reaches(read: &BTreeSet<PathBuf>, path: &Path, resolved: Option<&Pat
             .any(|base| path.starts_with(base) || resolved.is_some_and(|r| r.starts_with(base)))
 }
 
-/// The `fs.base` folders that the cases in `dir` other than `going` read, each as written (joined
-/// to `dir`) and, when it exists, resolved.
 fn bases_read(dir: &Path, going: &BTreeSet<&str>) -> BTreeSet<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return BTreeSet::new();
@@ -2620,22 +2398,15 @@ struct Recorded {
     removed: Vec<PathBuf>,
     binary: bool,
     noise: Vec<(String, NoiseKind)>,
-    /// The outputs in which a normalizer replaced a match that holds a line break.
     across: Vec<String>,
     unstable: bool,
 }
 
-/// How two runs of the original disagreed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NoiseKind {
-    /// Values within lines changed (times, ids): those parts are wildcards now.
     Values,
-    /// The same lines came out in another order (hash maps, concurrency): replay compares them
-    /// in any order, and a port must produce exactly those lines.
     Order,
-    /// A different number of lines came out: that stretch is a `...` wildcard, which matches
-    /// anything. Look at these first.
     Lines,
 }
 
@@ -2679,8 +2450,6 @@ pub(crate) fn settle_text(
     }
 }
 
-/// The last line of the standard error every recorded case printed, when there are two or more
-/// and all failed the same way: same non-zero exit code, same error output.
 fn same_failure<'a>(mut recorded: impl Iterator<Item = &'a Recorded>) -> Option<String> {
     let first = recorded.next()?;
     let mut count = 1;
@@ -2780,8 +2549,6 @@ fn dotted() -> Table {
     t
 }
 
-/// The `.removed` file: one path per line, with `/` between components on every OS, so a
-/// recording made on Windows replays on Linux and macOS, where `\` is part of a file name.
 fn removed_list(paths: &[PathBuf]) -> String {
     paths
         .iter()
@@ -2890,7 +2657,6 @@ pub(crate) fn reserve_case_name(
     name
 }
 
-/// A `--fresh` snapshot taken beside `dest`, which it replaces only once committed.
 struct PendingSnapshot {
     dir: Option<PathBuf>,
     dest: PathBuf,
@@ -2927,22 +2693,15 @@ impl PendingSnapshot {
     }
 }
 
-/// Puts `staged` where `dest` is, keeping whatever was there under `old` until the swap succeeds.
-/// A failed swap puts the previous folder back; if that fails too, both paths are named, so `dest`
-/// is never silently left missing (issue #1118).
 fn swap_in(staged: &Path, dest: &Path, old: &Path) -> Result<Option<PathBuf>> {
     let moved = std::fs::rename(dest, old).is_ok();
     let renamed = std::fs::rename(staged, dest);
     if renamed.is_ok() {
-        // The previous folder stays until the caller says the rest of the publish worked, so a
-        // failure after this point can still put it back (issue #1118).
         return Ok(moved.then(|| old.to_path_buf()));
     }
     let renamed = renamed.with_context(|| format!("replacing {}", dest.display()));
     if moved && let Err(restore) = std::fs::rename(old, dest) {
-        // `commit` has already taken the pending folder, so nothing else cleans it up.
         let _ = std::fs::remove_dir_all(staged);
-        // `{:#}` keeps the installation error's own cause, not just its context (review of #1290).
         let failed = renamed
             .as_ref()
             .err()
@@ -2966,23 +2725,8 @@ impl Drop for PendingSnapshot {
     }
 }
 
-/// Where `StagedCases::publish` keeps the recording it replaces, under the staging root, until the
-/// rest of the publish worked.
 const PREVIOUS: &str = "previous";
 
-/// Puts back the recording an interrupted publish left in `root/PREVIOUS`, before `take` deletes
-/// the staging root it is in.
-///
-/// [`StagedCases::publish`] switches the new folder in with two renames ([`swap_in`]): the
-/// recording in place moves to `root/PREVIOUS`, then the staged folder takes its name. A record
-/// stopped between the two (Ctrl-C, a CI timeout, a machine going down) leaves no `dest` at all,
-/// and the only copy of the recording in `root/PREVIOUS`, where nothing names it: `app replay`
-/// reads `dest` as a folder with no cases and tells the user to `app record` again, and the
-/// `take` that record starts with removed the staging root, so that copy went with it — the cases
-/// written by hand and the `--inputs` ones whose file is gone, plus the `run`, `normalizers`,
-/// `timeout_secs` and `fresh` the config saved, all before anything read them. Putting it back
-/// first makes the recording the thing the next record starts from, as a publish that fails on its
-/// own does ([`StagedCases::put_back`], issue #1118).
 fn restore_previous(root: &Path, repo: &Path) -> Result<Option<PathBuf>> {
     let previous = root.join(PREVIOUS);
     if !previous.is_dir() {
@@ -3002,16 +2746,6 @@ fn restore_previous(root: &Path, repo: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(dest))
 }
 
-/// The folder the interrupted publish was filling, read from the staging root rather than from
-/// [`cases_dir`].
-///
-/// [`StagedCases::take`] names the staged copy after the folder it will fill (`staged/cases` for a
-/// new app, `staged/app-cases` for the legacy layout), and a publish interrupted between its two
-/// renames leaves that copy in place. [`cases_dir`] cannot answer here: the first rename moved
-/// `spec/cases` away together with its config, so [`crate::spec::is_new_app`] is false and
-/// `cases_dir` names the legacy folder. Restoring a new app's recording into `rust/app-cases`
-/// would leave it there — `spec approve` and `spec check` refuse a folder that is not a new app,
-/// and the restored folder keeps `is_new_app` false even after the config comes back.
 fn interrupted_dest(root: &Path, repo: &Path) -> PathBuf {
     for dir in [crate::spec::CASES, CASES_DIR] {
         let name = Path::new(dir).file_name().unwrap_or_default();
@@ -3022,8 +2756,6 @@ fn interrupted_dest(root: &Path, repo: &Path) -> PathBuf {
     cases_dir(repo)
 }
 
-/// A new recording, written into a copy of the cases folder and switched in with one swap, so a
-/// failure before the swap leaves the previous recording exactly as it was (issue #1118).
 struct StagedCases {
     root: PathBuf,
     dir: PathBuf,
@@ -3065,8 +2797,6 @@ impl StagedCases {
         Ok(staged)
     }
 
-    /// Swaps the staged folder in, then runs `after`, which reads the published cases. When
-    /// `after` fails, the previous recording goes back in place.
     fn publish<T>(mut self, after: impl FnOnce() -> Result<T>) -> Result<T> {
         let previous = self.root.join(PREVIOUS);
         let replaced = match swap_in(&self.dir, &self.dest, &previous) {
@@ -3180,8 +2910,6 @@ fn write_config(dir: &Path, config: &Config) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
-/// Per-repository lock held across `app::record`, so two concurrent records of one repository take
-/// turns instead of racing on `cases_dir` or `.pending` snapshots.
 struct AppRecordLock(Option<(std::fs::File, PathBuf)>);
 
 thread_local! {
@@ -3191,7 +2919,6 @@ thread_local! {
 
 impl AppRecordLock {
     fn take(repo: &Path) -> Result<Self> {
-        // Keep one lock even when two recorders have different temporary directories.
         let lock_dir = repo.join("rust/.app-record");
         std::fs::create_dir_all(&lock_dir)
             .with_context(|| format!("creating {}", lock_dir.display()))?;
@@ -3227,9 +2954,7 @@ impl AppRecordLock {
         Ok(Self(Some((file, path))))
     }
 
-    // The recording lock serializes repairs if a previous write stopped halfway.
     fn ignore_files(path: &Path) -> Result<()> {
-        // replace_bytes stages the repair beside .gitignore using its process ID and sequence.
         const RULES: &str =
             "/.gitignore\n/app-record.lock\n/.gitignore.rattle-anything.[0-9]*.[0-9]*.tmp\n";
         match std::fs::File::create_new(path) {
@@ -3282,8 +3007,6 @@ impl Drop for AppRecordLock {
     }
 }
 
-/// Split a `--normalize name=regex` into its name and pattern, refusing one that would save a
-/// broken recording; `None` for a built-in name.
 fn custom_normalizer(spec: &str) -> Result<Option<(&str, &str)>> {
     let Some((name, pattern)) = spec.split_once('=') else {
         return Ok(None);
@@ -3304,12 +3027,6 @@ fn custom_normalizer(spec: &str) -> Result<Option<(&str, &str)>> {
     Ok(Some((name, pattern)))
 }
 
-/// The refusal when `record` has no command that runs the original: `--` was not given and the
-/// recording holds none of its own. It names the file that holds no `run`, and spells the command
-/// with the folder it was asked to record. The sentence it replaces read as "you left out `--`"
-/// even for a folder that holds no recording, its `.` recorded into the folder `app record <repo>`
-/// was run from instead of the one named, and a config with an empty `run` (what `rattle-anything
-/// new` writes) ended at "empty command" with no folder in it (review of #1702).
 fn no_recorded_command(repo: &Path, saved: Option<&Config>) -> String {
     let dir = cases_dir(repo);
     let why = match saved {
@@ -3343,8 +3060,6 @@ pub fn record(opts: &RecordOptions) -> Result<RecordOutcome> {
     recorded
 }
 
-/// What `app record` made before a command that could not start: the lock folder (and `rust/`
-/// when it made that too), when nothing else has been put in them since.
 fn remove_created(created: &[PathBuf]) {
     for dir in created {
         if dir.ends_with(".app-record") {
@@ -3389,11 +3104,6 @@ pub(crate) fn wait_between_passes() -> Result<()> {
 fn record_locked(opts: &RecordOptions, repo: &Path) -> Result<RecordOutcome> {
     let repo = repo.to_path_buf();
     let _record_lock = AppRecordLock::take(&repo)?;
-    // Before anything reads the recording: a publish stopped between its two renames left it in
-    // the staging folder, where this record would delete it. Putting it back and then carrying on
-    // would record against this run's flags alone — the command, the normalizers, `--fresh` — all
-    // of which were decided against a folder that had nothing in it, so the run stops here and
-    // asks for one more, which then starts from the recording that came back.
     if let Some(dest) = restore_previous(&repo.join("rust/.app-record/staged"), &repo)? {
         bail!(
             "the last `app record` stopped after it moved the recording aside: it is back in {}, \
@@ -3507,8 +3217,6 @@ fn record_locked(opts: &RecordOptions, repo: &Path) -> Result<RecordOutcome> {
     }
     crate::dumped::check(config.effects.as_ref(), config.http.is_some())?;
     let norm = Normalizers::new(&config)?;
-    // Even a partial recording publishes its new name and unordered cases. Refresh the lifted
-    // test at the same point for CLI and HTTP, before a timeout or snapshot error is returned.
     let refresh_test = |config: &Config| {
         crate::lift::refresh_record_test(&repo, config, existing.as_ref(), &previous_skips)
     };
@@ -3540,7 +3248,6 @@ fn record_locked(opts: &RecordOptions, repo: &Path) -> Result<RecordOutcome> {
         None => Vec::new(),
     };
     let mut planned: Vec<(String, Case)> = Vec::new();
-    // Each planned case's name by its key, so a repeated input can name the case it repeats.
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut taken = BTreeSet::new();
     let mut push = |prefix: &str, n: usize, given: Option<String>, case: Case| {
@@ -3567,8 +3274,6 @@ fn record_locked(opts: &RecordOptions, repo: &Path) -> Result<RecordOutcome> {
             bases.push(case);
         }
     }
-    // An input line that repeats an earlier case (same arguments, stdin, environment and files)
-    // is not run again; the outcome names it and the case it repeats.
     let mut duplicate_inputs = Vec::new();
     for (given, case) in inputs {
         let label = given
@@ -3605,8 +3310,6 @@ fn record_locked(opts: &RecordOptions, repo: &Path) -> Result<RecordOutcome> {
         }
     }
 
-    // The fallback went into an empty `planned`, so it is its first entry; read it only now that
-    // the last `push` (which borrows `planned` mutably) is done.
     let no_args_name = if no_args_fallback {
         planned.first().map(|(name, _)| name.clone())
     } else {
@@ -3848,8 +3551,6 @@ fn record_locked(opts: &RecordOptions, repo: &Path) -> Result<RecordOutcome> {
     Ok(outcome)
 }
 
-/// Fields of a case where the original printed wildcard syntax itself and its two runs also
-/// differ, so the recording could not tell the original's text from its own wildcards.
 fn literal_wildcards(case: &Case, one: &Run, two: &Run, rec: &Recorded) -> Vec<String> {
     let text = |bytes: &[u8]| has_wildcard_text(&String::from_utf8_lossy(bytes));
     let (w1, w2) = (one.written(case), two.written(case));
@@ -3872,7 +3573,6 @@ fn literal_wildcards(case: &Case, one: &Run, two: &Run, rec: &Recorded) -> Vec<S
         .collect()
 }
 
-/// Parts of an environment variable's name that say its value is a secret.
 pub(crate) const SECRET_NAME_PARTS: [&str; 8] = [
     "SECRET",
     "TOKEN",
@@ -3884,11 +3584,8 @@ pub(crate) const SECRET_NAME_PARTS: [&str; 8] = [
     "PRIVATE_KEY",
 ];
 
-/// The secret-looking environment variables (this process's, and the case's own) whose value
-/// is in what would be written for the case. Names only, never values.
 fn leaked_secrets(case: &Case, rec: &Recorded) -> Vec<String> {
     let mut texts: Vec<Vec<u8>> = vec![rec.stdout.clone(), rec.stderr.clone()];
-    // Input fixtures are written under <case>.in and committed with the recording too.
     texts.extend(case.files.values().cloned());
     texts.extend(rec.effects.clone());
     texts.extend(rec.written.values().cloned());
@@ -3897,8 +3594,6 @@ fn leaked_secrets(case: &Case, rec: &Recorded) -> Vec<String> {
     leaked_values(&texts, case.env.clone())
 }
 
-/// The secret-looking environment variables (this process's, and `extra`) whose value is in one
-/// of `texts`. Names only, never values.
 pub(crate) fn leaked_values(
     texts: &[Vec<u8>],
     extra: impl IntoIterator<Item = (String, String)>,
@@ -3921,9 +3616,6 @@ pub(crate) fn leaked_values(
     found.into_iter().collect()
 }
 
-/// What the original runs on and as: the interpreter's version, and the npm package a
-/// `node node_modules/<package>/...` command runs, so a later `package` can tell the original it
-/// pins from the one that was recorded.
 fn original_runtime(repo: &Path, run: &[String]) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
     if let Some(program) = run.first()
@@ -3972,13 +3664,8 @@ fn original_runtime(repo: &Path, run: &[String]) -> BTreeMap<String, String> {
     found
 }
 
-/// Set to accept a recording that lost cases to timeouts or errors (the cases that did answer are
-/// kept either way).
 const ALLOW_DROPPED_ENV: &str = "RATTLE_ANYTHING_ALLOW_DROPPED";
 
-/// Why a recording cannot stand: cases that did not answer, or none that did. `had_recording`:
-/// the folder held cases from an earlier record, which stay; on a first recording there are none
-/// to mention.
 pub(crate) fn recording_dropped(outcome: &RecordOutcome, had_recording: bool) -> Option<String> {
     if std::env::var_os(ALLOW_DROPPED_ENV).is_some_and(|v| !v.is_empty() && v != "0") {
         return None;
@@ -4021,8 +3708,6 @@ fn check_recording_complete(dropped: Option<String>, note: Option<&str>) -> Resu
     }
 }
 
-/// When a partial recording retains an earlier case file, keep the comparison rules that
-/// belong to that file. Re-recorded cases take their rules only from this run.
 fn update_recorded_cases(
     config: &mut Config,
     previous: Option<&Config>,
@@ -4056,9 +3741,6 @@ fn update_recorded_cases(
     Ok(dropped)
 }
 
-/// Save which recorded cases a line-spanning normalizer folded across a line break. A case that
-/// an interrupted recording kept from before keeps its entry, and without an earlier list the
-/// field stays unset, so `cases_normalized_across_lines` scans for `[..]` as it did.
 fn keep_across_lines(
     config: &mut Config,
     previous: Option<&Config>,
@@ -4100,7 +3782,6 @@ enum Expect {
 struct Spec {
     name: String,
     case: Case,
-    /// The expected texts `replay` compares, by field (`CLI_TEXT_FIELDS`).
     texts: BTreeMap<&'static str, Vec<u8>>,
     status: Expect,
     out_dir: Option<PathBuf>,
@@ -4119,9 +3800,6 @@ fn read_files(base: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         .collect()
 }
 
-/// The recorded cases that wrote a `--dumped` file, or one whose name a normalizer matches (a
-/// file named by a time or an id). `app replay` pairs such a file by its normalized name; a comparison by
-/// exact path, as trycmd does for the lifted `cargo test`, cannot.
 pub(crate) fn cases_with_normalized_file_names(
     repo: &Path,
     config: &Config,
@@ -4149,8 +3827,6 @@ pub(crate) fn cases_with_normalized_file_names(
     Ok(cases)
 }
 
-/// Whether a normalizer pattern can match a line break. Its `[..]` then stands for several
-/// lines, which trycmd (a wildcard inside one line) cannot match again.
 pub(crate) fn spans_lines(pattern: &str) -> bool {
     use regex_syntax::hir::{Class, Hir, HirKind};
     fn walk(hir: &Hir) -> bool {
@@ -4173,12 +3849,6 @@ pub(crate) fn spans_lines(pattern: &str) -> bool {
     regex_syntax::parse(pattern).is_ok_and(|hir| walk(&hir))
 }
 
-/// The cases trycmd cannot check because a saved normalizer that spans lines rewrote what they
-/// print or write: its `[..]` stands for several lines, and trycmd matches one line. A case
-/// `app record` wrote is listed when the recording saw a normalizer match across a line break
-/// in it (`across_lines`). Every other case, and every case of a recording that kept no such
-/// list, counts when its standard output or error (in its `.stdout`/`.stderr` file or inline in
-/// its `.toml`) or a file it wrote holds a `[..]`.
 pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec<String> {
     if !config.normalizers.values().any(|p| spans_lines(p)) {
         return Vec::new();
@@ -4206,9 +3876,6 @@ pub(crate) fn cases_normalized_across_lines(repo: &Path, config: &Config) -> Vec
         .collect()
 }
 
-/// Cases whose standard error `replay` checks only for being there, under `--stderr status-only`:
-/// a failing case with error text. The lifted `cargo test` compares it byte for byte, so it
-/// leaves them out.
 pub(crate) fn cases_with_status_only_stderr(repo: &Path, config: &Config) -> Vec<String> {
     if config.stderr.is_exact() {
         return Vec::new();
@@ -4224,12 +3891,8 @@ pub(crate) fn cases_with_status_only_stderr(repo: &Path, config: &Config) -> Vec
         .collect()
 }
 
-/// What the top of a case's `.toml` says: the arguments, the environment and the expected exit.
-/// The one reader of these keys, for `replay` (through `load_spec`) and for the obligation
-/// evidence, which reads nothing else of a case.
 struct CaseHeader {
     args: Vec<String>,
-    /// `env.add`; a value that is not a string reads as empty, as `replay` runs it.
     env: BTreeMap<String, String>,
     env_remove: Vec<String>,
     inherit_env: bool,
@@ -4390,21 +4053,13 @@ fn load_spec(dir: &Path, path: &Path) -> Result<Spec> {
     })
 }
 
-/// The expected texts of a CLI case that `replay` compares with `compare`, so with the `...`
-/// line wildcard. The one list: `load_spec` reads these, `replay` compares these, and the
-/// obligations' standing sweeps these for a wildcard. A field compared anywhere else must be
-/// added here, or the sweep would miss it.
 pub(crate) const CLI_TEXT_FIELDS: [&str; 3] = ["stdout", "stderr", crate::effects::EXT];
 
-/// Where `replay` reads one expected value of a CLI case.
 pub(crate) enum ExpectedSource {
-    /// The text is the value of the key in the case's `.toml`; the neighbouring file is not read.
     Inline(String),
-    /// No text key: the file `<name>.<key>` next to the `.toml`, when it exists.
     File(String),
 }
 
-/// Where `replay` reads the expected `key` of the case `name` from. The one place that says it.
 pub(crate) fn expected_source(doc: &DocumentMut, name: &str, key: &str) -> ExpectedSource {
     match doc.get(key).and_then(Item::as_str) {
         Some(text) => ExpectedSource::Inline(text.to_string()),
@@ -4412,14 +4067,10 @@ pub(crate) fn expected_source(doc: &DocumentMut, name: &str, key: &str) -> Expec
     }
 }
 
-/// The folder of files a CLI case expects the run to write, next to its `.toml`. `replay` reads
-/// it only when it is a folder (a link to one counts).
 pub(crate) fn out_dir_name(name: &str) -> String {
     format!("{name}.out")
 }
 
-/// Whether a CLI case marks its streams as bytes (`binary = true`): they are then compared
-/// without the wildcard.
 pub(crate) fn case_is_binary(doc: &DocumentMut) -> bool {
     doc.get("binary").and_then(Item::as_bool).unwrap_or(false)
 }
@@ -4494,10 +4145,6 @@ fn compare_floats(
     Some(detail + "\n")
 }
 
-/// Text with its wildcard syntax made plain, so it is compared as written: `[..]` and a `...`
-/// line become two-character codes after `\u{e000}`, which itself is doubled. Both sides go
-/// through it, and `unescape_literal` gives the text back for a message.
-/// Neither tag may start, extend or suppress a number in `tolerance::split_numbers`.
 fn escape_literal(text: &str) -> String {
     let text = text.replace('\u{e000}', "\u{e000}\u{e000}");
     let text = text.replace("[..]", "\u{e000}\u{e001}");
@@ -4528,7 +4175,6 @@ fn unescape_literal(text: &str) -> String {
     out
 }
 
-/// Whether `text` holds what `app record` would read as a wildcard: `[..]` or a `...` line.
 pub(crate) fn has_wildcard_text(text: &str) -> bool {
     text.contains("[..]") || text.split('\n').any(|l| l == "...")
 }
@@ -4544,8 +4190,6 @@ pub(crate) fn compare(
     compare_with(norm, expected, actual, binary, unordered, true)
 }
 
-/// `compare`, where `wild` says whether `[..]` and `...` lines in `expected` are wildcards (the
-/// recording's own noise) or text the original printed.
 pub(crate) fn compare_with(
     norm: &Normalizers,
     expected: &[u8],
@@ -4598,9 +4242,6 @@ pub(crate) fn compare_with(
     })
 }
 
-/// Where `compare` found the outputs to part: the first changed line and the column where its
-/// literal text stops matching, or the first difference inside JSON; the channel is left to the
-/// caller.
 #[cfg(test)]
 pub(crate) fn locate(
     norm: &Normalizers,
@@ -4612,7 +4253,6 @@ pub(crate) fn locate(
     locate_with(norm, expected, actual, binary, unordered, true)
 }
 
-/// `locate`, as `compare_with` reads the wildcards of `expected`.
 pub(crate) fn locate_with(
     norm: &Normalizers,
     expected: &[u8],
@@ -4631,7 +4271,6 @@ pub(crate) fn locate_with(
     at
 }
 
-/// `line endings: expected CRLF, got LF` when two texts differ only in how their lines end.
 fn line_ending_cause(expected: &str, actual: &str) -> Option<String> {
     let lf = |text: &str| text.replace("\r\n", "\n");
     if expected == actual || lf(expected) != lf(actual) {
@@ -4652,7 +4291,6 @@ fn line_ending_cause(expected: &str, actual: &str) -> Option<String> {
     ))
 }
 
-/// Two texts that hold the same JSON object or array, written differently.
 fn same_json(expected: &str, actual: &str) -> bool {
     let parse = |text: &str| {
         crate::replay_json::parse(text.as_bytes())
@@ -4662,7 +4300,6 @@ fn same_json(expected: &str, actual: &str) -> bool {
     expected != actual && parse(expected).is_some_and(|e| parse(actual) == Some(e))
 }
 
-/// What a JSON output that differs only in how it is written is told, above its diff.
 const SAME_JSON: &str = "Same JSON value, written differently (spacing, key order or final newline). If formatting is not part of the contract, record with --normalize key-order.";
 
 fn locate_in_text(
@@ -4793,24 +4430,16 @@ fn locate_in_text(
     }
 }
 
-/// Where the crate of a port translated by hand keeps the build of its last full `app replay
-/// --build` that passed, for `gate` to replay when it is given no `--build`. Under the crate's
-/// `.rattle-anything/`, as `gate` keeps its last result: the command may name a local path.
 pub const PASSING_BUILD: &str = ".rattle-anything/app-replay-build.json";
 
-/// A full `app replay --build` that passed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PassingBuild {
-    /// The command line as `--build` gave it.
     pub build: String,
     pub passed: usize,
     pub total: usize,
     pub at: String,
 }
 
-/// The crate at `rust/` of a port translated by hand and checked against the app's recorded
-/// cases: `rust/Cargo.toml` next to `rust/app-cases`, with no `rattle-anything.json` from `bridge`
-/// in it and no front door at `rust/app`.
 pub fn port_crate(repo: &Path) -> Option<PathBuf> {
     let repo = std::path::absolute(repo).ok()?;
     let krate = repo.join("rust");
@@ -4830,8 +4459,6 @@ pub fn port_crate(repo: &Path) -> Option<PathBuf> {
     .then_some(krate)
 }
 
-/// Saves the build of a full replay that passed every case, when the repository is a port
-/// translated by hand ([`port_crate`]). Where it was saved.
 pub fn save_passing_build(opts: &ReplayOptions, outcome: &ReplayOutcome) -> Option<PathBuf> {
     let build = opts.build?;
     if opts.case.is_some()
@@ -4851,19 +4478,15 @@ pub fn save_passing_build(opts: &ReplayOptions, outcome: &ReplayOutcome) -> Opti
     crate::state::save_result(&krate, PASSING_BUILD, &saved).then(|| krate.join(PASSING_BUILD))
 }
 
-/// The build [`save_passing_build`] saved for the crate `crate_dir`.
 pub fn passing_build(crate_dir: &Path) -> Option<PassingBuild> {
     crate::state::load(crate_dir, PASSING_BUILD)
 }
 
 pub struct ReplayOptions<'a> {
     pub repo: &'a Path,
-    /// Command line of the build to test; the original's command when `None`.
     pub build: Option<&'a str>,
     pub timeout_secs: Option<u64>,
-    /// Servers: the port the build listens on, when it is fixed.
     pub port: Option<u16>,
-    /// Replay only this case (a library: only this unit).
     pub case: Option<&'a str>,
 }
 
@@ -4889,7 +4512,6 @@ pub(crate) fn only_case<T>(
 pub struct Problem {
     pub field: String,
     pub detail: String,
-    /// Where the output first differs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<crate::mismatch::At>,
 }
@@ -4903,7 +4525,6 @@ impl Problem {
         }
     }
 
-    /// With the first difference, its channel the field when it has none.
     pub fn at(mut self, mut at: crate::mismatch::At) -> Problem {
         if at.channel.is_empty() {
             at.channel.clone_from(&self.field);
@@ -4920,7 +4541,6 @@ pub struct Failure {
     pub problems: Vec<Problem>,
 }
 
-/// A library's fallback count measures the entire API, even for a single-unit replay.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FallbackBasis {
@@ -4935,8 +4555,6 @@ impl FallbackBasis {
     }
 }
 
-/// Cases the build handed to the original: the front door appends a line to the file named by
-/// `RATTLE_ANYTHING_FALLBACK_LOG` for every fallback (and may create it empty to report none).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Fallback {
     #[serde(default, skip_serializing_if = "FallbackBasis::is_cases")]
@@ -4944,7 +4562,6 @@ pub struct Fallback {
     pub cases: usize,
     pub total: usize,
     pub rate: f64,
-    /// The cases that fell back.
     pub names: Vec<String>,
 }
 
@@ -4964,8 +4581,6 @@ impl std::fmt::Display for Fallback {
     }
 }
 
-/// A filtered replay can include an HTTP flow prefix or all calls in a library unit.
-/// Keep its scope separate from the number of passing comparisons.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReplaySelection {
@@ -4996,7 +4611,6 @@ impl std::fmt::Display for ReplaySelection {
     }
 }
 
-/// Only some cases supplied fallback evidence. No rate can describe the run.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PartialFallback {
     pub reported: usize,
@@ -5017,7 +4631,6 @@ impl std::fmt::Display for PartialFallback {
     }
 }
 
-/// A missing log is different from a log reporting zero calls to the original.
 #[derive(Default)]
 pub(crate) struct FallbackReports {
     reported: usize,
@@ -5069,15 +4682,12 @@ pub struct ReplayOutcome {
     pub total: usize,
     pub skipped: usize,
     pub failures: Vec<Failure>,
-    /// Present for --case, including when the selected subset passes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<ReplaySelection>,
-    /// A complete measurement, or None if absent or partial.
     pub fallback: Option<Fallback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub partial_fallback: Option<PartialFallback>,
     pub report: PathBuf,
-    /// The distinct differences among the failing cases, most cases first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<crate::mismatch::Group>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -5085,7 +4695,6 @@ pub struct ReplayOutcome {
 }
 
 impl ReplayOutcome {
-    /// Use the same measurement and caveats in the CLI, Markdown and package notes.
     pub fn fallback_summary(&self) -> String {
         match (&self.fallback, &self.partial_fallback) {
             (Some(f), _) => f.to_string(),
@@ -5108,8 +4717,6 @@ fn check(
     recorded: bool,
 ) -> Result<(Vec<Problem>, Option<bool>)> {
     let run = run_case(command, repo, &spec.case, timeout, effects, base, false)?;
-    // A case `app record` wrote reads wildcards only where it made them; a legacy or hand-written
-    // case reads them everywhere, as it always did.
     let wild_in = |field: &str| wild_in(entry, field);
     let repo_forms = repo_forms(repo);
     let recorded_text = |bytes: &[u8]| redact_repo_bytes(bytes, &repo_forms);
@@ -5283,8 +4890,6 @@ fn check(
             }
         }
     }
-    // What the original did not write, the build must not write either: a case that has no `.out/`
-    // is one where the original wrote nothing.
     if recorded {
         for path in run
             .written(&spec.case)
@@ -5313,8 +4918,6 @@ fn check(
     Ok((problems, run.fallback))
 }
 
-/// Whether a failing case differs only in its error text (`check` and the HTTP replay mark it),
-/// and the exit code or status that matched: `("exit code", "2")` or `("status", "400")`.
 fn error_text_only(f: &Failure) -> Option<(&str, &str)> {
     let [only] = f.problems.as_slice() else {
         return None;
@@ -5327,7 +4930,6 @@ fn error_text_only(f: &Failure) -> Option<(&str, &str)> {
     matched.rsplit_once(' ')
 }
 
-/// What the report says under a case that differs only in its error text.
 fn error_text_note(f: &Failure) -> Option<String> {
     let note = match error_text_only(f)? {
         ("exit code", code) => format!(
@@ -5340,8 +4942,6 @@ fn error_text_note(f: &Failure) -> Option<String> {
     Some(note)
 }
 
-/// The summary lines `app replay` prints when cases fail only on their error text: how many, and
-/// the two ways forward.
 pub fn error_text_lines(outcome: &ReplayOutcome) -> Vec<String> {
     let count = |what: &str| {
         outcome
@@ -5379,8 +4979,6 @@ pub(crate) fn report_markdown(outcome: &ReplayOutcome) -> String {
     stable_paths(&report_body(outcome))
 }
 
-/// The report with the per-run sandbox paths replaced, so two replays of the same build write the
-/// same file and CI can commit it and fail on `git diff --exit-code`.
 pub(crate) fn stable_paths(text: &str) -> String {
     static SANDBOX: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let tmp = std::env::temp_dir();
@@ -5531,7 +5129,6 @@ pub(crate) fn case_previews(dir: &Path) -> Result<Vec<CasePreview>> {
         .collect()
 }
 
-/// The recorded cases' arguments, each with whether the original exited 0.
 pub(crate) fn recorded_args(repo: &Path) -> Result<Vec<(Vec<String>, bool)>> {
     Ok(load_specs(&cases_dir(repo))?
         .into_iter()
@@ -5539,7 +5136,6 @@ pub(crate) fn recorded_args(repo: &Path) -> Result<Vec<(Vec<String>, bool)>> {
         .collect())
 }
 
-/// What a recorded CLI case expects of the exit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecordedStatus {
     Code(i32),
@@ -5548,30 +5144,21 @@ pub(crate) enum RecordedStatus {
     Skipped,
 }
 
-/// A recorded CLI case, as much as the obligation ledger reads of it: the top of its `.toml`,
-/// nothing else (no `fs.base`, no `.stdin`, no `.out` folder).
 #[derive(Debug, Clone)]
 pub(crate) struct RecordedCase {
     pub name: String,
     pub args: Vec<String>,
-    /// The variables the case adds to the environment (`env.add`), with their values; a value
-    /// that is not a string is empty.
     pub env_add: BTreeMap<String, String>,
     pub status: RecordedStatus,
-    /// Where the case's stdin is: the text in the `.toml` or the file `<name>.stdin`. The file is
-    /// read by whoever needs it, under the repository's guard.
     pub stdin: RecordedStdin,
 }
 
-/// The stdin of a recorded CLI case, as `replay` finds it (`expected_source`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RecordedStdin {
     Inline(String),
-    /// The file `<name>.stdin` next to the `.toml`, when it exists; the name is the file's name.
     File(String),
 }
 
-/// The case `name` from the text of its `.toml`; an error when the text is not a case.
 pub(crate) fn recorded_case(name: &str, text: &str) -> Result<RecordedCase> {
     let label = Path::new(name);
     let doc: DocumentMut = text
@@ -5595,12 +5182,9 @@ pub(crate) fn recorded_case(name: &str, text: &str) -> Result<RecordedCase> {
     })
 }
 
-/// A line of `--inputs` as the tests read it: name, arguments, stdin.
 #[cfg(test)]
 pub(crate) type TestInput = (Option<String>, Vec<String>, Option<Vec<u8>>);
 
-/// `read_inputs` for the tests of the fallback journal: the lines it writes must be ones
-/// `app record --inputs` reads. Each is the name, the arguments and the stdin.
 #[cfg(test)]
 pub(crate) fn read_inputs_for_test(path: &Path) -> Result<Vec<TestInput>> {
     Ok(read_inputs(path)?
@@ -5613,31 +5197,26 @@ pub fn replay(opts: &ReplayOptions) -> Result<ReplayOutcome> {
     write_report(replay_unwritten(opts)?)
 }
 
-/// `replay` with `--redact`: the report is only ever written as shapes.
 pub fn replay_redacted(opts: &ReplayOptions) -> Result<ReplayOutcome> {
     redacted(replay_unwritten(opts)?)
 }
 
-/// Writes the outcome's report (`replay-report.md`).
 pub(crate) fn write_report(outcome: ReplayOutcome) -> Result<ReplayOutcome> {
     std::fs::write(&outcome.report, report_markdown(&outcome))
         .with_context(|| format!("writing {}", outcome.report.display()))?;
     Ok(outcome)
 }
 
-/// The outcome as shapes only (`--redact`), its report written again from them.
 pub fn redacted(mut outcome: ReplayOutcome) -> Result<ReplayOutcome> {
     crate::mismatch::redact_replay(&mut outcome);
     write_report(outcome)
 }
 
-/// The outcome with its distinct differences counted.
 pub(crate) fn grouped(mut outcome: ReplayOutcome) -> ReplayOutcome {
     outcome.groups = crate::mismatch::replay_groups(&outcome.failures);
     outcome
 }
 
-/// `replay` without writing the report, for a caller that must leave the last one in place.
 pub(crate) fn replay_unwritten(opts: &ReplayOptions) -> Result<ReplayOutcome> {
     replay_cases(opts).map(grouped)
 }
@@ -5711,8 +5290,6 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
     }
     let specs = load_specs_or(&dir, &record)?;
     let meta = CaseMeta::load(&dir)?;
-    // Legacy recordings may only have the config list. Use the same missing names
-    // for both the filtered denominator and the full replay's failures.
     let on_disk: BTreeSet<_> = specs.iter().map(|s| &s.name).collect();
     let removed: BTreeSet<_> = config
         .recorded
@@ -5734,7 +5311,6 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
         );
         Some(base)
     };
-    // What `app record` wrote: which cases were edited since, which fields hold its wildcards.
     let mut edited: BTreeMap<String, &str> = BTreeMap::new();
     let mut legacy: Vec<&str> = Vec::new();
     for spec in &specs {
@@ -5765,7 +5341,6 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
         }
     }
     if config.recorded.is_empty() {
-        // Hand-written cases or a build-only replay: nothing was recorded to compare with.
     } else if meta.is_none() {
         note_once(
             "note: legacy recording: it has no rattle-anything.cases.json, so file edits cannot be detected and `[..]` / `...` lines are read as wildcards. Record again to fix both.",
@@ -5831,8 +5406,6 @@ fn replay_cases(opts: &ReplayOptions) -> Result<ReplayOutcome> {
     let mut reports = FallbackReports::default();
     for (spec, result) in specs.iter().zip(results) {
         if matches!(spec.status, Expect::Skip) {
-            // A skipped case is a case that was not checked: it counts as one that did not pass,
-            // so neither the count nor `app lift` can read it as green.
             reports.record(&spec.name, None);
             outcome.skipped += 1;
             outcome.total += 1;
@@ -5991,11 +5564,6 @@ mod tests {
 
     #[test]
     fn a_record_without_a_command_names_the_file_that_holds_none() {
-        // `app record <repo>` in a folder with no recording was refused with one fixed sentence,
-        // "give the command that runs the original after `--`, e.g. `app record . -- ...`". The
-        // reason the folder gave no command was that it holds no `rust/app-cases`, so the refusal
-        // said "argument missing" for a missing file; and the `.` it printed made the example
-        // record into the folder it was run from instead of the one it was given.
         let cases = |repo: &str| Path::new(repo).join(CASES_DIR).display().to_string();
         assert_eq!(
             no_recorded_command(Path::new("."), None),
@@ -6013,7 +5581,6 @@ mod tests {
                 cases("apps/one")
             )
         );
-        // The folder is quoted the way a shell needs it, so the example runs as printed.
         let two_apps = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
             "\"/tmp/two apps\""
         } else {
@@ -6027,8 +5594,6 @@ mod tests {
                 cases("/tmp/two apps")
             )
         );
-        // A recording whose `run` is empty (what `rattle-anything new` writes) is the other state
-        // that gave `record` no command: it used to end at "empty command", with no folder in it.
         assert_eq!(
             no_recorded_command(Path::new("apps/two"), Some(&Config::new("app"))),
             format!(
@@ -6171,15 +5736,11 @@ mod tests {
             sandbox: false,
         };
         record(&opts(Some(7))).unwrap();
-        // Move the recording where `rattle-anything new` puts it: a folder named after the config it
-        // holds, with no legacy `rust/app-cases` beside it.
         let legacy = cases_dir(&repo);
         let new_app = repo.join(crate::spec::CASES);
         std::fs::create_dir_all(new_app.parent().unwrap()).unwrap();
         std::fs::rename(&legacy, &new_app).unwrap();
         assert!(crate::spec::is_new_app(&repo), "the fixture is a new app");
-        // A publish stopped between its two renames: the recording is in `previous`, the staged copy
-        // it was going to swap in is still beside it, and the live folder is gone.
         let root = repo.join("rust/.app-record/staged");
         std::fs::create_dir_all(root.join(PREVIOUS)).unwrap();
         std::fs::rename(&new_app, root.join(PREVIOUS)).unwrap();
@@ -6188,7 +5749,6 @@ mod tests {
             !crate::spec::is_new_app(&repo),
             "the interruption hides the layout"
         );
-        // It stops, having put the recording back, and names the new-app folder it went to.
         let stopped = record(&opts(None))
             .err()
             .map(|e| format!("{e:#}"))
@@ -6199,9 +5759,6 @@ mod tests {
              missing: {stopped}"
         );
         record(&opts(None)).unwrap();
-        // Back under `spec/cases`, not under the folder `cases_dir` would name while the config is
-        // missing: a recording restored into `rust/app-cases` leaves `is_new_app` false for good,
-        // and `spec approve` refuses to run there.
         assert!(
             crate::spec::is_new_app(&repo),
             "the new app is still a new app"
@@ -6250,20 +5807,14 @@ mod tests {
         .unwrap();
         let dest = first.dir.clone();
         let name = Config::load(&repo).unwrap().unwrap().name;
-        // A case nobody recorded: it lives only in the recording on disk.
         std::fs::write(
             dest.join("hand.toml"),
             format!("bin.name = \"{name}\"\nargs = [\"--hand\"]\nstatus.code = 0\n"),
         )
         .unwrap();
-        // What a publish stopped between its two renames leaves: the recording moved into the
-        // staging folder, and nothing put where it was.
         let root = repo.join("rust/.app-record/staged");
         std::fs::create_dir_all(root.join(PREVIOUS)).unwrap();
         std::fs::rename(&dest, root.join(PREVIOUS)).unwrap();
-        // No `--timeout`, no `--normalize`: what comes back is what the next record starts from.
-        // The run that finds the recording staged stops and puts it back: its own `run`,
-        // `normalizers` and `--fresh` were decided against a folder that had nothing in it.
         let first_after = record(&RecordOptions {
             repo: &repo,
             run: &[],
@@ -6289,10 +5840,8 @@ mod tests {
             .err()
             .map(|e| format!("{e:#}"))
             .unwrap_or_default();
-        // Put back before it stopped, so the keystroke it asks for finds the recording in place.
         let hand = std::fs::read_to_string(dest.join("hand.toml")).ok();
         let nothing_live = Config::load(&repo).ok().flatten().map(|c| c.timeout_secs);
-        // The run it asks for starts from the recording that came back.
         let again = record(&RecordOptions {
             repo: &repo,
             run: &[],
@@ -6426,7 +5975,6 @@ mod tests {
         std::fs::write(staged.join("seed.json"), "new").unwrap();
         let swapped = swap_in(&staged, &dest, &old);
         let kept = std::fs::read_to_string(dest.join("seed.json")).ok();
-        // The previous folder is handed back rather than removed, so a later step can put it back.
         let handed_back = swapped.as_ref().ok().cloned().flatten();
         let staged_left = staged.exists();
         let _ = std::fs::remove_dir_all(&dir);
@@ -6448,7 +5996,6 @@ mod tests {
         let old = dir.join("files.old");
         std::fs::create_dir_all(&dest).unwrap();
         std::fs::write(dest.join("seed.json"), "old").unwrap();
-        // No staged folder: the swap cannot happen.
         let swapped = swap_in(&staged, &dest, &old);
         let kept = std::fs::read_to_string(dest.join("seed.json")).ok();
         let leftover = old.exists() || staged.exists();
@@ -6464,7 +6011,6 @@ mod tests {
         let dest = dir.join("files");
         let staged = dir.join("files.pending");
         let old = dir.join("files.old");
-        // Neither exists: `moved` is false, so there is nothing to put back.
         let swapped = swap_in(&staged, &dest, &old);
         let _ = std::fs::remove_dir_all(&dir);
         let err = format!("{:#}", swapped.unwrap_err());
@@ -6474,7 +6020,6 @@ mod tests {
 
     #[test]
     fn a_byte_order_mark_at_the_start_of_an_inputs_file_is_skipped() {
-        // Windows PowerShell 5 (`-Encoding utf8`) and older Notepad save a UTF-8 file with one.
         let path =
             std::env::temp_dir().join(format!("ra-app-inputs-bom-{}.jsonl", std::process::id()));
         std::fs::write(&path, "\u{feff}{\"name\": \"hi\", \"args\": [\"a\"]}\n").unwrap();
@@ -6571,7 +6116,6 @@ mod tests {
     fn the_case_folder_is_redacted_where_a_program_escapes_its_backslashes() {
         let work = r"C:\Users\me\AppData\Local\Temp\rattle-anything-app-run-4242-7\cwd";
         let forms = with_escaped_backslashes(vec![work.to_string()]);
-        // Node's ENOENT error: the message has the plain path, the `path` field the escaped one.
         let stderr = format!(
             "Error: ENOENT: no such file or directory, open '{work}\\notes.txt'\n  path: '{}\\\\notes.txt'\n",
             work.replace('\\', r"\\")
@@ -6582,7 +6126,6 @@ mod tests {
         );
         let json = format!("{{\"cwd\":\"{}\"}}", work.replace('\\', r"\\"));
         assert_eq!(redact_cwd(json, &forms), r#"{"cwd":"[CWD]"}"#);
-        // Another folder that only shares a prefix with the case folder stays.
         let other = r"C:\Users\me\AppData\Local\Temp\other".to_string();
         assert_eq!(redact_cwd(other.clone(), &forms), other);
 
@@ -6598,8 +6141,6 @@ mod tests {
     #[test]
     fn a_case_folder_with_a_backslash_is_redacted_plain_and_doubled() {
         let root = temp_dir("cwd-forms").unwrap();
-        // Nested folders on Windows, one folder whose name holds a backslash elsewhere: either
-        // way the path has a `\` to double.
         let work = root.join(r"case\cwd");
         std::fs::create_dir_all(&work).unwrap();
         let forms = cwd_forms(&work);
@@ -6625,7 +6166,6 @@ mod tests {
     #[test]
     fn a_path_in_a_hint_survives_being_pasted() {
         let cli_word = |word, windows| super::cli_word(word, windows, HintWord::BarePath);
-        // Linux and macOS: `shell_quote`.
         assert_eq!(cli_word("rust/slug-rs", false), "rust/slug-rs");
         assert_eq!(super::cli_path("-my-api"), "./-my-api");
         if !cfg!(windows) {
@@ -6635,8 +6175,6 @@ mod tests {
             cli_word("/home/me/my project/rust/slug-rs", false),
             "'/home/me/my project/rust/slug-rs'"
         );
-        // Native Windows: ordinary drive paths use double quotes. A PowerShell interpolation
-        // or a trailing backslash in a quoted path needs a literal string.
         assert_eq!(
             cli_word(r"C:\Users\me\AppData\Local\Temp\x-rs", true),
             r#""C:\Users\me\AppData\Local\Temp\x-rs""#
@@ -6677,7 +6215,6 @@ mod tests {
         ] {
             assert_eq!(cli_word(quoted, true), format!("'{quoted}'"));
         }
-        // A pasted hint is split the way `app record` splits a command line.
         for windows in [false, true] {
             let hint = format!(
                 "rattle-anything record {}",
@@ -6776,7 +6313,6 @@ mod tests {
 
     #[test]
     fn unordered_lines_can_reassign_an_exact_numeric_match() {
-        // Only 1.0 can satisfy 1.09. Its exact match must move to 0.91.
         let norm = norm_with_tolerance(Some(0.1));
         for other in ["1.09", "1.[..]"] {
             let expected = format!("1.0\n{other}\n");
@@ -6791,7 +6327,6 @@ mod tests {
 
     #[test]
     fn unordered_lines_agree_with_every_three_line_permutation() {
-        // Independent oracle, including duplicates, overlap, and impossible assignments.
         let triples = |values: &[&'static str]| {
             let mut rows = Vec::new();
             for &x in values {
@@ -6829,16 +6364,12 @@ mod tests {
     #[test]
     fn unordered_lines_pair_up_by_value_within_the_tolerance() {
         let norm = norm_with_tolerance(Some(1e-9));
-        // `2.0` meets `2.0` and `10.0` meets `9.999999999999999`, but `10.0` sorts before `2.0`
-        // as text, so pairing the sorted lines by position compared `10.0` against `2.0`.
         let expected = b"n 2.0\nn 10.0\n";
         let actual = b"n 2.0\nn 9.999999999999999\n";
         assert!(compare(&norm, expected, actual, false, false).is_none());
         assert!(compare(&norm, expected, actual, false, true).is_none());
-        // A line that is genuinely different is still reported.
         let changed = b"n 2.0\nn 11.0\n";
         assert!(compare(&norm, expected, changed, false, true).is_some());
-        // The order the lines arrive in does not matter.
         let swapped = b"n 9.999999999999999\nn 2.0\n";
         assert!(compare(&norm, expected, swapped, false, true).is_none());
     }
@@ -6846,8 +6377,6 @@ mod tests {
     #[test]
     fn unordered_lines_pair_up_around_a_wildcard() {
         let norm = norm_with_tolerance(Some(1e-9));
-        // `[..]` takes the line the numeric pairing does not want, so a tolerance and a wildcard
-        // in the same output do not fight over the ordering.
         let expected = b"n 10.0\nn [..]\n";
         assert!(compare(&norm, expected, b"n 10.0\nn 2.0\n", false, true).is_none());
         assert!(compare(&norm, expected, b"n 2.0\nn 10.0\n", false, true).is_none());
@@ -6861,15 +6390,12 @@ mod tests {
             )
             .is_none()
         );
-        // Nothing to take the 10.0: both actual lines are far from it.
         assert!(compare(&norm, expected, b"n 2.0\nn 3.0\n", false, true).is_some());
     }
 
     #[test]
     fn unordered_lines_keep_a_plain_permutation_matching() {
         let norm = norm_with_tolerance(Some(1e-9));
-        // The same lines in another order match whatever the numbers look like, and a value
-        // written two ways stays a difference rather than becoming one by being re-sorted.
         assert!(compare(&norm, b"n 2\nn 2.0\n", b"n 2.0\nn 2\n", false, true).is_none());
         assert!(compare(&norm, b"n 2\nn 2\n", b"n 2.0\nn 2.0\n", false, true).is_some());
     }
@@ -6881,7 +6407,6 @@ mod tests {
         assert!(compare(&norm, expected, b"a\nb\n", false, true).is_none());
         assert!(compare(&norm, expected, b"a\nc\n", false, true).is_some());
         assert!(compare(&norm, expected, b"a\n", false, true).is_some());
-        // Without a tolerance a number is text like any other, so this stays a mismatch.
         let numeric = b"n 10.0\nn 2.0\n";
         assert!(compare(&norm, numeric, b"n 2.0\nn 9.999999999999999\n", false, true).is_some());
     }
@@ -7108,7 +6633,6 @@ mod tests {
         ));
         assert!(text_matches_exact("head\n...\ntail\n", "head\ntail\n"));
         assert!(!text_matches_exact("head\ntail\n", "head\nmid\ntail\n"));
-        // The final newline, a `\r` and a blank line are output too.
         assert!(!text_matches_exact("a\r\nb", "a\nb\n"));
         assert!(!text_matches_exact("a\nb\n", "a\nb"));
         assert!(!text_matches_exact("a\nb\n", "a\r\nb\n"));
@@ -7165,21 +6689,17 @@ mod tests {
         let norm = norm_with_tolerance(None);
         let original = b"Loading\n...\nDone\npattern: src/[..]/x\n";
         let wrong = b"Loading\nGARBAGE\nMORE GARBAGE\nDone\npattern: src/WHATEVER/x\n";
-        // The legacy reading: the recording's text is its own wildcards.
         assert!(compare_with(&norm, original, wrong, false, false, true).is_none());
-        // A case `app record` wrote names its wildcard fields: this one has none.
         assert!(compare_with(&norm, original, wrong, false, false, false).is_some());
         assert!(compare_with(&norm, original, original, false, false, false).is_none());
         let at = locate_with(&norm, original, wrong, false, false, false);
         assert_eq!(at.line, Some(2), "{at:?}");
-        // The message shows the text as printed, not the code that kept it apart.
         let detail = compare_with(&norm, original, wrong, false, false, false).unwrap();
         assert!(
             detail.contains("- ...") && detail.contains("src/[..]/x"),
             "{detail}"
         );
         assert!(!detail.contains('\u{e000}'), "{detail}");
-        // A real private-use character in the output is not mistaken for a code.
         let tricky = "[\u{e000}1\u{e000}]\n";
         assert!(
             compare_with(
@@ -7338,19 +6858,14 @@ mod tests {
         let norm = norm_with_tolerance(None);
         let expected = b"first\n...\nlast\n";
         let actual = b"first\nmiddle one\nmiddle two\nlast\n";
-        // The definition says `compare` reads the `...` line, and it does: the lines in between
-        // are not the same, and the text still matches.
         assert!(has_line_wildcard("first\n...\nlast\n"));
         assert!(reads_line_wildcards(false, false));
         assert!(compare(&norm, expected, actual, false, false).is_none());
-        // Binary text and unordered lines are compared without it, and the definition says so.
         assert!(!reads_line_wildcards(true, false));
         assert!(compare(&norm, expected, actual, true, false).is_some());
         assert!(!reads_line_wildcards(false, true));
         assert!(compare(&norm, expected, actual, false, true).is_some());
-        // Only a line that is exactly `...` is one; `[..]` and longer lines are not.
         assert!(!has_line_wildcard("a ...\n....\n [..]\n"));
-        // A `\r` is part of the line since `lines` keeps it, so `...\r` is text, for both.
         assert!(!has_line_wildcard("a\r\n...\r\n"));
         assert!(
             compare(
@@ -7388,8 +6903,6 @@ mod tests {
         );
         assert_eq!(merge_noise("a\nb\nz\n", "a\nc\nd\nz\n"), "a\n...\nz\n");
         assert_eq!(merge_line("id=ab12 ok", "id=cd34 ok"), "id=[..] ok");
-        // Issue #680: two random ids that happen to share a separator must not keep it, or a replay
-        // fails on an id without one.
         assert_eq!(
             merge_line("x-id: k2Pq_x9Lm4", "x-id: Zt7w_bR3nV"),
             "x-id: [..]"
@@ -7455,8 +6968,6 @@ mod tests {
                 (PathBuf::from("req-2.log"), PathBuf::from("req-9.log")),
             ])
         );
-        // A case counts when a file it wrote is named by a normalized value, at any depth;
-        // what it printed does not matter.
         let repo = temp_dir("normalized-names").unwrap();
         let dir = cases_dir(&repo);
         for (file, text) in [
@@ -7497,7 +7008,6 @@ mod tests {
         assert!(refused("timestamps=x").contains("`timestamps` is a built-in normalizer"));
         assert_eq!(custom_normalizer(r"id=\d+").unwrap(), Some(("id", r"\d+")));
         assert_eq!(custom_normalizer("uuids").unwrap(), None);
-        // The check runs before the app does, so nothing is written.
         let repo = temp_dir("normalize-empty-match").unwrap();
         let err = record(&RecordOptions {
             repo: &repo,
@@ -7548,12 +7058,10 @@ mod tests {
             ("plain.toml", "bin.name = \"tool\"\n"),
             ("plain.stdout", "42\n"),
             ("plain.stderr", ""),
-            // Expected output inline in the case file, as a hand-written case may have it.
             (
                 "inline.toml",
                 "bin.name = \"tool\"\nstdout = \"[..]ValueError: bad\\n\"\n",
             ),
-            // A written file the normalizer folded is compared by trycmd as well.
             ("report.toml", "bin.name = \"tool\"\n"),
             ("report.out/log.txt", "[..]done\n"),
         ] {
@@ -7584,9 +7092,7 @@ mod tests {
             "traceback".into(),
             r"Traceback \(most recent call last\):\n(?:  [^\n]*\n)*".into(),
         );
-        // A recording made before the list was kept: every case with a `[..]` is skipped.
         let old = cases_normalized_across_lines(&repo, &config);
-        // A new one names the outputs a match crossed a line break in: `noise` stays in trycmd.
         config.recorded = ["crash", "noise", "plain", "report"]
             .map(String::from)
             .to_vec();
@@ -7597,7 +7103,6 @@ mod tests {
         let listed = cases_normalized_across_lines(&repo, &config);
         std::fs::remove_dir_all(&repo).unwrap();
         assert_eq!(old, ["crash", "inline", "noise", "report"]);
-        // `inline` was written by hand, so it keeps the scan.
         assert_eq!(listed, ["crash", "inline", "report"]);
     }
 
@@ -7711,17 +7216,13 @@ mod tests {
 
         let mut expected = list(&["old"]).unwrap();
         expected.insert("new".to_string(), vec!["stderr".to_string()]);
-        // `old` came from the earlier recording and answered before: its entry stays.
         assert_eq!(
             keep(&previous(list(&["old"])), &["new", "old"]),
             Some(expected)
         );
-        // `old` came from a recording with no list: nothing says what it holds.
         assert_eq!(keep(&previous(None), &["new", "old"]), None);
-        // A full recording needs nothing from the old list.
         assert_eq!(keep(&previous(None), &["new"]), Some(found()));
         outcome.recorded.clear();
-        // Without a normalizer that spans lines the list is not kept.
         let mut plain = Config::new("app");
         keep_across_lines(&mut plain, None, &outcome, found());
         assert_eq!(plain.across_lines, None);
@@ -7776,8 +7277,6 @@ mod tests {
             .map(|c| c.args.clone())
             .collect();
         std::fs::remove_dir_all(&repo).unwrap();
-        // Not continuations: a doubled backslash (a literal one), a backslash followed by a space,
-        // and a backslash at the end of a comment. Joining adds no space of its own (`--mode=loud`).
         assert_eq!(
             args,
             [
@@ -7832,8 +7331,6 @@ mod tests {
 
     #[test]
     fn recording_again_with_more_inputs_keeps_the_traps_recorded_before() {
-        // #2802: a first recording leaves room under the cap; recording again with more inputs
-        // must fill only that room, not swap out traps that were recorded (and passing) before.
         let bases = |n: usize| -> Vec<Case> {
             (0..n)
                 .map(|i| Case::new(vec![format!("cmd{i:02}"), "7".into(), "hi".into()]))
@@ -7855,7 +7352,6 @@ mod tests {
             "{lost} of {} recorded traps dropped",
             recorded.len()
         );
-        // The room left goes to the new commands, spread across them.
         let new = again
             .iter()
             .filter(|c| c.args[0].as_str() >= "cmd12")
@@ -7866,13 +7362,10 @@ mod tests {
 
     #[test]
     fn traps_spread_round_robin_deduplicate_before_truncating_and_count_dropped() {
-        // 40 distinct commands, each with an int and a string arg -> > 300 unique traps.
         let mut bases: Vec<Case> = (0..40)
             .map(|i| Case::new(vec![format!("cmd{i:02}"), "7".into(), "hi".into()]))
             .collect();
         let (unique_traps, unique_dropped) = trap_cases(&bases, &[]);
-        // Adding a duplicate base whose traps all collide must not change the kept traps or
-        // inflate `dropped`.
         bases.push(bases[0].clone());
         let (traps, dropped) = trap_cases(&bases, &[]);
 
@@ -7881,7 +7374,6 @@ mod tests {
         assert_eq!(traps.len(), MAX_TRAPS);
         assert_eq!(dropped, unique_dropped);
 
-        // Every single one of the 40 commands gets traps (not just the first few).
         for i in 0..40 {
             let cmd = format!("cmd{i:02}");
             let count = unique_traps.iter().filter(|c| c.args[0] == cmd).count();
@@ -7891,8 +7383,6 @@ mod tests {
             );
         }
 
-        // Many bases with colliding traps (> 300 raw traps, < 300 unique) must deduplicate
-        // before truncating so nothing is dropped and unique traps from later bases survive.
         let mut dup_bases: Vec<Case> = (1..=40)
             .map(|i| Case::new(vec!["dup".into(), i.to_string()]))
             .collect();
@@ -8194,7 +7684,6 @@ mod tests {
             compare_floats(&two, &two[..8], 8, None).as_deref(),
             Some("2 values expected, 8 bytes got (8 bytes per value)\n")
         );
-        // A partial value in the expected file is a mismatch too, even against itself.
         assert!(compare_floats(&two[..12], &two[..12], 8, None).is_some());
     }
 
@@ -8211,10 +7700,8 @@ mod tests {
         let at = locate(&norm, e, a, false, false);
         assert_eq!(at.kind, "formatting", "{at:?}");
         assert_eq!(at.path, None, "{at:?}");
-        // A different value is still located inside the JSON.
         let at = locate(&norm, e, b"{\"id\": 8, \"ok\": true}\n", false, false);
         assert_eq!(at.path.as_deref(), Some("$.id"), "{at:?}");
-        // `json` is the alias of `key-order`: the two pass then.
         let config = Config {
             normalize: vec!["json".into()],
             ..Config::new("app")

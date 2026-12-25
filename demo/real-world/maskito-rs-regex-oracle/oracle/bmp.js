@@ -1,12 +1,3 @@
-// The Node side of `oracle bmp` (examples/oracle.rs): for every code unit c,
-// the units matched by /c/gi, by /[c]/gi, the units not matched by /[^c]/gi,
-// and the units u for which /(?-i:(c))\1/gi matches "c u"; each over all
-// code units (a two-byte string) and over the Latin-1 units only (a
-// one-byte string in V8).
-//
-//   node oracle/bmp.js > node-bmp.jsonl
-//   target/release/examples/oracle bmp > rust-bmp.jsonl
-//   cmp node-bmp.jsonl rust-bmp.jsonl
 'use strict';
 
 const fs = require('fs');

@@ -1,4 +1,3 @@
-//! Tests use a local Python script as the agent. No network model calls.
 mod common;
 use serde_json::Value;
 use std::path::Path;

@@ -110,7 +110,6 @@ fn risk_samples_are_distinct_lines() {
         .iter()
         .find(|r| r.risk == Risk::StringOffsets)
         .unwrap();
-    // Three hits on line 2 must not use up every sample slot and hide line 5.
     assert_eq!(offsets.count, 4);
     assert_eq!(offsets.samples, ["src/f.ts:2", "src/f.ts:5"]);
 }
@@ -127,7 +126,6 @@ fn runtime_apis_a_port_must_reproduce_are_risks() {
          export const host = (u: string) => new URL(u).host\n",
     )
     .unwrap();
-    // Look-alikes that need no runtime semantics: a path, an epoch number, the clock.
     std::fs::write(
         root.join("src/plain.ts"),
         "import * as path from 'node:path'\n\
@@ -162,8 +160,6 @@ fn runtime_apis_a_port_must_reproduce_are_risks() {
     }
 }
 
-/// #1050: generated strings almost never get past `JSON.parse(atob(raw))`, so `analyze` names
-/// the parameter, the call and where it is.
 #[test]
 fn a_parameter_decoded_inside_is_listed_per_function() {
     let root = std::env::temp_dir().join(format!("ra-decoded-param-{}", std::process::id()));
@@ -221,8 +217,6 @@ fn a_parameter_decoded_inside_is_listed_per_function() {
 fn a_unit_that_stays_in_the_original_still_counts_its_exports() {
     let report = mini();
     let svelte = unit(&report, "packages/a/src/svelte.ts");
-    // `compileComponent` is exported, and blocked or kept is a decision about the unit, not
-    // a reason to say it exports nothing.
     assert_eq!(svelte.status, Status::Blocked);
     assert!(svelte.exports >= 1, "exports: {}", svelte.exports);
     assert!(!report.start_here.iter().any(|id| id.ends_with("svelte.ts")));
@@ -274,7 +268,6 @@ fn picks_status_and_bridge() {
         unit(&report, "packages/a/src/svelte.ts").status,
         Status::Blocked
     );
-    // `b` uses no Node API, so its code can run anywhere.
     assert_eq!(
         unit(&report, "packages/b/src/index.ts").bridge,
         Bridge::WasmBindgen
@@ -382,10 +375,8 @@ fn a_language_the_folder_lacks_is_an_error_not_an_empty_plan() {
     let err = analyze_lang(&mini, Lang::Python).unwrap_err().to_string();
     assert!(err.contains("no Python source files"), "{err}");
     assert!(err.contains("TypeScript/JavaScript"), "{err}");
-    // Issue #1206: one sentence, ending with the fix, and the mixed-folder note not repeated.
     assert_eq!(err.matches("no Python source").count(), 1, "{err}");
     assert!(err.ends_with(": drop --lang, or pass --lang ts"), "{err}");
-    // The hint is the value the CLI accepts, not the file extension: C# is `csharp`, not `cs`.
     let csharp = analyze_lang(&mini, Lang::Csharp).unwrap_err().to_string();
     assert!(csharp.ends_with("--lang ts"), "{csharp}");
     let powershell = analyze_lang(&mini, Lang::Powershell)
@@ -409,7 +400,6 @@ fn a_language_the_folder_lacks_is_an_error_not_an_empty_plan() {
         );
     }
 
-    // A folder that is empty in its own detected language still gets its (empty) plan.
     let empty = std::env::temp_dir().join(format!("ra-lang-empty-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&empty);
     std::fs::create_dir_all(&empty).unwrap();
@@ -424,12 +414,10 @@ fn a_language_the_folder_lacks_is_an_error_not_an_empty_plan() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    // UI files are the language too: a Go module whose TypeScript is only a React frontend.
     write("go.mod", "module example.com/app\n\ngo 1.22\n");
     write("web/App.tsx", "export function App() { return <div />; }\n");
     assert_eq!(Lang::detect(&root), Lang::Go);
     let frontend = analyze_lang(&root, Lang::Ts);
-    // Python files hidden by ignore rules: the error keeps analyze's reason for the empty plan.
     write(".ignore", "py/\n");
     write("py/tool.py", "def tool():\n    return 1\n");
     let hidden = analyze_lang(&root, Lang::Python);
@@ -1350,7 +1338,6 @@ fn map_refuses_write_and_json_together() {
         .unwrap();
     let wrote = root.join("rust/PORT_MAP.md").exists();
     std::fs::remove_dir_all(&root).unwrap();
-    // `--json` used to win silently: exit 0, JSON printed, nothing written.
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("cannot be used with"), "{err}");
@@ -1461,7 +1448,6 @@ fn bridgeable_exports_are_counted_as_bridge_judges_them() {
 
 #[test]
 fn a_unit_kept_for_the_clock_says_so_instead_of_js_shaped() {
-    // #1402: a Python function that reads the clock is a plain function, kept for the clock.
     let root = std::env::temp_dir().join(format!("ra-analyze-kept-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("stamp")).unwrap();
@@ -1493,7 +1479,6 @@ fn a_unit_kept_for_the_clock_says_so_instead_of_js_shaped() {
         !text.contains("constants, types or nothing a port could call"),
         "{text}"
     );
-    // The report itself names the reason, not only the JSON note.
     assert!(
         text.contains("`stamp`") && text.contains("time.time"),
         "{text}"
@@ -1502,7 +1487,6 @@ fn a_unit_kept_for_the_clock_says_so_instead_of_js_shaped() {
 
 #[test]
 fn a_unit_kept_for_its_shape_is_not_told_to_pass_what_it_reads() {
-    // #1461: a generator reads nothing, so the advice for the clock does not fit it.
     let root = std::env::temp_dir().join(format!("ra-analyze-shape-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("gen")).unwrap();
@@ -1640,7 +1624,7 @@ fn analyze_reports_an_unreadable_parent_instead_of_a_missing_folder() {
     std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
     let _ = std::fs::remove_dir_all(&parent);
     if probe.is_ok() {
-        return; // Running as root: the parent cannot hide the folder.
+        return;
     }
     let err = result.expect_err("an unreadable parent is an error");
     assert_ne!(
@@ -1737,7 +1721,6 @@ fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
     let plan = rattle_anything::report::markdown(&report, "plan");
     assert!(plan.contains("| magnus |"), "{plan}");
     assert!(!plan.contains("Fiddle"), "{plan}");
-    // `--json` readers keyed on the old value keep working.
     let json = serde_json::to_value(ruby).unwrap();
     assert_eq!(json["bridge"], "fiddle", "{json}");
     let _ = std::fs::remove_dir_all(&root);
@@ -1745,7 +1728,6 @@ fn a_ruby_unit_is_bridged_with_magnus_and_json_keeps_its_old_value() {
 
 #[test]
 fn unused_dev_tools_in_requirements_ask_no_decision() {
-    // jmespath.py's layout: `setup.py` declares nothing, `requirements.txt` is the dev environment.
     let root = std::env::temp_dir().join(format!("ra-devtools-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("pkg")).unwrap();
@@ -1794,7 +1776,6 @@ fn unused_dev_tools_in_requirements_ask_no_decision() {
 
 #[test]
 fn the_port_folder_is_not_part_of_the_original() {
-    // Everything a port writes lives in `rust/`: its scripts are not the app's entry points or units.
     let root = std::env::temp_dir().join(format!("ra-port-folder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for dir in ["pkg", "rust/app-cases", "rust/tools"] {
@@ -1827,7 +1808,6 @@ fn the_port_folder_is_not_part_of_the_original() {
         "{:?}",
         app.dependencies
     );
-    // A project's own `rust/` folder, without rattle-anything's state in it, is still read.
     std::fs::remove_file(root.join("rust/app-cases/rattle-anything.json")).unwrap();
     let report = analyze(&root).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
@@ -1909,8 +1889,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
     };
     let excluded = |w: &[String]| w.iter().any(|w| w.contains("excluded by ignore rules"));
 
-    // The only source is an ignored file of another language than the detected one: it is named,
-    // once, and the folder is not one without source.
     let (none, one) = warnings("ignored-py", &[(".ignore", "tool.py\n"), ("tool.py", py)]);
     assert!(!none, "{one:?}");
     assert_eq!(one.len(), 1, "{one:?}");
@@ -1949,8 +1927,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         two[0]
     );
 
-    // A folder the language's own discovery skips holds no ignored source, nor do dependencies,
-    // build output and what rattle-anything writes.
     for (name, files) in [
         (
             "ignored-venv",
@@ -1974,8 +1950,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
                 ("dist/x.js", "module.exports = 1;\n"),
             ][..],
         ),
-        // C's discovery leaves `node_modules` to ignore rules: a native addon's source there is a
-        // dependency all the same.
         (
             "ignored-deps",
             &[
@@ -1987,7 +1961,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
                 ),
             ][..],
         ),
-        // A C++ project's ignored build folder holds CMake's C compiler probe.
         (
             "ignored-cmake",
             &[
@@ -2013,8 +1986,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         assert!(none && !excluded(&w), "{name}: {w:?}");
     }
 
-    // An ignored file of a language that has source here too is not named as ignored: the
-    // mixed-folder warning names that language.
     let (_, kept) = warnings(
         "ignored-kept",
         &[
@@ -2030,7 +2001,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         "{kept:?}"
     );
 
-    // Ignored files of the analysed language come first: the others are not named as well.
     let (_, both) = warnings(
         "ignored-both",
         &[
@@ -2047,14 +2017,12 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         both[0]
     );
 
-    // A repository whose own folder is named like build output is walked all the same.
     let (_, named) = warnings(
         "ignored-named/build",
         &[(".ignore", "tool.py\n"), ("tool.py", py)],
     );
     assert!(excluded(&named), "{named:?}");
 
-    // Rules from git's excludes and from an enclosing repository count as ignore rules too.
     let (_, exclude) = warnings(
         "ignored-exclude",
         &[
@@ -2076,8 +2044,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
     std::fs::remove_dir_all(&outer).unwrap();
     assert!(excluded(&inner), "{inner:?}");
 
-    // A language passed by hand that finds nothing is refused with its own reasons, not with
-    // ignored source of another language.
     let mixed = scratch(
         "ignored-lang",
         &[
@@ -2097,8 +2063,6 @@ fn ignored_source_counts_only_files_that_languages_discovery_finds() {
         "{refused}"
     );
 
-    // Ignored source next to its own ignored bytecode, with a `.gitignore` outside git: the source
-    // is named, and the folder is not also called a compiled app.
     let (_, bytecode) = warnings(
         "ignored-bytecode",
         &[
@@ -2131,8 +2095,6 @@ fn a_whole_app_with_nothing_in_it_says_so_in_one_sentence() {
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
 
-    // No package, no main, no server: the section is its one sentence, not an empty table, a
-    // "Pieces" heading with nothing under it and a decision with no entry point in it.
     let empty = run("python-reqs");
     assert!(
         empty.contains(rattle_anything::whole_app::NOTHING_TO_PORT),
@@ -2141,7 +2103,6 @@ fn a_whole_app_with_nothing_in_it_says_so_in_one_sentence() {
     assert!(!empty.contains("### Pieces, in port order"), "{empty}");
     assert!(!empty.contains("entered through ."), "{empty}");
 
-    // A package is a library's entry point, so an app any code was read from keeps the plan.
     let filled = run("python");
     assert!(!filled.contains(rattle_anything::whole_app::NOTHING_TO_PORT));
     assert!(filled.contains("### Pieces, in port order"), "{filled}");
@@ -2598,7 +2559,6 @@ fn duplicate_default_exports_are_named_in_the_note() {
         r#"{"name":"dup","type":"module"}"#,
     )
     .unwrap();
-    // The files import each other, so they form one unit.
     for (n, other) in [("a", "b"), ("b", "a")] {
         std::fs::write(
             root.join(format!("src/{n}.ts")),
@@ -3075,8 +3035,6 @@ fn native_recording_keeps_inline_type_loads_across_compiler_modes() {
             ),
         ],
     );
-    // The recorder runs native Node. Compiler options don't establish that it
-    // will ever run emitted JS, even for a fully resolved project.
     for config in [
         None,
         Some(r#"{"extends":"@org/config/base.json"}"#),
@@ -3244,15 +3202,12 @@ fn node_requirements_follow_every_package_in_a_runtime_cycle() {
         unit(&report, "packages/b/src/helper.ts").bridge,
         Bridge::NapiRs
     );
-    // Neither a declaration-only import nor a build script makes c/src use Node.
     assert_eq!(runtime("c"), "portable");
     assert_eq!(
         unit(&report, "packages/c/src/c.ts").bridge,
         Bridge::WasmBindgen
     );
 
-    // If only b's separate helper uses Node, the merged unit still belongs
-    // to b for the package-wide bridge decision, even though a owns its id.
     std::fs::write(
         root.join("packages/b/src/b.ts"),
         "import 'a'\nexport type T = number\nexport function b(): number { return 2 }\n",
@@ -3330,7 +3285,6 @@ fn workspace_entry_edges_propagate_stops_and_leave_ambiguous_packages_for_review
         ],
     );
     let report = scoped(&root, Scope::default()).unwrap();
-    // The recording hook tries both of these source paths before package exports.
     std::fs::write(
         root.join("packages/b/package.json"),
         r#"{"name":"@x/b","exports":{".":"./src/entry.ts","./helper":"./src/entry.ts"}}"#,
@@ -3453,7 +3407,6 @@ fn top_level_return_in_esm_is_still_a_parse_error() {
     assert_eq!(parse_errors_of("import", package, "cli.js", &source), 1);
 }
 
-/// `src/cli.js` with a top-level `return`, analysed on its own, under a `package.json` one folder up.
 fn parse_errors_below(tag: &str, package: &[u8]) -> usize {
     let outer = std::env::temp_dir().join(format!(
         "rattle-anything-top-return-above-{tag}-{}",
@@ -3471,11 +3424,8 @@ fn parse_errors_below(tag: &str, package: &[u8]) -> usize {
 
 #[test]
 fn a_package_json_above_the_analysed_folder_decides_the_module_type() {
-    // Node reads the nearest package.json, also when it sits above the folder analysed.
     assert_eq!(parse_errors_below("module", br#"{"type":"module"}"#), 1);
     assert_eq!(parse_errors_below("commonjs", br#"{"type":"commonjs"}"#), 0);
-    // One that cannot be read or does not parse says nothing about the type: the strict parse
-    // stands.
     assert_eq!(parse_errors_below("badjson", br#"{"type":"module",}"#), 1);
     assert_eq!(parse_errors_below("latin1", b"{\"name\":\"caf\xe9\"}"), 1);
 }
@@ -3498,7 +3448,6 @@ fn the_package_json_above_node_modules_does_not_decide_the_module_type() {
 
 #[test]
 fn a_relative_root_still_finds_the_package_json_above_it() {
-    // `analyze src` run from `<outer>/nested`: the nearest package.json is `<outer>/package.json`.
     let outer = std::env::temp_dir().join(format!(
         "rattle-anything-top-return-relative-{}",
         std::process::id()

@@ -3,8 +3,6 @@ use std::path::Path;
 use rattle_anything::bridge;
 use rattle_anything::lang::{Lang, OVERLOADED};
 
-/// Bridges `file` (holding `source`) in a fresh folder and returns the bridged export names and
-/// the names kept in the original with their reasons.
 fn bridge_one(
     lang: Lang,
     file: &str,
@@ -148,7 +146,6 @@ fn an_overload_set_never_absorbs_another_kept_function_whatever_the_order() {
 fn two_exports_that_become_the_same_rust_name_are_refused_with_a_way_out() {
     let source = "export function fooBar(x: number): number { return x }\n\
                   export function foo_bar(x: number): number { return x + 1 }\n";
-    // `fooBar` and `foo_bar` are both `foo_bar` in Rust: the crate would not compile.
     let err = bridge_one(Lang::Ts, "names.ts", source, &[])
         .unwrap_err()
         .to_string();
@@ -160,18 +157,15 @@ fn two_exports_that_become_the_same_rust_name_are_refused_with_a_way_out() {
     ] {
         assert!(err.contains(wanted), "`{wanted}` missing: {err}");
     }
-    // A name with a `$` is quoted, or the shell would expand it when the command is pasted.
     let dollar = "export function _id(x: number): number { return x }\n\
                   export function $id(x: number): number { return x + 1 }\n";
     let err = bridge_one(Lang::Ts, "dollar.ts", dollar, &[])
         .unwrap_err()
         .to_string();
     assert!(err.contains("--keep '$id'"), "{err}");
-    // Keeping one in the original is the way out the message names.
     let (exports, kept) = bridge_one(Lang::Ts, "names.ts", source, &["foo_bar"]).unwrap();
     assert_eq!(exports, ["fooBar"]);
     assert_eq!(kept.len(), 1, "{kept:?}");
-    // Names that stay apart in Rust are not refused.
     let apart = "export function fooBar(x: number): number { return x }\n\
                  export function fooBaz(x: number): number { return x }\n";
     let (exports, _) = bridge_one(Lang::Ts, "apart.ts", apart, &[]).unwrap();

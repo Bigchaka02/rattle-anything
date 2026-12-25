@@ -1,9 +1,3 @@
-// Generator a (JS/TS/JSX): syntax-tree splicing. Parses the corpus fixtures with Babel, then
-// builds new programs by replacing a subtree with another subtree of the same kind taken from
-// any fixture of the same language (expressions, statements, TS types, JSX elements and
-// attributes, class/object/interface members, parameters), and by inserting comments at token
-// boundaries. Every mutant is re-parsed and dropped if it no longer parses, so programs stay valid.
-// Usage: node splice-js.mjs [--n N] [--seed S] [--lang js|ts|all]
 import { rng, loadSeeds, requireP, argValue, emit, filepathOf } from "./common.mjs";
 
 const babel = requireP("@babel/parser");
@@ -18,7 +12,6 @@ const GROUPS = {
   ts: { re: /\.(ts|mts|cts)$/i, plugins: ["typescript"] },
   tsx: { re: /\.tsx$/i, plugins: ["typescript", "jsx"] },
 };
-// donor pools shared across these
 const POOL_OF = { js: "js", jsx: "js", ts: "ts", tsx: "ts" };
 
 function parse(text, plugins) {
@@ -53,7 +46,6 @@ const MEMBER = {
   TSConstructSignatureDeclaration: "iface",
 };
 
-// Returns [{kind, start, end}] for every subtree that can be swapped.
 function sites(ast) {
   const out = [];
   const visit = (node, parent, key) => {
@@ -87,7 +79,6 @@ function sites(ast) {
   return out;
 }
 
-// ---- load seeds and build donor pools
 const seeds = [];
 const pools = { js: {}, ts: {} };
 const seen = new Set();
@@ -120,7 +111,6 @@ const COMMENTS = ["/* c */", "// c\n", "/** doc */", "\n// line\n", "/* a */ /* 
 function mutateOnce(text, ast, lang) {
   const pool = pools[POOL_OF[lang]];
   if (R.chance(0.2)) {
-    // comment placement: insert at a token boundary
     const toks = ast.tokens ?? [];
     if (toks.length === 0) return null;
     const t = R.pick(toks);
@@ -153,7 +143,7 @@ while (made < N) {
       ast = parse(next, GROUPS[seed.lang].plugins);
       text = next;
       applied++;
-    } catch { /* dropped: no longer parses */ }
+    } catch { }
   }
   if (applied === 0) continue;
   await emit({ name: `${seed.name}~s${made}`, args: ["--stdin-filepath", seed.fp], stdin: text });

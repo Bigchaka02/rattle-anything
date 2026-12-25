@@ -1,8 +1,3 @@
-//! A JS port's errors arrive as the original's: `Err("RangeError: x")` from a class constructor or
-//! method throws a `RangeError` with the message `x`, as it does from a function; an
-//! `AggregateError` prefix and a plain `Error: ` prefix are read too; and a port returning the
-//! built-in class a custom error class extends passes `diff`.
-
 mod common;
 
 use std::path::Path;
@@ -31,8 +26,6 @@ impl Counter {
 }
 "#;
 
-/// A stand-in for the native module, throwing as napi-rs does for an `Err`: an `Error` whose
-/// message is the `Err` text.
 const NATIVE: &str = r#"const native = {
   Counter: class Counter {
     constructor(start) { if (start < 0) throw new Error('RangeError: x'); this.n = start }

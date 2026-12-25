@@ -1,5 +1,3 @@
-//! The shape of a TS type, for generating values that fit it.
-
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Expression, PropertyKey, Statement, TSLiteral, TSSignature, TSTupleElement, TSType, TSTypeName,
@@ -15,12 +13,9 @@ pub enum Shape {
     Str,
     Num,
     BigInt,
-    /// `int` in the type dialect.
     Int,
     Bool,
-    /// `bytes` in the type dialect.
     Bytes,
-    /// `pypath` in the type dialect: a `pathlib` path.
     Path,
     Date,
     RegExp,
@@ -34,15 +29,11 @@ pub enum Shape {
     Set(Box<Shape>),
     Map(Box<Shape>, Box<Shape>),
     Tuple(Vec<Shape>),
-    /// Named properties `(name, optional, shape)`, and the value shape of an index signature.
     Object(Vec<(String, bool, Shape)>, Option<Box<Shape>>),
-    /// A named type, resolved against the types in scope when values are generated.
     Ref(String, Vec<Shape>),
-    /// Anything: `any`, `unknown`, or what this module does not model.
     Any,
 }
 
-/// Parses a type as written in TS source.
 pub fn parse(text: &str) -> Shape {
     let source = format!("type __T = {text};");
     let allocator = Allocator::default();
@@ -55,7 +46,6 @@ pub fn parse(text: &str) -> Shape {
     Shape::Any
 }
 
-/// The shape a named type stands for, from the types in scope.
 pub fn resolve(name: &str, args: &[Shape], types: &[LocalType]) -> Shape {
     match (name, args) {
         ("Array" | "ReadonlyArray", [item]) => Shape::Array(Box::new(item.clone())),
@@ -77,14 +67,12 @@ pub fn resolve(name: &str, args: &[Shape], types: &[LocalType]) -> Shape {
         },
         ("int", []) => Shape::Int,
         ("pybytes", []) => Shape::Bytes,
-        // A type of that name in scope (a Python dataclass, say) is not the typed array.
         ("Uint8Array", []) if types.iter().all(|t| t.name != name) => Shape::Bytes,
         ("pypath", []) => Shape::Path,
         ("Date", []) if types.iter().all(|t| t.name != name) => Shape::Date,
         ("RegExp", []) if types.iter().all(|t| t.name != name) => Shape::RegExp,
         _ => match types.iter().find(|t| t.name == name) {
             Some(t) if t.alias => parse(&t.text),
-            // An interface: its body is a type literal (`extends` is not followed).
             Some(t) => t.text.find('{').map_or(Shape::Any, |i| parse(&t.text[i..])),
             None => Shape::Any,
         },
@@ -170,7 +158,6 @@ fn convert(ty: &TSType) -> Shape {
             Shape::Object(props, index)
         }
         TSType::TSIntersectionType(i) => {
-            // `A & { b: string }`: merge the object parts.
             let mut props = Vec::new();
             let mut index = None;
             for part in i.types.iter().map(convert) {

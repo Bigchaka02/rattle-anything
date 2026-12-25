@@ -1,12 +1,3 @@
-//! Which outcomes of the original's conditions the recorded inputs reach, and inputs for the ones
-//! they do not.
-//!
-//! `record` runs its inputs once more through copies of the unit's files that report what each
-//! condition did ([`sites`]), changes the inputs that came close to an outcome nobody reached
-//! ([`search`]), and keeps the ones that get there. The recording itself is still made from the
-//! untouched original. What stays unreached is named: an outcome no input reached is an outcome
-//! no port was compared on.
-
 mod drivers;
 mod search;
 mod sites;
@@ -29,7 +20,6 @@ use crate::lang::Lang;
 use crate::ts::exports::{ExportedFn, LocalType, Param};
 
 pub const SEARCH: &str = "search";
-/// Seconds the search may take; 0 turns it off.
 pub const TIME: &str = "RATTLE_ANYTHING_SEARCH_TIME";
 const DEFAULT_TIME: Duration = Duration::from_secs(20);
 const LONGEST_TIME: Duration = Duration::from_secs(86_400);
@@ -50,7 +40,6 @@ pub struct Unreached {
     pub line: u32,
     pub column: u32,
     pub condition: String,
-    /// `true`, `false`, or `run` for a `case`, a `default`, a `catch` or an `except`.
     pub never: String,
 }
 
@@ -70,23 +59,16 @@ impl Unreached {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reach {
-    /// Outcomes of the conditions in the files that could be read: two for a condition, one for
-    /// a branch without one.
     pub outcomes: usize,
     pub reached: usize,
-    /// Outcomes of a condition that was evaluated, or of a branch, that no recorded input gave.
     pub unreached: Vec<Unreached>,
-    /// Conditions no recorded input evaluated at all.
     pub never_evaluated: Vec<Unreached>,
-    /// Files whose conditions could not be read or watched: nothing is known about them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<String>,
     pub tried: usize,
     pub kept: usize,
-    /// Why the search ended before its limits, or did not start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
-    /// Nothing was measured, and why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unknown: Option<String>,
 }
@@ -99,7 +81,6 @@ impl Reach {
         }
     }
 
-    /// Whether every outcome of every file was reached. `None` when part of it is not known.
     pub fn complete(&self) -> Option<bool> {
         if self.reached < self.outcomes {
             return Some(false);
@@ -203,7 +184,6 @@ impl Reach {
         out
     }
 
-    /// One line for `gate`, after the coverage line.
     pub fn gate_line(&self) -> String {
         if let Some(why) = &self.unknown {
             return format!(
@@ -243,8 +223,6 @@ impl Reach {
     }
 }
 
-/// What `record` saved about the conditions. `None` for a recording made before this was
-/// measured, or in a language it is not measured for.
 pub fn saved(crate_dir: &Path) -> Option<Reach> {
     let text = std::fs::read_to_string(crate_dir.join(crate::recording::RECORDED_FROM)).ok()?;
     let saved: Value = serde_json::from_str(&text).ok()?;
@@ -265,11 +243,9 @@ struct Tried {
     values: Vec<Seen>,
 }
 
-/// A tried input to change for a goal.
 struct Near {
     tried: usize,
     operands: Vec<Value>,
-    /// The value switched on.
     on: Option<Value>,
 }
 
@@ -416,7 +392,6 @@ impl<'a> Unit<'a> {
         Signature { params, fixed }
     }
 
-    /// The lists of arguments inside a case, each with where it is and what it may hold.
     fn lists(&self, case: &Value) -> Vec<(Vec<String>, Signature<'a>, &str)> {
         let m = self.manifest;
         if let Some(f) = case["fn"]
@@ -464,8 +439,6 @@ fn same_owner(a: &Value, b: &Value) -> bool {
     a["fn"] == b["fn"] && a["class"] == b["class"]
 }
 
-/// How far the condition was from the other side on these operands; large when that is not a
-/// number that can be compared.
 fn distance(operands: &[Value]) -> f64 {
     let n = |i: usize| operands.get(i).and_then(Value::as_f64);
     match (n(0), n(1)) {
@@ -580,8 +553,6 @@ impl Search<'_> {
         out
     }
 
-    /// The tried inputs to change for a goal: the ones that evaluated its condition, the closest
-    /// first, with the operands they gave it.
     fn near(&self, goal: usize) -> Vec<Near> {
         let own = goal / 2;
         let (subject, anywhere) = match &self.copies.sites[own].test {
@@ -832,9 +803,6 @@ fn limit_of(seconds: &str) -> Option<Duration> {
         .map(|limit| limit.min(LONGEST_TIME))
 }
 
-/// Runs `cases`, the inputs `record` is about to record, through the copies and searches for
-/// inputs that reach the outcomes they miss. Never an error of the recording: what could not be
-/// measured comes back as unknown, with the reason.
 pub(crate) fn search(opts: &RecordOptions, manifest: &Manifest, cases: &[Value]) -> Result<Found> {
     let none = |reach| Found {
         cases: Vec::new(),

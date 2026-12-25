@@ -1,5 +1,3 @@
-//! `src/language-js/print/object.js`, for object expressions and patterns.
-
 use crate::value::Value;
 
 use crate::doc::*;

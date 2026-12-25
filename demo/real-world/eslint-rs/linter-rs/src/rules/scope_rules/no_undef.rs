@@ -1,5 +1,3 @@
-//! lib/rules/no-undef.js
-
 use super::common::bool_object;
 use crate::ast::NodeId;
 use crate::linter::Cx;

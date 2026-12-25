@@ -1,5 +1,3 @@
-//! `src/language-js/print/member.js` and `printOptionalToken` (`misc.js`).
-
 use crate::value::Value;
 
 use crate::doc::*;

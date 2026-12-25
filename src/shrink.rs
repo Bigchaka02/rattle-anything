@@ -1,6 +1,3 @@
-//! Makes a failing input smaller. The caller runs the original and the port: this module only
-//! proposes smaller inputs and keeps the ones the caller says still show the same mismatch.
-
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use anyhow::{Result, ensure};
@@ -13,7 +10,6 @@ use crate::lang::Lang;
 use crate::ts::exports::{LocalType, Param};
 use crate::ts::shape::{self, Shape};
 
-/// The fields of a case that are its input. What was recorded or compared is left behind.
 const INPUT: [&str; 9] = [
     "fn", "module", "args", "kwargs", "class", "ctor", "calls", "snapshot", "ignore",
 ];
@@ -24,9 +20,7 @@ const STEPS: usize = 16;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// Calls of the checker at most, the last check of the result not counted.
     pub rounds: usize,
-    /// Inputs in one call of the checker, the first of which holds the starting input too.
     pub batch: usize,
 }
 
@@ -39,33 +33,25 @@ impl Default for Limits {
     }
 }
 
-/// Why the search ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Stop {
-    /// Every smaller input this module proposes was tried and none shows the mismatch.
     Smallest,
-    /// The same, but a large input has more smaller ones than are proposed.
     NotAllTried,
     Rounds,
     Time,
-    /// The input itself did not show the mismatch again.
     NotReproduced,
-    /// The smaller input showed the mismatch only after other inputs, so it is not used.
     DependsOnOrder,
-    /// Inputs of this unit cannot be made smaller: `note` says why.
     Unsupported,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Shrunk {
-    /// The smallest input found, or the one given. Only input fields.
     pub case: Value,
     pub changed: bool,
     pub from_chars: usize,
     pub to_chars: usize,
     pub rounds: usize,
-    /// Inputs the checker was asked about.
     pub tried: usize,
     pub complete: bool,
     pub stopped: Stop,
@@ -75,24 +61,19 @@ pub struct Shrunk {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Candidates {
-    /// Smaller inputs, the smallest first.
     pub cases: Vec<Value>,
-    /// There were more smaller inputs than are proposed at once.
     pub truncated: bool,
 }
 
-/// The signatures of a unit: what a call may leave out, and which values its arguments take.
 pub struct Signatures<'a> {
     manifest: &'a Manifest,
     types: BTreeMap<&'a str, Vec<LocalType>>,
 }
 
-/// An argument of a case, with the parameter it is for.
 struct Slot<'a> {
     at: Vec<Step>,
     param: &'a Param,
     types: &'a [LocalType],
-    /// The only values the argument takes, when they are listed.
     listed: Option<Vec<Value>>,
 }
 
@@ -108,8 +89,6 @@ impl<'a> Signatures<'a> {
         Ok(Self { manifest, types })
     }
 
-    /// The smaller inputs one change away from `case`, each within its signature and the
-    /// manifest's domain. `Err` says why there can be none.
     pub fn candidates(&self, case: &Value) -> Result<Candidates, String> {
         let m = self.manifest;
         if !matches!(m.language, Lang::Ts | Lang::Python) {
@@ -336,7 +315,6 @@ impl Proposals {
         }
     }
 
-    /// Changes inside the arguments, the outermost values first.
     fn values(&mut self, case: &Value, slots: &[Slot]) {
         let mut tries = 0;
         let mut queue: VecDeque<(&Slot, Vec<Step>)> =
@@ -386,8 +364,6 @@ impl Proposals {
     }
 }
 
-/// The codec marker a value is, with what it holds (`{"$num": "NaN"}`). An object with more keys
-/// beside a `$` one is a descriptor, left alone.
 enum Form<'v> {
     Plain,
     Marker(&'v str, &'v Value),
@@ -405,7 +381,6 @@ fn form(v: &Value) -> Form<'_> {
     }
 }
 
-/// The paths of the values inside `v` that can be made smaller by themselves.
 fn inside(v: &Value) -> Vec<Vec<Step>> {
     let items = |v: &Value| v.as_array().map_or(0, Vec::len);
     match (form(v), v) {
@@ -422,7 +397,6 @@ fn inside(v: &Value) -> Vec<Vec<Step>> {
     }
 }
 
-/// Smaller values of the same kind, and whether some were left out.
 fn smaller(v: &Value) -> (Vec<Value>, bool) {
     match (form(v), v) {
         (Form::Opaque, _) => (Vec::new(), false),
@@ -492,8 +466,6 @@ fn well_formed(units: &[Value]) -> Option<String> {
     String::from_utf16(&units?).ok()
 }
 
-/// Which items of `n` to take out: all, halves, quarters, down to single ones, and cuts of a
-/// sixteenth at either end. Of a size with too many places, only the two ends.
 fn chunks(n: usize) -> (Vec<std::ops::Range<usize>>, bool) {
     let mut out = Vec::new();
     let mut more = false;
@@ -613,8 +585,6 @@ fn smaller_number(n: &serde_json::Number) -> Vec<Value> {
     out
 }
 
-/// What "smaller" means: first the number of values and characters, then how plain they are. Every
-/// accepted input is smaller than the one before, so a search ends.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Size {
     parts: usize,
@@ -713,14 +683,6 @@ fn chars(case: &Value) -> usize {
         .sum()
 }
 
-/// Looks for the smallest input that still shows the mismatch `start` shows.
-///
-/// `same` gets a batch of inputs and says for each, in order, whether it shows that mismatch: the
-/// original answers it the same way twice, the port differs, and the difference is in the same
-/// group. An input the original cannot answer is `false`. Its error ends the search.
-///
-/// The first batch asks about `start` too, and the result is asked about once more alone, so an
-/// original that answers at random or a state left by another input does not give a smaller case.
 pub fn search(
     signatures: &Signatures,
     start: &Value,

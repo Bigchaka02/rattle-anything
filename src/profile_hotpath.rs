@@ -1,10 +1,3 @@
-//! `profile --hotpath`: time every function of a port with hotpath (<https://hotpath.rs>) while
-//! the recorded cases replay through it in Rust.
-//!
-//! The crate is left as it is. Its sources are copied to `target/hotpath`, every function
-//! of `port.rs` gets `#[hotpath::measure]` there, and a generated `main.rs` calls the port once
-//! for each line of `cases.jsonl`. hotpath is a dependency of that copy only.
-
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -21,17 +14,14 @@ const HOTPATH_VERSION: &str = "0.33";
 const MEASURE: &str = "#[hotpath::measure] ";
 const ROUNDS: usize = 4;
 
-/// One measured function: hotpath's own figures, as it formats them.
 #[derive(Debug, Serialize)]
 pub struct Row {
     pub name: String,
     pub calls: u64,
     pub avg: String,
     pub p95: String,
-    /// Inclusive: the time of the functions it calls is part of it.
     pub total: String,
     pub percent: String,
-    /// Bytes the function allocated itself, without the functions it calls.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alloc_total: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,14 +30,11 @@ pub struct Row {
     pub at: Option<String>,
 }
 
-/// What the replay did with the recorded cases, by function or class name.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Replay {
     pub replayed: usize,
-    /// Arguments the replay could not turn into the port's parameter types.
     #[serde(default)]
     pub undecoded: BTreeMap<String, usize>,
-    /// Cases of a function or method the replay does not call.
     #[serde(default)]
     pub unknown: BTreeMap<String, usize>,
     #[serde(default)]
@@ -66,15 +53,11 @@ pub struct Report {
     pub crate_dir: PathBuf,
     pub elapsed: String,
     pub replay: Replay,
-    /// Functions of the port the replay does not call.
     pub not_replayed: Vec<Left>,
-    /// Functions left without `#[hotpath::measure]` because it did not compile on them.
     pub unmeasured: Vec<Left>,
     pub functions: Vec<Row>,
 }
 
-/// Builds the instrumented copy of the crate, replays `cases.jsonl` through it and reads
-/// hotpath's report.
 pub fn profile(crate_dir: &Path) -> Result<Report> {
     let crate_dir = std::path::absolute(crate_dir)?;
     let port_path = crate_dir.join("src").join("port.rs");
@@ -99,8 +82,6 @@ pub fn profile(crate_dir: &Path) -> Result<Report> {
         .with_context(|| format!("reading {}", port_path.display()))?;
     let lib = std::fs::read_to_string(crate_dir.join("src").join("lib.rs")).unwrap_or_default();
     let api = parse_port(&port);
-    // Python reserves $float for integral floats. JavaScript permits an
-    // ordinary dictionary with that key, as do manifest-free Rust fixtures.
     let python = crate_dir.join(crate::bridge::MANIFEST).try_exists()?
         && crate::bridge::Manifest::load(&crate_dir)?.language == crate::lang::Lang::Python;
 
@@ -242,8 +223,6 @@ pub fn profile(crate_dir: &Path) -> Result<Report> {
     })
 }
 
-/// The copy's `Cargo.toml`: the crate's dependencies (path dependencies made absolute), its
-/// features and release profile, hotpath with time and allocation measuring on, and a binary.
 fn shadow_manifest(text: &str, crate_dir: &Path) -> Result<(String, String)> {
     use toml_edit::{Array, DocumentMut, Item, Table, value};
     let doc: DocumentMut = text.parse().context("reading the crate's Cargo.toml")?;
@@ -349,8 +328,6 @@ fn absolute_paths(deps: &mut toml_edit::Table, crate_dir: &Path) {
     }
 }
 
-/// Copies `src` without `lib.rs`, `main.rs` and `bin/`, with `#[hotpath::measure]` on the
-/// functions of `port.rs` and `port/`. Returns the lines measured, by file.
 fn copy_sources(from: &Path, to: &Path) -> Result<BTreeMap<String, Vec<usize>>> {
     let mut measured = BTreeMap::new();
     let mut stack = vec![PathBuf::new()];
@@ -386,9 +363,6 @@ fn copy_sources(from: &Path, to: &Path) -> Result<BTreeMap<String, Vec<usize>>> 
     Ok(measured)
 }
 
-/// `source` with `#[hotpath::measure] ` in front of every function with a body, at the start of
-/// its line so line numbers stay. Functions already measured, `const fn`s and those in traits,
-/// `macro_rules!` and `#[cfg(test)]` modules are left alone. Returns the lines changed, from 1.
 fn inject(source: &str) -> (String, Vec<usize>) {
     let lines: Vec<&str> = source.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
@@ -444,7 +418,6 @@ fn inject(source: &str) -> (String, Vec<usize>) {
     (text, injected)
 }
 
-/// `text` without the `#[hotpath::measure]` on line `line`, and the function's name.
 fn unmeasure(text: &str, line: usize) -> (String, String) {
     let mut name = String::new();
     let lines: Vec<String> = text
@@ -507,7 +480,6 @@ fn is_fn(line: &str) -> bool {
         .is_some_and(|r| r.starts_with(|c: char| c.is_alphabetic() || c == '_'))
 }
 
-/// The signature starting on the first line reaches a `{` before a `;`.
 fn has_body(lines: &[&str]) -> bool {
     let mut depth = 0i32;
     for line in lines.iter().take(40) {
@@ -533,8 +505,6 @@ fn measured_already(before: &[&str]) -> bool {
         .any(|l| l.contains("hotpath::"))
 }
 
-/// The `mod` declarations of `lib.rs` with the attributes right above them, leaving out modules
-/// that hold bindings (`#[napi]`, `#[pyfunction]`...), and `mod port;` when it has none.
 fn lib_modules(lib: &str, src: &Path) -> Vec<String> {
     const BINDINGS: [&str; 7] = [
         "#[napi",
@@ -587,8 +557,6 @@ fn lib_modules(lib: &str, src: &Path) -> Vec<String> {
     out
 }
 
-/// `port.rs`'s own `use` items at the top level, so its parameter types can be named in
-/// `main.rs` too.
 fn top_level_uses(port: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current: Option<String> = None;
@@ -642,7 +610,6 @@ impl Main {
         self.pieces.push((start, end, key));
     }
 
-    /// The innermost piece holding `line`.
     fn piece_at(&self, line: usize) -> Option<Key> {
         self.pieces
             .iter()
@@ -701,8 +668,6 @@ fn run(case: &serde_json::Value) -> Ran {
 "#,
 );
 
-/// The replay program: `lib.rs`'s modules, `port.rs`'s imports, and one `match` arm per function
-/// and class of the port, each a piece that a compile error can drop.
 fn replay_main(
     api: &PortApi,
     modules: &[String],
@@ -789,7 +754,6 @@ fn replay_main(
     main
 }
 
-/// `"jsName" | "rust_name"`.
 fn pattern(f: &PortFn) -> String {
     let mut names = vec![format!("{:?}", f.js_name)];
     let rust = f.rust_name.trim_start_matches("r#");
@@ -799,17 +763,12 @@ fn pattern(f: &PortFn) -> String {
     names.join(" | ")
 }
 
-/// The lines that decode each parameter from the case's `args`, and the argument list of the
-/// call. A `stdout: &mut String` parameter is not a recorded argument and starts empty.
 fn call_args(f: &PortFn, undecoded: &str, indent: &str, python: bool) -> (String, String) {
     let mut decode = String::new();
     let mut call = Vec::new();
     let mut at = 0;
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let ty = ty.trim();
-        // Use the same conversion decision as codegen_py::convert before
-        // decoding. A custom type may deserialize successfully with the
-        // wrong escapes still present on a nested Value.
         let binding = ty.strip_prefix("&mut ").unwrap_or(ty).trim();
         let reader = if python
             && crate::codegen::wire(binding) == crate::codegen::Wire::Json
@@ -899,7 +858,6 @@ struct BuildError {
     rendered: String,
 }
 
-/// Builds the copy; the errors in its own files, or none when it built.
 fn build(shadow: &Path, target: &Path) -> Result<Vec<BuildError>> {
     let mut cmd = Command::new("cargo");
     cmd.args([
@@ -962,8 +920,6 @@ fn build(shadow: &Path, target: &Path) -> Result<Vec<BuildError>> {
     Ok(errors)
 }
 
-/// The file and line of an error's primary span, following macro expansions back to the code
-/// that called them.
 fn primary_span(message: &Value) -> Option<(String, usize)> {
     let span = message["spans"]
         .as_array()?
@@ -1267,7 +1223,6 @@ mod tests {
         assert_eq!(doc["bin"][0]["name"].as_str(), Some(package.as_str()));
     }
 
-    /// A replay of one case read "1 recorded cases replayed"; `report::count` words the noun.
     #[test]
     fn one_replayed_case_reads_singular() {
         let mut r = Report {
@@ -1322,7 +1277,6 @@ mod tests {
                 json!({"$object": {"$float": 6.0}}),
             ])
         );
-        // A JS object with the same key is already literal.
         assert_eq!(decode_arg::<Value>(&args, 1, false), Some(args[1].clone()));
         assert_eq!(decode_arg::<f64>(&args, 1, false), None);
     }
@@ -1335,7 +1289,6 @@ mod tests {
         let nested = [serde_json::json!({"$tuple": [{"$float": "1.0"}, {"$float": "-3.0"}]})];
         assert_eq!(arg::<Vec<f64>>(&nested, 0), Some(vec![1.0, -3.0]));
 
-        // Non-finite or non-numeric `$float` values and multi-key dicts stay untouched.
         assert_eq!(arg::<f64>(&[serde_json::json!({"$float": "NaN"})], 0), None);
         assert_eq!(
             arg::<f64>(&[serde_json::json!({"$float": "Infinity"})], 0),
@@ -1367,7 +1320,6 @@ mod tests {
             [None, Some((2.0, inner))]
         );
 
-        // A real Python dict with a "$tuple" key cannot become a typed tuple.
         let escaped = json!({"$object": {"$tuple": [1, 2]}});
         let args = [json!({"$tuple": [{"$float": "2.0"}, escaped]})];
         assert_eq!(arg::<(f64, Value)>(&args, 0), Some((2.0, escaped)));
@@ -1450,7 +1402,6 @@ mod tests {
             json!({"$object": {"$set": escaped}}),
         ];
         assert!(serde_json::from_value::<Row>(args[0].clone()).is_err());
-        // A direct Serde decode succeeds here but would leave raw escaped.
         assert_eq!(
             serde_json::from_value::<Row>(args[1].clone()).unwrap().raw,
             escaped
@@ -1509,8 +1460,6 @@ mod tests {
             python_custom_arg::<Event>(&args, 2),
             Some(Event::Pairs(vec![(1, 2)]))
         );
-        // pyconv::arg passes the tuple marker to serde_json as an object.
-        // It cannot stand in for the JSON array a typed pair requires.
         assert_eq!(python_custom_arg::<Event>(&args, 3), None);
         assert_eq!(
             python_custom_arg::<Pair>(&args, 4),
@@ -1573,13 +1522,10 @@ mod tests {
     fn python_escaped_dict_is_preserved_when_the_tuple_needs_decoding() {
         use serde_json::{Value, json};
 
-        // The outer tuple needs decoding. Its Value element follows
-        // pyconv::FromPy for Value, including the dictionary escape.
         let literal = json!({"$object": {"$float": "2.0"}});
         let tuple = json!({"$tuple": [2.5, literal]});
         assert_eq!(arg::<(f64, Value)>(&[tuple], 0), Some((2.5, literal)));
 
-        // A float stored under a literal marker key is still a real float.
         let tuple = json!({"$tuple": [
             {"$float": "2.0"},
             {"$object": {"$float": {"$float": "-3.0"}}}

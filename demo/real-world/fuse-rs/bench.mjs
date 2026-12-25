@@ -1,4 +1,3 @@
-// Fuse.js against the Rust drop-in on a 50,000-string list: same results first, then time.
 import Fuse from '../../build/fuse.mjs'
 import { withRust } from './fuse.mjs'
 const RustFuse = withRust(Fuse)

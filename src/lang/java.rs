@@ -1,7 +1,3 @@
-//! Java: Maven and Gradle modules, imports, risks, the artifact-to-crate table, and `public
-//! static` methods of public classes with Java types mapped into the TS-like type dialect.
-//! A unit is a package (a folder).
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -29,9 +25,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "bin",
 ];
 
-// ---- discovery -------------------------------------------------------------------------------
-
-/// `groupId:artifactId` of each `<dependency>` in a pom, or `group:name` of Gradle coordinates.
 fn local_tag_name(s: &str) -> &str {
     s.rsplit_once(':').map_or(s, |(_, name)| name)
 }
@@ -116,8 +109,6 @@ fn parse_pom(text: &str) -> (Option<String>, Vec<String>, Vec<String>) {
     (project_artifact, deps, dev)
 }
 
-/// Comments do not count: a commented-out `<dependency>` or `implementation("a:b:1")` is not one
-/// the project declares.
 pub(crate) fn dependencies(text: &str) -> (Vec<String>, Vec<String>) {
     let text = super::without_bom(text);
     let (_, mut deps, mut dev) = parse_pom(text);
@@ -126,7 +117,6 @@ pub(crate) fn dependencies(text: &str) -> (Vec<String>, Vec<String>) {
     });
     let clean = syntax::without_slash_comments(text);
     let code = super::effects::blank(super::Lang::Java, &clean);
-    // A constraint pins a version only if some other declaration brings in the module.
     static BLOCK: std::sync::LazyLock<regex::Regex> =
         std::sync::LazyLock::new(|| regex::Regex::new(r"\bconstraints\s*\{").unwrap());
     let mut excluded = Vec::new();
@@ -327,8 +317,6 @@ fn join(dir: &str, rest: &str) -> String {
     }
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
 pub fn scan(source: &str) -> FileFacts {
     let mut facts = FileFacts {
         loc: syntax::loc(source, crate::lang::Lang::Java),
@@ -379,11 +367,8 @@ pub fn scan(source: &str) -> FileFacts {
                 dynamic: false,
             });
         }
-        // `new HashMap<>()` however it was imported (`java.util.*`, a full name).
         "object_creation_expression"
             if node.child_by_field_name("type").is_some_and(|t| {
-                // The name without its type arguments, then its last path component: the dots of
-                // `HashMap<String, java.lang.Integer>` are not part of the name.
                 terminal_type_identifier(t)
                     .is_some_and(|t| matches!(text(t, source), "HashMap" | "HashSet" | "Hashtable"))
             }) =>
@@ -432,12 +417,10 @@ pub fn scan(source: &str) -> FileFacts {
                             matches!(text(n, source), "Pattern" | "java.util.regex.Pattern")
                         }) => {}
                 "matches" | "replaceAll" | "replaceFirst" | "split" | "compile" => {
-                    // Java regex is close to the `regex` crate; lookaround and backreferences are not.
                     let pattern = node
                         .child_by_field_name("arguments")
                         .and_then(|a| named_children(a).into_iter().next())
                         .map(|a| text(a, source).to_string());
-                    // `"[" + chars + "]"` starts with a quote, but it is not a literal.
                     let literal = node
                         .child_by_field_name("arguments")
                         .and_then(|a| named_children(a).into_iter().next())
@@ -499,8 +482,6 @@ fn terminal_type_identifier(node: Node<'_>) -> Option<Node<'_>> {
     }
 }
 
-/// The first file (by path) of every folder, worked out once for a run: without it every
-/// `import a.b.*` and every import that names no file scans every path of the workspace.
 pub struct DirIndex<'a>(pub(super) HashMap<&'a str, (&'a str, usize)>);
 
 impl<'a> DirIndex<'a> {
@@ -530,13 +511,11 @@ pub fn resolve(
     }
     let path = spec.strip_suffix(".*").unwrap_or(spec).replace('.', "/");
     for (package, p) in ws.packages.iter().enumerate() {
-        // A root package can contain nested builds whose files belong to those builds.
         let owns_candidate = |i: usize| {
             !p.dir.is_empty()
                 || ws.packages.len() == 1
                 || ws.files.get(i).is_some_and(|file| file.package == package)
         };
-        // `import a.b.C` names a file; `import a.b.*` a folder.
         let file = join(&p.src_root, &format!("{path}.java"));
         if let Some(&i) = index.get(file.as_str())
             && owns_candidate(i)
@@ -550,22 +529,16 @@ pub fn resolve(
             return super::Resolution::File(i);
         }
     }
-    // The table's Java rows are keyed by import prefix (`com.google.common` for Guava), so the
-    // longest configured prefix is the library; two bare segments (`com.google`) name nothing.
-    // `lang/kotlin.rs` already resolves this way.
     let external = crate::crates::longest_prefix("java", spec)
         .map(str::to_string)
         .unwrap_or_else(|| spec.split('.').take(2).collect::<Vec<_>>().join("."));
     super::Resolution::External(external)
 }
 
-/// Rust counterparts of common Java libraries, by import prefix or Maven coordinates.
 pub fn lookup(name: &str) -> Option<CrateMatch> {
     let key = name.split(':').next().unwrap_or(name);
     crate::crates::find("java", key)
 }
-
-// ---- exports ---------------------------------------------------------------------------------
 
 fn strip_kw<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
     let rest = s.strip_prefix(kw)?;
@@ -576,19 +549,15 @@ fn strip_kw<'a>(s: &'a str, kw: &str) -> Option<&'a str> {
     }
 }
 
-/// A Java type in the TS-like dialect (return position), or why the bridge cannot carry it.
 pub fn java_to_ts(t: &str) -> Result<String, String> {
     java_to_ts_inner(t, false)
 }
 
-/// A Java parameter type in the TS-like dialect: covariant `? extends T` wildcards read as `T`.
 pub fn java_to_ts_param(t: &str) -> Result<String, String> {
     java_to_ts_inner(t, true)
 }
 
 fn java_to_ts_inner(t: &str, in_param: bool) -> Result<String, String> {
-    // A comment can contain punctuation, including a generic delimiter or a dot.
-    // Blank it before splitting the signature, without joining separate identifiers.
     let blanked;
     let t = if t.contains('/') {
         blanked = super::effects::blank(super::Lang::Java, t);
@@ -619,8 +588,6 @@ fn java_to_ts_inner(t: &str, in_param: bool) -> Result<String, String> {
     };
     let qualified = head.trim();
     let head = qualified.rsplit('.').next().unwrap_or(qualified).trim();
-    // A name written in full maps as the JDK type only under that type's package:
-    // `com.acme.String` is the project's own class, like `com.acme.Set` below.
     if let Some(package) = jdk_package(head)
         && !in_package(qualified, package)
     {
@@ -687,10 +654,6 @@ fn list_of(inner: &str) -> String {
     }
 }
 
-/// Why a method that takes or returns `java.math.BigDecimal` or `BigInteger` stays in Java. The
-/// value is immutable and owns no app state, so unlike [`super::uses_class`] the reason is not
-/// passed on to callers: a seam that hands the value over as its `toString()` text (which
-/// `new BigDecimal(String)` reads back with the same scale) can be bridged.
 pub const JDK_VALUE_PREFIX: &str = "uses `java.math.";
 
 const FUNCTION_REASON: &str = "takes or returns a function";
@@ -702,9 +665,6 @@ fn jdk_value(head: &str) -> String {
     )
 }
 
-/// The package of a JDK type that `java_to_ts_inner` maps to a JSON type. Types it refuses
-/// anyway (`Object`, callbacks, streams) are not listed, so their reason stays the same when
-/// written in full, and sets and `BigDecimal` keep their own checks (`jdk_set`, `jdk_math`).
 fn jdk_package(head: &str) -> Option<&'static [&'static str]> {
     match head {
         "String" | "CharSequence" | "Integer" | "Long" | "Short" | "Byte" | "Double" | "Float"
@@ -716,26 +676,20 @@ fn jdk_package(head: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-/// Check each package identifier, ignoring trivia only at its edges.
 fn in_package(qualified: &str, package: &[&str]) -> bool {
     qualified
         .rsplit_once('.')
         .is_none_or(|(prefix, _)| prefix.split('.').map(str::trim).eq(package.iter().copied()))
 }
 
-/// Whether a `BigDecimal` or `BigInteger` is the JDK's: unqualified, or under `java.math`.
-/// `com.acme.BigDecimal` is the project's own class.
 fn jdk_math(qualified: &str) -> bool {
     in_package(qualified, &["java", "math"])
 }
 
-/// A callback or immutable JDK value keeps this method in Java, but a separate state
-/// dependency must still be visible to its callers.
 fn yields_to_state(reason: &str) -> bool {
     reason == FUNCTION_REASON || reason.starts_with(JDK_VALUE_PREFIX)
 }
 
-/// Records the first blocker unless a later state dependency must propagate to callers.
 fn keep_reason(blocker: &mut Option<String>, reason: String) {
     match blocker {
         None => *blocker = Some(reason),
@@ -744,8 +698,6 @@ fn keep_reason(blocker: &mut Option<String>, reason: String) {
     }
 }
 
-/// Whether a non-wildcard import names a class called `name` from a package other than
-/// `java.math` (`import com.acme.BigDecimal;`), so the bare name is the project's class.
 fn imports_own_class(imports: &[(String, bool)], name: &str) -> bool {
     let has_single_type_import = imports.iter().any(|(path, is_static)| {
         !*is_static && path.rsplit('.').next().is_some_and(|class| class == name)
@@ -757,8 +709,6 @@ fn imports_own_class(imports: &[(String, bool)], name: &str) -> bool {
     })
 }
 
-/// The imported name, built from the identifier tokens so whitespace and comments between
-/// them do not become part of the specifier.
 fn import_spec(node: Node<'_>, source: &str) -> String {
     let mut parts = Vec::new();
     let mut wildcard = false;
@@ -825,8 +775,6 @@ fn signature_uses_unqualified(node: Node<'_>, source: &str, name: &str) -> bool 
     found
 }
 
-/// Whether a set type is the JDK's: unqualified, or under `java.util`. `com.acme.Set` is the
-/// project's own class.
 fn jdk_set(qualified: &str) -> bool {
     in_package(qualified, &["java", "util"])
 }
@@ -854,7 +802,6 @@ fn split_top(text: &str) -> Vec<String> {
     out
 }
 
-/// The `package` of a Java file.
 pub fn package_name(source: &str) -> Option<String> {
     let tree = syntax::parse(&language(), source)?;
     package_name_in(tree.root_node(), source)
@@ -916,9 +863,6 @@ pub(super) fn static_import_aliases(source: &str) -> Vec<(String, String)> {
         .map_or_else(Vec::new, |tree| static_names(tree.root_node(), source))
 }
 
-/// Resolve only bare invocations. A member declaration in the enclosing type
-/// shadows a static import throughout that type, even before the declaration.
-/// `code` is a source slice or its blanked, byte-aligned copy for risk scanning.
 pub(super) fn resolve_static_calls(source: &str, code: &str) -> String {
     if !source.contains("import") || !source.contains("static") {
         return code.to_owned();
@@ -951,9 +895,6 @@ fn resolve_static_calls_in(root: Node, source: &str, code: &str) -> Option<Strin
             declarations.push((text(name, source), body.byte_range()));
         }
     });
-    // A same-file superclass contributes its accessible methods to the
-    // subclass's scope. Follow the chain without assuming an external class
-    // declares a method simply because its name resembles a local class.
     let package = package_name_in(root, source);
     let classes: HashMap<_, _> = named_children(root)
         .into_iter()
@@ -1027,7 +968,6 @@ fn resolve_static_calls_in(root: Node, source: &str, code: &str) -> Option<Strin
     Some(output)
 }
 
-/// Both parameter and return brackets can follow the name (`int a[]`, `int f()[]`).
 fn declared_type(node: Node, source: &str, fallback: &str) -> String {
     let mut ty = node
         .child_by_field_name("type")
@@ -1039,9 +979,6 @@ fn declared_type(node: Node, source: &str, fallback: &str) -> String {
     ty
 }
 
-/// `public static` methods of the file's public types: top-level classes, records, interfaces
-/// and enums, plus the public types nested in them. `prototype` holds the declaring type's
-/// fully qualified name and the signature: `com.x.Strings.slugify(String text)`.
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     if !path.ends_with(".java") {
         return Vec::new();
@@ -1049,8 +986,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     let Some(mut tree) = syntax::parse(&language(), source) else {
         return Vec::new();
     };
-    // Reparse only if a call was qualified. Call dependencies, initializers and the
-    // mutation list must see the same binding for an imported method.
     let resolved = resolve_static_calls_in(tree.root_node(), source, source);
     let source = resolved.as_deref().unwrap_or(source);
     if resolved.is_some() {
@@ -1106,8 +1041,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     out
 }
 
-/// Resolve the bare wire key on both a single file and the complete package.
-/// Always count the source method, even when a prior per-file pass qualified it.
 pub(crate) fn qualify_clashing_methods(methods: &mut [ExportedFn]) {
     let mut bare = HashMap::new();
     for method in methods.iter() {
@@ -1134,8 +1067,6 @@ pub(crate) fn qualify_clashing_methods(methods: &mut [ExportedFn]) {
     }
 }
 
-/// Whether a type declaration is public. A type inside an interface is public even when the
-/// keyword is missing, because the language makes it so.
 fn type_is_public(node: Node<'_>, source: &str, implicit_public: bool) -> bool {
     if implicit_public {
         return true;
@@ -1146,8 +1077,6 @@ fn type_is_public(node: Node<'_>, source: &str, implicit_public: bool) -> bool {
         .is_some_and(|m| text(m, source).split_whitespace().any(|w| w == "public"))
 }
 
-/// Each enclosing type contributes both its name and its field bindings.
-/// A nested method can read a private static field of its enclosing class.
 struct FieldScope {
     owner: String,
     declared: HashSet<String>,
@@ -1208,8 +1137,6 @@ fn visit_type(
             .find(|c| c.kind() == "modifiers")
             .map_or(String::new(), |m| text(m, source).to_string())
     };
-    // An enum keeps its methods and nested types in one `enum_body_declarations` child, after
-    // the constants and the `;` that ends them.
     let mut members = Vec::new();
     for child in named_children(body) {
         if child.kind() == "enum_body_declarations" {
@@ -1256,8 +1183,6 @@ fn visit_type(
                 | "interface_declaration"
                 | "enum_declaration"
         ) {
-            // A type inside an interface is public implicitly; inside a class, record or enum
-            // it needs the keyword.
             visit_type(path, source, file, method, scopes, is_interface, out);
             continue;
         }
@@ -1266,7 +1191,6 @@ fn visit_type(
         }
         let mods = modifiers(method);
         let words: Vec<&str> = mods.split_whitespace().collect();
-        // Interface methods are public unless marked private; class methods must say public.
         let visible = words.contains(&"public") || (is_interface && !words.contains(&"private"));
         if !(visible && words.contains(&"static")) {
             continue;
@@ -1340,9 +1264,6 @@ fn visit_type(
         let calls = method
             .child_by_field_name("body")
             .map_or_else(Vec::new, |body| calls(body, source, &class_name));
-        // A port would read the machine it runs on, not the one the original ran on, so a
-        // method that reads the clock or the default locale stays here (issue #745, after its
-        // first part landed in 36c426e).
         if blocker.as_deref().is_none_or(yields_to_state) {
             let state = super::reads_clock(&calls)
                 .or_else(|| super::reads_default_locale(&calls))
@@ -1403,9 +1324,6 @@ fn visit_type(
     scopes.pop();
 }
 
-/// Build reverse edges for static field reads. A final field that copies an
-/// environment value, a singleton, or another affected field also holds state.
-/// Process each affected name once, independent of declaration order.
 fn mark_effectful_static_fields<'a>(
     members: &[Node],
     source: &'a str,
@@ -1434,7 +1352,6 @@ fn mark_effectful_static_fields<'a>(
         if !matches!(field.kind(), "field_declaration" | "constant_declaration") {
             continue;
         }
-        // Interface constants are implicitly static and final.
         let is_static = field.kind() == "constant_declaration"
             || named_children(field)
                 .into_iter()
@@ -1458,8 +1375,6 @@ fn mark_effectful_static_fields<'a>(
             record(text(name, source), value, &java_locals(value, source));
         }
     }
-    // `static { START = System.currentTimeMillis(); }` initializes a blank final field,
-    // which the declaration scan above cannot see.
     for &initializer in members {
         if initializer.kind() != "static_initializer" {
             continue;
@@ -1502,7 +1417,6 @@ fn mark_effectful_static_fields<'a>(
     }
 }
 
-/// Whether a field declaration is `static` and not `final`.
 fn is_static_mutable(field: Node, source: &str) -> bool {
     let modifiers = named_children(field)
         .into_iter()
@@ -1512,7 +1426,6 @@ fn is_static_mutable(field: Node, source: &str) -> bool {
     words.contains(&"static") && !words.contains(&"final")
 }
 
-/// The names of a class body's fields that are [`is_static_mutable`].
 fn static_mutable_fields(members: &[Node], source: &str) -> Vec<String> {
     let mut out = Vec::new();
     for &field in members {
@@ -1530,8 +1443,6 @@ fn static_mutable_fields(members: &[Node], source: &str) -> Vec<String> {
     out
 }
 
-/// Resolve unqualified names in the nearest scope. A literal field still
-/// hides an outer mutable one. An explicit owner bypasses bare-name shadowing.
 fn reads_static_field(method: Node, source: &str, scopes: &[FieldScope]) -> Option<String> {
     if scopes.iter().all(|scope| scope.stateful.is_empty()) {
         return None;
@@ -1557,7 +1468,6 @@ fn java_locals<'a>(method: Node, source: &'a str) -> Vec<(&'a str, std::ops::Ran
             }
         }
         "enhanced_for_statement" => {
-            // The iterable is evaluated before the loop variable enters scope.
             if let (Some(name), Some(body)) = (
                 node.child_by_field_name("name"),
                 node.child_by_field_name("body"),
@@ -1589,8 +1499,6 @@ fn java_locals<'a>(method: Node, source: &'a str) -> Vec<(&'a str, std::ops::Ran
     locals
 }
 
-/// Read a qualified owner from syntax, ignoring trivia around the dots.
-/// Calls, subscripts and other expressions cannot be class names.
 fn field_owner(mut node: Node, source: &str) -> Option<String> {
     let mut names = Vec::new();
     while node.kind() == "field_access" {
@@ -1661,9 +1569,6 @@ fn field_reads<'a>(
     reads
 }
 
-/// The methods a body of `class` calls, as `Owner.name`: `class.name` for an unqualified call,
-/// else through the class it names (`Config.instance()`, `mini.Config.instance()`). A call on the
-/// result of another call names no export and is left out.
 fn calls(body: Node, source: &str, class: &str) -> Vec<String> {
     let mut out = Vec::new();
     syntax::walk(body, |node| {
@@ -1689,9 +1594,6 @@ fn calls(body: Node, source: &str, class: &str) -> Vec<String> {
     out
 }
 
-/// The public top-level type, nested types and method in source spelling.
-/// Java requires a public top-level type to match the source file name. This
-/// identifies the package boundary without guessing from capitalization.
 pub(crate) fn source_receiver(f: &ExportedFn) -> (&str, &str, &str) {
     let proto = f.prototype.as_deref().unwrap_or(&f.name);
     let head = proto.split('(').next().unwrap_or(proto);
@@ -1718,7 +1620,6 @@ pub(crate) fn source_receiver(f: &ExportedFn) -> (&str, &str, &str) {
     (class, "", name)
 }
 
-/// The JVM binary name (Class.forName uses Outer$Inner) and method name.
 pub fn receiver(f: &ExportedFn) -> (String, String) {
     let (top, nested, method) = source_receiver(f);
     let class = if nested.is_empty() {
@@ -1729,10 +1630,6 @@ pub fn receiver(f: &ExportedFn) -> (String, String) {
     (class, method.to_owned())
 }
 
-/// `Set.of(...)`, `Map.of(...)` and the like, and `Collectors.toSet()`, `toMap(...)` and
-/// `groupingBy(...)`, with or without their package: a set or map whose order is not the order its
-/// elements were given in. `Set.of` and `Map.of` even salt it per JVM start. `List.of` and
-/// `Collectors.toList` keep the order.
 fn unordered_factory(node: Node, source: &str, name: &str) -> bool {
     let Some(object) = node.child_by_field_name("object") else {
         return false;
@@ -1784,7 +1681,6 @@ testImplementation(name="d",group="a",version="1") }"#,
     }
     #[test]
     fn gradle_line_comments_end_at_a_bare_carriage_return() {
-        // Classic Mac line endings: the comment must not hide the declarations after it.
         let (d, t) = dependencies(
             "// old dependency\rimplementation(\"a:b:1\")\r// tests\rtestImplementation(\"a:c:1\")\r",
         );
@@ -1804,7 +1700,6 @@ testImplementation(name="d",group="a",version="1") }"#,
     }
     #[test]
     fn a_carriage_return_inside_a_php_or_ruby_string_keeps_the_code_after_it() {
-        // Only Java and Gradle text stops a quote at a bare CR: other languages are as before.
         for (lang, code) in [
             (
                 crate::lang::Lang::Php,
@@ -1883,7 +1778,6 @@ testImplementation(name="d",group="a",version="1") }"#,
         };
         assert_eq!(file("a.b.*"), Some("src/a/b/Alpha.java"));
         assert_eq!(file("a.b.Zed"), Some("src/a/b/Zed.java"));
-        // `import a.b.Zed.helper` names a member, not a file or a folder.
         assert_eq!(file("a.b.Zed.helper"), None);
         assert_eq!(file("a.*"), Some("src/a/Top.java"));
         assert_eq!(file("x.y.*"), None);
@@ -1891,9 +1785,6 @@ testImplementation(name="d",group="a",version="1") }"#,
 
     #[test]
     fn a_c_style_array_parameter_keeps_its_dimensions() {
-        // `int values[]` is `int[] values`: tree-sitter keeps the brackets in a `dimensions` child,
-        // which used to be dropped, so the parameter came out as a plain `int`.
-        // The brackets can hold a tab: `int values[\t]` is the same type as `int values[]`.
         let src = "package acme;\npublic class Stats {\n    public static int sum(int values[]) { return 0; }\n    public static int plain(int[] values) { return 0; }\n    public static int grid(int rows[][]) { return 0; }\n    public static int tabbed(int xs[\t]) { return 0; }\n}\n";
         let fns = exports("acme/Stats.java", src);
         let types: Vec<(&str, &str)> = fns
@@ -1913,14 +1804,12 @@ testImplementation(name="d",group="a",version="1") }"#,
 
     #[test]
     fn bounded_extends_wildcards_map_in_params_and_stay_refused_in_returns() {
-        // Return position keeps refusing every wildcard, naming it as one.
         for t in ["List<? extends CharSequence>", "List<? extends Number>"] {
             let reason = java_to_ts(t).unwrap_err();
             assert!(reason.contains("wildcard"), "{t}: {reason}");
             assert!(!reason.contains("uses the class"), "{t}: {reason}");
         }
         assert_eq!(java_to_ts("List<String>").unwrap(), "string[]");
-        // `? super` writes, and an unbounded `?` is `Object`: both stay refusals in every position.
         for f in [java_to_ts, java_to_ts_param] {
             assert!(
                 f("List<? super String>")
@@ -1929,7 +1818,6 @@ testImplementation(name="d",group="a",version="1") }"#,
             );
             assert!(f("List<?>").unwrap_err().contains("values of any type"));
         }
-        // Parameter position unwraps `? extends T` to `T`, including nested containers.
         assert_eq!(
             java_to_ts_param("List<? extends CharSequence>").unwrap(),
             "string[]"
@@ -1950,7 +1838,6 @@ testImplementation(name="d",group="a",version="1") }"#,
             java_to_ts_param("List<? extends List<? extends CharSequence>>").unwrap(),
             "string[][]"
         );
-        // Unbridged upper bounds report the bound's own reason, not "wildcard".
         assert_eq!(
             java_to_ts_param("List<? extends Number>").unwrap_err(),
             "uses the class `Number`"
@@ -2249,9 +2136,6 @@ public class Totals {
 
     #[test]
     fn a_seam_over_a_bigdecimal_method_is_bridged_but_not_one_over_state() {
-        // A money method takes `BigDecimal`: it stays in Java, but the value owns no app state,
-        // so a seam that passes it as text can be bridged. A method that takes `BigDecimal` and
-        // also reads a singleton still hands that state reason to its callers.
         let source = "package a;\n\
              import java.math.BigDecimal;\n\
              public class Fees {\n\
@@ -2545,8 +2429,6 @@ import com.acme.BigDecimal;
 
     #[test]
     fn a_method_that_reads_the_clock_or_the_default_locale_stays_in_java() {
-        // Issue #745, remaining part: a port reads the machine it runs on, not the one the
-        // original ran on.
         let source = "package a;\n\
              public class Clock {\n\
              public static long stamps() { return System.currentTimeMillis(); }\n\
@@ -2601,8 +2483,6 @@ import com.acme.BigDecimal;
 
     #[test]
     fn a_method_that_touches_a_static_mutable_field_stays_in_java() {
-        // Issue #745, remaining part: a `static` field that is not `final` is state two copies
-        // would each own.
         let source = "package a;\n\
              public class Counter {\n\
              public static final int LIMIT = 3;\n\
@@ -2710,7 +2590,6 @@ import com.acme.BigDecimal;
             java_to_ts("java.util.List<com.acme.String>").unwrap_err(),
             super::super::uses_class("String")
         );
-        // Types refused anyway keep their reason when another package spells them in full.
         assert_eq!(
             java_to_ts("com.google.common.base.Function<Integer, Integer>").unwrap_err(),
             FUNCTION_REASON
@@ -2792,17 +2671,13 @@ import com.acme.BigDecimal;
 
     #[test]
     fn a_stripped_keyword_needs_whitespace_after_it() {
-        // The keyword must start the text and be followed by whitespace (a tab counts); the
-        // caller gets the rest with that whitespace trimmed.
         for (s, kw, expected) in [
             ("static int x", "static", Some("int x")),
             ("static\tint x", "static", Some("int x")),
             ("static  int x", "static", Some("int x")),
             ("final List<String> xs", "final", Some("List<String> xs")),
-            // A longer word that merely starts with the keyword is not that keyword.
             ("statical", "static", None),
             ("finalize", "final", None),
-            // A keyword at the end of the line has no whitespace after it.
             ("static", "static", None),
             ("int x", "static", None),
         ] {
@@ -2812,13 +2687,10 @@ import com.acme.BigDecimal;
 
     #[test]
     fn only_an_unqualified_or_java_util_set_is_the_jdks() {
-        // An unqualified name is the JDK's: the project would have to qualify its own class.
         assert!(jdk_set("Set"));
         assert!(jdk_set("TreeSet"));
-        // So is anything under `java.util`, whatever the set is called.
         assert!(jdk_set("java.util.Set"));
         assert!(jdk_set("java.util.TreeSet"));
-        // Any other package is the project's own, even when the last segment is `Set`.
         assert!(!jdk_set("com.example.Set"));
         assert!(!jdk_set("com.google.common.collect.ImmutableSet"));
         assert!(!jdk_set("acme.util.TreeSet"));
@@ -2833,7 +2705,6 @@ import com.acme.BigDecimal;
             Some("a.b.c")
         );
 
-        // A one-segment package is named the same way.
         let src = "package acme;\nclass C {}\n";
         let tree = syntax::parse(&language(), src).unwrap();
         assert_eq!(
@@ -2841,7 +2712,6 @@ import com.acme.BigDecimal;
             Some("acme")
         );
 
-        // Comments before the declaration do not hide it.
         let src = "// header\n/* block */\npackage a.b;\nclass C {}\n";
         let tree = syntax::parse(&language(), src).unwrap();
         assert_eq!(
@@ -2849,7 +2719,6 @@ import com.acme.BigDecimal;
             Some("a.b")
         );
 
-        // The default package has no package line, so there is no name to report.
         let src = "public class C {}\n";
         let tree = syntax::parse(&language(), src).unwrap();
         assert_eq!(package_name_in(tree.root_node(), src), None);

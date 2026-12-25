@@ -461,10 +461,10 @@ fn deep_arguments_count_in_full_and_malformed_rows_still_fail() {
 fn a_python_int_marker_counts_only_when_binary64_holds_it_exactly() {
     let row = |n: &str| json!({"fn":"score","args":[{"$int": n}, 1],"ok":{"$int": n}});
     let rows = [
-        row("18014398509481984"),                       // 2^54
-        row("18014398509481985"),                       // 2^54 + 1
-        row("340282366920938463463374607431768211456"), // 2^128, past i128
-        row("340282366920938463463374607431768211457"), // 2^128 + 1
+        row("18014398509481984"),
+        row("18014398509481985"),
+        row("340282366920938463463374607431768211456"),
+        row("340282366920938463463374607431768211457"),
         row("nope"),
     ];
     let mut m = manifest();

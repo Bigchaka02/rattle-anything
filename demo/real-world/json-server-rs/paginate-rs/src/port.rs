@@ -1,5 +1,3 @@
-//! The Rust port of `src/paginate.ts` (json-server, MIT).
-
 #![forbid(unsafe_code)]
 
 use serde_json::Value;
@@ -8,14 +6,11 @@ use crate::js;
 
 use self::page::{page_of, result, slice_bounds};
 
-/// The page arithmetic, shared with the app, which slices its items without copying them.
 pub mod page {
     use serde_json::{Map, Value};
 
     use crate::js;
 
-    /// The numbers of a page: `first`, `prev`, `next`, `last`, `pages`, and the slice of items to
-    /// show, computed with JavaScript's arithmetic (NaN and Infinity included).
     #[derive(Debug, Clone, Copy, PartialEq)]
     pub struct Page {
         pub first: f64,
@@ -43,8 +38,6 @@ pub mod page {
         }
     }
 
-    /// The page arithmetic of `paginate` for `total` items (`NaN` when `items.length` is not a
-    /// number).
     pub fn page_of(total: f64, page: f64, per_page: f64) -> Page {
         let safe_per_page = if per_page.is_finite() && per_page > 0.0 {
             per_page.floor()
@@ -66,7 +59,6 @@ pub mod page {
         }
     }
 
-    /// `Array.prototype.slice(start, end)` bounds on a length.
     pub fn slice_bounds(len: usize, start: f64, end: f64) -> (usize, usize) {
         let len_f = len as f64;
         let clamp = |x: f64| {
@@ -81,7 +73,6 @@ pub mod page {
         (s as usize, (e as usize).max(s as usize))
     }
 
-    /// The result object, `data` given.
     pub fn result(p: &Page, total: f64, data: Value) -> Value {
         let mut out = Map::new();
         out.insert("first".into(), js::number(p.first));
@@ -102,8 +93,6 @@ pub mod page {
     }
 }
 
-/// Port of `paginate` (`src/paginate.ts:11`). `items` is any JS value, as the function receives
-/// it: arrays and strings slice, anything else throws what JS throws.
 pub fn paginate(
     items: serde_json::Value,
     page: f64,

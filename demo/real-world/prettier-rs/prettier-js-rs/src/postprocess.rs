@@ -1,5 +1,3 @@
-//! `src/language-js/parse/postprocess/index.js`, for oxc's ESTree output.
-
 use crate::value::{Map, Value};
 
 use crate::node::NodeExt;
@@ -106,9 +104,6 @@ fn visit(node: &mut Value, text: &str, casts: &[usize], is_ts: bool) {
                 }
                 return;
             }
-            // Babel, Prettier's parser for JavaScript, reads `export * as x from "y"` as an
-            // `ExportNamedDeclaration` with an `ExportNamespaceSpecifier` spanning `* as x`, and
-            // comments attach to that specifier.
             "ExportAllDeclaration" if !is_ts && node.field("exported").is_some() => {
                 let Some(star) =
                     crate::text::next_non_space_non_comment_index(text, node.start() + 6)
@@ -152,9 +147,6 @@ fn visit(node: &mut Value, text: &str, casts: &[usize], is_ts: bool) {
     }
 }
 
-/// typescript-estree gives a type predicate's annotation the range of the type in it, with
-/// parentheses removed (`convertChild` of a `ParenthesizedType`). That is taken before Prettier's
-/// postprocess unwraps a one-member union, so it is set here, before the children are rewritten.
 fn predicate_annotation_range(node: &mut Value) {
     let Some(mut t) = node
         .field("typeAnnotation")

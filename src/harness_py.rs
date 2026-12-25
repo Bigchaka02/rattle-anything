@@ -1,6 +1,3 @@
-//! The Python side of record, build, diff and bench: same cases, same markers, run by a
-//! Python driver instead of Node.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,10 +9,8 @@ use crate::harness::{BenchRow, CASES, DiffOutcome};
 
 const WORK_DIR: &str = ".rattle-anything";
 
-/// Environment variable overriding the Python interpreter executable.
 pub(crate) const PYTHON_ENV: &str = "RATTLE_ANYTHING_PYTHON";
 
-/// Returns the validated Python interpreter configured via `RATTLE_ANYTHING_PYTHON`, if set.
 pub(crate) fn python_override() -> Result<Option<std::ffi::OsString>> {
     let Some(raw) = std::env::var_os(PYTHON_ENV) else {
         return Ok(None);
@@ -31,7 +26,6 @@ pub(crate) fn python_override() -> Result<Option<std::ffi::OsString>> {
     Ok(Some(resolved))
 }
 
-/// Selects the Python interpreter from `RATTLE_ANYTHING_PYTHON` or implicit discovery.
 pub(crate) fn python() -> Result<std::ffi::OsString> {
     if let Some(configured) = python_override()? {
         return Ok(configured);
@@ -174,8 +168,6 @@ fn pyo3_pin(
     Some(found.into_os_string())
 }
 
-/// `driver.py`, written whole before it is put in place: another run starting Python on it at
-/// the same time never reads a cut script.
 fn driver(crate_dir: &Path) -> Result<PathBuf> {
     let path = crate_dir.join(WORK_DIR).join("driver.py");
     let tmp = RunFile::new(crate_dir, "driver", "py")?;
@@ -184,8 +176,6 @@ fn driver(crate_dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// A file under `.rattle-anything/` that only this run uses, removed when dropped: two runs on
-/// one crate never read each other's.
 struct RunFile(PathBuf);
 
 impl RunFile {
@@ -207,9 +197,6 @@ impl Drop for RunFile {
     }
 }
 
-/// The unit's source files, written as a JSON list for the driver (a file, not an argument: any path
-/// survives, and a large unit cannot outgrow the command line): `record` measures which of their lines
-/// the cases ran, and their packages stay importable during `diff`, which gets the list in its settings.
 fn source_files(crate_dir: &Path, manifest: &Manifest, stem: &str) -> Result<RunFile> {
     let path = RunFile::new(crate_dir, stem, "json")?;
     std::fs::write(&path.0, serde_json::to_string(&source_paths(manifest))?)?;
@@ -229,13 +216,10 @@ fn source_paths(manifest: &Manifest) -> Vec<String> {
         .collect()
 }
 
-/// The folder the wrapper package lives in, and the package name.
 pub fn package(crate_dir: &Path, manifest: &Manifest) -> (PathBuf, String) {
     (crate_dir.join("python"), manifest.lib_name())
 }
 
-/// A generated Rust batch test cannot link Python's extension ABI directly.
-/// Keep the source list alive while it asks the built module to replay errors.
 pub(crate) fn batch_error_driver(
     cmd: &mut Command,
     crate_dir: &Path,
@@ -267,7 +251,6 @@ pub fn record(
     }
     let out = crate_dir.join(CASES);
     let pending = crate_dir.join(WORK_DIR).join("recording.jsonl");
-    // The lines the cases run in the unit's files, for `recording::python_coverage`.
     let coverage_files = source_files(crate_dir, &Manifest::load(crate_dir)?, "coverage-sources")?;
     let coverage_dir = crate_dir.join(WORK_DIR).join(crate::harness::COVERAGE_DIR);
     crate::harness::record_cases(
@@ -285,7 +268,6 @@ pub fn record(
                 .env("RATTLE_ANYTHING_COVERAGE", &coverage_dir)
                 .env("RATTLE_ANYTHING_COVERAGE_FILES", &coverage_files.0)
                 .env("PYTHONHASHSEED", "0")
-                // Recording must not leave `__pycache__` folders in the source tree.
                 .env("PYTHONDONTWRITEBYTECODE", "1");
             match reach {
                 Some(copies) => cmd.env(crate::reach::ENV, copies),
@@ -311,7 +293,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     let lib = manifest.lib_name();
     let (mut cmd, rattle) = crate::rattle::start(crate_dir, &target, &lib)?;
     if crate::codegen::has_python_module_feature(&cargo) {
-        // A workspace root may set default-members that exclude the root package.
         let name = cargo
             .get("package")
             .and_then(|p| p.get("name"))
@@ -330,7 +311,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     if let Some(build) = &rattle {
         build.rustc_args(&mut cmd);
     }
-    // A cargo configuration of the project could have another file compiled than the port.
     let _scratch = crate::harness::scratch_cwd(&mut cmd)?;
     let output = cmd
         .output()
@@ -364,7 +344,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     Ok(package_dir)
 }
 
-/// The built extension module inside the Python package.
 pub(crate) fn native_file(crate_dir: &Path, manifest: &Manifest) -> PathBuf {
     let (dir, name) = package(crate_dir, manifest);
     dir.join(name).join(if cfg!(windows) {
@@ -422,7 +401,6 @@ pub(crate) fn diff_from(
     cmd.arg(&driver)
         .arg("diff")
         .env("PYTHONHASHSEED", "0")
-        // Recording must not leave `__pycache__` folders in the source tree.
         .env("PYTHONDONTWRITEBYTECODE", "1");
     crate::pin::apply(&mut cmd, crate_dir)?;
     crate::enable::original_only(&mut cmd, &Manifest::load(crate_dir)?);
@@ -484,13 +462,11 @@ pub fn bench(crate_dir: &Path, manifest: &Manifest, min_ms: u64) -> Result<Vec<B
     cmd.arg(&driver)
         .arg("bench")
         .env("PYTHONHASHSEED", "0")
-        // Recording must not leave `__pycache__` folders in the source tree.
         .env("PYTHONDONTWRITEBYTECODE", "1");
     let rows = crate::harness::run_bench_driver(&mut cmd, "python", input, &key, &out.0)?;
     Ok(serde_json::from_str(&rows)?)
 }
 
-/// record / diff / bench for Python. Cases and markers match the Node scripts.
 pub const DRIVER_PY: &str = r#"
 import contextlib
 import dataclasses
@@ -508,9 +484,6 @@ import time
 
 BIG = 2 ** 53
 
-# The keys `enc` writes as markers, and the object shapes the driver accepts. A dict that reads
-# like one of them is written under `{"$object": ...}`, so `dec` and the bridge do not take it for
-# the value the marker stands for (a MongoDB `{"$set": {...}}` update is not a set).
 MARKERS = frozenset((
     "$bytes", "$codepoints", "$complex", "$cycle", "$date", "$datetime", "$decimal", "$dict",
     "$float", "$fraction", "$int", "$num", "$numpy", "$object", "$path", "$range", "$repr", "$set",
@@ -524,8 +497,6 @@ def marker_shaped(keys):
 
 
 def object_descriptor(v, qualify):
-    # Module identity belongs inside the existing object marker only.
-    # A dict whose only key is "$module" is always an ordinary value.
     cls = type(v)
     return {"$module": cls.__module__, "name": cls.__name__} if qualify else cls.__name__
 
@@ -533,10 +504,6 @@ def object_descriptor(v, qualify):
 def enc(v, stack=(), qualify=False, values=False):
     if v is None or isinstance(v, bool):
         return v
-    # A member of an IntEnum, IntFlag or StrEnum equals its value but is not it: a caller reads its
-    # name and repr, so it is kept as an object, as a member of a plain Enum is, past every shortcut
-    # for a value or container type (str, int, float, path, list, tuple, set, bytes, dict). `values`
-    # is for arguments that go back to the original, which takes the value.
     member = not values and isinstance(v, enum.Enum)
     if isinstance(v, str) and not member:
         return enc_str(v)
@@ -549,14 +516,8 @@ def enc(v, stack=(), qualify=False, values=False):
             return {"$num": "Infinity" if v > 0 else "-Infinity"}
         if v == 0 and math.copysign(1, v) < 0:
             return {"$num": "-0"}
-        # 1.0 and 1 are different Python values: keep floats distinguishable. Through float.__repr__:
-        # a subclass (numpy.float64 under NumPy 2) has its own repr, "np.float64(0.0)", and float()
-        # would call its __float__.
         return {"$float": float.__repr__(v)} if v.is_integer() else v
     if isinstance(v, os.PathLike) and not member:
-        # A path is its text: two different paths must not record as the same value. A name the
-        # file system could not decode holds surrogates, which the UTF-8 cases file cannot store:
-        # that one is recorded by its bytes.
         text = os.fsdecode(v)
         try:
             text.encode("utf-8")
@@ -580,7 +541,6 @@ def enc(v, stack=(), qualify=False, values=False):
             plain = {k: enc(x, stack, qualify, values) for k, x in zip(keys, v.values())}
             return {"$object": plain} if marker_shaped(keys) else plain
         return {"$dict": [[k, enc(x, stack, qualify, values)] for k, x in zip(keys, v.values())]}
-    # A member that is also a standard value (a `Decimal` enum) stays a member too.
     by_value = None if member else standard_value(v, stack)
     if by_value is not None:
         return by_value
@@ -588,7 +548,6 @@ def enc(v, stack=(), qualify=False, values=False):
         return {"$object": object_descriptor(v, qualify), "attrs": enc(instance_fields(v), stack, qualify, values)}
     if hasattr(v, "__dict__"):
         return {"$object": object_descriptor(v, qualify), "attrs": enc(vars(v), stack, qualify, values)}
-    # Anything else by its `repr`, unless that holds an address (it would differ on every run).
     try:
         text = repr(v)
     except Exception:  # noqa: BLE001
@@ -602,15 +561,12 @@ def enc_str(v):
     except UnicodeEncodeError:
         raw = v.encode("utf-16-le", "surrogatepass")
         if raw.decode("utf-16-le", "surrogatepass") != v:
-            # A high then a low surrogate code point: their units read back as one character, so
-            # "\udc00\ud800\udc00" and "\udc00\U00010000" would record alike.
             return {"$codepoints": [ord(c) for c in v]}
         return {"$utf16": [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]}
     return v
 
 
 def well_formed_text(v):
-    # As JS's `toWellFormed`: join surrogate pairs and replace each lone surrogate with U+FFFD.
     return v.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
@@ -667,8 +623,6 @@ def instance_fields(instance):
     return fields
 
 
-# Set only in the isolated native diff process. Never substitute stand-ins
-# while recording the original or calling it in a benchmark.
 NATIVE_REPLAY = False
 
 
@@ -677,8 +631,6 @@ class SnapshotError(Exception):
 
 
 def check_membership(members, count, instances):
-    # Only called if the live container collapsed keys. An isolated carrier
-    # has no way to reproduce the original class's equality or hash rules.
     def captured(key):
         if isinstance(key, list):
             return any(captured(v) for v in key)
@@ -686,9 +638,6 @@ def check_membership(members, count, instances):
             return id(key) in instances or any(captured(v) for v in key.values())
         return False
 
-    # Keys without a snapshot still deduplicate on replay. Each isolated
-    # dataclass instead has its own identity. Compare the expected size
-    # without constructing or hashing those user objects a second time.
     ordinary = [key for raw, key in members if not captured(raw)]
     carriers = len(members) - len(ordinary)
     if carriers and carriers + len(set(ordinary)) != count:
@@ -704,9 +653,6 @@ def dec(v, hashable=False, initialized=False, instances=None, snapshot_field=Fal
         return [child(x) for x in v]
     if not isinstance(v, dict):
         return v
-    # A repr, array summary or cycle marker does not carry enough
-    # information to rebuild its object graph. Passing a dict to PyO3
-    # here would fabricate a successful input the live call never saw.
     if snapshot_field and (set(v) in ({"$repr"}, {"$repr", "text"}, {"$numpy"}, {"$cycle"})):
         raise SnapshotError("cannot replay a lossy Python attribute snapshot")
     if len(v) == 1:
@@ -719,9 +665,6 @@ def dec(v, hashable=False, initialized=False, instances=None, snapshot_field=Fal
             return float(inner)
         if key == "$int":
             return int(inner)
-        # These are output markers written by enc, not additional input
-        # syntax. Only recover them inside an initialized instance. A live
-        # PyO3 call must see the same value, even when conversion fails.
         if snapshot_field:
             if key == "$decimal":
                 import decimal
@@ -773,16 +716,12 @@ def dec(v, hashable=False, initialized=False, instances=None, snapshot_field=Fal
         if key == "$codepoints" and isinstance(inner, list) and all(isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 0x10FFFF for c in inner):
             return "".join(chr(c) for c in inner)
     if set(v) == {"$object", "attrs"} and isinstance(v["attrs"], dict):
-        # Only this two-key shape was reserved in older recordings. A third
-        # key, even "$module", belongs to a literal dictionary.
         name, module = v["$object"], None
         if (isinstance(name, dict) and set(name) == {"$module", "name"}
                 and isinstance(name["$module"], str)):
             name, module = name["name"], name["$module"]
         if not isinstance(name, str):
             return {k: child(x) for k, x in v.items()}
-        # A saved instance has already run defaults and __post_init__.
-        # Never run user initialization twice, even with the module loaded.
         cls = None if initialized and module is not None else dataclass_named(name, module)
         if cls is not None:
             hashed = set()
@@ -795,14 +734,12 @@ def dec(v, hashable=False, initialized=False, instances=None, snapshot_field=Fal
                 and (params.unsafe_hash or params.eq and params.frozen)
             )
             if hashable and generated_hash:
-                # A frozen eq dataclass with a custom __hash__ is indistinguishable here.
                 hashed = {
                     field.name
                     for field in dataclasses.fields(hash_owner)
                     if field.hash is True or field.hash is None and field.compare
                 }
             attrs = {k: child(x, k in hashed) for k, x in v["attrs"].items()}
-            # The generated signature includes InitVar parameters, unlike fields().
             init_fields = set(inspect.signature(cls).parameters)
             instance = cls(**{k: value for k, value in attrs.items() if k in init_fields})
             for k, value in attrs.items():
@@ -812,21 +749,14 @@ def dec(v, hashable=False, initialized=False, instances=None, snapshot_field=Fal
                 instances[id(v)] = instance
             return instance
         if (initialized or NATIVE_REPLAY) and module is not None:
-            # The original package may be absent. Pass a plain instance so
-            # PyO3 reads the same class name and fields it sees in a live
-            # call. A dict here would be escaped as a literal marker.
             carrier = type(name, (), {"__module__": module})
             instance = object.__new__(carrier)
             if initialized:
-                # enc escaped a marker-shaped attribute dictionary as a
-                # whole. Decode that layer exactly once, including literals.
                 attrs = dec(v["attrs"], initialized=True, snapshot_field=True)
             else:
                 attrs = {k: child(x) for k, x in v["attrs"].items()}
             vars(instance).update(attrs)
             return instance
-        # An unresolved marker stays a dictionary. Snapshotting it as such
-        # lets validation reject it rather than certify an uninitialized class.
         unresolved = {**v, "attrs": {k: child(x) for k, x in v["attrs"].items()}}
         if instances is not None and module is not None:
             instances[id(v)] = unresolved
@@ -837,12 +767,9 @@ def dec(v, hashable=False, initialized=False, instances=None, snapshot_field=Fal
 def dataclass_named(name, module_name=None):
     """A dataclass the loaded modules define, for building a recorded `$object` argument."""
     if module_name is not None:
-        # Never import code on the authority of a recording or substitute
-        # an unrelated class when the selected module isn't loaded.
         module = sys.modules.get(module_name)
         cls = vars(module).get(name) if module is not None else None
         return cls if isinstance(cls, type) and dataclasses.is_dataclass(cls) else None
-    # Older recordings carry only the class name.
     for module in list(sys.modules.values()):
         cls = getattr(module, name, None)
         if isinstance(cls, type) and dataclasses.is_dataclass(cls):
@@ -966,9 +893,6 @@ def error_text(e):
     args = getattr(e, "args", ())
 
     def implied(value):
-        # A plain message reconstructs one string. Keep ValueError(2)
-        # distinct from ValueError("2") even when the text is identical.
-        # Only the builtin KeyError wrapper parses its key from repr.
         if cls is not KeyError:
             return isinstance(value, str) and value == message
         try:
@@ -983,7 +907,6 @@ def error_text(e):
     if extra:
         details = {"type": kind, "message": encoded, "args": enc(list(args))}
         if isinstance(e, OSError):
-            # OSError strips the paths from args, but renders them in str(e).
             for key in ("filename", "filename2", "winerror"):
                 value = getattr(e, key, None)
                 if value is not None:
@@ -1045,7 +968,6 @@ def initialized_values(raw, instances):
         return [initialized_values(v, instances) for v in raw]
     if isinstance(raw, dict):
         if id(raw) in instances:
-            # The snapshot goes back into the original, which takes an enum member's value.
             return enc(instances[id(raw)], qualify=True, values=True)
         return {k: initialized_values(v, instances) for k, v in raw.items()}
     return raw
@@ -1111,8 +1033,6 @@ class Capture(io.StringIO):
 
 
 def run_case(mod, c, rename=None, capture=None):
-    # Only the native side consumes snapshots. Re-record the original
-    # from the raw scenario even if the input is a previous cases file.
     replay = c.get("python_initialized", {}) if rename else {}
     if c.get("class"):
         cls = getattr(mod, c["class"])
@@ -1170,12 +1090,9 @@ def argument_state(args, kwargs):
 def post_state(args, kwargs, before, buffer):
     """What changed or was printed, plus the arguments after the call for comparison and diagnostics."""
     now = argument_state(args, kwargs)
-    # The encoding distinguishes True from 1 and retains dictionary insertion order.
     fx = {key: value for key, value in now.items() if canon(value, False) != canon(before[key], False)}
     printed = well_formed_text(buffer.getvalue()) if buffer is not None else ""
     # A call that wrote only "" keeps an empty `stdout`, and any empty write is kept beside
-    # the text as `stdout_empty`: a port's `stdout: &mut String` holds the text alone, so
-    # `diff` names the write instead of passing it in silence.
     if printed or (buffer is not None and buffer.writes):
         fx["stdout"] = printed
     if buffer is not None and buffer.empty:
@@ -1342,8 +1259,6 @@ def record(inputs_path, out_path):
             result.pop("now", None)
             line.update(result)
             if fx is not None:
-                # `post`: this line holds what the call changed and printed, so the port is
-                # compared on both.
                 line["post"] = True
                 line.update(fx)
             if reach:
@@ -1355,8 +1270,6 @@ def record(inputs_path, out_path):
                     p.write("%d too-large\n" % index)
                 if save_coverage:
                     save_coverage()
-                # The call ran, and what it changed in the module stays. End here: `record` starts
-                # a new driver that runs again only the inputs it recorded, as after a timeout.
                 os._exit(1)
             out.write(text)
             out.flush()
@@ -1370,8 +1283,6 @@ def native(package_dir, name):
 
 
 def batch_errors():
-    # One interpreter per batch test. Do not let imports or __str__ write to
-    # the response channel. As in diff, the unit may live under a src/ root.
     stream = sys.stdout.buffer
     with contextlib.redirect_stdout(sys.stderr):
         name = os.environ["RATTLE_ANYTHING_BATCH_MODULE"]
@@ -1417,7 +1328,6 @@ def same(expected, actual, sort, messages=False):
         if messages and canon(actual["error"], sort) == canon(expected["error"], sort):
             return True
         if not messages and error_type(actual["error"]) == error_type(expected["error"]):
-            # Compare the wire representation to preserve booleans, integers and key order.
             return canon(error_args(expected["error"]), sort) == canon(error_args(actual["error"]), sort)
         return isinstance(actual["error"], str) and actual["error"].startswith("TypeError: argument '")
     return canon(expected.get("ok"), sort) == canon(actual.get("ok"), sort)
@@ -1434,7 +1344,6 @@ def same_effects(expected, actual, before, now, sort):
 
 
 def read_input():
-    # Read the whole input before loading the port, including module initialization.
     settings = json.loads(sys.stdin.buffer.readline())
     recorded = sys.stdin.buffer.read(settings.pop("size"))
     return {**settings, "recorded": recorded.decode("utf-8").split("\n")}
@@ -1442,8 +1351,6 @@ def read_input():
 
 def diff(recorded, out_path, package_dir, name, key_order, sources=(), error_text="classes", result_key=""):
     mod = native(package_dir, name)
-    # The original's packages stay importable, as they are in the app: a port raises the
-    # original's own exception classes by importing them (`Err("pkg.errors.Bad: ...")`).
     for source in sources:
         directory = import_root(source)[0]
         if directory not in sys.path:
@@ -1482,15 +1389,11 @@ def diff(recorded, out_path, package_dir, name, key_order, sources=(), error_tex
             actual = got
             if c.get("post"):
                 wanted = {k: c[k] for k in ("args_after", "kwargs_after", "stdout") if k in c}
-                # The recorded empty writes, counted for the verdict's note: `stdout_empty`
-                # beside printed text, or an empty `stdout` alone (an older recording of the
-                # same call). The flag itself is not compared: no port can show it.
                 if c.get("stdout_empty") or c.get("stdout") == "":
                     summary["empty_writes"] += 1
                 fx.pop("stdout_empty", None)
                 expected.update(wanted)
                 actual.update(fx)
-                # Show both final states even when only one side changed an argument.
                 for key in ("args_after", "kwargs_after"):
                     if key in wanted and key not in actual:
                         actual[key] = now.get(key)
@@ -1536,7 +1439,6 @@ def bench(recorded, out_path, package_dir, name, sources, min_ms, result_key):
                     for c in cases:
                         run_case(mod, c, rename)
             else:
-                # Arguments are decoded once: only the calls are timed.
                 fn = getattr(mod, key)
                 prepared = []
                 for c in cases:
@@ -1719,9 +1621,6 @@ mod tests {
         );
     }
 
-    /// The driver's `enc` and `same`, run by Python itself: values of the standard library are
-    /// recorded by value, and an error type must match (only the bindings refusing an argument
-    /// agree with any error).
     #[test]
     fn the_driver_records_values_by_value_and_compares_error_types() {
         if !Command::new(python().unwrap())

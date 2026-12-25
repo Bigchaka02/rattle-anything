@@ -1,11 +1,3 @@
-//! The JSON bridge for Go, Ruby and Java: the port is plain Rust over serde types, and one
-//! dispatcher takes a function name and its arguments as JSON and answers
-//! `{"ok": value}`, `{"error": message}` or `{"panic": message}`.
-//!
-//! Go and Ruby reach the dispatcher through two C functions, `rattle_anything_call` and
-//! `rattle_anything_free`; Java through one JNI method. The language side is a generated wrapper with
-//! the original names and signatures, so callers do not change.
-
 use crate::MIN_RUST;
 use std::fmt::Write as _;
 
@@ -13,7 +5,6 @@ use crate::bridge::Manifest;
 use crate::codegen::{OVERFLOW, PortApi, PortFn};
 use crate::lang::Lang;
 
-/// How a wrapper class or package names the JNI entry point: `rattle-anything.<Lib>Native`.
 pub fn java_native_class(m: &Manifest) -> String {
     let mut out = String::new();
     for part in m.lib_name().split('_') {
@@ -49,7 +40,6 @@ fn out_expr(f: &PortFn) -> &'static str {
     }
 }
 
-/// A port value as JSON, by its type: floats keep NaN, infinities and -0.
 fn json_of(ty: &str, x: &str) -> String {
     match ty.trim() {
         "f64" => format!("out_num({x})"),
@@ -62,20 +52,12 @@ fn json_of(ty: &str, x: &str) -> String {
     }
 }
 
-/// The local an argument is read into: `ra0`, `ra1`, ... The name is the generator's, not the
-/// port's, so a parameter the caller named cannot take it. A port parameter called `args` used to
-/// be the binder too, which hid the dispatcher's own argument slice for every argument read after
-/// it, and one called `arg` hid the helper that reads an argument: the crate did not compile.
 fn binder(index: usize) -> String {
     format!("ra{index}")
 }
 
-/// The arm of a function whose port changes arguments or prints: it answers
-/// `{"ret", "after": [changed arguments], "error", "stdout"}` as one value, so the wrapper can
-/// hand each part back to its caller.
 fn effects_arm(f: &PortFn) -> String {
     let visible = f.visible();
-    // The sink of what the port prints is the one binder past the caller's arguments.
     let sink = binder(visible.len());
     let mut next = 0;
     let binders: Vec<String> = f
@@ -202,8 +184,6 @@ pub extern "system" fn Java_rattleanything_{mangled}_call<'local>(
     } else {
         r#"
 /// The C entry point: `char *rattle_anything_call(const char *name, const char *args)`. Free the
-/// answer with `rattle_anything_free`.
-///
 /// # Safety
 ///
 /// `name` and `args` must be NUL-terminated strings, valid for the call.
@@ -219,12 +199,9 @@ pub unsafe extern "C" fn rattle_anything_call(name: *const c_char, args: *const 
         unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
     };
     let answer = call_json(&text(name), &text(args));
-    // A JSON text never contains NUL: serde_json escapes it as \u0000.
     CString::new(answer).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
-/// Frees an answer of `rattle_anything_call`.
-///
 /// # Safety
 ///
 /// `ptr` must come from `rattle_anything_call` and not be freed before; NULL is ignored.
@@ -252,13 +229,11 @@ pub unsafe extern "C" fn rattle_anything_free(ptr: *mut c_char) {
 {imports}
 pub mod port;
 
-/// Argument `i`, decoded from JSON into the port's parameter type.
 fn arg<T: serde::de::DeserializeOwned>(args: &[Value], i: usize) -> Result<T, String> {{
     serde_json::from_value(args.get(i).cloned().unwrap_or(Value::Null))
         .map_err(|e| format!("argument {{i}}: {{e}}"))
 }}
 
-/// A float argument: JSON has no NaN or infinities, so they arrive as `{{"$num": "NaN"}}`.
 #[allow(dead_code)]
 fn num(args: &[Value], i: usize) -> Result<f64, String> {{
     match args.get(i) {{
@@ -316,7 +291,6 @@ fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {{
     }}
 }}
 
-/// Runs `name` on the JSON array `args`; never unwinds into the caller.
 pub fn call_json(name: &str, args: &str) -> String {{
     let result = std::panic::catch_unwind(|| {{
         let args: Vec<Value> = serde_json::from_str(args).map_err(|e| e.to_string())?;
@@ -348,8 +322,6 @@ pub fn cargo_toml(m: &Manifest) -> String {
         Lang::Go => ("\"cdylib\", \"rlib\"", ""),
         _ => ("\"cdylib\", \"staticlib\", \"rlib\"", ""),
     };
-    // Ruby hashes and Java's LinkedHashMap keep insertion order; Go's encoder sorts map keys.
-    // `float_roundtrip`: the default float parser can be off by one ULP.
     let serde_json = if m.language == Lang::Go {
         "serde_json = { version = \"1\", features = [\"float_roundtrip\"] }\n"
     } else {
@@ -407,21 +379,18 @@ mod tests {
 
     #[test]
     fn test_java_native_class() {
-        // Multi-part name (hyphenated and underscored)
         let m1 = manifest("text-kit-rs");
         assert_eq!(java_native_class(&m1), "TextKitRsNative");
 
         let m2 = manifest("my_awesome_tool");
         assert_eq!(java_native_class(&m2), "MyAwesomeToolNative");
 
-        // Doubled underscore (or doubled hyphen)
         let m3 = manifest("foo__bar");
         assert_eq!(java_native_class(&m3), "FooBarNative");
 
         let m4 = manifest("double--hyphen__lib");
         assert_eq!(java_native_class(&m4), "DoubleHyphenLibNative");
 
-        // Single part
         let m5 = manifest("simple");
         assert_eq!(java_native_class(&m5), "SimpleNative");
     }
@@ -511,11 +480,6 @@ mod tests {
 
     #[test]
     fn an_argument_binder_never_takes_the_ports_own_parameter_name() {
-        // Family of #1775: the binder used to be the port's parameter name. A port parameter
-        // named `args` hid the dispatcher's argument slice for every argument read after it, and
-        // one named `arg` (or `num`) hid the helper that reads it, so the crate did not compile:
-        // `let mut args = arg(args, 0)?; let sep = arg(args, 1)?;` passed the first argument
-        // where the list was expected.
         for taken in ["args", "arg", "num", "out", "stdout"] {
             let f = port_fn(
                 vec![(taken, "&mut Vec<String>"), ("sep", "String")],

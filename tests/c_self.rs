@@ -1,7 +1,3 @@
-//! A C function named `self` is exported by a Rust function of another name: the crate builds,
-//! and a C caller linked against it calls `self` and gets the port's answer. The link flags and the
-//! `.a` library are those of a Unix toolchain (MSVC writes a `.lib`), so the whole suite is Unix
-//! only, imports included.
 #![cfg(unix)]
 
 mod common;
@@ -47,7 +43,6 @@ fn a_c_caller_links_against_a_port_of_a_function_named_self() {
         .args(["build", "--release", "--manifest-path"])
         .arg(dir.join("Cargo.toml"))
         .env("CARGO_TARGET_DIR", &target)
-        // A target triple would put the library under `target/<triple>/release`.
         .env_remove("CARGO_BUILD_TARGET")
         .output()
         .unwrap();

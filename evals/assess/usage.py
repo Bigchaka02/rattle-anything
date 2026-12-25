@@ -1,8 +1,3 @@
-"""Append one agent turn's token use to the ledger and print the agent's reply.
-
-usage.py RESULT_JSON LEDGER RUN MODEL EXIT_STATUS
-"""
-
 import json
 import sys
 import time

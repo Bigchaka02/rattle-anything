@@ -1,6 +1,3 @@
-//! Compare two Rust ports of the same unit on the same inputs. Both sides are ports, so nothing
-//! here says whether either of them matches the original.
-
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -103,8 +100,6 @@ fn name_of(case: &Value) -> &str {
         .unwrap_or_default()
 }
 
-/// The recorded argument lists of `export` that its boundary inputs start from. A Python call
-/// that names arguments is joined back into one list, as `inputs` does.
 fn boundary_bases(
     export: &crate::ts::exports::ExportedFn,
     recorded: &[Value],
@@ -118,7 +113,6 @@ fn boundary_bases(
         .collect()
 }
 
-/// How many recorded calls of a function its boundary inputs start from.
 const BOUNDARY_BASES: usize = 4;
 
 fn input_of(case: &Value) -> Value {

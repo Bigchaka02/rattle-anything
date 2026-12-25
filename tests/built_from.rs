@@ -1,6 +1,3 @@
-//! A library counts as built from the crate's sources by their content. Cargo and the age check
-//! compare dates, and a file moved into place keeps its old one.
-
 mod common;
 
 use std::path::{Path, PathBuf};

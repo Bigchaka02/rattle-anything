@@ -1,11 +1,3 @@
-//! `build` with a Rattle compiler: what it stages, the calls it writes and the join.
-//!
-//! `fixtures/rattle-by-rustc.sh` takes the compiler's place, since the real one takes hours to
-//! build. So this covers everything but what Rattle accepts of the generated code.
-//!
-//! With `RATTLE_TEST_HOME` set to the `rattle/` folder of a checkout whose compiler is built, the
-//! same tests run with that compiler.
-
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 mod common;
@@ -18,7 +10,6 @@ fn write(path: impl AsRef<Path>, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// A command that builds with a checkout that has an empty library, or with the real one.
 fn command(root: &Path, args: &[&str]) -> Command {
     if let Some(home) = std::env::var_os("RATTLE_TEST_HOME") {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_rattle-anything"));
@@ -79,7 +70,6 @@ fn values_and_classes_cross_to_code_that_was_joined() {
          export function count(words: string[]): Record<string, number> { const o: Record<string, number> = {}; \
          for (const w of words) o[w] = (o[w] ?? 0) + 1; return o }\n",
     );
-    // Rattle has no wasm target, so this is a napi crate without being asked for.
     run(&mut command(&root, &["bridge", ".", "src/box.ts"]));
     let port = root.join("rust/box-rs/src/port.rt");
     assert!(
@@ -104,7 +94,6 @@ fn values_and_classes_cross_to_code_that_was_joined() {
         r#"["😀b",[7,7],[7,7],{"x":2,"y":1},6,true,3,"n3","negative"]"#
     );
 
-    // The port panics on an empty text, which ends the process that `diff` runs it in.
     write(
         root.join("calls.jsonl"),
         "{\"fn\":\"tail\",\"args\":[\"ab\",1]}\n{\"fn\":\"matches\",\"args\":[{\"$regexp\":{\"source\":\"b\",\"flags\":\"i\"}},\"\"]}\n",
@@ -114,7 +103,6 @@ fn values_and_classes_cross_to_code_that_was_joined() {
     let error = fails(&mut command(&root, &["diff", "rust/box-rs"]));
     assert!(error.contains("(`matches`): the port panicked"), "{error}");
 
-    // Bindings that only know the Rust copy would run it, and the crate would still say Rattle.
     let lib = root.join("rust/box-rs/src/lib.rs");
     let text = std::fs::read_to_string(&lib).unwrap();
     write(
@@ -129,7 +117,6 @@ fn values_and_classes_cross_to_code_that_was_joined() {
     assert!(error.contains("rattle-anything refresh"), "{error}");
     write(&lib, &text);
 
-    // A function that takes a borrowed iterator can't be called through bytes.
     let source = std::fs::read_to_string(&port).unwrap();
     write(
         &port,
@@ -173,7 +160,6 @@ fn a_port_that_does_not_compile_says_where() {
     );
 }
 
-/// Rattle's first stage takes hours less than the finished compiler, and is enough to build a port.
 #[test]
 fn the_first_stage_builds_without_being_asked() {
     if !common::have("node") || std::env::var_os("RATTLE_TEST_HOME").is_some() {

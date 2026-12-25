@@ -1,14 +1,9 @@
-//! The obligation ledger fails closed: what can be named is an obligation, what exists without a
-//! name is listed as not enumerated, and a family is `complete`, `enumerated` or `none-found` only with
-//! evidence.
-
 use std::path::PathBuf;
 
 use rattle_anything::obligations::{
     self, Completeness, Family, FamilyReport, Ledger, surface::Found, surface::Surface,
 };
 
-/// A throwaway repository holding `files`, removed when the test ends.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -61,7 +56,6 @@ fn unresolved(ledger: &Ledger, family: Family) -> Vec<(&str, &str)> {
 
 const PACKAGE: &str = r#"{"name":"t","version":"1.0.0"}"#;
 
-/// Every family is lowered to `partial` or `unknown`.
 fn assert_all_families_open(ledger: &Ledger) {
     for f in Family::ALL {
         let c = report(ledger, f).completeness;
@@ -126,7 +120,6 @@ fn a_ts_file_is_enumerated_in_full() {
         "export:src/other.ts#x",
     ];
     assert_eq!(ids(&ledger, Family::Export), want);
-    // Private members, types and ambient declarations are no runtime surface; nothing is lost.
     assert!(ledger.unresolved.is_empty(), "{:#?}", ledger.unresolved);
     assert_eq!(
         report(&ledger, Family::Export).completeness,
@@ -192,8 +185,6 @@ fn relative_star_reexports_are_resolved_against_the_inventory() {
     let ledger = repo.ledger();
     assert_eq!(ids(&ledger, Family::Export), ["export:src/more.ts#m"]);
     let lost = unresolved(&ledger, Family::Export);
-    // `./nothere`: its names are not listed, and the missing file is not read (a generated file
-    // may be there at run time).
     assert_eq!(lost.len(), 3, "{lost:?}");
     assert_eq!(lost[0].0, "src/index.ts:3");
     assert!(lost[0].1.contains("./nothere"));
@@ -240,7 +231,6 @@ fn python_lists_dunder_all_values_and_package_reexports() {
     ] {
         assert!(got.contains(&want), "{want} is missing from {got:#?}");
     }
-    // `from .b import *` leads to an inventoried file; `from other import *` leads nowhere known.
     let lost = unresolved(&ledger, Family::Export);
     assert_eq!(lost.len(), 1, "{lost:?}");
     assert!(lost[0].1.contains("from other import *"));
@@ -302,13 +292,11 @@ fn a_manifest_target_that_no_source_backs_lowers_the_families_it_can_hide() {
     assert_eq!(command.len(), 1, "{command:?}");
     assert!(command[0].1.contains("`bin` points at `dist/cli.js`"));
     assert!(report(&ledger, Family::Command).completeness.is_open());
-    // The pattern covers files that are not listed.
     let export = unresolved(&ledger, Family::Export);
     assert!(
         export.iter().any(|(_, r)| r.contains("is a pattern")),
         "{export:?}"
     );
-    // `main` and the first export point at an inventoried file: no gap for them.
     assert!(!export.iter().any(|(_, r)| r.contains("src/index.ts")));
 }
 
@@ -326,7 +314,6 @@ fn a_source_backing_the_compiled_bin_target_is_no_gap() {
     );
     let ledger = repo.ledger();
     assert!(ledger.unresolved.is_empty(), "{:#?}", ledger.unresolved);
-    // The manifest declares a command and nothing was recognised: unknown, not applicable.
     assert_eq!(
         report(&ledger, Family::Command).completeness,
         Completeness::Unknown
@@ -443,13 +430,9 @@ fn files_of_another_language_and_skipped_folders_below_source_are_gaps() {
         lost.iter()
             .any(|(s, r)| s.starts_with("src/fixtures/inner.ts") && r.contains("`fixtures`"))
     );
-    // The top-level `dist` is build output, not a hole.
     assert!(!lost.iter().any(|(s, _)| s.starts_with("dist/")));
 }
 
-/// Discovery skips a build-output name only at the root or beside a `package.json`
-/// (`src/commands/build` is code). The registry asks discovery's own rule, so it reads what
-/// discovery reads and reports what discovery leaves out.
 #[test]
 fn a_build_output_name_is_skipped_only_at_the_root_or_beside_a_manifest() {
     let repo = Repo::new(
@@ -469,7 +452,6 @@ fn a_build_output_name_is_skipped_only_at_the_root_or_beside_a_manifest() {
     let ledger = repo.ledger();
     let exports = ids(&ledger, Family::Export);
     let lost = unresolved(&ledger, Family::Export);
-    // `src/build` has no manifest beside it: it is read, and nothing calls it skipped.
     assert!(
         exports.contains(&"export:src/build/inner.ts#built"),
         "{exports:?}"
@@ -478,8 +460,6 @@ fn a_build_output_name_is_skipped_only_at_the_root_or_beside_a_manifest() {
         !lost.iter().any(|(s, _)| s.starts_with("src/build/")),
         "{lost:?}"
     );
-    // `packages/x/dist` sits beside a manifest: not read, and reported, since its parent holds
-    // source.
     assert!(
         !exports.iter().any(|id| id.contains("packages/x/dist/")),
         "{exports:?}"
@@ -491,9 +471,6 @@ fn a_build_output_name_is_skipped_only_at_the_root_or_beside_a_manifest() {
     );
 }
 
-/// `target` is a build-output name like the others: discovery reads `src/target` as code, so the
-/// registry follows an import into it and looks for gaps there; a `target` at the root stays
-/// outside every walk.
 #[test]
 fn a_target_folder_that_discovery_reads_is_walked_and_followed() {
     let repo = Repo::new(
@@ -515,7 +492,6 @@ fn a_target_folder_that_discovery_reads_is_walked_and_followed() {
         exports.contains(&"export:src/target/aim.ts#aim"),
         "{exports:?}"
     );
-    // The import leads to a file that is read: no site says otherwise.
     assert!(
         !ledger
             .unresolved
@@ -524,8 +500,6 @@ fn a_target_folder_that_discovery_reads_is_walked_and_followed() {
         "{:#?}",
         ledger.unresolved
     );
-    // A file of another language in a folder that is read is a gap; the root `target` is not
-    // walked at all.
     let lost = unresolved(&ledger, Family::Export);
     assert!(
         lost.iter()
@@ -579,8 +553,6 @@ fn nothing_found_is_none_found_only_without_the_entry_point() {
         Completeness::NoneFound
     );
 
-    // A package with a `bin` and a `main`: the detectors found nothing, the evidence says a CLI
-    // exists, so command and flag are unknown while the route has no server to hide in.
     let cli = Repo::new(
         "app-cli",
         &[
@@ -696,7 +668,6 @@ fn surface_ids_name_the_file_that_declares_them_and_no_package() {
             "route:packages/b/src/y.ts#GET /"
         ]
     );
-    // An environment variable belongs to the process: one id, the first reader as its site.
     assert_eq!(ids(&ledger, Family::Env), ["env:TOKEN"]);
     let token = ledger
         .obligations
@@ -1015,9 +986,6 @@ fn the_languages_read_without_a_tree_are_partial_for_error_paths_and_exports() {
     }
 }
 
-/// The ledger certifies nothing it cannot prove: on every fixture, with or without sites it could
-/// not enumerate, only `export` may read `complete`, and a surface family nothing unknown was
-/// seen in says so and asks for a person.
 #[test]
 fn no_fixture_has_a_surface_family_the_ledger_calls_complete() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

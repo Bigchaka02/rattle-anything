@@ -1,5 +1,3 @@
-//! Lint problems as `lib/linter/file-report.js` builds them, with their JSON key order.
-
 use crate::json;
 use crate::source::{Loc, Pos, SourceCode};
 use serde_json::Value;
@@ -12,8 +10,6 @@ pub struct Fix {
 
 #[derive(Debug, Clone)]
 pub struct Suggestion {
-    /// Keys of the rule's suggestion object, in the order the rule wrote them; `fix` holds the
-    /// position of the fix and `desc` is appended unless the rule set it.
     pub keys: Vec<(&'static str, SugVal)>,
     pub fix: Fix,
 }
@@ -27,11 +23,8 @@ pub enum SugVal {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// `createProblem`: ruleId, severity, message, line, column, messageId, endLine, endColumn, fix, suggestions.
     Rule,
-    /// `createLintingProblem`: ruleId, message, line, column, endLine, endColumn, severity (, fatal).
     Linting,
-    /// Unused directive: ruleId, message, line, column, severity, fix.
     Directive,
 }
 
@@ -166,7 +159,6 @@ fn write_fix(f: &Fix, out: &mut String) {
     out.push('}');
 }
 
-/// `interpolate(text, data)` from lib/linter/interpolate.js.
 pub fn interpolate(text: &str, data: &[(String, Value)]) -> String {
     if data.is_empty() || !text.contains("{{") {
         return text.to_string();
@@ -175,7 +167,6 @@ pub fn interpolate(text: &str, data: &[(String, Value)]) -> String {
     let mut rest = text;
     while let Some(i) = rest.find("{{") {
         let after = &rest[i + 2..];
-        // /\{\{([^{}]+)\}\}/: the shortest run without braces, closed by "}}".
         let close = after.find(['{', '}']);
         match close {
             Some(j) if j > 0 && after[j..].starts_with("}}") => {
@@ -197,7 +188,6 @@ pub fn interpolate(text: &str, data: &[(String, Value)]) -> String {
     out
 }
 
-/// `mergeFixes` from file-report.js.
 pub fn merge_fixes(mut fixes: Vec<Fix>, sc: &SourceCode) -> Option<Fix> {
     if fixes.is_empty() {
         return None;

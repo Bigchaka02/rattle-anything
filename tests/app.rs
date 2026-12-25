@@ -1,9 +1,3 @@
-//! `app record` and `app replay` on the same small CLI written in each of the six languages.
-//!
-//! Each test copies its fixture to a temp folder, records the original, replays the original
-//! (everything matches), then replays a build whose division-by-zero message changed (only those
-//! cases fail, with a diff in the report). A test is skipped when its runtime is missing.
-
 mod common;
 
 use std::io::Write;
@@ -225,7 +219,6 @@ pub fn run(_command: &str, _matches: &ArgMatches) -> ExitCode {
 }
 ";
 
-/// The front door answers everything through the original; then a unit takes over `words`.
 fn front_door_then_wire(repo: &Path) {
     let door = front_door::front_door(&FrontDoorOptions {
         repo,
@@ -530,8 +523,6 @@ fn write_unit(repo: &Path, name: &str, port: &str) {
     rattle_anything::rattle::write_port(unit.join("src/port.rs"), port).unwrap();
 }
 
-/// Issue #1324: a CLI recorded with no command is wired under its own name. Lift's "no unit is
-/// wired" blocker gives that name, as front-door does, rather than `--command <name>`.
 #[test]
 fn lift_names_the_root_command_front_door_wires() {
     if !common::have("node") {
@@ -575,9 +566,6 @@ fn lift_names_the_root_command_front_door_wires() {
     assert!(door.commands.is_empty(), "{:?}", door.commands);
     let name = front_door::State::load(&repo).unwrap().name;
     let blocked = lift::lift(&LiftOptions { repo: &repo }).unwrap();
-    // The hint names the folder as it was passed, so a relative path stays relative. A temporary
-    // folder's absolute path is often its own canonical form, so only a relative one tells the
-    // two apart.
     let folder = Path::new(repo.file_name().unwrap());
     let cli = common::cli()
         .args(["app", "lift", "--json"])
@@ -614,9 +602,6 @@ fn lift_names_the_root_command_front_door_wires() {
     );
 }
 
-/// Issue #1477: a front door that answers commands in Rust before `units::dispatch` never reaches a
-/// wired unit, and a helper cannot be wired on its own. `wire` and `lift` say so instead of
-/// wiring a unit nothing calls.
 #[test]
 fn wire_requires_whole_command_routing_and_says_so() {
     let repo = fixture("python");
@@ -694,7 +679,6 @@ fn wire_requires_whole_command_routing_and_says_so() {
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// How the original counts and uppercases: a faithful port matches its own language.
 struct Semantics {
     count: &'static str,
     upper: &'static str,
@@ -835,8 +819,6 @@ fn original_contents(path: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
         .collect()
 }
 
-/// Record, front door, wire every command to Rust, lift, then replay the pure binary with the
-/// original moved away: nothing may still need it.
 fn lift_end_to_end(repo: &Path, run: &str, semantics: &Semantics, original: &str) {
     let before = original_contents(&repo.join(original));
     app::record(&RecordOptions {
@@ -873,7 +855,6 @@ fn lift_end_to_end(repo: &Path, run: &str, semantics: &Semantics, original: &str
 
     let blocked = lift::lift(&LiftOptions { repo }).unwrap();
     assert!(!blocked.lifted);
-    // Issue #1324: the command names the repository, a unit and a command, as front-door does.
     let wire_hint = format!(
         "no unit is wired yet: run `rattle-anything app wire {} <unit> --command <name>` first",
         app::cli_path(repo)
@@ -944,8 +925,6 @@ fn lift_end_to_end(repo: &Path, run: &str, semantics: &Semantics, original: &str
         sh(&repo.join(dir), "cargo", &["fmt"]);
     }
 
-    // Everything is wired and replays, but what the original offers is still undecided: the lift
-    // is refused for that alone, and each line says which command unblocks it.
     let undecided = lift::lift(&LiftOptions { repo }).unwrap();
     assert!(!undecided.lifted);
     assert!(
@@ -957,7 +936,6 @@ fn lift_end_to_end(repo: &Path, run: &str, semantics: &Semantics, original: &str
         "{:?}",
         undecided.blockers
     );
-    // A decisions file that cannot be read is a blocker too, never a silent "nothing blocks".
     let decisions = repo.join("rust/obligations-decisions.toml");
     std::fs::write(&decisions, "this is [not toml\n").unwrap();
     let unreadable = lift::lift(&LiftOptions { repo }).unwrap();
@@ -1041,8 +1019,6 @@ fn lift_end_to_end(repo: &Path, run: &str, semantics: &Semantics, original: &str
     });
     assert!(rewire.is_err());
 
-    // Each wire and the one lift that happened are in the audit log; refused lifts and the
-    // failed rewire changed nothing and are not.
     let log = rattle_anything::audit::read(repo).unwrap();
     let changes: Vec<&str> = log.entries.iter().map(|e| e.change.as_str()).collect();
     assert_eq!(
@@ -1156,7 +1132,6 @@ fn csharp_cli_lifts_to_pure_rust() {
     lift_end_to_end(&repo, "dotnet out/tcli.dll", &invariant, "out");
 }
 
-/// A glue that answers every case by running the original's program: the shape of a cheat.
 const SHELLING_OUT_GLUE: &str = "use std::process::{Command, ExitCode};
 
 use clap::ArgMatches;
@@ -1174,7 +1149,6 @@ pub fn run(_command: &str, _matches: &ArgMatches) -> ExitCode {
 }
 ";
 
-/// Records the Python fixture, wires every command to one unit and puts `glue` in its place.
 fn wired_with_glue(glue: &str, body: Option<&str>) -> PathBuf {
     let repo = fixture("python");
     app::record(&RecordOptions {
@@ -1222,9 +1196,6 @@ fn wired_with_glue(glue: &str, body: Option<&str>) -> PathBuf {
     for dir in ["rust/app", "rust/cheat-rs"] {
         sh(&repo.join(dir), "cargo", &["fmt"]);
     }
-    // These tests are about what `lift` refuses after the obligation registry (the sweep for
-    // escape hatches, the replay without the original): the obligations are decided, as a person
-    // would, so that the refusal observed is the one the test names.
     common::decide_obligations(&repo);
     repo
 }
@@ -1243,8 +1214,6 @@ fn lift_refuses_a_front_door_that_shells_out_to_the_original() {
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// The static scan cannot see code it does not read: the replay with the original moved away
-/// still refuses it, and puts the original back.
 #[test]
 fn lift_replays_with_the_original_hidden() {
     if !common::have("python3") || !common::have("cargo") {
@@ -1399,9 +1368,6 @@ fn app_replay_and_drift_on_an_unrecorded_folder_name_it_and_the_command() {
     std::fs::remove_dir_all(&repo).unwrap();
 }
 
-/// Plants one difference at a time in a build of a small original and checks that `app replay`
-/// fails on each: the newline and wildcard leniencies, an extra file, and a case edited,
-/// skipped or removed after it was recorded.
 #[test]
 fn replay_fails_on_every_planted_difference() {
     if !common::have("python3") {
@@ -1412,7 +1378,6 @@ fn replay_fails_on_every_planted_difference() {
             "import sys\nsys.stdout.buffer.write({stdout:?}.encode())\nsys.stderr.buffer.write({stderr:?}.encode())\n{extra}\n"
         )
     };
-    // The original prints a lone `...` and a `[..]` as text, and a blank line on stderr.
     let text = "Loading\n...\nDone\npattern: src/[..]/x\n";
     let repo = one_off(
         "planted",
@@ -1485,7 +1450,6 @@ fn replay_fails_on_every_planted_difference() {
     let extra = fails("python3 extra_file.py");
     assert!(extra.contains("evil.txt"), "{extra}");
 
-    // The cases are what `app record` wrote: an edit, a skip or a removal is a failure.
     let case = repo.join("rust/app-cases/no-args");
     let toml = std::fs::read_to_string(case.with_extension("toml")).unwrap();
     std::fs::write(
@@ -1517,7 +1481,6 @@ fn replay_fails_on_every_planted_difference() {
     std::fs::write(case.with_extension("stdout"), &stdout).unwrap();
     passes("python3 same.py");
 
-    // A case added by hand is not in the case list: the note counts it in the singular and names it.
     let hand = repo.join("rust/app-cases/handwritten");
     for ext in ["toml", "stderr"] {
         std::fs::copy(case.with_extension(ext), hand.with_extension(ext)).unwrap();
@@ -1538,12 +1501,10 @@ fn replay_fails_on_every_planted_difference() {
         std::fs::remove_file(hand.with_extension(ext)).unwrap();
     }
 
-    // A recording from before the case list is read as it always was, with a note.
     std::fs::remove_file(repo.join("rust/app-cases/rattle-anything.cases.json")).unwrap();
     let legacy = replay("python3 garbage.py");
     assert!(legacy.starts_with("1/1 cases passed"), "{legacy}");
     assert!(legacy.contains("legacy recording"), "{legacy}");
-    // Exact newlines are checked either way.
     let printed = replay("python3 no_newline.py");
     assert!(printed.starts_with("0/1 cases passed"), "{printed}");
     std::fs::remove_dir_all(&repo).unwrap();
@@ -1747,7 +1708,6 @@ fn app_record_without_examples_and_a_timeout_fails_and_writes_no_case() {
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let wrote_no_args = repo.join("rust/app-cases/no-args.toml").is_file();
     std::fs::remove_dir_all(&repo).unwrap();
-    // Nothing answered, so there is no recording: the command fails and says which case.
     assert!(!out.status.success(), "{out:?} {stderr}");
     assert!(stderr.contains("recorded 0 cases"), "{stderr}");
     assert!(stderr.contains("no-args"), "{stderr}");
@@ -1770,7 +1730,6 @@ fn app_replay_counts_a_case_with_two_differences_once() {
         .output()
         .unwrap();
     assert!(recorded.status.success(), "{recorded:?}");
-    // `false` exits 1 with no output, so the one case differs in its status and its stdout.
     let replayed = common::cli()
         .args(["app", "replay", ".", "--build", "false"])
         .current_dir(&repo)
@@ -1794,7 +1753,6 @@ fn a_written_file_named_by_a_normalized_value_replays() {
     if !common::have("node") {
         return;
     }
-    // Every run names its file differently; `run=run-\d+` says that part of the name is noise.
     let write = |text: &str| {
         format!(
             "require('fs').writeFileSync(`run-${{process.hrtime.bigint()}}.log`, '{text}\\n')\n"
@@ -1860,7 +1818,6 @@ fn a_library_front_door_names_the_folder_when_no_exports_are_read() {
     let repo_name = repo.file_name().unwrap().to_str().unwrap().to_owned();
     let cli_repo = app::cli_path(repo.canonical().unwrap());
     let suggested_command = format!("rattle-anything app record {cli_repo} -- <command>");
-    // Issue #1458: `--http` is a switch, so the server form must not give it a value.
     let suggested_server = format!("rattle-anything app record {cli_repo} --http -- <command>");
     std::fs::remove_dir_all(&repo).unwrap();
 
@@ -1983,7 +1940,6 @@ fn app_record_keeps_a_saved_timeout_when_none_is_passed() {
     };
     record(&["--timeout", "5"], &["--", python, "cli.py"]);
     assert_eq!(saved()["timeout_secs"], 5);
-    // Without `--timeout` (and without the command, which is saved too), the saved one stays.
     record(&[], &[]);
     assert_eq!(saved()["timeout_secs"], 5, "{}", saved());
     std::fs::remove_dir_all(&repo).unwrap();
@@ -2062,7 +2018,6 @@ fn app_replay_with_a_port_on_a_cli_recording_fails_before_running() {
         "{rep_err}"
     );
 
-    // It failed before running: no report was written and the cases are untouched.
     assert!(!cases_dir.join("replay-report.md").exists());
     assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), original_cfg);
     assert_eq!(std::fs::read_to_string(&case_path).unwrap(), original_case);
@@ -2379,8 +2334,6 @@ fn drift_prints_singular_case_for_one_case_recording() {
 
 #[test]
 fn record_names_input_lines_that_repeat_an_earlier_case() {
-    // jmespath.py's compliance suite repeats 17 of its cases: a repeated line is not run again,
-    // and the outcome says which line it was and which case it repeats.
     if !common::have("python3") {
         return;
     }
@@ -2428,8 +2381,6 @@ fn record_names_input_lines_that_repeat_an_earlier_case() {
 
 #[test]
 fn record_warns_when_every_case_fails_the_same_way() {
-    // A command that never gets to the app (here a module it cannot import) records a failure
-    // per case and nothing else; the recording says so instead of reading as complete.
     if !common::have("python3") {
         return;
     }
@@ -2477,7 +2428,6 @@ fn record_warns_when_every_case_fails_the_same_way() {
         .unwrap()
     };
     let broken = record("python3 broken.py");
-    // Cases that fail in different ways, or succeed, are the app answering: no warning.
     let picky = record("python3 picky.py");
     std::fs::remove_dir_all(&repo).unwrap();
     assert_eq!(
@@ -2583,8 +2533,6 @@ fn a_line_spanning_normalizer_skips_only_the_cases_it_folded_across_lines() {
             ),
         ],
     );
-    // A lifted app whose `app_cases.rs` was edited by hand: `app record` leaves it alone and
-    // names the skips it needs.
     let lifted = repo.join("rust/app");
     std::fs::create_dir_all(lifted.join("tests")).unwrap();
     std::fs::write(lifted.join("Cargo.toml"), "[package]\nname = \"cli-app\"\n").unwrap();
@@ -2641,8 +2589,6 @@ fn a_line_spanning_normalizer_skips_only_the_cases_it_folded_across_lines() {
     );
 }
 
-/// A command that does not exist is named as the thing to check, and `app record` takes back the
-/// lock folder it made for it.
 #[test]
 fn a_missing_command_is_named_and_leaves_no_lock_folder() {
     let repo = std::env::temp_dir().join(format!(

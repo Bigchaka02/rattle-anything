@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Renames the tool: `python3 scripts/rename.py <new-name> [<old-name> [<path>...]]`.
-
-Replaces the name in every tracked text file and path: crate, binary, schema ids, `*_MODE`-style
-variables, generated Java and C# names. LICENSE-MIT and links to upstream's issues, commits and
-site keep their text. With paths, only the text of the files under them changes. Review with
-`git diff`.
-"""
 import os
 import re
 import subprocess

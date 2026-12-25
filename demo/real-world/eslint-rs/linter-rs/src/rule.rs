@@ -1,12 +1,8 @@
-//! The rule API: listeners keyed by esquery selectors (ordered as
-//! `source-code-traverser.js` orders them), `context.report()` and the fixer.
-
 use crate::ast::NodeId;
 use crate::report::{Fix, SugVal};
 use crate::source::{Loc, SourceCode, Token};
 use serde_json::Value;
 
-/// One listener of a rule: its raw selector, as the rule's `create()` returns it.
 pub struct Listener {
     pub source: &'static str,
 }
@@ -83,7 +79,6 @@ impl SelParser<'_> {
         }
     }
 
-    // selectors: complex ("," complex)*  -> matches
     fn selectors(&mut self) -> Option<Vec<&'static str>> {
         let mut all: Vec<Option<Vec<&'static str>>> = vec![self.complex()];
         loop {
@@ -111,7 +106,6 @@ impl SelParser<'_> {
         }
     }
 
-    // complex: compound (combinator compound)* -> types of the rightmost
     fn complex(&mut self) -> Option<Vec<&'static str>> {
         self.ws();
         let mut last = self.compound();
@@ -326,7 +320,6 @@ impl Report {
     }
 }
 
-/// `RuleFixer` (lib/linter/rule-fixer.js).
 pub mod fixer {
     use super::*;
 

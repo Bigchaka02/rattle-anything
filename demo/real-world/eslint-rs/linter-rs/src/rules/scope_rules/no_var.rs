@@ -1,5 +1,3 @@
-//! lib/rules/no-var.js
-
 use super::common::no_options;
 use crate::ast::{Ast, NodeId};
 use crate::eslint_utils::is_in_loop;

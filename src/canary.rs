@@ -1,7 +1,3 @@
-//! Replays recorded calls whose expected answers were changed. A port that computes its results
-//! fails every one of them. One that is reported as matching returned what the replay expected,
-//! so the port, or the driver that judges it, does not compare anything.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::path::Path;

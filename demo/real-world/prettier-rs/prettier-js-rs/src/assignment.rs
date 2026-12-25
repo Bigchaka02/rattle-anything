@@ -1,5 +1,3 @@
-//! `src/language-js/print/assignment.js`.
-
 use crate::value::Value;
 
 use crate::binaryish::should_inline_logical_expression;

@@ -1,6 +1,3 @@
-//! The environment variables: `os.environ` (and `os.environb`, `posix.environ`), `os.getenv`
-//! (and `os.getenvb`) and the `BaseSettings` classes.
-
 use std::collections::HashSet;
 
 use tree_sitter::Node;
@@ -17,8 +14,6 @@ const SETTINGS_CLI: &str = "settings parse the command line (cli_parse_args); th
 const SETTINGS_SOURCES: &str =
     "settings sources are chosen by code; the variables and flags they read are not enumerated";
 
-/// The configuration keys of pydantic (v1 and v2) and of pydantic-settings that change neither
-/// the name of the variables read nor the sources: any other key gives a site.
 const SETTINGS_INERT: &[&str] = &[
     "env_file",
     "env_file_encoding",
@@ -60,7 +55,6 @@ const SETTINGS_INERT: &[&str] = &[
     "json_file_encoding",
     "pyproject_toml_depth",
     "pyproject_toml_table_header",
-    // pydantic v1
     "allow_mutation",
     "validate_all",
     "orm_mode",
@@ -72,10 +66,8 @@ const SETTINGS_INERT: &[&str] = &[
     "copy_on_model_validation",
 ];
 
-/// How many levels of nested models are named under a settings field.
 const NESTING: usize = 6;
 
-/// The types whose value is read from a single variable, even with `env_nested_delimiter`.
 const SCALARS: &[&str] = &[
     "str",
     "int",
@@ -105,7 +97,6 @@ const SCALARS: &[&str] = &[
     "None",
 ];
 
-/// The qualified names that denote the environment dictionary.
 pub(super) fn is_environment(qualified: &str) -> bool {
     matches!(
         qualified,
@@ -113,7 +104,6 @@ pub(super) fn is_environment(qualified: &str) -> bool {
     )
 }
 
-/// The qualified names of the functions that read a named variable.
 pub(super) fn is_getenv(qualified: &str) -> bool {
     matches!(qualified, "os.getenv" | "os.getenvb")
 }
@@ -125,7 +115,6 @@ fn is_field(parent: Node, field: &str, node: Node) -> bool {
 }
 
 impl<'t> Ctx<'t> {
-    /// `os.getenv("NAME"[, default])`, `os.getenvb(b"NAME")`.
     pub(super) fn env_call(&mut self, call: Node<'t>) {
         let Some(function) = call.child_by_field_name("function") else {
             return;
@@ -137,7 +126,6 @@ impl<'t> Ctx<'t> {
         self.env_read(args.get(0, "key"), args.get(1, "default"), line(call));
     }
 
-    /// A read of the variable named by `key`.
     fn env_read(&mut self, key: Option<Node<'t>>, default: Option<Node<'t>>, at: u32) {
         self.recognise(Family::Env, "os");
         match key.and_then(|k| literal_name(k, self.source)) {
@@ -149,7 +137,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `node` denotes `os.environ`: what the surrounding code does decides what it is.
     pub(super) fn environ_use(&mut self, node: Node<'t>) {
         let Some(parent) = node.parent() else {
             return;
@@ -160,7 +147,6 @@ impl<'t> Ctx<'t> {
             "subscript" if is_field(parent, "value", node) => self.environ_item(parent, at),
             "comparison_operator" => self.environ_membership(node, at),
             "assignment" | "augmented_assignment" if is_field(parent, "left", node) => {}
-            // `env = os.environ`: the alias is followed, its reads are named.
             "assignment"
                 if parent
                     .child_by_field_name("left")
@@ -176,7 +162,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `os.environ.get(...)` and the other methods of the dictionary.
     fn environ_method(&mut self, attribute: Node<'t>, at: u32) {
         let Some(method) = attribute.child_by_field_name("attribute") else {
             return;
@@ -195,7 +180,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `os.environ["NAME"]`, except when it is written or deleted.
     fn environ_item(&mut self, subscript: Node<'t>, at: u32) {
         if is_write(subscript) {
             return;
@@ -203,7 +187,6 @@ impl<'t> Ctx<'t> {
         self.env_read(subscript.child_by_field_name("subscript"), None, at);
     }
 
-    /// `"NAME" in os.environ`.
     fn environ_membership(&mut self, node: Node<'t>, at: u32) {
         let operator = node.prev_sibling().map(|n| n.kind());
         let left = node.prev_named_sibling();
@@ -214,17 +197,11 @@ impl<'t> Ctx<'t> {
     }
 }
 
-// ---- settings classes ---------------------------------------------------------------------------
-
-/// How a settings class names its variables; `None` when the value is not a literal.
 #[derive(Clone, Debug, PartialEq)]
 struct Conf {
     prefix: Option<String>,
     case_sensitive: Option<bool>,
-    /// `env_nested_delimiter`: `Some(None)` when there is none.
     delimiter: Option<Option<String>>,
-    /// What renames the fields other than the prefix (`alias_generator`, `populate_by_name`,
-    /// `fields`): the reason of the site, inherited by subclasses.
     renamed: Option<String>,
 }
 
@@ -238,8 +215,6 @@ impl Conf {
         }
     }
 
-    /// The name as pydantic looks it up: as written with `case_sensitive=True`, in uppercase
-    /// otherwise (the usual form; the lookup then ignores case).
     fn cased(&self, name: &str) -> String {
         if self.case_sensitive == Some(true) {
             name.to_string()
@@ -249,35 +224,25 @@ impl Conf {
     }
 }
 
-/// A settings class of the file.
 pub(super) struct Settings<'t> {
     conf: Conf,
     class: Node<'t>,
-    /// The settings class of the file that it inherits from.
     parent: Option<String>,
 }
 
-/// The base of a settings class.
 enum Base {
     Pydantic,
     Local(String),
-    /// An imported class that looks like a settings class: its name.
     Foreign(String),
 }
 
-/// What the type of a field gives with `env_nested_delimiter`.
 enum Shape<'t> {
-    /// A single variable.
     Scalar,
-    /// A model defined in the file: one variable per field, under the delimiter.
     Model(Node<'t>),
-    /// A model or a dictionary that is not visible: variables that cannot be named.
     Opaque,
 }
 
 impl<'t> Ctx<'t> {
-    /// A class that inherits from `BaseSettings`: each annotated field is an environment
-    /// variable, named by the field, the class prefix or an alias.
     pub(super) fn settings_class(&mut self, class: Node<'t>) {
         let (Some(name), Some(bases)) = (
             class.child_by_field_name("name"),
@@ -346,8 +311,6 @@ impl<'t> Ctx<'t> {
             return;
         }
         self.recognise(Family::Env, "pydantic");
-        // The fields of the class, and those of the parent classes of the file when it reads
-        // them under another configuration (`env_prefix` changed in the subclass).
         let before = self.out.found.len();
         let mut ancestors = false;
         let mut current = Some(name);
@@ -363,8 +326,6 @@ impl<'t> Ctx<'t> {
                 settings.conf.clone(),
                 settings.parent.clone(),
             );
-            // A parent class read under the same configuration has already named its fields
-            // (and those of its own parents).
             if owner.id() != class.id() && own_conf == conf {
                 break;
             }
@@ -378,8 +339,6 @@ impl<'t> Ctx<'t> {
             }
             current = next;
         }
-        // An alias does not depend on the prefix: the parent class has already named it on the
-        // same line.
         if ancestors {
             let added = self.out.found.split_off(before);
             let mut known: HashSet<(String, u32)> = self
@@ -397,8 +356,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// What a base makes of the class: a settings class of pydantic, of the file, or imported.
-    /// `None` for any other base.
     fn settings_base(&self, class: Node<'t>, base: Node<'t>) -> Option<Base> {
         let qualified = self.qualify(base);
         if let Some(q) = qualified.as_deref()
@@ -426,7 +383,6 @@ impl<'t> Ctx<'t> {
         looks.then(|| Base::Foreign(last(&q).to_string()))
     }
 
-    /// The class declares annotated fields or a configuration: it has something to read.
     fn declares_settings(&self, class: Node<'t>) -> bool {
         let (entries, opaque) = self.config_entries(class);
         opaque
@@ -439,7 +395,6 @@ impl<'t> Ctx<'t> {
                 .any(|s| self.annotated_field(s).is_some())
     }
 
-    /// The configuration of the class concerns environment variables.
     fn configures_env(&self, class: Node<'t>) -> bool {
         let (entries, _) = self.config_entries(class);
         entries
@@ -459,9 +414,6 @@ impl<'t> Ctx<'t> {
                 })
     }
 
-    /// The settings of the class: the keywords of the declaration (`class S(BaseSettings,
-    /// env_prefix="A_")`), `model_config = SettingsConfigDict(...)` or a dictionary, and
-    /// `class Config:`. The boolean says that part of it is not readable.
     fn config_entries(&self, class: Node<'t>) -> (Vec<(String, Node<'t>)>, bool) {
         let mut entries = Vec::new();
         let mut opaque = false;
@@ -548,7 +500,6 @@ impl<'t> Ctx<'t> {
         (entries, opaque)
     }
 
-    /// The configuration of the class, starting from the one it inherits.
     fn settings_conf(&mut self, class: Node<'t>, inherited: Conf, at: u32) -> Conf {
         let (entries, opaque) = self.config_entries(class);
         let mut conf = inherited;
@@ -633,8 +584,6 @@ impl<'t> Ctx<'t> {
         conf
     }
 
-    /// `settings_customise_sources` (pydantic v2) or `customise_sources` in `class Config`
-    /// (v1): the sources, and so the variables and flags read, are chosen by code.
     fn settings_sources(&mut self, class: Node<'t>, at: u32) {
         let body = |node: Node<'t>| {
             node.child_by_field_name("body")
@@ -674,9 +623,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// A call that configures a settings class at instantiation (`S(_cli_parse_args=True)`,
-    /// `S(_env_prefix="A_")`), or that starts `CliApp`: flags or variables that are not
-    /// named.
     pub(super) fn settings_call(&mut self, call: Node<'t>) {
         if !self.imports.has("pydantic_settings") {
             return;
@@ -715,7 +661,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `name: type [= value]` in the body of a class: the assignment, the name and the type.
     fn annotated_field(&self, statement: Node<'t>) -> Option<(Node<'t>, String, Node<'t>)> {
         let assignment = assignment_of(statement)?;
         let left = assignment.child_by_field_name("left")?;
@@ -733,7 +678,6 @@ impl<'t> Ctx<'t> {
         Some((assignment, field.to_string(), annotation))
     }
 
-    /// An annotated field of the body of a settings class.
     fn settings_field(&mut self, statement: Node<'t>, conf: &Conf) {
         let Some((assignment, field, annotation)) = self.annotated_field(statement) else {
             return;
@@ -774,8 +718,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `field: Model` with `env_nested_delimiter`: `FIELD__SUB_FIELD` for each field of the
-    /// model, if it is defined in the file; a site otherwise.
     #[allow(clippy::too_many_arguments)]
     fn nested_names(
         &mut self,
@@ -852,7 +794,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// What the type of a field gives with a nesting delimiter.
     fn shape(&self, node: Node<'t>, depth: usize) -> Shape<'t> {
         if depth > 8 {
             return Shape::Opaque;
@@ -949,7 +890,6 @@ impl<'t> Ctx<'t> {
             .is_some_and(|f| last(self.text(f)) == "Field")
     }
 
-    /// The `Field(...)` of a field: its value, or the one in `Annotated[type, Field(...)]`.
     fn field_call(&self, value: Option<Node<'t>>, annotation: Node<'t>) -> Option<Node<'t>> {
         if value.is_some() {
             return value;
@@ -980,8 +920,6 @@ impl<'t> Ctx<'t> {
         found
     }
 
-    /// `Field(alias="X")`, `Field(validation_alias=AliasChoices("A", "B"))`, `Field(env="X")`
-    /// or `Field(env=["A", "B"])` (pydantic 1).
     fn field_aliases(&self, call: Node<'t>) -> Aliases {
         let args = Args::read(call, self.source);
         for keyword in ["validation_alias", "alias", "env"] {
@@ -1020,7 +958,6 @@ impl<'t> Ctx<'t> {
     }
 }
 
-/// A union: a single model with `None` gives the model; only scalars, a scalar.
 fn combine(parts: Vec<Shape>) -> Shape {
     let mut model = None;
     for part in parts {
@@ -1034,14 +971,12 @@ fn combine(parts: Vec<Shape>) -> Shape {
     model.map_or(Shape::Scalar, Shape::Model)
 }
 
-/// The names that a `Field(...)` gives to a variable.
 enum Aliases {
     Given(Vec<String>),
     Unknown,
     None,
 }
 
-/// The assignment of an expression statement: `x: int = 1`.
 fn assignment_of(statement: Node) -> Option<Node> {
     if statement.kind() != "expression_statement" {
         return None;
@@ -1051,7 +986,6 @@ fn assignment_of(statement: Node) -> Option<Node> {
         .find(|n| n.kind() == "assignment")
 }
 
-/// A write: `os.environ["X"] = ...`, `os.environ["X"] += ...` or `del os.environ["X"]`.
 fn is_write(subscript: Node) -> bool {
     let Some(parent) = subscript.parent() else {
         return false;
@@ -1066,10 +1000,6 @@ fn is_write(subscript: Node) -> bool {
     }
 }
 
-/// The mapping is passed whole to a subprocess: `env=os.environ`, `env=os.environ.copy()`,
-/// `env={**os.environ, "X": "1"}` or `env=dict(os.environ, X="1")` in a call that starts a
-/// process. This is not a read; `env=` of another function (a template, a library) may be
-/// one.
 fn forwarded(node: Node, ctx: &Ctx) -> bool {
     let mut current = node;
     for _ in 0..4 {
@@ -1098,8 +1028,6 @@ fn forwarded(node: Node, ctx: &Ctx) -> bool {
     false
 }
 
-/// The call starts a process: `subprocess.*`, `asyncio.create_subprocess_*`, `os.exec*` or
-/// `os.spawn*`, or an asyncio loop (`loop.subprocess_exec`).
 fn spawns(call: Node, ctx: &Ctx) -> bool {
     if call.kind() != "call" {
         return false;
@@ -1141,7 +1069,6 @@ fn is_dict_call(call: Node, ctx: &Ctx) -> bool {
 }
 
 impl<'t> Ctx<'t> {
-    /// `os.getenv` passed as a value (`map(os.getenv, names)`): the names read are not visible.
     pub(super) fn getenv_value(&mut self, node: Node<'t>) {
         let called = node
             .parent()

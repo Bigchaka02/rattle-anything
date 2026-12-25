@@ -1,14 +1,9 @@
 // A Rust port of FFmpeg n7.1 libavutil/murmur3.c, changed from the C original.
 // Copyright (C) 2013 Reimar Döffinger
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `murmur3.c` (128-bit x64 MurmurHash3 as libavutil streams it), exported as
-//! `oneshot_murmur3`: the one-shot wrapper around `av_murmur3_init_seeded`, `av_murmur3_update`
-//! and `av_murmur3_final` that the recordings call.
 
 #![forbid(unsafe_code)]
 
@@ -53,7 +48,6 @@ fn fmix(k: u64) -> u64 {
     k ^ (k >> 33)
 }
 
-/// `AVMurMur3`.
 struct Murmur3 {
     h1: u64,
     h2: u64,
@@ -123,7 +117,6 @@ impl Murmur3 {
     }
 }
 
-/// Port of `int oneshot_murmur3(uint8_t *dst, int dst_size, uint64_t seed, const uint8_t *src, size_t len, int chunk)` (`oneshot_murmur3.c:11`).
 pub fn oneshot_murmur3(dst: &mut [u8], seed: u64, src: &[u8], chunk: c_int) -> c_int {
     if dst.len() < 16 {
         return -1;

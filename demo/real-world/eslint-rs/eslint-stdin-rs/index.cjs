@@ -1,4 +1,3 @@
-// Loads the native module built by `rattle-anything build`.
 const native = require('./eslint_stdin_rs.node')
 module.exports = native
 const guards = {

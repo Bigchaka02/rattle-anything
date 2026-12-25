@@ -1,5 +1,3 @@
-//! ESTree nodes as `crate::value::Value`, as oxc serializes them and Prettier reads them.
-
 use crate::value::Value;
 
 pub trait NodeExt {
@@ -109,8 +107,6 @@ pub fn skip_chain(n: &Value) -> &Value {
     }
 }
 
-/// `isObjectProperty`: object methods (`Property` with `method` or `kind` get/set) are not
-/// properties here.
 pub fn is_object_property(n: &Value) -> bool {
     n.is("ObjectProperty") || (n.is("Property") && !crate::estree::is_method(n))
 }

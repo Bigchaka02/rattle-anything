@@ -1,7 +1,3 @@
-//! The MCP tools and the CLI are two doors to the same commands: every tool parameter has a CLI
-//! flag or argument and every CLI option has a tool parameter, and `docs/tools.md` is generated
-//! from the tool list (`UPDATE_TOOLS_DOC=1 cargo test --test tools` rewrites it).
-
 mod common;
 
 use std::collections::BTreeSet;
@@ -10,10 +6,8 @@ use std::process::Stdio;
 
 use serde_json::Value;
 
-/// Options only the terminal needs: how output is printed, and `analyze`'s output file.
 fn cli_only(tool: &str, option: &str) -> bool {
     matches!(option, "json" | "json_events")
-        // Comparing files from the terminal does not give the server a new file reader.
         || (tool == "bench" && option == "compare")
         || (tool == "gate"
             && matches!(
@@ -25,9 +19,7 @@ fn cli_only(tool: &str, option: &str) -> bool {
         || (tool == "record" && option == "again")
         || (tool == "profile" && option == "hotpath")
         || (tool == "cases" && option == "write")
-        // Only the CLI can supply whole, executable replacement files.
         || (tool == "mutate" && matches!(option, "variant" | "hunt"))
-        // The MCP server only reads: writing the registry is the person's decision.
         || (tool == "obligations" && matches!(option, "write" | "check"))
         || (tool == "obligations_check"
             && matches!(
@@ -66,7 +58,6 @@ fn subcommand(tool: &str) -> Vec<String> {
     if let Some(rest) = tool.strip_prefix("spec_") {
         return vec!["spec".into(), rest.replace('_', "-")];
     }
-    // `obligations_check` is `obligations --check`; `obligations_fallbacks` is a subcommand of it.
     match tool {
         "obligations_check" => return vec!["obligations".into()],
         "obligations_fallbacks" => return vec!["obligations".into(), "fallbacks".into()],
@@ -93,7 +84,6 @@ fn canonical(name: &str) -> String {
     }
 }
 
-/// The CLI's flags and arguments for a subcommand, read from its `--help`.
 fn cli_options(tool: &str, sub: &[String]) -> BTreeSet<String> {
     let out = common::cli().args(sub).arg("--help").output().unwrap();
     let help = String::from_utf8(out.stdout).unwrap();
@@ -269,7 +259,6 @@ fn docs_tools_md_matches_the_tool_list() {
     );
 }
 
-/// A sentence cut by a parenthetical left `;,` in the `go` description (#1621).
 #[test]
 fn no_tool_description_has_a_broken_sentence() {
     fn walk(at: &str, value: &Value, broken: &mut Vec<String>) {
@@ -297,8 +286,6 @@ fn no_tool_description_has_a_broken_sentence() {
     assert!(broken.is_empty(), "`;,` in:\n{}", broken.join("\n"));
 }
 
-/// The description has to name the switch each shadow really reads: `RATTLE_ANYTHING_MODE` is not
-/// what Java and Kotlin read, and a C shadow has none (#1465).
 #[test]
 fn the_shadow_tool_names_the_switch_each_language_reads() {
     let shadow = tools()
@@ -449,7 +436,6 @@ fn cases_help_and_mcp_name_shadow_source() {
 
 #[test]
 fn record_help_and_mcp_test_command_name_ruby() {
-    // Check record --help mentions Ruby for --from-tests
     let out = common::cli().args(["record", "--help"]).output().unwrap();
     let help = String::from_utf8(out.stdout).unwrap();
     assert!(
@@ -461,7 +447,6 @@ fn record_help_and_mcp_test_command_name_ruby() {
         "`record --help` does not contain `-- bundle exec rspec`: {help}"
     );
 
-    // Check MCP record tool's test_command description names Ruby
     let tools = tools();
     let record = tools.iter().find(|t| t["name"] == "record").unwrap();
     let mcp_description = record["inputSchema"]["properties"]
@@ -482,8 +467,6 @@ fn record_help_and_mcp_test_command_name_ruby() {
 
 #[test]
 fn log_help_and_mcp_log_tool_name_go() {
-    // `go` appends a `"command": "go"` entry when it switches a unit on, so both
-    // descriptions of the audit log must name it next to enable and disable.
     let out = common::cli().args(["log", "--help"]).output().unwrap();
     let help = String::from_utf8(out.stdout).unwrap();
     let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -503,7 +486,6 @@ fn log_help_and_mcp_log_tool_name_go() {
 
 #[test]
 fn replay_timeout_says_its_default_is_the_one_record_saved() {
-    // Replay falls back to the timeout `app record` saved, not to a fixed 30 seconds.
     let out = common::cli()
         .args(["app", "replay", "--help"])
         .output()

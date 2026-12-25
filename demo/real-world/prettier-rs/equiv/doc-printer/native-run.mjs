@@ -1,8 +1,3 @@
-// Bounded-exhaustive run over native `Doc` values (harness/src/native.rs): the representation
-// the port's printers build. Rust enumerates each doc, prints it natively (propagate_breaks +
-// print, no `from_value`) and writes it as Prettier's doc; here it is rebuilt with Prettier's
-// object identity (`$def`/`$ref` → one object) and printed with `printDocToString`.
-// Usage: node native-run.mjs --min 1 --max 5 [--worker k --workers W]
 import fs from "node:fs";
 import { here, rust, printDocToString } from "./lib.mjs";
 import { OPTS_INDENT, OPTS_PLAIN } from "./compare.mjs";
@@ -19,7 +14,6 @@ fs.mkdirSync(`${here}/out`, { recursive: true });
 const mmFile = `${here}/out/mismatch-${tag}.jsonl`;
 fs.writeFileSync(mmFile, "");
 
-// Prettier's doc from the wire: `{$num}` → number, `{$def: k, doc}` / `{$ref: k}` → one object.
 function materialize(text) {
   const defs = new Map();
   const rec = v => {

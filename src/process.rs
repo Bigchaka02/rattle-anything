@@ -1,5 +1,3 @@
-//! Every outside program runs with stdin closed, in its own process group, under a time limit.
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -31,7 +29,6 @@ impl Output {
     }
 }
 
-/// `RATTLE_ANYTHING_COMMAND_TIMEOUT` seconds when set, else `default`.
 pub fn limit(default: Duration) -> Duration {
     std::env::var("RATTLE_ANYTHING_COMMAND_TIMEOUT")
         .ok()
@@ -40,8 +37,6 @@ pub fn limit(default: Duration) -> Duration {
         .unwrap_or(default)
 }
 
-/// A duration from a number of seconds; `None` when the value cannot be one (not positive, not
-/// finite, or too large for `Duration` — a plain conversion panics on `1e20`).
 pub fn seconds(v: f64) -> Option<Duration> {
     if !v.is_finite() || v <= 0.0 {
         return None;
@@ -49,9 +44,6 @@ pub fn seconds(v: f64) -> Option<Duration> {
     Duration::try_from_secs_f64(v).ok()
 }
 
-/// The limit in a message that names it: `1800` for half an hour, `1.5` for 1.5s, `0.3` for
-/// 300ms. `as_secs` alone names a limit the variable does not accept (`0` for 0.3s, which
-/// `RATTLE_ANYTHING_COMMAND_TIMEOUT` ignores) or one it was not (`1` for 1.5s).
 pub(crate) fn seconds_text(limit: Duration) -> String {
     let (secs, nanos) = (limit.as_secs(), limit.subsec_nanos());
     if nanos == 0 {
@@ -68,7 +60,6 @@ pub const TESTS: Duration = Duration::from_secs(30 * 60);
 pub const BUILD: Duration = Duration::from_secs(30 * 60);
 pub const QUICK: Duration = Duration::from_secs(60);
 
-/// Runs `cmd` and captures its output (the last MiB of each stream).
 pub fn output(cmd: &mut Command, default: Duration) -> Result<Output> {
     capture(cmd, None, default, Retention::Tail(KEEP))
 }
@@ -91,7 +82,6 @@ pub(crate) fn output_with_input(
     capture(cmd, Some(input), default, Retention::Tail(KEEP))
 }
 
-/// Reserve space within the stderr limit for the first supported rustc diagnostic.
 pub(crate) fn cargo_build_output(cmd: &mut Command) -> Result<Output> {
     capture(cmd, None, Duration::MAX, Retention::CargoStderr)
 }
@@ -133,21 +123,13 @@ fn capture_within(
     })
 }
 
-/// How a driver run under [`output_watched`] ended.
 pub(crate) enum Watched {
     Done(Output),
-    /// The case with this index was still running at the time limit, and the driver was stopped.
     Stuck(usize),
 }
 
-/// The progress line a driver writes after its last case, so that writing its summary is not
-/// timed as part of that case.
 pub(crate) const PROGRESS_END: &str = "end";
 
-/// Runs `cmd` like [`output`], with a watchdog on its progress: the driver appends the index of
-/// each case it starts to `progress` (one line each, [`PROGRESS_END`] after the last), and a case
-/// still running after `per_case` stops it. Before the first case it gets `per_case`, and at least
-/// 30 seconds, to load. `input` is written to its stdin, which is closed otherwise.
 pub(crate) fn output_watched(
     cmd: &mut Command,
     input: Option<Vec<u8>>,
@@ -219,8 +201,6 @@ pub(crate) fn output_watched(
     }))
 }
 
-/// The last complete line of a progress file, read from its end: a driver that has started
-/// thousands of cases has a long one.
 fn last_line(path: &Path) -> Option<String> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
@@ -233,14 +213,11 @@ fn last_line(path: &Path) -> Option<String> {
     (!line.is_empty()).then(|| line.to_string())
 }
 
-/// Runs `cmd` with the output streams it was given.
 pub fn status(cmd: &mut Command, default: Duration) -> Result<ExitStatus> {
     let (mut child, _tracked) = spawn(cmd)?;
     wait(&mut child, cmd, limit(default))
 }
 
-/// Runs `cmd` with `input` on its stdin and the output streams it was given (an agent reading
-/// its prompt).
 pub fn status_with_input(cmd: &mut Command, input: &[u8], default: Duration) -> Result<ExitStatus> {
     let (mut child, _tracked) = spawn_with(cmd, Stdio::piped())?;
     let mut stdin = child.stdin.take().context("no stdin")?;
@@ -258,8 +235,6 @@ pub fn status_with_input(cmd: &mut Command, input: &[u8], default: Duration) -> 
         let _ = writer.join();
     } else {
         kill_group(child.id());
-        // A descendant may have left the group while retaining the read end.
-        // The writer owns its buffer and exits when the last reader closes.
     }
     status
 }
@@ -281,9 +256,6 @@ fn spawn_fed(cmd: &mut Command, input: Option<Vec<u8>>) -> Result<(Child, crate:
     Ok((child, tracked))
 }
 
-/// A failed launch of an outside command (`Command::spawn` / `Command::output`), kept as a
-/// structured error so callers like `gate` can distinguish missing tools and launch failures from
-/// compile errors without parsing message text.
 #[derive(Debug)]
 pub(crate) struct SpawnError {
     pub(crate) program: String,
@@ -323,8 +295,6 @@ fn effective_env(cmd: &Command, key: &str) -> Option<std::ffi::OsString> {
     }
 }
 
-/// Matches `std::process::Command`'s executable check: exact file path, plus `.exe` on Windows
-/// when no extension is given (Rust does not expand `PATHEXT` for `Command::spawn`).
 #[cfg(windows)]
 fn file_exists_as_executable(path: &Path) -> bool {
     if path.is_file() {
@@ -338,20 +308,15 @@ fn file_exists_as_executable(path: &Path) -> bool {
     false
 }
 
-/// Matches `std::process::Command`'s executable check on non-Windows platforms.
 #[cfg(not(windows))]
 fn file_exists_as_executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// Whether `cmd`'s executable exists at its explicit path or on `cmd`'s effective `PATH`.
-/// Used to distinguish a missing executable from `ENOENT` caused by a missing shebang or ELF
-/// interpreter on Linux.
 fn program_exists(cmd: &Command) -> bool {
     find_program(cmd).is_some()
 }
 
-/// Where `cmd`'s executable is: its explicit path, or the first match on its effective `PATH`.
 fn find_program(cmd: &Command) -> Option<PathBuf> {
     let program = cmd.get_program();
     let prog_str = program.to_string_lossy();
@@ -369,8 +334,6 @@ fn find_program(cmd: &Command) -> Option<PathBuf> {
         return file_exists_as_executable(&path).then_some(path);
     }
     let paths = effective_env(cmd, "PATH")?;
-    // On Unix, `Command::spawn` changes into `current_dir` before searching `PATH`; on Windows,
-    // `resolve_exe` resolves relative `PATH` entries against the parent's working directory.
     let path_base = if cfg!(windows) {
         std::env::current_dir().ok()
     } else {
@@ -379,14 +342,6 @@ fn find_program(cmd: &Command) -> Option<PathBuf> {
     find_on_path(program, &paths, path_base.as_deref())
 }
 
-/// Where `program` is on the `PATH`-shaped `paths`: the first directory holding a file
-/// `Command::spawn` would run. Relative entries resolve against `base`, or the current directory
-/// when `base` is `None`. The single `PATH` lookup: `find_program` and `setup::on_path` both come
-/// through here, so "is it on `PATH`" cannot drift from "would `spawn` find it".
-///
-/// `file_exists_as_executable` models the name resolution only; it does not check the execute
-/// bit, so a non-runnable candidate still counts as found (and `spawn` then fails with `EACCES`
-/// rather than `ENOENT`).
 pub(crate) fn find_on_path(program: &OsStr, paths: &OsStr, base: Option<&Path>) -> Option<PathBuf> {
     let path_base = base
         .map(Path::to_path_buf)
@@ -404,9 +359,6 @@ pub(crate) fn find_on_path(program: &OsStr, paths: &OsStr, base: Option<&Path>) 
     })
 }
 
-/// Turns a failed `Command::spawn` / `Command::output` into an actionable error.
-/// When the program is confirmed absent (`ErrorKind::NotFound` and not found on `PATH`), names it
-/// and includes `doctor`'s install command when known instead of the raw OS error.
 pub(crate) fn spawn_error(cmd: &Command, what: &str, err: std::io::Error) -> anyhow::Error {
     let program = cmd.get_program().to_string_lossy().into_owned();
     if err.kind() == std::io::ErrorKind::NotFound && cmd.get_current_dir().is_none_or(Path::is_dir)
@@ -456,9 +408,6 @@ pub(crate) fn spawn_error(cmd: &Command, what: &str, err: std::io::Error) -> any
     })
 }
 
-/// A freshly written program can still be held open by a concurrent fork.
-/// Only retry a failed exec that never ran the program. Cancellation while
-/// waiting must prevent another launch.
 fn retry_busy<T>(
     mut spawn: impl FnMut() -> std::io::Result<T>,
     mut wait: impl FnMut(),
@@ -511,7 +460,6 @@ impl Retention {
         }
     }
 
-    // Apply the same policy during streaming and when taking the final buffer.
     fn trim(self, bytes: &mut Vec<u8>) {
         if bytes.len() <= self.cap() {
             return;
@@ -525,9 +473,6 @@ impl Retention {
     }
 }
 
-/// A stream read to its end on a thread of its own, keeping a bounded buffer of bytes that can be
-/// taken before the end. Once the `Drain` is taken or dropped, the thread keeps nothing more and
-/// a blocked platform stream read is woken so the thread can let go of the stream.
 pub(crate) struct Drain {
     thread: std::thread::JoinHandle<()>,
     kept: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
@@ -598,13 +543,11 @@ impl Drain {
         self.thread.is_finished()
     }
 
-    /// Everything, once the stream ended.
     pub(crate) fn finish(self) -> Vec<u8> {
         let _ = self.thread.join();
         Self::last(&self.kept, self.retention)
     }
 
-    /// What was read so far: everything, once the stream ended.
     pub(crate) fn take(mut self) -> Vec<u8> {
         self._stop.stop();
         Self::last(&self.kept, self.retention)
@@ -620,7 +563,6 @@ impl Drain {
     }
 }
 
-/// Waits a moment for `drains` to see the end of their streams.
 pub(crate) fn settle(drains: &[&Drain]) {
     let until = Instant::now() + Duration::from_millis(200);
     while drains.iter().any(|d| !d.is_finished()) && Instant::now() < until {
@@ -654,8 +596,6 @@ pub(crate) fn kill(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// SIGKILL to the process group `pgid` leads (every program here runs in its own); on Windows,
-/// the process `pgid` and its descendants.
 pub(crate) fn kill_group(pgid: u32) {
     #[cfg(unix)]
     {
@@ -684,29 +624,19 @@ fn shown(cmd: &Command) -> String {
         .join(" ")
 }
 
-/// Where `record --sandbox` and `app record --sandbox` run the original: no network, its
-/// repository read-only, and CPU and memory limits. bubblewrap on Linux (the whole file system
-/// read-only apart from `scratch` and `writable`), sandbox-exec on macOS (writes refused in the
-/// repository only, and no memory limit, which macOS does not enforce).
 pub struct Sandbox<'a> {
-    /// The original's repository: read, never written.
     pub read_only: &'a Path,
-    /// A folder of the run's own it may write to, also its `TMPDIR` on Linux.
     pub scratch: &'a Path,
-    /// More folders it may write to (the recording's work folder).
     pub writable: &'a [&'a Path],
-    /// Keep loopback open: a server rattle-anything sends requests to, or local effect sinks.
     pub loopback: bool,
 }
 
-/// The command `doctor` and a missing sandbox tool give to install it.
 pub(crate) const SANDBOX_INSTALL: &str = if cfg!(target_os = "macos") {
     "sandbox-exec ships with macOS at /usr/bin/sandbox-exec"
 } else {
     "sudo apt install bubblewrap  (or `sudo dnf install bubblewrap`, `sudo pacman -S bubblewrap`)"
 };
 
-/// `RATTLE_ANYTHING_SANDBOX_CPU` seconds of CPU time per process, 600 by default.
 fn sandbox_cpu() -> u64 {
     std::env::var("RATTLE_ANYTHING_SANDBOX_CPU")
         .ok()
@@ -715,7 +645,6 @@ fn sandbox_cpu() -> u64 {
         .unwrap_or(600)
 }
 
-/// `RATTLE_ANYTHING_SANDBOX_MEMORY_MB` of data memory per process, 4096 by default (Linux).
 fn sandbox_memory_mb() -> u64 {
     std::env::var("RATTLE_ANYTHING_SANDBOX_MEMORY_MB")
         .ok()
@@ -747,11 +676,6 @@ pub(crate) fn sandbox_tool() -> Result<PathBuf> {
 }
 
 impl Sandbox<'_> {
-    /// `cmd` (its program, arguments, environment and working directory) run inside the sandbox,
-    /// with the environment it gets unsandboxed: `env` puts back the variables the shell that
-    /// sets the limits changes (`PWD`, `OLDPWD`, `SHLVL`, `_`). Call it once the environment is
-    /// set, with `inherit_env` false when the program must get only what `cmd` sets; give the
-    /// result its stdio afterwards.
     pub fn wrap(&self, cmd: &Command, inherit_env: bool) -> Result<Command> {
         let tool = sandbox_tool()?;
         if self.loopback && cfg!(target_os = "linux") {
@@ -882,9 +806,6 @@ impl Sandbox<'_> {
     }
 }
 
-/// Whether `--sandbox` can run here: what it runs with, or why not. Wraps `true` the way a
-/// recording is wrapped, so a bubblewrap that is installed but not allowed to make namespaces
-/// shows up here rather than mid-recording.
 pub fn sandbox_ready() -> Result<String, String> {
     let tool = sandbox_tool().map_err(|e| format!("{e:#}"))?;
     let dir = crate::app::temp_dir("sandbox-check").map_err(|e| format!("{e:#}"))?;
@@ -1140,7 +1061,6 @@ mod tests {
 
     #[test]
     fn a_timeout_value_that_cannot_be_a_duration_falls_back_instead_of_panicking() {
-        // `Duration::from_secs_f64(1e20)` panics; an over-large value is ignored, as a bad one is.
         assert_eq!(seconds(1e20), None);
         assert_eq!(seconds(f64::INFINITY), None);
         assert_eq!(seconds(f64::NAN), None);
@@ -1151,17 +1071,13 @@ mod tests {
 
     #[test]
     fn a_stopped_program_names_the_limit_that_was_applied() {
-        // The variable takes any number above zero, so a limit can be 0.3s: `as_secs` said "0",
-        // a limit the variable ignores, and said "1" for 1.5s. No clock here, so no flakes.
         assert_eq!(seconds_text(Duration::from_millis(300)), "0.3");
         assert_eq!(seconds_text(Duration::from_millis(1500)), "1.5");
         assert_eq!(seconds_text(Duration::from_millis(1201)), "1.201");
         assert_eq!(seconds_text(Duration::from_millis(250)), "0.25");
         assert_eq!(seconds_text(Duration::from_nanos(5)), "0.000000005");
-        // A whole number of seconds reads as it did before.
         assert_eq!(seconds_text(Duration::from_secs(60)), "60");
         assert_eq!(seconds_text(TESTS), "1800");
-        // And the message a stopped program gets carries that, not `after 0s`.
         #[cfg(unix)]
         {
             let err = output(
@@ -1401,7 +1317,6 @@ mod tests {
     fn cargo_keeps_one_diagnostic_within_the_stderr_budget() {
         let header = "\x1b[91merror[E0382]\x1b[0m: borrow of moved value";
         for len in [KEEP + 500, 3 * KEEP + 500] {
-            // Split the header across reads, then force final and streaming truncation.
             let input = format!(
                 "{}\n{header}\n{}end\n",
                 "x".repeat(8186),
@@ -1456,9 +1371,6 @@ mod tests {
         let cleared = env(&mut sandbox.wrap(&plain, false).unwrap());
         let unsandboxed = env(&mut plain);
         let _ = std::fs::remove_dir_all(&dir);
-        // The order of `env`'s lines is the sandbox tool's, and on Linux the sandbox sets
-        // `TMPDIR` to its scratch folder on purpose. Compare the variables, and name the ones
-        // that differ: a failure must not print the environment, which can hold tokens.
         let vars = |text: &str| -> std::collections::BTreeMap<String, String> {
             text.lines()
                 .filter_map(|line| line.split_once('='))
@@ -1474,9 +1386,7 @@ mod tests {
             .filter(|name| inherited.get(*name) != unsandboxed.get(*name))
             .collect();
         assert!(differing.is_empty(), "the sandbox changed: {differing:?}");
-        // Nothing is inherited when the environment is cleared: only what the command sets.
         assert_eq!(cleared.keys().collect::<Vec<_>>(), ["FOO"]);
-        // The value the command set is the value it sees (the message does not print it).
         assert!(
             cleared.get("FOO").is_some_and(|value| value == "1"),
             "FOO was not kept as the command set it"

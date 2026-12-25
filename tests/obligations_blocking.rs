@@ -1,11 +1,3 @@
-//! What blocks a `lift`: the obligations that no recorded case exercises, the families that nobody
-//! attested, and the expected outputs that carry a `...` line. Each one is waived only by a
-//! decision that a person wrote (`rust/DECISIONS.md` and `rust/obligations-decisions.toml`).
-//!
-//! Each test builds a small repository in a temporary folder, copied from an `obligations-*`
-//! fixture, and writes the recorded cases into it by hand: the rules are tested without the
-//! recorders.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -48,7 +40,6 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-/// A copy of the `obligations-<name>` fixture, in its own folder.
 fn repo(name: &str, tag: &str) -> PathBuf {
     let root = scratch(tag);
     copy_dir(&fixture(&format!("obligations-{name}")), &root);
@@ -65,7 +56,6 @@ fn get(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap()
 }
 
-/// A recorded CLI case, as `app record` writes it.
 fn cli_case(root: &Path, name: &str, args: &[&str]) {
     let list: Vec<String> = args
         .iter()
@@ -95,7 +85,6 @@ fn family(
     s.blocking.families.iter().find(|f| f.family == which)
 }
 
-/// Waives everything that has no case and attests every family: the repository is decided.
 fn decide(root: &Path) {
     common::decide_obligations(root);
 }
@@ -119,9 +108,6 @@ fn out(o: &Output) -> String {
     )
 }
 
-// ---------------------------------------------------------------------------------------------
-// The obligations that no case exercises.
-
 #[test]
 fn an_obligation_no_case_exercises_blocks_until_it_is_waived() {
     let root = repo("ts-cli", "waive");
@@ -136,7 +122,6 @@ fn an_obligation_no_case_exercises_blocks_until_it_is_waived() {
     let after = standing(&root).unwrap();
     assert!(!uncovered(&after, BUILD), "{after:#?}");
     assert!(waived(&after, BUILD), "{after:#?}");
-    // Only that one was waived.
     assert_eq!(
         after.blocking.uncovered.len() + 1,
         before.blocking.uncovered.len()
@@ -215,7 +200,6 @@ fn a_pattern_stores_the_ids_it_expanded_to_and_a_later_obligation_blocks() {
             .any(|u| u.id.starts_with("command:"))
     );
 
-    // A command added afterwards is not covered by what was written.
     let path = root.join("src/cli.ts");
     let text = std::fs::read_to_string(&path).unwrap().replace(
         "program.parse(process.argv);",
@@ -273,7 +257,6 @@ fn waiving_what_cannot_be_waived_is_refused_and_writes_nothing() {
     );
     nothing_written(&root);
 
-    // One bad argument among good ones refuses the whole call.
     let err = waive(
         &root,
         &["command:src/cli.ts#serve".to_string(), BUILD.to_string()],
@@ -282,7 +265,6 @@ fn waiving_what_cannot_be_waived_is_refused_and_writes_nothing() {
     assert!(err.is_err());
     nothing_written(&root);
 
-    // Waived once, a second time is refused.
     waive(&root, &["command:src/cli.ts#serve".to_string()], "why").unwrap();
     let before = (get(&root, ADR_FILE), get(&root, DECISIONS_FILE));
     let err = format!(
@@ -420,9 +402,6 @@ fn a_waived_id_that_no_longer_exists_is_a_note_not_a_block() {
     assert!(s.notes.iter().any(|n| n.contains(BUILD)), "{:#?}", s.notes);
 }
 
-// ---------------------------------------------------------------------------------------------
-// The families that nobody attested.
-
 #[test]
 fn every_family_the_ledger_cannot_prove_complete_blocks_until_it_is_attested() {
     let root = repo("ts-cli", "families");
@@ -483,7 +462,6 @@ fn an_attestation_goes_stale_when_the_source_changes() {
     attest(&root, &families, "read by hand").unwrap();
     assert!(standing(&root).unwrap().blocking.families.is_empty());
 
-    // One more flag: the flags family is no longer the one that was attested.
     add_flag(&root);
     let s = standing(&root).unwrap();
     let flag = family(&s, Family::Flag).unwrap_or_else(|| panic!("{s:#?}"));
@@ -495,21 +473,18 @@ fn an_attestation_goes_stale_when_the_source_changes() {
         "an untouched family stays attested"
     );
 
-    // The message gives the two numbers and the ADR.
     let text = standing_text(&s, &root);
     assert!(
         text.contains("ADR-001") && text.contains(&stale.obligations.to_string()),
         "{text}"
     );
 
-    // Attesting again appends: the file keeps the history, and the last attestation prevails.
     attest(&root, &[Family::Flag], "read again").unwrap();
     assert!(standing(&root).unwrap().blocking.families.is_empty());
     let toml = get(&root, DECISIONS_FILE);
     assert_eq!(toml.matches("family = \"flag\"").count(), 2, "{toml}");
 }
 
-/// Adds `--extra` to the flags of the `ts-cli` fixture.
 fn add_flag(root: &Path) {
     let path = root.join("src/cli.ts");
     let text = std::fs::read_to_string(&path).unwrap().replace(
@@ -520,8 +495,6 @@ fn add_flag(root: &Path) {
     std::fs::write(&path, text).unwrap();
 }
 
-/// Runs `decide` on `root` while another `waive` or `attest` holds the lock, adds a flag while it
-/// waits, then releases the lock and returns what `decide` returned.
 fn after_a_wait<T: Send + 'static>(
     root: &Path,
     decide: impl FnOnce(&Path) -> T + Send + 'static,
@@ -551,7 +524,6 @@ fn after_a_wait<T: Send + 'static>(
 
 #[test]
 fn a_decision_that_waits_for_the_lock_sees_the_source_as_it_is_then() {
-    // The attestation holds the flags as they are once the lock is free.
     let root = repo("ts-cli", "lock-attest");
     after_a_wait(&root, |root| {
         attest(root, &[Family::Flag], "read by hand").map(drop)
@@ -560,7 +532,6 @@ fn a_decision_that_waits_for_the_lock_sees_the_source_as_it_is_then() {
     let s = standing(&root).unwrap();
     assert!(family(&s, Family::Flag).is_none(), "{s:#?}");
 
-    // A pattern expands into the ids that block once the lock is free, the new flag included.
     let root = repo("ts-cli", "lock-waive");
     let done = after_a_wait(&root, |root| {
         waive(root, &["flag:*extra*".to_string()], "built by hand")
@@ -604,7 +575,6 @@ fn a_changed_alias_makes_an_attestation_stale() {
     attest(&root, &[Family::Flag], "read by hand").unwrap();
     assert!(family(&standing(&root).unwrap(), Family::Flag).is_none());
 
-    // Same ids, same number: only the alias changes (`-p` becomes `-P`).
     let path = root.join("src/cli.ts");
     let text = std::fs::read_to_string(&path)
         .unwrap()
@@ -635,8 +605,6 @@ fn a_complete_family_cannot_be_attested() {
 
 #[test]
 fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
-    // With no source every family but `export` is `none-found`: a typo in `--repo` would sign
-    // for code that does not exist.
     let root = scratch("no-source");
     put(&root, "README.md", "# docs only\n");
     let refused = |verb: &str, err: &str| {
@@ -657,11 +625,9 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     let err = waive(&root, &["env:HOME".to_string()], "x").unwrap_err();
     refused("waive", &format!("{err:#}"));
     refused("check", &format!("{:#}", check(&root).unwrap_err()));
-    // Not even the lock of `waive` and `attest`.
     nothing_written(&root);
     assert!(!root.join("rust").exists());
 
-    // `--check` says so instead of printing the commands that attest every family.
     let o = run(&["obligations", root.to_str().unwrap(), "--check"]);
     assert_eq!(o.status.code(), Some(2), "{}", out(&o));
     refused("check", &out(&o));
@@ -677,7 +643,6 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     ]);
     assert_eq!(o.status.code(), Some(2), "{}", out(&o));
     refused("attest", &out(&o));
-    // The MCP `obligations_check` refuses it the same way.
     let answer = rattle_anything::mcp::handle(&serde_json::json!({ "jsonrpc": "2.0", "id": 1,
         "method": "tools/call",
         "params": { "name": "obligations_check", "arguments": { "repo": root } } }))
@@ -687,8 +652,6 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     refused("check", &answer.to_string());
     assert!(!root.join("rust").exists());
 
-    // A lock folder an earlier run left: the refusal holds under the lock too, and the empty lock
-    // file is all that is left.
     let lock_dir = root.join("rust/.rattle-anything");
     std::fs::create_dir_all(&lock_dir).unwrap();
     let err = attest(&root, &[Family::Env], "x").unwrap_err();
@@ -709,8 +672,6 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     rust.sort();
     assert_eq!(rust, [".rattle-anything"], "{rust:?}");
 
-    // The language declared: `analyze` does not call the folder source-less, so a person may
-    // still attest what they know, and `--check` lists the families.
     let declared = scratch("no-source-lang");
     put(&declared, "README.md", "# docs only\n");
     put(
@@ -722,8 +683,6 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     assert!(declared.join(ADR_FILE).is_file());
     assert!(family(&check(&declared).unwrap(), Family::Route).is_some());
 
-    // An original with no source but with a recorded case (a binary): its families can only be
-    // attested, and what its cases hold can be waived.
     let binary = scratch("no-source-case");
     cli_case(&binary, "c1", &["--version"]);
     put(&binary, "rust/app-cases/c1.stdout", "v1\n...\n");
@@ -735,7 +694,6 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
     );
     waive(&binary, &[wildcard], "any trailing line").unwrap();
     attest(&binary, &[Family::Env], "a binary reads no variable").unwrap();
-    // A recorded request is a recorded case too.
     let server = scratch("no-source-request");
     put(
         &server,
@@ -743,14 +701,12 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
         "[request]\nmethod = \"GET\"\npath = \"/health\"\n\n[response]\nstatus = 200\n",
     );
     attest(&server, &[Family::Route], "one route, recorded").unwrap();
-    // A case that could not be read is still a case: the standing lists it.
     let unread = scratch("no-source-unread-case");
     put(&unread, "README.md", "# docs only\n");
     std::fs::create_dir_all(unread.join("rust/app-cases")).unwrap();
     std::fs::write(unread.join("rust/app-cases/c1.toml"), [0xff, 0xfe, b'\n']).unwrap();
     check(&unread).unwrap();
     attest(&unread, &[Family::Env], "a binary reads no variable").unwrap();
-    // Stored fallbacks and bindings are reported as before, not as an empty folder.
     let stored = scratch("no-source-fallbacks");
     put(&stored, "rust/obligations-fallbacks.jsonl", "{}\n");
     let err = format!("{:#}", check(&stored).unwrap_err());
@@ -763,7 +719,6 @@ fn a_folder_with_no_source_cannot_be_attested_waived_or_checked() {
         "{err}"
     );
 
-    // A bad decisions file is still reported first, and nothing is locked.
     let bad = scratch("no-source-bad-decisions");
     put(&bad, DECISIONS_FILE, "nonsense = [\n");
     let err = format!("{:#}", attest(&bad, &[Family::Env], "x").unwrap_err());
@@ -783,9 +738,6 @@ fn a_family_attested_with_the_current_ledger_is_not_attested_twice() {
     );
     assert_eq!(before, (get(&root, ADR_FILE), get(&root, DECISIONS_FILE)));
 }
-
-// ---------------------------------------------------------------------------------------------
-// The lines that match anything.
 
 fn wildcard_ids(s: &Standing) -> Vec<String> {
     s.blocking.wildcards.iter().map(|w| w.id.clone()).collect()
@@ -816,9 +768,6 @@ fn a_dots_line_in_an_expected_file_blocks_until_it_is_waived_by_id() {
 
 #[test]
 fn a_dots_line_the_original_printed_in_a_recorded_case_does_not_block() {
-    // A case that `app record` wrote has an entry in `rattle-anything.cases.json`: `replay` reads
-    // `...` there as a wildcard only in the fields of `wild`. Elsewhere the line is text of the
-    // original, compared as written, and there is nothing to waive.
     let root = wildcard_repo("wildcard-recorded");
     let entries = "rust/app-cases/rattle-anything.cases.json";
     put(
@@ -829,7 +778,6 @@ fn a_dots_line_the_original_printed_in_a_recorded_case_does_not_block() {
     let s = standing(&root).unwrap();
     assert!(s.blocking.wildcards.is_empty(), "{s:#?}");
 
-    // The same file blocks as soon as the recording says it made a wildcard of that field.
     put(
         &root,
         entries,
@@ -839,7 +787,6 @@ fn a_dots_line_the_original_printed_in_a_recorded_case_does_not_block() {
     assert_eq!(ids.len(), 1, "{ids:?}");
     assert!(ids[0].starts_with("wildcard:cli:c1#stdout@"), "{}", ids[0]);
 
-    // An entry for another case says nothing about this one: it reads its wildcards everywhere.
     put(
         &root,
         entries,
@@ -850,9 +797,6 @@ fn a_dots_line_the_original_printed_in_a_recorded_case_does_not_block() {
 
 #[test]
 fn cases_that_replay_reads_from_spec_cases_stop_the_standing() {
-    // `replay` reads `spec/cases` when that folder has a configuration and `rust/app-cases` does
-    // not exist. The registry reads only `rust/app-cases`: it does not answer "no wildcard" for a
-    // repository whose cases it did not read.
     let root = wildcard_repo("wildcard-spec-cases");
     assert_eq!(wildcard_ids(&standing(&root).unwrap()).len(), 1);
     std::fs::create_dir_all(root.join("spec")).unwrap();
@@ -884,7 +828,6 @@ fn a_changed_expected_file_blocks_again_and_the_old_id_is_a_note() {
         s.notes
     );
 
-    // A file without the line no longer blocks at all.
     put(&root, "rust/app-cases/c1.stdout", "a\nb\n");
     assert!(standing(&root).unwrap().blocking.wildcards.is_empty());
 }
@@ -930,7 +873,6 @@ fn an_expected_file_that_is_a_link_out_of_the_repository_blocks_and_cannot_be_wa
     assert!(err.contains(id), "{err}");
     nothing_written(&root);
 
-    // Written by hand, with a real ADR that names it, the waiver still does not waive it.
     put(
         &root,
         ADR_FILE,
@@ -950,9 +892,6 @@ fn an_expected_file_that_is_a_link_out_of_the_repository_blocks_and_cannot_be_wa
         "...\n"
     );
 }
-
-// ---------------------------------------------------------------------------------------------
-// The decisions file.
 
 #[test]
 fn a_faulty_decisions_file_lists_every_fault_and_applies_nothing() {
@@ -981,7 +920,6 @@ fn a_faulty_decisions_file_lists_every_fault_and_applies_nothing() {
     ] {
         assert!(err.contains(fault), "`{fault}` missing from:\n{err}");
     }
-    // Nothing of the file is applied: the build command still blocks, in the same answer.
     let err = format!(
         "{:#}",
         waive(&root, &["command:src/cli.ts#serve".to_string()], "x").unwrap_err()
@@ -1021,7 +959,6 @@ fn a_decisions_file_or_a_log_that_is_a_link_out_is_refused_and_left_alone() {
     put(&outside, "other.md", "# not ours\n");
     put(&outside, "other.toml", "# not ours either\n");
 
-    // The journal is a link: the ADR cannot be written, so nothing is written.
     let root = repo("ts-cli", "link-adr");
     std::fs::create_dir_all(root.join("rust")).unwrap();
     std::os::unix::fs::symlink(outside.join("other.md"), root.join(ADR_FILE)).unwrap();
@@ -1030,7 +967,6 @@ fn a_decisions_file_or_a_log_that_is_a_link_out_is_refused_and_left_alone() {
     assert!(!root.join(DECISIONS_FILE).exists());
     assert_eq!(get(&outside, "other.md"), "# not ours\n");
 
-    // The decisions file is a link: refused, and the journal is not touched either.
     let root = repo("ts-cli", "link-toml");
     std::fs::create_dir_all(root.join("rust")).unwrap();
     std::os::unix::fs::symlink(outside.join("other.toml"), root.join(DECISIONS_FILE)).unwrap();
@@ -1039,7 +975,6 @@ fn a_decisions_file_or_a_log_that_is_a_link_out_is_refused_and_left_alone() {
     assert_eq!(get(&outside, "other.toml"), "# not ours either\n");
     assert!(standing(&root).is_err());
 
-    // A link that points nowhere yet: writing would create the file outside the repository.
     let root = repo("ts-cli", "link-dangling");
     std::fs::create_dir_all(root.join("rust")).unwrap();
     std::os::unix::fs::symlink(outside.join("new.md"), root.join(ADR_FILE)).unwrap();
@@ -1048,7 +983,6 @@ fn a_decisions_file_or_a_log_that_is_a_link_out_is_refused_and_left_alone() {
     assert!(attest(&root, &[Family::Flag], "x").is_err());
     assert!(!outside.join("new.md").exists() && !outside.join("new.toml").exists());
 
-    // `rust` itself leaves the repository.
     let root = repo("ts-cli", "link-rust");
     let elsewhere = scratch("link-rust-outside");
     std::os::unix::fs::symlink(&elsewhere, root.join("rust")).unwrap();
@@ -1072,7 +1006,6 @@ fn an_id_that_is_in_the_registry_is_exact_even_with_a_star_in_it() {
         assert!(uncovered(&s, id), "{id} must block: {s:#?}");
     }
 
-    // The id that blocks is itself: neither `/files/*/meta` nor `/files/x` is waived.
     let done = waive(&root, &[star.to_string()], "only the star route").unwrap();
     assert_eq!(done.items, [star], "{done:?}");
     assert_eq!(done.pattern, None);
@@ -1083,7 +1016,6 @@ fn an_id_that_is_in_the_registry_is_exact_even_with_a_star_in_it() {
     );
     assert!(uncovered(&s, meta) && uncovered(&s, plain));
 
-    // Once waived, it is known and stays exact: refused, without waiving anything else.
     let before = get(&root, DECISIONS_FILE);
     let err = format!(
         "{:#}",
@@ -1106,7 +1038,6 @@ fn an_id_with_a_star_that_has_a_case_is_refused_and_does_not_act_as_a_pattern() 
     let star = "route:src/server.ts#GET /files/*";
     let meta = "route:src/server.ts#GET /files/*/meta";
     let plain = "route:src/server.ts#GET /files/x";
-    // The route `/files/*` is covered by a declared binding; the other two block.
     cli_case(&root, "files", &["files"]);
     put(
         &root,
@@ -1119,8 +1050,6 @@ fn an_id_with_a_star_that_has_a_case_is_refused_and_does_not_act_as_a_pattern() 
     assert!(!uncovered(&s, star), "the bound route is covered: {s:#?}");
     assert!(uncovered(&s, meta) && uncovered(&s, plain), "{s:#?}");
 
-    // A known id is not a pattern: refused (it has a case), nothing is written, and the other two
-    // routes, which `/files/*` would have caught as a pattern, are still to be waived.
     let err = format!(
         "{:#}",
         waive(&root, &[star.to_string()], "should not match").unwrap_err()
@@ -1141,7 +1070,6 @@ fn a_journal_that_ends_in_an_unclosed_code_block_is_refused_and_left_alone() {
     let journal =
         "# Decisions\n\n## ADR-001: real\nStatus: accepted\n\n```md\n## ADR-002: example\n";
     put(&root, ADR_FILE, journal);
-    // The new ADR would be written inside the block, where its own reading would not see it.
     let err = format!(
         "{:#}",
         waive(&root, &[BUILD.to_string()], "by hand").unwrap_err()
@@ -1158,13 +1086,11 @@ fn a_journal_that_ends_in_an_unclosed_code_block_is_refused_and_left_alone() {
     assert_eq!(get(&root, ADR_FILE), journal);
     assert!(!root.join(DECISIONS_FILE).exists());
 
-    // With the block closed, the same request is written.
     put(&root, ADR_FILE, &format!("{journal}```\n"));
     let done = waive(&root, &[BUILD.to_string()], "by hand").unwrap();
     assert_eq!(done.adr, "ADR-002");
 }
 
-/// A waiver written by hand for `id`, under ADR-001.
 fn hand_waive(id: &str) -> String {
     format!(
         "[[waive]]\nadr = \"ADR-001\"\ndate = \"2026-01-02\"\nreason = \"because\"\nitems = [\"{id}\"]\n"
@@ -1173,7 +1099,6 @@ fn hand_waive(id: &str) -> String {
 
 #[test]
 fn an_adr_titled_twice_or_not_naming_the_decision_or_only_in_a_code_block_does_not_hold() {
-    // Titled twice: ambiguous for any decision that cites it.
     let root = repo("ts-cli", "adr-twice");
     put(
         &root,
@@ -1187,7 +1112,6 @@ fn an_adr_titled_twice_or_not_naming_the_decision_or_only_in_a_code_block_does_n
         "{err}"
     );
 
-    // Titled once but without naming what it decides.
     let root = repo("ts-cli", "adr-silent");
     put(
         &root,
@@ -1201,7 +1125,6 @@ fn an_adr_titled_twice_or_not_naming_the_decision_or_only_in_a_code_block_does_n
         "{err}"
     );
 
-    // A heading inside a code block is not a heading.
     let root = repo("ts-cli", "adr-fenced");
     put(
         &root,
@@ -1225,7 +1148,6 @@ fn an_adr_written_by_waive_names_the_first_id_even_past_the_cited_ten() {
         .collect();
     assert!(all.len() > 10);
     let done = waive(&root, &all, "the whole demo").unwrap();
-    // The next read checks again that the section names the first id.
     standing(&root).unwrap();
     let first = &done.items[0];
     let adr = get(&root, ADR_FILE);
@@ -1260,9 +1182,6 @@ fn a_link_to_a_file_inside_the_repository_is_replaced_not_followed() {
     assert!(get(&root, DECISIONS_FILE).contains("adr = \"ADR-002\""));
 }
 
-// ---------------------------------------------------------------------------------------------
-// The command line.
-
 #[test]
 fn check_fails_while_something_blocks_and_passes_once_it_is_decided() {
     let root = repo("ts-cli", "cli-check");
@@ -1278,7 +1197,6 @@ fn check_fails_while_something_blocks_and_passes_once_it_is_decided() {
         "{text}"
     );
 
-    // Waive and attest through the command line.
     let ids: Vec<String> = standing(&root)
         .unwrap()
         .blocking
@@ -1347,7 +1265,6 @@ fn check_is_refused_next_to_the_options_it_does_not_take() {
         assert_eq!(o.status.code(), Some(2), "{args:?}: {}", out(&o));
         assert!(out(&o).contains("cannot be used with"), "{}", out(&o));
     }
-    // `--lang` that rust/obligations-source.toml does not give points there: `app lift` reads it.
     let o = run(&[
         "obligations",
         root.to_str().unwrap(),
@@ -1392,10 +1309,6 @@ fn the_cli_refuses_what_the_library_refuses() {
     nothing_written(&root);
 }
 
-// ---------------------------------------------------------------------------------------------
-// What `app lift` says (the lift itself is run end to end in `tests/app.rs`, `tests/http.rs`
-// and `tests/library.rs`, which decide through the public API before succeeding).
-
 #[test]
 fn the_lift_lines_say_which_command_unblocks_and_are_one_per_group() {
     use rattle_anything::obligations::standing::lift_blockers;
@@ -1435,7 +1348,6 @@ fn the_lift_lines_say_which_command_unblocks_and_are_one_per_group() {
             "{line}"
         );
     }
-    // At most ten ids are cited, then "and N more" counts the rest.
     let total = s.blocking.uncovered.len();
     assert!(total > 10, "the fixture must have more than ten: {total}");
     let head = lines[0]
@@ -1462,7 +1374,6 @@ fn the_lift_lines_say_which_command_unblocks_and_are_one_per_group() {
         );
     }
 
-    // Once decided, there is nothing left to say.
     decide(&root);
     assert!(lift_blockers(&standing(&root).unwrap(), "my-repo").is_empty());
 }

@@ -1,10 +1,3 @@
-//! `doctor`: check the toolchains, the agent setup and the MCP server on this machine, and say
-//! the command that fixes each problem.
-//!
-//! Language runtimes are optional: each matters only for the languages being ported. Cargo with
-//! rustfmt and clippy, the C linker (`cc`, on macOS and Linux), the MCP server and the setup of
-//! every agent found on the machine are required.
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,10 +16,7 @@ pub enum Status {
     Ok,
     Missing,
     Outdated,
-    /// Something named rattle-anything is there, but it is not ours.
     Foreign,
-    /// It runs, but its version could not be read, so nothing says it is new enough. Not a pass:
-    /// a required check in this state fails `doctor` as `outdated` would.
     Unknown,
     Warn,
 }
@@ -48,7 +38,6 @@ impl Status {
 pub struct Check {
     pub name: String,
     pub status: Status,
-    /// A problem here makes `doctor` exit 1; optional checks only matter for some languages.
     pub required: bool,
     pub detail: String,
     pub fix: Option<String>,
@@ -60,14 +49,12 @@ pub struct Report {
 }
 
 impl Report {
-    /// Whether every required check passed.
     pub fn ok(&self) -> bool {
         self.checks
             .iter()
             .all(|c| !c.required || c.status == Status::Ok)
     }
 
-    /// The required checks that did not pass, in report order.
     pub fn missing_required(&self) -> Vec<&str> {
         self.checks
             .iter()
@@ -77,7 +64,6 @@ impl Report {
     }
 }
 
-/// `doctor --json`: the verdict the exit code follows (`ok`), then every check.
 impl Serialize for Report {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
@@ -88,7 +74,6 @@ impl Serialize for Report {
     }
 }
 
-/// A version as `major.minor.patch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u32, pub u32, pub u32);
 
@@ -98,8 +83,6 @@ impl std::fmt::Display for Version {
     }
 }
 
-/// The first `N[.N[.N]]` in a version banner (`v24.1.0`, `go version go1.22.3 ...`,
-/// `openjdk version "21.0.2"`, `ruby 2.6.10p210`).
 pub fn parse_version(text: &str) -> Option<Version> {
     let text = text.find("Swift version ").map_or(text, |i| &text[i..]);
     let start = text.find(|c: char| c.is_ascii_digit())?;
@@ -114,7 +97,6 @@ pub fn parse_version(text: &str) -> Option<Version> {
     Some(Version(major, minor, patch))
 }
 
-/// Java's version, reading the old `1.8.0` scheme as 8.
 pub fn parse_java_version(text: &str) -> Option<Version> {
     parse_version(text).map(|v| match v {
         Version(1, minor, patch) => Version(minor, patch, 0),
@@ -122,9 +104,6 @@ pub fn parse_java_version(text: &str) -> Option<Version> {
     })
 }
 
-/// A runtime's status from whether it ran, its version and the oldest version that works. A
-/// runtime with a minimum whose version could not be read is `Unknown`, not `Ok`: that it runs
-/// does not say it is new enough.
 pub fn grade(ran: bool, version: Option<Version>, minimum: Option<Version>) -> Status {
     match (ran, version, minimum) {
         (false, _, _) => Status::Missing,
@@ -134,7 +113,6 @@ pub fn grade(ran: bool, version: Option<Version>, minimum: Option<Version>) -> S
     }
 }
 
-/// The state of something `setup` installs: an MCP entry or the skill.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Install {
     Missing,
@@ -154,18 +132,14 @@ impl From<Install> for Status {
     }
 }
 
-/// An agent's `rattle-anything` MCP server entry, as read from its settings.
 #[derive(Debug, Default)]
 pub struct Entry {
     pub command: Option<String>,
     pub args: Vec<String>,
     pub url: bool,
-    /// OpenCode keeps a configured server out of the way with `"disabled": true` or the older
-    /// `"enabled": false`; never set elsewhere.
     pub disabled: bool,
 }
 
-/// Ours and current when it runs `<exe> mcp`; outdated when it runs `mcp` on another binary.
 pub fn entry_state(entry: Option<&Entry>, exe: &Path) -> Install {
     let Some(entry) = entry else {
         return Install::Missing;
@@ -220,7 +194,6 @@ pub fn entry_state(entry: Option<&Entry>, exe: &Path) -> Install {
     }
 }
 
-/// The installed skill files, in `SKILL_FILES` order, against the embedded copies.
 pub fn skill_state(installed: &[Option<String>]) -> Install {
     let Some(main) = installed.first().and_then(Option::as_deref) else {
         return if installed.iter().all(Option::is_none) {
@@ -307,8 +280,6 @@ pub fn run() -> Report {
     Report { checks }
 }
 
-/// Optional: without a Rattle compiler, rustc builds the port's Rust copy. A `RATTLE_HOME` that
-/// can't build stops every build, so that one is required.
 fn rattle_check(found: anyhow::Result<Option<crate::rattle::Toolchain>>) -> Check {
     let (status, required, detail, fix) = match found {
         Ok(Some(tools)) => (
@@ -349,14 +320,11 @@ fn rattle_check(found: anyhow::Result<Option<crate::rattle::Toolchain>>) -> Chec
     }
 }
 
-/// The command `doctor` gives on this platform to install or update a runtime, by its name.
 pub(crate) fn install_command(name: &str) -> Option<String> {
     let r = RUNTIMES.iter().find(|r| r.name == name)?;
     runtime_fix(r, Status::Outdated, Platform::HERE)
 }
 
-/// The command `doctor` gives on this platform when a runtime is missing, matched by its name or
-/// executable (`program`).
 pub(crate) fn missing_command(program: &str) -> Option<String> {
     let lookup = program.strip_suffix(".exe").unwrap_or(program);
     let r = RUNTIMES.iter().find(|r| {
@@ -368,7 +336,6 @@ pub(crate) fn missing_command(program: &str) -> Option<String> {
     runtime_fix(r, Status::Missing, Platform::HERE)
 }
 
-/// The oldest version of a runtime that `doctor` accepts, by its name.
 pub(crate) fn minimum(name: &str) -> Option<Version> {
     RUNTIMES.iter().find(|r| r.name == name)?.minimum
 }
@@ -380,13 +347,9 @@ struct Runtime {
     minimum: Option<Version>,
     required: bool,
     java: bool,
-    /// Fix commands: macOS, Windows, elsewhere.
     fix: [&'static str; 3],
 }
 
-/// The C++ Build Tools, which Rust links with on Windows. Without `--add`, winget installs them
-/// with no workload: no compiler, linker or Windows SDK. The workload's recommended tools build for
-/// x64 and x86, so a build for Windows on ARM (npm has no binary for it) adds the ARM64 tools.
 const BUILD_TOOLS: &str = if cfg!(all(windows, target_arch = "aarch64")) {
     BUILD_TOOLS_ARM64
 } else {
@@ -394,10 +357,8 @@ const BUILD_TOOLS: &str = if cfg!(all(windows, target_arch = "aarch64")) {
 };
 const BUILD_TOOLS_X64: &str = "winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"";
 const BUILD_TOOLS_ARM64: &str = "winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --add Microsoft.VisualStudio.Component.VC.Tools.ARM64\"";
-/// winget adds nothing to Build Tools that are already installed: an upgrade cannot add a workload.
 const BUILD_TOOLS_INSTALLED: &str = "(Build Tools already installed: add \"Desktop development with C++\" in Visual Studio Installer)";
 
-/// `java` and `javac`: openjdk@21 is keg-only, so Homebrew links neither into its `bin`.
 const BREW_JDK: &str =
     "brew install openjdk@21 && export PATH=\"$(brew --prefix openjdk@21)/bin:$PATH\"";
 
@@ -586,7 +547,6 @@ const RUNTIMES: &[Runtime] = &[
     },
 ];
 
-/// Where a fix runs: [`Runtime::fix`] has one command for each, in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Platform {
     MacOs,
@@ -608,15 +568,10 @@ impl Platform {
     }
 }
 
-/// The commands that install or update `r` on `platform`, one per line, to run in order; `None`
-/// when it is fine.
 fn runtime_fix(r: &Runtime, status: Status, platform: Platform) -> Option<String> {
     let fix = match (status, r.name) {
         (Status::Ok, _) => return None,
         (Status::Outdated | Status::Unknown, "cargo") => "rustup update stable".to_string(),
-        // rustup's script needs a Unix shell. winget runs `rustup-init -y`, which skips the Build
-        // Tools with a warning, so they come first, on a line of their own: `cmd` does not split
-        // commands at `;`.
         (Status::Missing, "cargo") if platform == Platform::Windows => {
             format!("{BUILD_TOOLS}\nwinget install Rustlang.Rustup")
         }
@@ -630,7 +585,6 @@ fn runtime_fix(r: &Runtime, status: Status, platform: Platform) -> Option<String
     })
 }
 
-/// The program's banner (stdout, else stderr), or `None` when it did not run.
 pub(crate) fn probe(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Option<String> {
     let out =
         crate::process::output(Command::new(program).args(args), crate::process::QUICK).ok()?;
@@ -646,10 +600,6 @@ pub(crate) fn probe(program: impl AsRef<std::ffi::OsStr>, args: &[&str]) -> Opti
     Some(banner_line(&text).to_string())
 }
 
-/// The first line of a version banner that the program wrote itself. A JVM started with
-/// `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` or `JDK_JAVA_OPTIONS` set prints `Picked up ...: <the
-/// options>` first, and the options hold numbers (`-Dhttps.proxyHost=127.0.0.1`) that would be
-/// read as its version.
 pub(crate) fn banner_line(text: &str) -> &str {
     text.lines()
         .map(str::trim)
@@ -657,7 +607,6 @@ pub(crate) fn banner_line(text: &str) -> &str {
         .unwrap_or_default()
 }
 
-/// A line the JVM prints about the options it took from the environment, before anything else.
 pub(crate) fn is_jvm_options_notice(line: &str) -> bool {
     let line = line.trim_start();
     let line = line.strip_prefix("NOTE: ").unwrap_or(line);
@@ -673,8 +622,6 @@ fn which(program: &str) -> Option<PathBuf> {
     which_in(&std::env::var_os("PATH")?, program)
 }
 
-/// The first file named `program` in the `path` directories; on Unix it must be executable, as
-/// a launcher would need.
 fn which_in(path: &std::ffi::OsStr, program: &str) -> Option<PathBuf> {
     std::env::split_paths(path)
         .map(|dir| dir.join(program))
@@ -693,9 +640,6 @@ fn is_executable(_: &Path) -> bool {
     true
 }
 
-/// Whether `rattle-anything`, which the plugin's MCP config launches from PATH, is on PATH and is
-/// this binary. Not required: the self-test above runs this very binary, which may sit outside
-/// PATH.
 fn path_check(exe: &Path, path: Option<std::ffi::OsString>, platform: Platform) -> Check {
     let program = format!("{NAME}{}", std::env::consts::EXE_SUFFIX);
     let note = match platform {
@@ -858,7 +802,6 @@ fn environment_check(var: impl Fn(&str) -> Option<String>, root: bool) -> Check 
     }
 }
 
-/// Whether `php -m` lists the `FFI` extension.
 pub fn php_has_ffi(modules: &str) -> bool {
     modules
         .lines()
@@ -1267,7 +1210,6 @@ fn components_check(missing: &[&str], rustup: bool, platform: Platform) -> Check
 const RUSTUP_SH: &str = "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh";
 const WASM_TARGET: &str = "wasm32-unknown-unknown";
 
-/// `rustup target list --installed`; `None` when rustup does not run.
 fn installed_targets() -> Option<String> {
     crate::process::output(
         Command::new("rustup").args(["target", "list", "--installed"]),
@@ -1282,16 +1224,12 @@ fn wasm_target() -> Check {
     wasm_check(installed_targets().as_deref(), Platform::HERE)
 }
 
-/// The command that adds the wasm target here: `rustup target add`, after installing rustup
-/// when there is none.
 pub(crate) fn wasm_target_fix() -> String {
     wasm_target()
         .fix
         .unwrap_or_else(|| format!("rustup target add {WASM_TARGET}"))
 }
 
-/// The fix when rustup runs and says the wasm target is not installed; `None` when it is, or
-/// when there is no rustup to ask.
 pub(crate) fn wasm_target_not_added() -> Option<String> {
     wasm_check(Some(&installed_targets()?), Platform::HERE).fix
 }
@@ -1327,7 +1265,6 @@ fn wasm_check(installed: Option<&str>, platform: Platform) -> Check {
     }
 }
 
-/// The Android NDK `build --profile android` links with.
 fn android_ndk() -> Check {
     let (status, detail) = match crate::android::ndk_root(None) {
         Ok(path) => (Status::Ok, path.display().to_string()),
@@ -1345,7 +1282,6 @@ fn android_ndk() -> Check {
     }
 }
 
-/// `adb`, which `record`/`diff --profile android` use to reach a device.
 fn android_adb() -> Check {
     let probe = probe("adb", &["version"]);
     let (status, detail) = match probe.as_deref() {
@@ -1364,8 +1300,6 @@ fn android_adb() -> Check {
         required: false,
         detail,
         fix: (status != Status::Ok).then(|| {
-            // The package alone is not enough: its folder has to be on PATH, or the next probe
-            // still cannot find `adb`.
             "sdkmanager \"platform-tools\"  (or install Android Studio's SDK tools), then put its \
              platform-tools folder on PATH"
                 .to_string()
@@ -1373,8 +1307,6 @@ fn android_adb() -> Check {
     }
 }
 
-/// bubblewrap (Linux) or sandbox-exec (macOS), which `record --sandbox` runs the original in;
-/// no row elsewhere, where `--sandbox` is refused.
 fn sandbox() -> Option<Check> {
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return None;
@@ -1528,7 +1460,6 @@ fn procps_check(ps: bool, kill: bool) -> Check {
     }
 }
 
-/// The SDK's `d8` and `android.jar`, which on-device `record` dexes and compiles against.
 fn android_build_tools() -> Check {
     build_tools_check(crate::android_device::sdk_tools())
 }
@@ -1554,7 +1485,6 @@ fn build_tools_check(found: anyhow::Result<(PathBuf, PathBuf)>) -> Check {
     }
 }
 
-/// The Rust targets `build --profile android` needs.
 fn android_targets() -> Check {
     let wanted: Vec<&str> = crate::android::DEFAULT_ABIS
         .iter()
@@ -1603,7 +1533,6 @@ fn android_targets() -> Check {
     }
 }
 
-/// Starts `<exe> mcp`, asks for `initialize` and `tools/list`, and expects both answers in 10 s.
 fn mcp_self_test(exe: &Path) -> Check {
     let (status, detail) = match talk_to_mcp(exe, Duration::from_secs(10)) {
         Ok(tools) => (
@@ -1757,7 +1686,6 @@ fn agents(exe: &Path) -> Vec<Check> {
                             setup_fix(agent)
                         ),
                     ),
-                    // `setup` refuses to add the server to it, so it has to become one first.
                     Unreadable::ServersNotObject => (
                         format!("`mcpServers` in {} is not an object", config.display()),
                         format!(
@@ -1826,7 +1754,6 @@ fn agents(exe: &Path) -> Vec<Check> {
     checks
 }
 
-/// The agent's skill against the embedded copy; `None` for an agent that reads no skills.
 fn skill_check(agent: Agent, home: &Path, setup_fix: &dyn Fn(Agent) -> String) -> Option<Check> {
     let dir = agent.skill_dir(home)?;
     let installed: Vec<Option<String>> = SKILL_FILES
@@ -1857,16 +1784,12 @@ fn skill_check(agent: Agent, home: &Path, setup_fix: &dyn Fn(Agent) -> String) -
     })
 }
 
-/// Why an agent's settings file cannot be read as settings.
 #[derive(Debug)]
 enum Unreadable {
-    /// The file cannot be read or does not parse; the message names it.
     Syntax(String),
-    /// `mcpServers` is there but is not an object, which `setup` cannot add the server to.
     ServersNotObject,
 }
 
-/// The agent's `rattle-anything` entry; `Err` when the settings file cannot be read as settings.
 fn read_entry(agent: Agent, path: &Path) -> Result<Option<Entry>, Unreadable> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -1918,7 +1841,6 @@ fn read_entry(agent: Agent, path: &Path) -> Result<Option<Entry>, Unreadable> {
     if agent == Agent::OpenCode {
         let doc = setup::parse_jsonc(text)
             .map_err(|e| Unreadable::Syntax(format!("can't read {}: {e}", path.display())))?;
-        // Current OpenCode keeps servers under `mcp.servers`; older files list them in `mcp`.
         let mcp = &doc["mcp"];
         let servers = if mcp.get("servers").is_some() {
             &mcp["servers"]
@@ -1928,7 +1850,6 @@ fn read_entry(agent: Agent, path: &Path) -> Result<Option<Entry>, Unreadable> {
         let Some(server) = servers.get(NAME) else {
             return Ok(None);
         };
-        // OpenCode's local server takes the whole argv in `command`.
         let mut argv = server["command"]
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)));
@@ -1965,7 +1886,6 @@ fn read_entry(agent: Agent, path: &Path) -> Result<Option<Entry>, Unreadable> {
     }))
 }
 
-/// One-line summary of a multi-line `toml_edit` error: position and trailing message.
 fn flatten_error(e: &toml_edit::TomlError) -> String {
     let raw = e.to_string();
     let lines: Vec<&str> = raw
@@ -1980,7 +1900,6 @@ fn flatten_error(e: &toml_edit::TomlError) -> String {
     }
 }
 
-/// The report for people: one line per check, the fix under each problem.
 pub fn text(r: &Report) -> String {
     let mut out = String::new();
     let width = r.checks.iter().map(|c| c.name.len()).max().unwrap_or(0);
@@ -1997,7 +1916,6 @@ pub fn text(r: &Report) -> String {
             c.detail
         ));
         if let Some(fix) = &c.fix {
-            // Further lines of a fix line up under the first.
             for (i, line) in fix.lines().enumerate() {
                 let label = if i == 0 { "fix:" } else { "" };
                 out.push_str(&format!("{:<9} {:<width$}  {label:<4} {line}\n", "", ""));
@@ -2007,8 +1925,6 @@ pub fn text(r: &Report) -> String {
     if r.ok() {
         out.push_str("\nEverything required is in place. Language runtimes and wasm are optional: each matters only for the languages you port.\n");
     } else {
-        // A required check that is `outdated`, `foreign` or `unknown` is not missing: the row
-        // above says which it is, and the verdict has to read as true for every status.
         out.push_str(&format!(
             "\nSomething required is not in place: {}. Run the fix commands above.\n",
             r.missing_required().join(", ")
@@ -2523,8 +2439,6 @@ mod tests {
     #[test]
     fn macos_fixes_for_versioned_formulas_put_the_command_on_path() {
         let fix = |name: &str| RUNTIMES.iter().find(|r| r.name == name).unwrap().fix[0];
-        // node@24 and openjdk@21 are keg-only, python@3.13 links only `python3.13`: installing
-        // them leaves the command doctor looks for missing, unless the fix also exports PATH.
         for (name, formula, bin) in [
             ("node", "node@24", "/bin"),
             ("python3", "python@3.13", "/libexec/bin"),
@@ -2542,7 +2456,6 @@ mod tests {
             );
         }
         assert_eq!(fix("java"), fix("javac"));
-        // Unversioned formulas are linked by Homebrew and need no export.
         assert_eq!(fix("go"), "brew install go");
     }
 
@@ -2588,7 +2501,6 @@ mod tests {
         assert_eq!(grade(true, Some(Version(2, 6, 10)), min), Status::Outdated);
         assert_eq!(grade(true, Some(Version(3, 0, 0)), min), Status::Ok);
         assert_eq!(grade(true, Some(Version(3, 4, 1)), min), Status::Ok);
-        // It runs, but nothing says it is new enough: not a pass.
         assert_eq!(grade(true, None, min), Status::Unknown);
         assert_eq!(grade(true, None, None), Status::Ok);
         assert_eq!(grade(true, Some(Version(1, 0, 0)), None), Status::Ok);
@@ -2654,7 +2566,6 @@ mod tests {
             Install::Foreign
         );
         assert_eq!(entry_state(Some(&Entry::default()), exe), Install::Foreign);
-        // A server OpenCode keeps disabled is not current.
         let mut disabled = entry("/opt/bin/rattle-anything", &["mcp"], false);
         disabled.disabled = true;
         assert_eq!(entry_state(Some(&disabled), exe), Install::Outdated);
@@ -2750,7 +2661,6 @@ mod tests {
         .unwrap();
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
         assert_eq!(entry_state(entry.as_ref(), exe), Install::Outdated);
-        // Older files switch a server off with `"enabled": false` instead.
         std::fs::write(
             &config,
             r#"{"mcp":{"servers":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"],"enabled":false}}}}"#,
@@ -2765,7 +2675,6 @@ mod tests {
         .unwrap();
         let entry = read_entry(Agent::OpenCode, &config).unwrap();
         assert_eq!(entry_state(entry.as_ref(), exe), Install::Current);
-        // Older files list servers in `mcp` itself.
         std::fs::write(
             &config,
             r#"{"mcp":{"rattle-anything":{"type":"local","command":["/opt/bin/rattle-anything","mcp"]}}}"#,
@@ -2797,7 +2706,6 @@ mod tests {
                 );
             }
         }
-        // No `mcpServers` at all, or no entry in it: nothing installed yet.
         for text in ["{}", r#"{"theme": "Dracula"}"#, r#"{"mcpServers": {}}"#] {
             std::fs::write(&config, text).unwrap();
             assert!(
@@ -2951,15 +2859,12 @@ mod tests {
             ],
         };
         let human = text(&report);
-        // The rows above say `outdated` and `foreign`, as `--json` does: the verdict cannot say
-        // these checks are missing, or it sends the reader to install what is already there.
         let verdict = human.lines().last().unwrap();
         assert!(!verdict.contains("is missing"), "{human}");
         assert_eq!(
             verdict,
             "Something required is not in place: Cursor mcp, Gemini CLI mcp. Run the fix commands above."
         );
-        // A required check that really is missing reads the same way.
         let one = Report {
             checks: vec![check("cargo", Status::Missing)],
         };
@@ -3060,8 +2965,6 @@ mod tests {
 
     #[test]
     fn adb_is_a_row_of_its_own_and_never_required() {
-        // `record`/`diff --profile android` run `adb devices`, so a machine without it should hear
-        // about it — but a device is optional, like the NDK and the Rust targets next to it.
         let check = android_adb();
         assert_eq!(check.name, "Android adb");
         assert!(!check.required);
@@ -3147,8 +3050,6 @@ mod tests {
 
     #[test]
     fn a_runtime_whose_version_cannot_be_read_is_unknown_not_ok() {
-        // A wrapper or a shim can answer `--version` with no number: it runs, but nothing says it
-        // is new enough, and a required one must not pass `doctor` on that.
         let cargo = runtime_named("cargo");
         let shim = runtime_check(cargo, Some("cargo (shim)"), None, Platform::Other);
         assert_eq!(shim.status, Status::Unknown);
@@ -3188,8 +3089,6 @@ mod tests {
 
     #[test]
     fn a_jvm_options_notice_is_not_read_as_the_version() {
-        // `java -version` with JAVA_TOOL_OPTIONS set, as in a container behind a proxy: the first
-        // number of the first line is the proxy's address, 127, which passed the minimum of 17.
         let stderr = "Picked up JAVA_TOOL_OPTIONS: -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=36049\n\
                       Picked up _JAVA_OPTIONS: -XX:+UnlockDiagnosticVMOptions\n\
                       NOTE: Picked up JDK_JAVA_OPTIONS: -Xss4m\n\
@@ -3207,8 +3106,6 @@ mod tests {
             parse_java_version(banner_line(stderr)),
             Some(Version(11, 0, 2))
         );
-        // Only the JVM's own notices are passed over: a banner that happens to start with the
-        // words is still the banner, and a program that prints nothing else leaves nothing.
         assert!(!is_jvm_options_notice("Picked up the pieces 2.0"));
         assert_eq!(banner_line("\n  ruby 3.3.6\n"), "ruby 3.3.6");
         assert_eq!(
@@ -3219,8 +3116,6 @@ mod tests {
     }
     #[test]
     fn install_md_names_the_runtime_minimums_doctor_checks() {
-        // docs/install.md lists the runtimes `record`, `diff` and `bench` run the original in; it
-        // must not promise an older version than `doctor` accepts, or leave a checked one out.
         let doc = include_str!("../docs/install.md")
             .split_whitespace()
             .collect::<Vec<_>>()

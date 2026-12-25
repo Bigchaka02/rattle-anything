@@ -1,7 +1,3 @@
-//! `known-failures.txt`: a port under way passes `gate` on the cases it lists as failing, a listed
-//! case that starts passing fails the gate until its line goes, and every gate adds its counts to
-//! `.rattle-anything/progress.jsonl`. Builds a real napi port (`node` and cargo).
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -112,7 +108,6 @@ fn a_missing_export_cannot_be_accepted_or_rewrite_the_failure_list() {
     assert_eq!((out.failed, out.accepted), (1, 0));
     assert_eq!(out.stale_known.len(), 1);
 
-    // Even a successful replay must not erase an edit made while it ran.
     std::fs::write(&module, r#"
         exports.echo = n => {
             require('node:fs').appendFileSync(require('node:path').join(__dirname, 'rust', 'unit', 'known-failures.txt'), '# under review\n')
@@ -165,13 +160,11 @@ fn known_failures_let_a_port_pass_on_what_is_done_and_ratchet_when_it_improves()
         .unwrap()
     };
 
-    // Without a list the port fails as before.
     let (before, p) = diff(&dir, Update::Read);
     assert!(before.failed > 0, "a negative first argument must fail");
     assert_eq!((p.known_failing, p.listed), (0, 0));
     assert!(!gate(0, None).passed);
 
-    // Listing the failures turns them into known failures.
     let (written, p) = diff(&dir, Update::Write);
     assert_eq!(written.failed, 0);
     assert_eq!(p.known_failing, before.failed);
@@ -194,7 +187,6 @@ fn known_failures_let_a_port_pass_on_what_is_done_and_ratchet_when_it_improves()
         "{c:?}"
     );
 
-    // A fresh clone passes only after the exact number of entries is accepted.
     let g = gate(5, Some(p.listed));
     assert!(g.passed, "{}", rattle_anything::gate::text(&g));
     let evidence = rattle_anything::confidence::inspect(&dir, &[]).unwrap();
@@ -218,7 +210,6 @@ fn known_failures_let_a_port_pass_on_what_is_done_and_ratchet_when_it_improves()
     );
     assert!(text.contains("\nprogress: passing "), "{text}");
 
-    // The port is fixed: every listed case now passes, and the gate says which lines to delete.
     rattle_anything::rattle::write_port(
         dir.join("src/port.rs"),
         "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, String> {\n    Ok(a + b + c)\n}\n",
@@ -234,7 +225,6 @@ fn known_failures_let_a_port_pass_on_what_is_done_and_ratchet_when_it_improves()
     );
     assert!(c.detail.starts_with("known-failures.txt:"), "{c:?}");
 
-    // Pruning deletes those lines, and the gate passes with no known failures left.
     let (_, p) = diff(&dir, Update::Prune);
     assert_eq!((p.listed, p.known_failing), (0, 0));
     assert!(known_failures::read(&dir).unwrap().is_empty());
@@ -242,7 +232,6 @@ fn known_failures_let_a_port_pass_on_what_is_done_and_ratchet_when_it_improves()
     assert!(g.passed, "{}", rattle_anything::gate::text(&g));
     assert!(check(&g, "known failures").is_none());
 
-    // Each gate added its counts to the history.
     let runs = known_failures::history(&dir).unwrap();
     assert_eq!(runs.len(), 5, "{runs:?}");
     assert!(!runs[0].passed && runs[0].failing > 0);
@@ -370,7 +359,6 @@ fn redaction_hides_fixed_case_arguments_and_keeps_known_failure_marks() {
         sandbox: false,
     })
     .unwrap();
-    // The stand-in lets the test change one result without rebuilding a native port.
     common::mark_built(&dir);
     std::fs::write(dir.join("index.cjs"), "exports.echo = () => 'wrong'\n").unwrap();
     let (_, progress) = diff(&dir, Update::Write);
@@ -437,7 +425,6 @@ fn redaction_hides_fixed_case_arguments_and_keeps_known_failure_marks() {
         "params": { "name": "diff", "arguments": { "crate": dir, "redact": true } }
     }))
     .unwrap();
-    // Clients can display the text response even when structuredContent is redacted.
     for secret in ["private-fixed-case", "private-failing-case"] {
         assert!(!response.to_string().contains(secret));
     }

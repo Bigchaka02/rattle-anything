@@ -1,5 +1,3 @@
-//! End-to-end test for `card::report` on a real bridged, recorded, and built N-API crate.
-
 use std::path::{Path, PathBuf};
 
 use rattle_anything::bridge::{self, Kind};
@@ -57,10 +55,7 @@ fn assert_valid_svg_xml(xml: &str) {
             }
             assert!(end < bytes.len(), "unclosed XML tag starting at {pos}");
             let tag_content = xml[pos + 1..end].trim();
-            if tag_content.starts_with("!--") {
-                // comment: find end
-            } else if tag_content.starts_with('?') || tag_content.starts_with('!') {
-                // PI or DOCTYPE
+            if tag_content.starts_with('?') || tag_content.starts_with('!') {
             } else if let Some(closing) = tag_content.strip_prefix('/') {
                 let tag_name = closing.trim();
                 let last = stack.pop().expect("unexpected closing tag in XML");
@@ -155,7 +150,6 @@ fn report_on_a_built_crate_writes_markdown_and_svg_and_reflects_enable() {
     .unwrap();
     assert!(recorded.cases > 0, "{recorded:?}");
 
-    // Port `add`, and drop `mul` from `src/port.rs`, then refresh so `mul` is missing in Rust and contributes to `fallback_cases`.
     let port_path = crate_dir.join("src/port.rs");
     let port = std::fs::read_to_string(&port_path).unwrap();
     let ported = port.replacen(
@@ -238,8 +232,6 @@ fn report_on_a_built_crate_writes_markdown_and_svg_and_reflects_enable() {
     let svg = std::fs::read_to_string(&card_before.svg).unwrap();
     assert_valid_svg_xml(&svg);
 
-    // `mul` is not in the Rust module, so a full switch-on would rebind it to nothing: `enable`
-    // loads the module first and refuses. `add` alone goes on, and `mul` keeps its original.
     let err = enable::enable(&crate_dir).unwrap_err().to_string();
     assert!(err.contains("does not provide mul"), "{err}");
     enable::enable_only(&crate_dir, Some(&["add".to_string()]), &[]).unwrap();
@@ -259,9 +251,6 @@ fn report_on_a_built_crate_writes_markdown_and_svg_and_reflects_enable() {
 
 #[test]
 fn report_refuses_a_recording_that_cannot_be_trusted() {
-    // A card is a green number for a pull request: it is not written for a recording whose
-    // fingerprint file is gone (so nothing says it is still the original's behavior), whose
-    // cases were edited, or whose original changed.
     let tmp = TempDir::new("card-untrusted");
     let root = tmp.path();
     write_file(
@@ -298,12 +287,10 @@ fn report_refuses_a_recording_that_cannot_be_trusted() {
         node_args: &[],
         resolve_from: None,
     };
-    // No recorded-from.json at all.
     let err = card::report(&options()).unwrap_err().to_string();
     assert!(err.contains("cannot be trusted"), "{err}");
     assert!(err.contains("recorded-from.json"), "{err}");
     assert!(!crate_dir.join("report").exists(), "no card was written");
-    // The original changed after it was recorded.
     let manifest = bridge::Manifest::load(&crate_dir).unwrap();
     rattle_anything::recording::save_fingerprint(&crate_dir, &manifest, None).unwrap();
     write_file(
@@ -316,9 +303,6 @@ fn report_refuses_a_recording_that_cannot_be_trusted() {
 
 #[test]
 fn the_card_says_when_errors_were_compared_by_class_only() {
-    // A crate recorded without `--messages` keeps `unchecked_messages > 0`, and `diff`, `gate` and
-    // the MCP tool all print the line that says so. The card did not, which read as a stronger
-    // claim than the run made (review of #1675).
     let tmp = TempDir::new("card-messages");
     let root = tmp.path();
     write_file(

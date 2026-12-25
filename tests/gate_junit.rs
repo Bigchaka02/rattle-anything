@@ -15,7 +15,6 @@ const PORT: &[&str] = &[
     "coverage",
 ];
 
-// Use the real serializer so changes to gate --json exercise the converter.
 fn report(extra: &[&'static str], failed: &[&'static str]) -> Value {
     let checks = BASE
         .iter()

@@ -1,4 +1,3 @@
-// Stateless, read-only Streamable HTTP. Both transports use this same allowlist.
 const versions = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const json = (body, status = 200) =>
   Response.json(body, {
@@ -312,7 +311,6 @@ export function createAgent(site) {
   return async (req, env, next) => secure(await handle(req, env, next));
 }
 
-// Refresh public, fixed GitHub resources on demand. Keep dated evidence on upstream failure.
 async function github(resource) {
   const url = "https://api.github.com/repos/" + resource;
   try {

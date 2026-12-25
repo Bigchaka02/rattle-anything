@@ -1,8 +1,3 @@
-//! The audit log (rust/audit.jsonl): `enable` and `disable` append one line each, the file is
-//! only ever appended to, `log` reads it (also on a repository with none) and `map` shows each
-//! port's last switch. `gate`'s entries are checked where a real port is gated, in
-//! `tests/fuzz.rs`.
-
 mod common;
 
 use std::io::Write as _;
@@ -35,7 +30,6 @@ fn temp(name: &str) -> PathBuf {
     dir.canonical().unwrap()
 }
 
-/// The `mini` fixture in a temporary repository, with `util.ts` bridged into `rust/util-rs`.
 fn bridged(name: &str) -> (PathBuf, PathBuf) {
     let repo = temp(name);
     copy_tree(
@@ -57,7 +51,6 @@ fn bridged(name: &str) -> (PathBuf, PathBuf) {
         allocator: Default::default(),
     })
     .unwrap();
-    // A stand-in for the built module: `enable` loads it before it edits a file.
     std::fs::write(
         crate_dir.join("index.cjs"),
         "exports.rangeOf = () => 0\nexports.words = () => 0\nexports.count = () => 0\n",
@@ -84,7 +77,6 @@ fn lines(repo: &Path) -> Vec<Value> {
         .collect()
 }
 
-/// A commit in `repo` when git is installed, so the entries can carry it.
 fn commit(repo: &Path) -> Option<String> {
     let git = |args: &[&str]| {
         Command::new("git")
@@ -268,8 +260,6 @@ fn log_shows_forced_switches_and_map_shows_the_last_switch_per_port() {
     let map = port_map::map(&repo, &[]).unwrap();
     assert_eq!(map.ports[0].last_change.as_ref().unwrap().change, "off");
 
-    // A torn last line (a crash mid-write, a bad hand edit) is skipped and counted, and the next
-    // entry still starts on a line of its own.
     let mut file = std::fs::OpenOptions::new()
         .append(true)
         .open(repo.join(audit::FILE))

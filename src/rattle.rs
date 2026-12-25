@@ -1,16 +1,3 @@
-//! What makes a port Rattle: the source file, the copy rustc reads, the compiler and the join.
-//!
-//! People and agents write `src/port.rt`, in Rattle's Rust dialect. From it come two builds:
-//!
-//! - **The Rust copy**, `src/port.rs`: the same text with contracts, ghost code and proof marks
-//!   blanked out, line for line. rustc, clippy, `cargo test` and every check in this tool read it,
-//!   on any machine. [`sync`] writes it whenever a crate is loaded.
-//! - **The Rattle build**: `port.rt` behind generated C exports, compiled by Rattle and joined into
-//!   the shared library that the language bindings load. It needs a Rattle checkout with a built
-//!   compiler, on x86-64 Linux. See [`toolchain`] and [`Build`].
-//!
-//! Which of the two a library holds is in `.rattle-anything/engine.json`, and `gate` says so.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -23,42 +10,30 @@ mod source;
 
 pub use source::as_rust;
 
-/// The port, as people write it.
 pub const PORT: &str = "src/port.rt";
-/// The Rust copy of [`PORT`].
 pub const RUST_COPY: &str = "src/port.rs";
-/// The variable with the path of what the bindings call in a Rattle build, in place of the copy.
 pub(crate) const CALLS: &str = "RATTLE_ANYTHING_CALLS";
 const ENGINE: &str = ".rattle-anything/engine.json";
 
-/// The first line of a port. The Rust copy has [`GENERATED`] there, so no line moves.
 pub const DIALECT: &str = "#![dialect(Rust)]";
 pub const GENERATED: &str = "// Generated from the `.rt` file beside it: edit that one.";
 
 const WIRE_RS: &str = include_str!("rattle/wire.rs.in");
-/// The end of `wire.rs` in a crate that depends on `serde_json`. C crates don't.
 const WIRE_JSON_RS: &str = include_str!("rattle/wire_json.rs.in");
 const WIRE_NUM_RS: &str = include_str!("rattle/wire_num.rs.in");
 const WIRE_JS_RS: &str = include_str!("rattle/wire_js.rs.in");
 const JSON_RS: &str = include_str!("rattle/json.rs.in");
 
-/// The standard library's crates, each after those it uses.
 const LIBRARY: [&str; 7] = ["core", "os", "access", "heap", "global", "alloc", "std"];
 
-// ---- the port and its Rust copy ----------------------------------------------------------------
-
-/// Turns a formatted stub into the text of `port.rt`.
 pub fn port_text(rust: &str) -> String {
     format!("{DIALECT}\n{rust}")
 }
 
-/// Whether the crate's port is a `.rt` file. A crate with only `port.rs` is an older or
-/// hand-made one, and always builds with rustc.
 pub fn has_port(crate_dir: &Path) -> bool {
     crate_dir.join(PORT).is_file()
 }
 
-/// The file to edit, from the crate's folder: [`PORT`], or [`RUST_COPY`] in a crate without one.
 pub fn port_name(crate_dir: &Path) -> &'static str {
     if has_port(crate_dir) { PORT } else { RUST_COPY }
 }
@@ -67,7 +42,6 @@ pub fn port_path(crate_dir: &Path) -> PathBuf {
     crate_dir.join(port_name(crate_dir))
 }
 
-/// The Rust copy of a `.rt` file. Its first line ends in a checksum, which an edit breaks.
 fn copy_of(text: &str) -> String {
     let rust = as_rust(text);
     let body = rust.strip_prefix(GENERATED).unwrap_or(&rust);
@@ -75,20 +49,16 @@ fn copy_of(text: &str) -> String {
 }
 
 fn checksum(body: &str) -> String {
-    // Git may check a file out with other line ends.
     let hash = Sha256::digest(body.replace("\r\n", "\n"));
     hash[..4].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The checksum in a Rust copy, and what follows its first line. `None` for Rust that isn't ours.
 fn marked(copy: &str) -> Option<(&str, &str)> {
     let rest = copy.strip_prefix(GENERATED)?;
     let end = rest.find('\n').unwrap_or(rest.len());
     Some((rest[..end].trim(), &rest[end..]))
 }
 
-/// Writes the Rust copy of each `.rt` file under `src/`. It never overwrites Rust that someone
-/// wrote by hand, or an edit of the copy.
 pub fn sync(crate_dir: &Path) -> Result<()> {
     if !has_port(crate_dir) {
         return Ok(());
@@ -128,8 +98,6 @@ pub fn sync(crate_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes `rust` as a crate's port, given the path of its Rust copy. In a crate with no `.rt` file
-/// that is a plain write. For the tools that swap one port for another: planted bugs and tests.
 pub fn write_port(copy: impl AsRef<Path>, rust: impl AsRef<str>) -> std::io::Result<()> {
     let (copy, rust) = (copy.as_ref(), rust.as_ref());
     let port = copy.with_extension("rt");
@@ -142,7 +110,6 @@ pub fn write_port(copy: impl AsRef<Path>, rust: impl AsRef<str>) -> std::io::Res
     std::fs::write(copy, copy_of(&text))
 }
 
-/// Leaves only the Rust copy, in a scratch crate that tries other ports with rustc.
 pub fn keep_the_copy(crate_dir: &Path) -> Result<()> {
     if has_port(crate_dir) {
         for path in files_with(&crate_dir.join("src"), "rt")? {
@@ -172,7 +139,6 @@ fn files_with(dir: &Path, extension: &str) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// `lib.rs` with a port that a Rattle build swaps for calls into the joined code.
 pub fn switchable(lib: &str) -> String {
     if lib.contains(CALLS) {
         return lib.to_string();
@@ -191,7 +157,6 @@ fn packed(text: &str) -> String {
     text.split_whitespace().collect()
 }
 
-/// `lib.rs`, if a Rattle build of the crate would be what the bindings call.
 fn bindings(crate_dir: &Path) -> Result<String> {
     let path = crate_dir.join("src/lib.rs");
     let lib =
@@ -206,7 +171,6 @@ fn bindings(crate_dir: &Path) -> Result<String> {
     Ok(lib)
 }
 
-/// The functions of a crate that Rattle can't take from its bindings, each with the reason.
 pub fn refused(crate_dir: &Path) -> Result<Vec<String>> {
     if !has_port(crate_dir) {
         return Ok(Vec::new());
@@ -215,34 +179,25 @@ pub fn refused(crate_dir: &Path) -> Result<Vec<String>> {
     Ok(exports::Port::read(&crate_dir.join(RUST_COPY))?.refused(&lib))
 }
 
-/// Whether the `include!(` that ends at `end` is the one `switchable` writes. `code` is a source
-/// file with its strings emptied.
 pub(crate) fn is_switch(code: &str, end: usize) -> bool {
     let after: String = code[end..].chars().take(80).collect();
     packed(&code[..end]).ends_with("#[cfg(rattle)]pubmodport{include!(")
         && packed(&after).starts_with("env!(\"\"));}")
 }
 
-// ---- the compiler ------------------------------------------------------------------------------
-
-/// A Rattle checkout with a built compiler.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toolchain {
-    /// The `rattle/` folder of the checkout, which has `library/`.
     pub home: PathBuf,
     pub compiler: PathBuf,
 }
 
-/// Why no Rattle build is possible here, in words for `build`, `gate` and `doctor`.
 pub const NO_TOOLCHAIN: &str = "no Rattle compiler: set RATTLE_HOME to the `rattle/` folder of a \
      checkout of https://github.com/anthropics/rattle whose compiler is built";
 
-/// The file of a crate that people edit, as messages name it.
 pub fn source_name(crate_dir: &Path) -> &'static str {
     if has_port(crate_dir) { PORT } else { RUST_COPY }
 }
 
-/// The Rust text of a port that a file outside the crate holds.
 pub fn read_port(file: &Path) -> std::io::Result<String> {
     let text = std::fs::read_to_string(file)?;
     Ok(if file.extension().is_some_and(|it| it == "rt") {
@@ -252,14 +207,11 @@ pub fn read_port(file: &Path) -> std::io::Result<String> {
     })
 }
 
-/// Whether this machine is set up to build with Rattle.
 pub fn is_wanted() -> bool {
     std::env::var_os("RATTLE_HOME").is_some_and(|it| !it.is_empty())
 }
 
 impl Toolchain {
-    /// Whether this is what the first stage of Rattle's `bootstrap.sh` makes. It compiles and links
-    /// as the finished compiler does, but it has no optimizer.
     pub fn is_first_stage(&self) -> bool {
         self.compiler
             .file_name()
@@ -267,8 +219,6 @@ impl Toolchain {
     }
 }
 
-/// The compiler that `RATTLE_HOME` names, or `None` without one. A `RATTLE_HOME` that has no
-/// compiler is an error, so a typo never turns into a silent rustc build.
 pub fn toolchain() -> Result<Option<Toolchain>> {
     let Some(home) = std::env::var_os("RATTLE_HOME").filter(|it| !it.is_empty()) else {
         return Ok(None);
@@ -311,8 +261,6 @@ pub fn toolchain() -> Result<Option<Toolchain>> {
     Ok(Some(Toolchain { home, compiler }))
 }
 
-/// How the port is compiled. `RATTLE_OPT` is `O3`, `dev` or `baseline`. The default is `O3`, or
-/// `baseline` with a compiler that has no more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Level {
     O3,
@@ -347,7 +295,6 @@ impl Level {
     }
 }
 
-/// One Rattle crate: its name, its root file and the crates it names.
 struct Unit {
     name: String,
     root: PathBuf,
@@ -364,7 +311,6 @@ impl Toolchain {
         cmd
     }
 
-    /// Compiles one crate into `dir`. `below` has every crate under it, for inlining at `O3`.
     fn compile(&self, unit: &Unit, below: &[PathBuf], dir: &Path, level: Level) -> Result<()> {
         let file = |name: &str, kind: &str| dir.join(format!("{name}.{kind}"));
         let source_step = |step: &str| -> Result<()> {
@@ -392,7 +338,6 @@ impl Toolchain {
         run(cmd.arg(file(&unit.name, "bodies")).args(below), "object")
     }
 
-    /// The standard library and the `serde_json` stand-in, compiled once per compiler and level.
     fn library(&self, level: Level) -> Result<PathBuf> {
         let mut hash = Sha256::new();
         hash.update(std::fs::read(&self.compiler)?);
@@ -421,7 +366,6 @@ impl Toolchain {
         let work = shared.join(format!("{key}-{}.{}", level.name(), std::process::id()));
         std::fs::create_dir_all(&work)?;
         let compiled = self.compile_library(&work, level);
-        // Another build may have finished first. Its files are the same.
         let installed = compiled.and_then(|()| match std::fs::rename(&work, &done) {
             Err(e) if !done.is_dir() => {
                 Err(e).with_context(|| format!("installing {}", done.display()))
@@ -460,7 +404,6 @@ impl Toolchain {
     }
 }
 
-/// The library crates in the `deps` of a crate's Bazel file.
 fn uses(bazel: &str) -> Vec<String> {
     let deps = bazel
         .split_once("deps = [")
@@ -485,21 +428,15 @@ fn run(cmd: &mut Command, step: &str) -> Result<()> {
     bail!("rattle {step} failed ({}):\n{}", output.status, text.trim())
 }
 
-// ---- the join ----------------------------------------------------------------------------------
-
-/// What compiled the port in the library that the bindings load.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Engine {
-    /// `rattle` or `rustc`.
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<String>,
-    /// Why it isn't Rattle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
-/// The engine of the crate's last build. `None` for a crate with no `.rt` port or no build.
 pub fn engine(crate_dir: &Path) -> Option<Engine> {
     let text = std::fs::read(crate_dir.join(ENGINE)).ok()?;
     has_port(crate_dir)
@@ -507,12 +444,10 @@ pub fn engine(crate_dir: &Path) -> Option<Engine> {
         .flatten()
 }
 
-/// Whether Rattle compiled the crate's last build.
 pub fn is_joined(crate_dir: &Path) -> bool {
     engine(crate_dir).is_some_and(|it| it.level.is_some())
 }
 
-/// What a gate has to say about the engine: which code it tested, and that no proof was checked.
 pub fn gate_note(crate_dir: &Path) -> Option<String> {
     let engine = engine(crate_dir)?;
     Some(match engine.level {
@@ -533,7 +468,6 @@ pub fn gate_note(crate_dir: &Path) -> Option<String> {
     })
 }
 
-/// A Rattle build in progress: the port's objects, and what cargo has to link so that they fit.
 pub struct Build {
     tools: Toolchain,
     level: Level,
@@ -542,8 +476,6 @@ pub struct Build {
     objects: Vec<PathBuf>,
 }
 
-/// The start of a cargo command that builds a crate's library, and the Rattle build that has to be
-/// [joined](finish) to its result. Without a compiler this is a plain `cargo build`.
 pub fn start(crate_dir: &Path, target: &Path, lib: &str) -> Result<(Command, Option<Build>)> {
     let mut cmd = Command::new("cargo");
     let manifest = crate_dir.join("Cargo.toml");
@@ -607,7 +539,6 @@ impl Build {
         std::fs::write(dir.join("src/lib.rt"), port.exports(lib, &helpers))?;
         std::fs::write(dir.join("src/wire.rs"), wire)?;
 
-        // The library's files are found beside the port's, under the names that `compile` gives.
         for entry in std::fs::read_dir(&library)? {
             let path = entry?.path();
             if let (true, Some(name)) = (path.is_file(), path.file_name()) {
@@ -632,7 +563,6 @@ impl Build {
         let mut objects = files("object");
         objects.push(dir.join(format!("{lib}.object")));
 
-        // The step names its output after the crate, and cargo's linker reads it.
         let imports = dir.join("imports.o");
         run(
             tools.step("imports", lib, &imports).args(&objects),
@@ -647,8 +577,6 @@ impl Build {
         })
     }
 
-    /// What rustc needs after `--`: the calls in place of the Rust copy, and the exports' names.
-    /// The library has to stay loaded, since a thread runs Rattle's code as it ends.
     pub fn rustc_args(&self, cmd: &mut Command) {
         cmd.args(["--", "--cfg", "rattle", "-Clink-arg=-Wl,-z,nodelete"])
             .arg(format!(
@@ -662,8 +590,6 @@ impl Build {
         let mut cmd = self.tools.step("link", &self.name, &joined);
         cmd.arg("--unproved").arg("--image").arg(image);
         run(cmd.args(&self.objects), "link")?;
-        // Cargo's own copy in `deps/` is a hard link to this file, and the next build links that
-        // one here again. So this replaces the file, and doesn't write into it.
         let beside = image.with_extension("joined");
         std::fs::copy(&joined, &beside)
             .and_then(|_| std::fs::rename(&beside, image))
@@ -671,7 +597,6 @@ impl Build {
     }
 }
 
-/// Joins the Rattle code to the library that cargo built, and records which engine it has.
 pub fn finish(crate_dir: &Path, build: Option<&Build>, library: &Path) -> Result<()> {
     let Some(build) = build else {
         return only_rustc(crate_dir, NO_TOOLCHAIN);
@@ -685,14 +610,12 @@ pub fn finish(crate_dir: &Path, build: Option<&Build>, library: &Path) -> Result
     record(crate_dir, &engine)
 }
 
-/// Says that rustc built the port, and why.
 pub fn warn_of_rustc(crate_dir: &Path, reason: &str) {
     if has_port(crate_dir) {
         eprintln!("warning: rustc compiled the port, not Rattle ({reason})");
     }
 }
 
-/// [`warn_of_rustc`], for the library that `diff` and `gate` test.
 pub fn only_rustc(crate_dir: &Path, reason: &str) -> Result<()> {
     if !has_port(crate_dir) {
         return Ok(());
@@ -706,7 +629,6 @@ pub fn only_rustc(crate_dir: &Path, reason: &str) -> Result<()> {
     record(crate_dir, &engine)
 }
 
-/// What to do about [`refused`] functions.
 pub fn advice(refused: &[String]) -> String {
     format!(
         "Rattle can't be called for {}. Use owned numbers, strings, collections or \
@@ -723,8 +645,6 @@ fn record(crate_dir: &Path, engine: &Engine) -> Result<()> {
     Ok(())
 }
 
-/// Copies the port, its submodules and the helpers it names to where Rattle compiles them. A
-/// `.rs` file with a `.rt` beside it is a Rust copy, and Rattle refuses to have both.
 fn stage(crate_dir: &Path, dir: &Path, helpers: &[&str]) -> Result<()> {
     let src = crate_dir.join("src");
     let mut files = vec![crate_dir.join(PORT)];
@@ -785,8 +705,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Rattle can't build `serde` and `serde_json`, so `js.rs` loses its transport and uses the
-    /// stand-in. Its own tests and these run that pair with rustc.
     #[test]
     fn the_js_helper_works_with_the_json_stand_in() {
         let dir = crate::app::temp_dir("rattle-json").unwrap();
@@ -851,7 +769,6 @@ fn json_is_written_as_the_crate_writes_it() {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// rustc takes `PartialEq<str>`. Rattle has no type `str`, and refuses it as a trait's argument.
     #[test]
     fn what_ships_for_rattle_names_str_only_behind_a_reference() {
         fn bare(tokens: proc_macro2::TokenStream) -> Option<usize> {

@@ -1,13 +1,3 @@
-//! What the documentation does not show: a CLI option and a server route that the code declares
-//! and that neither the README nor its examples exercise. Recorded from the documentation alone,
-//! such an original leaves the option (the route) in the registry with no case: `app lift` must
-//! refuse it, by its exact id, down to the MCP tools.
-//!
-//! The originals are recorded by the real recorder (`app record`): the CLI is a standard-library
-//! argparse script, the server a Flask script whose import lands on a stand-in in
-//! `site-packages/` (Flask is not installed where the tests run). Skipped without `python3`; the
-//! test that builds a front door is also skipped without `cargo`.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -22,17 +12,13 @@ use rattle_anything::obligations::standing::{
 use rattle_anything::obligations::{self, Family};
 use serde_json::{Value, json};
 
-/// What changes from one original to the other.
 struct Original {
     fixture: &'static str,
     run: [&'static str; 2],
     name: Option<&'static str>,
     http: bool,
-    /// The obligation that the documentation does not show.
     id: &'static str,
-    /// An `--inputs` line that really exercises it.
     hit: &'static str,
-    /// An `--inputs` line that names it and only fails.
     miss: &'static str,
 }
 
@@ -70,7 +56,6 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// A folder of its own, outside the working repository: its name is only used by this test.
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "rattle-anything-undocumented-{}-{tag}",
@@ -85,8 +70,6 @@ fn python3() -> bool {
     common::have("python3")
 }
 
-/// The original in its own folder, recorded from its documentation and, when there are any, the
-/// `--inputs` lines given.
 fn recorded(original: &Original, tag: &str, inputs: &[&str]) -> PathBuf {
     let root = scratch(&format!("{}-{tag}", original.http));
     let repo = root.join("repo");
@@ -124,7 +107,6 @@ fn recorded(original: &Original, tag: &str, inputs: &[&str]) -> PathBuf {
         sandbox: false,
     })
     .unwrap();
-    // The two README examples, and the lines given.
     assert_eq!(outcome.cases, 2 + inputs.len(), "{outcome:?}");
     repo
 }
@@ -146,9 +128,6 @@ fn state_of(ev: &Evidence, id: &str) -> Link {
         .state
 }
 
-/// What a person would do for everything else: every obligation without a case, except `keep`, is
-/// waived with a reason, and every family the registry does not prove complete is attested.
-/// Nothing is said about `keep`.
 fn settle_all_but(repo: &Path, keep: &str) {
     let before = standing(repo).unwrap();
     let ids: Vec<String> = before
@@ -181,7 +160,6 @@ fn settle_all_but(repo: &Path, keep: &str) {
     assert!(after.blocking.fallbacks.is_empty(), "{after:#?}");
 }
 
-/// An MCP tool call as the server makes it: the result of `tools/call`.
 fn mcp(tool: &str, arguments: Value) -> Value {
     rattle_anything::mcp::handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": { "name": tool, "arguments": arguments } }))
@@ -217,7 +195,6 @@ fn recorded_from_the_documentation_alone_the_item_is_listed_without_a_case() {
         let lines = lift_blockers(&s, &shown);
         assert!(lines.iter().any(|l| l.contains(id)), "{id}: {lines:#?}");
 
-        // The MCP tools say the same thing, with the same sentences.
         let check = mcp("obligations_check", json!({ "repo": repo }));
         assert_eq!(check["isError"], false, "{check}");
         let c = &check["structuredContent"];
@@ -284,8 +261,6 @@ fn the_real_lift_and_app_lift_refuse_for_it_by_its_exact_id() {
             "{line}"
         );
 
-        // `app_lift` through the MCP server: an error with its own code, with the command that
-        // says what to do; each blocker stays in the text.
         let result = mcp("app_lift", json!({ "repo": repo }));
         assert_eq!(result["isError"], true, "{id}: {result}");
         let s = &result["structuredContent"];
@@ -353,8 +328,6 @@ fn a_case_that_really_exercises_it_removes_it() {
         let lines = lift_blockers(&s, &repo.display().to_string());
         assert!(lines.iter().all(|l| !l.contains(id)), "{id}: {lines:#?}");
 
-        // With the rest settled as a person would, nothing blocks any more: `clear` is true, and
-        // only then.
         settle_all_but(&repo, "nothing: every other item is settled");
         let check = mcp("obligations_check", json!({ "repo": repo }));
         let c = &check["structuredContent"];
@@ -382,7 +355,6 @@ fn a_waiver_with_a_reason_removes_it_and_leaves_an_adr() {
         assert_eq!(item.reason, reason, "{id}");
         assert_eq!(item.adr, done.adr, "{id}");
 
-        // The ADR and the decision entry carry the id and the reason.
         let adr = std::fs::read_to_string(repo.join(ADR_FILE)).unwrap();
         assert!(adr.contains(&done.adr) && adr.contains(id), "{id}: {adr}");
         assert!(adr.contains(reason), "{id}: {adr}");
@@ -392,7 +364,6 @@ fn a_waiver_with_a_reason_removes_it_and_leaves_an_adr() {
         let check = mcp("obligations_check", json!({ "repo": repo }));
         assert_eq!(check["structuredContent"]["clear"], true, "{id}");
 
-        // Without a reason, nothing is waived.
         let other = recorded(original, "waive-empty", &[]);
         settle_all_but(&other, id);
         assert!(waive(&other, &[id.to_string()], "  ").is_err(), "{id}");
@@ -409,12 +380,9 @@ fn a_case_that_only_fails_on_it_does_not_cover_it() {
         let id = original.id;
         let repo = recorded(original, "miss", &[original.miss]);
 
-        // The failing case was recorded, with its failure: a non-zero status for a CLI, a 404
-        // answer for a route.
         let recorded_case = if original.http {
             repo.join("rust/app-cases/http/missing-report.toml")
         } else {
-            // A CLI case: `rust/app-cases/<name>.toml`.
             repo.join("rust/app-cases/shout-bad.toml")
         };
         assert!(recorded_case.is_file(), "{id}: {}", recorded_case.display());
@@ -430,7 +398,6 @@ fn a_case_that_only_fails_on_it_does_not_cover_it() {
         let s = standing(&repo).unwrap();
         assert!(uncovered(&s).contains(&id), "{id}: {:?}", uncovered(&s));
 
-        // And it does not hide a case that succeeds: the two together cover the obligation.
         let both = recorded(original, "miss-and-hit", &[original.miss, original.hit]);
         assert_eq!(state_of(&evidence_of(&both), id), Link::Matched, "{id}");
     }
@@ -443,7 +410,6 @@ fn a_binding_to_a_failing_case_closes_it_without_an_adr_which_is_why_it_is_the_u
     }
     for original in ORIGINALS {
         let id = original.id;
-        // The case records only a failure (exit 2; answer 404): the rules do not read it.
         let repo = recorded(original, "bind", &[original.miss]);
         settle_all_but(&repo, id);
         let case = if original.http {
@@ -456,7 +422,6 @@ fn a_binding_to_a_failing_case_closes_it_without_an_adr_which_is_why_it_is_the_u
         assert_eq!(b["clear"], false, "{id}");
         assert_eq!(b["closed_by_binding"], json!([]), "{id}");
 
-        // O23: a binding holds, even toward a case the rules refuse.
         let adr_before = std::fs::read_to_string(repo.join(ADR_FILE)).unwrap();
         let decisions_before = std::fs::read_to_string(repo.join(DECISIONS_FILE)).unwrap();
         std::fs::write(
@@ -470,7 +435,6 @@ fn a_binding_to_a_failing_case_closes_it_without_an_adr_which_is_why_it_is_the_u
         let s = standing(&repo).unwrap();
         assert!(!uncovered(&s).contains(&id), "{id}: {:?}", uncovered(&s));
         assert!(!s.blocks(), "{id}: {s:#?}");
-        // No ADR, no decision: neither a waiver nor an attestation mentions it.
         assert_eq!(
             std::fs::read_to_string(repo.join(ADR_FILE)).unwrap(),
             adr_before,
@@ -483,7 +447,6 @@ fn a_binding_to_a_failing_case_closes_it_without_an_adr_which_is_why_it_is_the_u
         );
         assert!(s.waived.iter().all(|w| w.id != id), "{id}");
 
-        // The tool does not say "nothing to see": it shows what is closed by a binding.
         let after = mcp("obligations_check", json!({ "repo": repo }));
         let a = &after["structuredContent"];
         assert_eq!(a["clear"], true, "{id}: {a}");

@@ -1,13 +1,9 @@
 // A Rust port of FFmpeg n7.1 libavutil/crc.c, changed from the C original.
 // Copyright (c) 2006 Michael Niedermayer
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `crc.c` (`av_crc_init`, `av_crc_get_table`, `av_crc`), exported as
-//! `oneshot_crc` and `oneshot_crc_custom`: the one-shot wrappers the recordings call.
 
 #![forbid(unsafe_code)]
 
@@ -15,7 +11,6 @@ use std::sync::OnceLock;
 
 const EINVAL: i64 = -22;
 
-/// `(le, bits, poly)` of each `AVCRCId`, in the enum's order.
 const PARAMS: [(bool, u32, u32); 8] = [
     (false, 8, 0x07),
     (false, 16, 0x8005),
@@ -27,7 +22,6 @@ const PARAMS: [(bool, u32, u32); 8] = [
     (false, 8, 0x1D),
 ];
 
-/// `av_crc_init`: a 257-entry table (byte at a time) or a 1024-entry one (four bytes at a time).
 fn init(le: bool, bits: u32, poly: u32, size: usize) -> Vec<u32> {
     let mut ctx = vec![0u32; size];
     for i in 0..256u32 {
@@ -58,7 +52,6 @@ fn init(le: bool, bits: u32, poly: u32, size: usize) -> Vec<u32> {
     ctx
 }
 
-/// `av_crc`.
 fn crc(ctx: &[u32], mut crc: u32, buffer: &[u8]) -> u32 {
     let mut rest = buffer;
     if ctx[256] == 0
@@ -84,8 +77,6 @@ fn crc(ctx: &[u32], mut crc: u32, buffer: &[u8]) -> u32 {
     crc
 }
 
-/// Port of `uint32_t oneshot_crc(int id, uint32_t crc, const uint8_t *buf, size_t len)` (`oneshot_crc.c:9`):
-/// `av_crc(av_crc_get_table(id), crc, buf, len)`. C aborts on an unknown `id`; this returns 0.
 pub fn oneshot_crc(id: i32, crc_in: u32, buf: &[u8]) -> u32 {
     static TABLES: [OnceLock<Vec<u32>>; 8] = [const { OnceLock::new() }; 8];
     let Some((slot, &(le, bits, poly))) = usize::try_from(id)
@@ -97,8 +88,6 @@ pub fn oneshot_crc(id: i32, crc_in: u32, buf: &[u8]) -> u32 {
     crc(slot.get_or_init(|| init(le, bits, poly, 1024)), crc_in, buf)
 }
 
-/// Port of `int64_t oneshot_crc_custom(int le, int bits, uint32_t poly, int table_size, uint32_t crc, const uint8_t *buf, size_t len)` (`oneshot_crc.c:14`):
-/// builds a table with `av_crc_init` and runs `av_crc`, or returns `av_crc_init`'s error.
 pub fn oneshot_crc_custom(
     le: i32,
     bits: i32,

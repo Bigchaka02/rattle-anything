@@ -1,6 +1,3 @@
-//! Go: modules, imports, risks, the module-to-crate table, and exported functions with Go types
-//! mapped into the TS-like type dialect. A unit is a package (a folder).
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
@@ -21,9 +18,6 @@ fn language() -> tree_sitter::Language {
 
 pub(crate) const SKIP_DIRS: &[&str] = &["vendor", "testdata", "node_modules", "target", ".git"];
 
-// ---- discovery -------------------------------------------------------------------------------
-
-/// The first value on a single-line go.mod directive.
 pub(crate) fn mod_directive<'a>(go_mod: &'a str, directive: &str) -> Option<&'a str> {
     super::without_bom(go_mod).lines().find_map(|line| {
         let mut words = line.split("//").next()?.split_whitespace();
@@ -34,7 +28,6 @@ pub(crate) fn mod_directive<'a>(go_mod: &'a str, directive: &str) -> Option<&'a 
     })
 }
 
-/// The module path declared in a go.mod.
 pub fn module_path(go_mod: &str) -> Option<String> {
     mod_directive(go_mod, "module").and_then(module_name)
 }
@@ -82,10 +75,6 @@ fn requirements(go_mod: &str) -> Vec<String> {
         } else {
             None
         };
-        // Go treats a comment as the `indirect` marker only when its whitespace fields
-        // are exactly `indirect`, or start with the field `indirect;` followed by at
-        // least one more field; a lossy-decoded U+FFFD after `indirect` (`// indirect\xe9`)
-        // is not the marker and stays a direct requirement.
         let is_indirect = comment.is_some_and(|c| {
             let fields: Vec<&str> = c.split_whitespace().collect();
             matches!(fields.as_slice(), ["indirect"])
@@ -102,9 +91,6 @@ fn requirements(go_mod: &str) -> Vec<String> {
     out
 }
 
-// ---- host build constraints ------------------------------------------------------------------
-
-/// GOOS values a file name can name.
 const GOOS: &[&str] = &[
     "aix",
     "android",
@@ -126,7 +112,6 @@ const GOOS: &[&str] = &[
     "zos",
 ];
 
-/// Go's internal/syslist.KnownArch includes historical targets for file name matching.
 const GOARCH: &[&str] = &[
     "386",
     "amd64",
@@ -154,9 +139,6 @@ const GOARCH: &[&str] = &[
     "wasm",
 ];
 
-/// Query the standard library's build context once. ToolTags includes the
-/// cumulative architecture feature levels (e.g. amd64.v1 through GOAMD64).
-/// No project package or dependency is loaded.
 struct BuildTarget {
     os: String,
     arch: String,
@@ -194,7 +176,6 @@ impl BuildTarget {
     }
 
     fn fallback() -> Self {
-        // Keep source-only analysis available without a Go installation.
         let setting = |key: &str, fallback: &str| {
             std::env::var(key)
                 .ok()
@@ -236,8 +217,6 @@ impl BuildTarget {
             )
     }
 }
-// Scope the build context to one request. Nested discovery and package
-// reads share even a failed probe, but the next MCP request can try again.
 thread_local! {
     static WORKLOAD_TARGET: std::cell::RefCell<Option<Rc<BuildTarget>>> = const { std::cell::RefCell::new(None) };
     static WORKLOAD_TAGS: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
@@ -268,8 +247,6 @@ fn target() -> Rc<BuildTarget> {
         .unwrap_or_else(|| Rc::new(BuildTarget::probe().unwrap_or_else(BuildTarget::fallback)))
 }
 
-// Explicit `go test -tags` wins over GOFLAGS. Scope it to this workload,
-// including the bridge and driver that `go` runs after profiling.
 pub(crate) fn workload_tags(command: &[String]) -> impl Drop + use<> {
     struct Restore {
         tags: Option<String>,
@@ -338,7 +315,6 @@ fn tag_on(tag: &str) -> bool {
     }
 }
 
-/// A tiny evaluator for a `//go:build` expression: `!`, `&&`, `||`, parentheses and tags.
 fn build_expr_holds(expr: &str, tag_on: fn(&str) -> bool) -> Option<bool> {
     struct Parser<'a> {
         s: &'a str,
@@ -387,7 +363,6 @@ fn build_expr_holds(expr: &str, tag_on: fn(&str) -> bool) -> Option<bool> {
         }
         fn atom(&mut self) -> Option<bool> {
             if self.take("(") {
-                // Bound recursion on malformed input.
                 if self.depth >= 128 {
                     return None;
                 }
@@ -420,7 +395,6 @@ fn build_expr_holds(expr: &str, tag_on: fn(&str) -> bool) -> Option<bool> {
     value.filter(|_| parser.i == parser.s.len())
 }
 
-/// The old `// +build` lines: each line is an OR of comma-separated ANDs, and the lines AND.
 fn legacy_build_holds(lines: &[&str], tag_on: fn(&str) -> bool) -> bool {
     lines.iter().all(|line| {
         line.split_whitespace().any(|term| {
@@ -435,9 +409,7 @@ fn legacy_build_holds(lines: &[&str], tag_on: fn(&str) -> bool) -> bool {
     })
 }
 
-/// Go checks recognized `_GOOS`, `_GOARCH` and `_GOOS_GOARCH` suffixes against the active build tags.
 fn file_suffix_holds(name: &str) -> bool {
-    // The go tool cuts the name at its first dot, so `api_linux.pb.go` is built on Linux only.
     let stem = name.split('.').next().unwrap_or(name);
     let stem = stem.strip_suffix("_test").unwrap_or(stem);
     let parts: Vec<&str> = stem.split('_').collect();
@@ -456,9 +428,6 @@ fn file_suffix_holds(name: &str) -> bool {
     true
 }
 
-/// Whether the go tool would compile this file on the host: the file-name suffix, and the
-/// `//go:build` (or old `// +build`) lines before the package clause. A file that the host
-/// cannot build is not a unit, and must not be offered as one.
 pub fn host_applies(name: &str, source: &str) -> bool {
     let _target = target_scope();
     file_applies(name, source) == Some(true)
@@ -471,15 +440,11 @@ fn file_applies(name: &str, source: &str) -> Option<bool> {
     Some(header_applies(source, tag_on)? && (target().cgo || !imports_c(source)))
 }
 
-// None denotes a malformed build constraint. Keep the file in discovery so
-// the scan can report the error and the normal bridge refusal applies.
 fn header_applies(source: &str, tag_on: fn(&str) -> bool) -> Option<bool> {
     let mut block = false;
     let mut plus_build = Vec::new();
     let mut eligible = 0;
     let mut modern = None;
-    // A legacy constraint needs a blank line before package documentation.
-    // A block comment can contain examples that look exactly like directives.
     for raw in super::without_bom(source).lines() {
         let mut line = raw.trim();
         if !block && line.is_empty() {
@@ -526,8 +491,6 @@ fn header_applies(source: &str, tag_on: fn(&str) -> bool) -> Option<bool> {
     )
 }
 
-// `import "C"` implies the cgo constraint, even inside a group or with a
-// blank identifier. Inspect import declarations only, never strings/comments.
 fn imports_c(source: &str) -> bool {
     if !source.contains("import") {
         return false;
@@ -590,10 +553,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
                 namespaces: Vec::new(),
             });
         } else if name.ends_with(".go") {
-            // A file the host cannot build is not part of the package the go tool sees.
-            // A valid build header still excludes an inactive source even if
-            // there is an invalid byte later in its body. Active files must
-            // pass the strict UTF-8 read in analysis.
             let bytes = std::fs::read(entry.path()).unwrap_or_default();
             if file_applies(name, &String::from_utf8_lossy(&bytes)) == Some(false) {
                 continue;
@@ -606,7 +565,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
             files.push((rel, kind));
         }
     }
-    // A nested module owns its own files, but cannot own loose files outside it.
     if modules.is_empty()
         || files.iter().any(|(path, _)| {
             !modules.iter().any(|module| {
@@ -615,7 +573,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
         })
     {
         modules.push(Package {
-            // In a mixed workspace loose files have no module import path.
             name: if modules.is_empty() {
                 root.file_name()
                     .map_or_else(|| "root".into(), |n| n.to_string_lossy().into_owned())
@@ -653,9 +610,6 @@ pub fn discover(root: &Path) -> Result<Workspace> {
     })
 }
 
-/// Type declarations of a file: name to dialect type, from struct field JSON names and from the
-/// underlying type of a defined type. Only the unit tests read one file on its own; the bridge now
-/// goes through `exports_with_sources`.
 #[cfg(test)]
 fn structs(root: Node, source: &str) -> Structs {
     let mut out = HashMap::new();
@@ -664,8 +618,6 @@ fn structs(root: Node, source: &str) -> Structs {
     resolve_defined(&mut out, &defined, &type_aliases(root, source));
     out
 }
-
-// ---- risks and imports -----------------------------------------------------------------------
 
 pub fn scan(source: &str) -> FileFacts {
     let mut facts = FileFacts {
@@ -676,8 +628,6 @@ pub fn scan(source: &str) -> FileFacts {
         return facts;
     };
     let root = tree.root_node();
-    // Discovery selected the files. Parallel scan workers only need syntax
-    // validity, so never run a host probe from the build expression parser.
     facts.parse_errors =
         usize::from(root.has_error() || header_applies(source, |_| false).is_none());
     let add = |facts: &mut FileFacts, risk: Risk, node: Node| {
@@ -687,8 +637,6 @@ pub fn scan(source: &str) -> FileFacts {
             .or_default()
             .push(syntax::line(node))
     };
-    // Names declared with a map type: `m := map[..]..{}`, `make(map[..]..)`, `var m map[..]..`,
-    // a parameter or struct field of type `map[..]..`.
     let mut maps: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut named_maps = std::collections::HashSet::new();
     syntax::walk(root, |node| {
@@ -792,10 +740,6 @@ pub fn scan(source: &str) -> FileFacts {
         "defer_statement" => add(&mut facts, Risk::Exceptions, node),
         "range_clause" => {
             facts.loops += 1;
-            // `range counts` where `counts := map[string]int{}`: the text of the operand does not
-            // say "map", the name's declaration does. `range s.items` names the field. Only a map
-            // literal, a `maps.` call or a name declared as a map counts: `range bitmap` over a
-            // slice has "map" in its name and ranges in index order.
             if node.child_by_field_name("right").is_some_and(|r| {
                 let r = text(r, source);
                 let last = r.rsplit('.').next().unwrap_or(r).trim();
@@ -810,13 +754,11 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// Go standard-library import paths have no dot in their first element.
 fn is_stdlib(spec: &str) -> bool {
     !spec.split('/').next().unwrap_or("").contains('.')
 }
 
 pub fn resolve(spec: &str, index: &HashMap<&str, usize>, ws: &Workspace) -> super::Resolution {
-    // The longest module path that prefixes the import is the module it belongs to.
     if let Some(module) = ws
         .packages
         .iter()
@@ -850,14 +792,10 @@ pub fn resolve(spec: &str, index: &HashMap<&str, usize>, ws: &Workspace) -> supe
     super::Resolution::External(spec.to_string())
 }
 
-/// Rust counterparts of common Go modules.
 pub fn lookup(module: &str) -> Option<CrateMatch> {
     crate::crates::find("go", module)
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// Go builtin types the bridge carries, as the TS-like dialect.
 fn builtin(t: &str) -> Option<&'static str> {
     Some(match t {
         "string" => "string",
@@ -882,20 +820,10 @@ fn direct_struct_fields(struct_type: Node<'_>) -> Vec<Node<'_>> {
         .unwrap_or_default()
 }
 
-/// Type declarations of a package by name: the dialect type the wire carries (an object for a
-/// struct, the underlying type for `type ID string` and the like), or the reason the type stays
-/// in Go.
 type Structs = HashMap<String, Result<String, String>>;
 
-/// Defined types (`type ID string`) by name: the underlying type as written, or the reason the
-/// declaration itself is refused (generic, or two files disagree).
 type Defined = HashMap<String, Result<String, String>>;
 
-/// The first field of a struct that never crosses the bridge, with why: an unexported field, or
-/// one tagged `json:"-"`. The generated wrapper writes only the visible fields onto the wire, so
-/// the port would never see this field's value.
-///
-/// Only the whole tag `-` hides a field: `json:"-,"` names its key `-`.
 fn hidden_field(field: &str, json_name: Option<&str>, options: &[String]) -> Option<&'static str> {
     if json_name == Some("-") && options.is_empty() {
         Some("is tagged `json:\"-\"`")
@@ -906,10 +834,6 @@ fn hidden_field(field: &str, json_name: Option<&str>, options: &[String]) -> Opt
     }
 }
 
-/// The value of one complete key in a Go struct tag (`json:"name,opt"`).
-///
-/// A key ends at its colon and starts after whitespace, so `myjson:",string"` does not
-/// supply the `json` key. The value is a Go quoted string; its closing quote ends the value.
 fn struct_tag_value(tag: &str, key: &str) -> Option<String> {
     let decoded = unquote_go_literal(tag.trim())?;
     let mut rest = decoded.as_str();
@@ -943,7 +867,6 @@ fn struct_tag_value(tag: &str, key: &str) -> Option<String> {
     None
 }
 
-/// The name and options of a `json:"name,opt,..."` struct tag.
 fn json_tag(tag: &str) -> (Option<String>, Vec<String>) {
     let Some(inner) = struct_tag_value(tag, "json") else {
         return (None, Vec::new());
@@ -954,8 +877,6 @@ fn json_tag(tag: &str) -> (Option<String>, Vec<String>) {
     (Some(name), parts.map(str::to_string).collect())
 }
 
-/// `encoding/json` accepts letters, digits, spaces and its documented ASCII punctuation in a
-/// tag name. Other characters make it ignore the name and use the Go field name instead.
 fn valid_json_tag(name: &str) -> bool {
     static LETTER_OR_DIGIT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^[\p{Letter}\p{Decimal_Number}]$")
@@ -968,10 +889,6 @@ fn valid_json_tag(name: &str) -> bool {
         })
 }
 
-/// Whether `json:",string"` changes how encoding/json writes this field type.
-///
-/// The option applies to string, boolean and number fields. encoding/json ignores it on
-/// slices, arrays, maps, structs and interfaces, so those fields keep their normal JSON type.
 fn json_string_option_applies(field_type: &str) -> bool {
     matches!(
         field_type.trim(),
@@ -995,8 +912,6 @@ fn json_string_option_applies(field_type: &str) -> bool {
     )
 }
 
-/// Adds one file's structs to `out`. A name that two files define with different fields is
-/// refused: only one of the two can describe the value on the wire.
 fn collect_structs(out: &mut Structs, defined: &mut Defined, root: Node, source: &str) {
     for decl in named_children(root)
         .into_iter()
@@ -1013,8 +928,6 @@ fn collect_structs(out: &mut Structs, defined: &mut Defined, root: Node, source:
                 continue;
             };
             let type_name = text(name, source).to_string();
-            // `type ID string` is a defined type, not an alias: the name is what the original
-            // and the generated Go pass, while the wire carries the underlying type.
             if ty.kind() != "struct_type" {
                 let value = if spec.child_by_field_name("type_parameters").is_some() {
                     Err("is a generic defined type".to_string())
@@ -1055,7 +968,7 @@ fn collect_structs(out: &mut Structs, defined: &mut Defined, root: Node, source:
                     .map(|f| text(f, source).to_string())
                     .collect();
                 if names.is_empty() {
-                    ok = false; // embedded field
+                    ok = false;
                 }
                 for field in names {
                     if field == "_" {
@@ -1109,15 +1022,11 @@ fn collect_structs(out: &mut Structs, defined: &mut Defined, root: Node, source:
     }
 }
 
-/// Turns the defined types into wire types: a chain of names is followed to the type that
-/// crosses, a cycle and a type the wire cannot carry get a reason that names the underlying type.
 fn resolve_defined(
     out: &mut Structs,
     defined: &Defined,
     aliases: &[super::TypeAlias],
 ) -> Vec<super::TypeAlias> {
-    // The alias expander already follows names within maps and slices and guards
-    // cycles and exponential expansion. Use it only for the wire representation.
     let mut wire = aliases.to_vec();
     wire.extend(defined.iter().filter_map(|(name, ty)| {
         Some(super::TypeAlias {
@@ -1194,16 +1103,8 @@ fn type_aliases(root: Node<'_>, source: &str) -> Vec<super::TypeAlias> {
         .collect()
 }
 
-/// A Go type in the TS-like dialect, or why the bridge cannot carry it.
-///
-/// A fixed-size array `[N]T` is a list (`T[]`) when it is the whole parameter or result: the
-/// native type keeps `N`, and the generated Go decodes only a list of exactly `N` items into it.
-/// Inside a slice, a map, another array or a struct field no such check runs, and encoding/json
-/// would pad or cut the list, so there it is refused.
 pub fn go_to_ts(t: &str, structs: &Structs) -> Result<String, String> {
     match crate::codegen_go::fixed_array(t) {
-        // encoding/json writes each `[]byte` as a base64 string, at any depth, not as the list of
-        // numbers the dialect's `int[][]` stands for.
         Some((_, item)) if holds_byte_slice(item) => Err(format!(
             "`{}`: a fixed-size array of byte slices crosses as base64",
             t.trim()
@@ -1213,7 +1114,6 @@ pub fn go_to_ts(t: &str, structs: &Structs) -> Result<String, String> {
     }
 }
 
-/// Whether `t` is a slice of bytes, or slices of them at any depth (`[]byte`, `[][]uint8`).
 fn holds_byte_slice(t: &str) -> bool {
     let mut t = t.trim();
     let mut slices = 0;
@@ -1224,7 +1124,6 @@ fn holds_byte_slice(t: &str) -> bool {
     slices > 0 && matches!(t, "byte" | "uint8")
 }
 
-/// `T[]`, with parentheses around a union or a spaced type.
 fn list_of(item: &str) -> String {
     if item.contains(' ') || item.contains('|') {
         format!("({item})[]")
@@ -1233,7 +1132,6 @@ fn list_of(item: &str) -> String {
     }
 }
 
-/// [`go_to_ts`] for a type inside another one, where a fixed-size array is refused.
 fn nested_go_to_ts(t: &str, structs: &Structs) -> Result<String, String> {
     let t = t.trim();
     if let Some(b) = builtin(t) {
@@ -1306,9 +1204,6 @@ fn nested_go_to_ts(t: &str, structs: &Structs) -> Result<String, String> {
     if !t.starts_with(char::is_uppercase) {
         return Err(format!("uses the unexported type `{t}`"));
     }
-    // A named type that is not a struct of plain fields in this file (`type Color int`, a struct
-    // in another file of the package, one with a pointer field) would be generated as arbitrary
-    // JSON, and the recording would never reach the branches that depend on its values.
     structs.get(t).cloned().unwrap_or_else(|| {
         Err(format!(
             "uses the type `{t}`, which is not a struct of plain fields declared in this file"
@@ -1316,8 +1211,6 @@ fn nested_go_to_ts(t: &str, structs: &Structs) -> Result<String, String> {
     })
 }
 
-// Check the signature too. A method named MarshalText(prefix string)
-// does not implement encoding.TextMarshaler.
 fn custom_codecs(root: Node, source: &str, aliases: &[super::TypeAlias]) -> Vec<String> {
     let types = |node: Option<Node>| {
         let mut out = Vec::new();
@@ -1388,14 +1281,10 @@ fn custom_codecs(root: Node, source: &str, aliases: &[super::TypeAlias]) -> Vec<
         .collect()
 }
 
-/// Exported top-level functions. Methods stay with their types: Go has no classes to bridge.
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     exports_with_sources(path, source, &[])
 }
 
-/// Exports of one file of a package, with the package's other files: a struct declared in
-/// `types.go` is visible to a function in `api.go`, as the Go compiler sees it. A source whose
-/// package name differs is ignored.
 pub fn exports_with_sources(path: &str, source: &str, others: &[&str]) -> Vec<ExportedFn> {
     if !path.ends_with(".go") || path.ends_with("_test.go") {
         return Vec::new();
@@ -1415,8 +1304,6 @@ struct Declarations {
     codecs: Vec<String>,
 }
 
-/// Each active package member is parsed once. The flag controls whether the
-/// caller wants exports for this file or only needs its declarations.
 pub(crate) fn package_exports<'a>(
     files: impl IntoIterator<Item = (&'a str, &'a str, bool)>,
 ) -> HashMap<String, Vec<ExportedFn>> {
@@ -1432,7 +1319,6 @@ pub(crate) fn package_exports<'a>(
             package_clause(root, source),
         );
         let context = packages.entry(key.clone()).or_default();
-        // Package declarations can hide predeclared functions in other files.
         for declaration in named_children(root) {
             let mut collect = |n: Node| {
                 for name in n.children_by_field_name("name", &mut n.walk()) {
@@ -1492,16 +1378,12 @@ pub(crate) fn package_exports<'a>(
 impl Declarations {
     fn signature_type(&self, ty: &str) -> Result<String, String> {
         let mapped = go_to_ts(ty, &self.structs)?;
-        // Check the complete type after expansion. A defined byte element
-        // still makes []Octet base64, whereas [N]Octet remains a list.
         let expanded = super::resolve_type_aliases(ty, &self.wire)?.text;
         let leaf = expanded.rsplit(']').next().unwrap_or(&expanded).trim();
         let container = expanded.strip_suffix(leaf).unwrap_or("").trim();
         if matches!(leaf, "byte" | "uint8") && container.ends_with("[]") && expanded != ty {
             return Err(format!("`{ty}`: a byte slice crosses as base64"));
         }
-        // The JSON dispatcher has marker decoders for f64 and Vec<f64>.
-        // Defined containers cannot take the native binary-wire shortcut.
         if expanded != ty
             && matches!(leaf, "float32" | "float64")
             && !matches!(mapped.as_str(), "number" | "number[]")
@@ -1514,8 +1396,6 @@ impl Declarations {
     }
 }
 
-// Track one parameter at a time. A shallow copy retains references to
-// inner maps and slices, but owns the slots of its outer container.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Alias {
     Detached,
@@ -1529,7 +1409,6 @@ enum StorageId {
     Arm(usize),
 }
 
-// A view keeps its backing ID when its length or capacity changes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Site {
     id: StorageId,
@@ -1560,8 +1439,6 @@ impl Binding {
 
 type Bindings<'a> = Vec<HashMap<&'a str, Binding>>;
 
-// Joining possible paths only raises the alias level or adds finite
-// allocation sites. Loops still reach a fixed point with cyclic assignments.
 fn join_aliases<'a>(into: &mut Bindings<'a>, from: &Bindings<'a>) -> bool {
     let mut changed = false;
     for (dst, src) in into.iter_mut().zip(from) {
@@ -1588,7 +1465,6 @@ struct GoWrites<'a> {
     imports: &'a HashMap<String, String>,
     context: &'a Declarations,
     scopes: Bindings<'a>,
-    // Lexical type name, declaration position and whether its value copies array slots.
     local_types: Vec<(&'a str, usize, bool)>,
     splits: HashMap<(usize, StorageId), StorageId>,
     jumps: HashMap<(usize, bool), Bindings<'a>>,
@@ -1634,8 +1510,6 @@ fn array_type(
         "array_type" | "implicit_length_array_type" => true,
         "type_identifier" | "identifier" => {
             let name = text(ty, source);
-            // Deferred closures are visited at return but see only types
-            // already in scope where the closure was declared.
             if let Some((_, _, array)) = local
                 .iter()
                 .rev()
@@ -1652,9 +1526,6 @@ fn array_type(
 }
 
 impl<'a> GoWrites<'a> {
-    // A plain union invents sharing when only x names a site on one arm
-    // and only y names it on the other. Split that site on one arm for
-    // *all* its owners, including names common to both arms.
     fn join_if(&mut self, branch: usize, mut yes: Bindings<'a>) {
         fn only_here(here: &Bindings<'_>, there: &Bindings<'_>) -> HashSet<StorageId> {
             let mut sites = HashSet::new();
@@ -1675,8 +1546,6 @@ impl<'a> GoWrites<'a> {
             let opposite = only_here(&self.scopes, &yes);
             split.retain(|id| opposite.contains(id));
         }
-        // Reuse identities on loop visits. If many nested joins would
-        // multiply the sites, fall back to the conservative union.
         if !split.is_empty() && self.splits.len() + split.len() <= 64 {
             for slot in yes.iter_mut().flat_map(|s| s.values_mut()) {
                 if !slot.storage.iter().any(|s| split.contains(&s.id)) {
@@ -1714,8 +1583,6 @@ impl<'a> GoWrites<'a> {
         if name == "_" {
             return None;
         }
-        // A bare assignment can also target a package variable declared
-        // in another file. A declaration always belongs to this scope.
         let i = if declaration {
             self.scopes.len() - 1
         } else {
@@ -1729,7 +1596,6 @@ impl<'a> GoWrites<'a> {
             array: false,
             storage: HashSet::new(),
         });
-        // A multi-name := may reassign a parameter in the same block.
         if let Some(value) = value {
             slot.alias = value;
         }
@@ -1767,8 +1633,6 @@ impl<'a> GoWrites<'a> {
             && !self.imports.contains_key("nil")
     }
 
-    // Space *after* the end of this particular view. Different slices
-    // over the same site can have different limits. Unknown permits reuse.
     fn spare(&self, mut expr: Node) -> Option<usize> {
         let difference = |end: Node, cap: Node| {
             let number = |n: Node| {
@@ -1816,8 +1680,6 @@ impl<'a> GoWrites<'a> {
                 }
                 "call_expression" if self.call(expr).as_deref() == Some("append") => {
                     let args = go_args(expr);
-                    // Reuse consumes spare slots. Growth gives a new slice
-                    // whose capacity is chosen by the Go runtime.
                     return self
                         .spare(*args.first()?)?
                         .checked_sub(self.append_count(&args)?);
@@ -1880,7 +1742,6 @@ impl<'a> GoWrites<'a> {
                     return None;
                 }
                 let items = go_items(value.child_by_field_name("body")?);
-                // Keyed entries can leave gaps in a literal.
                 (!items.iter().any(|item| item.kind() == "keyed_element")).then_some(items.len())
             }
             items => Some(items.len()),
@@ -1904,14 +1765,10 @@ impl<'a> GoWrites<'a> {
         })
     }
 
-    // For private containers, remember which allocation sites a name can
-    // denote. Rebinding a name drops the old site, but subslicing and
-    // assigning another name keep the same storage.
     fn storage(&mut self, mut expr: Node) -> HashSet<Site> {
         loop {
             let base = match expr.kind() {
                 "identifier" | "nil" if expr.kind() != "nil" || !self.predeclared_nil() => {
-                    // A package binding can be declared in another file.
                     if let Some(slot) = self.bind(text(expr, self.source), false, None) {
                         if slot.storage.is_empty() {
                             slot.storage.insert(Site {
@@ -1929,8 +1786,6 @@ impl<'a> GoWrites<'a> {
                     if let Some(end) = expr.child_by_field_name("end")
                         && let Some(base) = base
                     {
-                        // A full-length view with the same capacity preserves
-                        // each branch's capacity, including a prior cap of zero.
                         let bound = self.call(end);
                         let full = matches!(bound.as_deref(), Some("len" | "cap"))
                             && go_args(end).first().is_some_and(|arg| {
@@ -1977,13 +1832,9 @@ impl<'a> GoWrites<'a> {
                                 shortened: false,
                             };
                             let Some(count) = self.append_count(&args) else {
-                                // A spread of unknown size can be empty or
-                                // force growth. Keep capped views capped.
                                 sites.insert(fresh);
                                 return sites;
                             };
-                            // Keep the capacity and right edge paired even
-                            // when the same backing array has multiple views.
                             return sites
                                 .into_iter()
                                 .map(|s| match s.spare {
@@ -2013,8 +1864,6 @@ impl<'a> GoWrites<'a> {
         }
     }
 
-    // A slot write and copy(dst, src) both transfer shared references
-    // to the backing container. A later write may use any sibling name.
     fn store_rows(&mut self, sites: &HashSet<Site>) {
         if sites.is_empty() {
             return;
@@ -2086,7 +1935,6 @@ impl<'a> GoWrites<'a> {
                 let operand = value(expr.child_by_field_name("operand")?)?;
                 match expr.child_by_field_name("type")?.kind() {
                     "slice_type" | "map_type" | "interface_type" => Some(operand),
-                    // Conversion to an array copies the slots, not the rows.
                     "array_type" if self.element(operand) == Direct => Some(Elements),
                     "array_type" => Some(Detached),
                     _ => None,
@@ -2114,7 +1962,6 @@ impl<'a> GoWrites<'a> {
                 }
                 match self.call(expr)?.as_str() {
                     "make" => Some(Detached),
-                    // Boxing a slice or map for a type switch shares its backing storage.
                     "any" => first,
                     "sort.IntSlice" | "sort.StringSlice" | "sort.Float64Slice" | "sort.Reverse" => {
                         first
@@ -2145,8 +1992,6 @@ impl<'a> GoWrites<'a> {
     }
 
     fn writes_slot(&self, mut target: Node) -> bool {
-        // In cp[0][1] the slot belongs to cp[0], which can still be
-        // shared after cloning cp. The outer slot cp[0] belongs to cp.
         while matches!(
             target.kind(),
             "parenthesized_expression" | "selector_expression"
@@ -2169,7 +2014,6 @@ impl<'a> GoWrites<'a> {
         };
         if name == "append" {
             let args = go_args(n);
-            // An unknown spread must add at least one item to write.
             let required = self.append_count(&args).unwrap_or(1);
             if let Some(&dst) = args.first()
                 && required > 0
@@ -2198,8 +2042,6 @@ impl<'a> GoWrites<'a> {
         if self.value(dst, 0) == Some(Alias::Direct) {
             return true;
         }
-        // Copying references into a fresh container does not write the
-        // source, but a subsequent write through a copied row can.
         if matches!(name.as_str(), "copy" | "maps.Copy")
             && args
                 .get(1)
@@ -2228,8 +2070,6 @@ impl<'a> GoWrites<'a> {
             .child_by_field_name("right")
             .or_else(|| n.child_by_field_name("value"));
         let rhs = if receive {
-            // The channel expression is not the received value. A new := name
-            // starts detached in this arm. For =, retain a possible alias.
             Vec::new()
         } else if range {
             vec![Some(Alias::Detached), range_row]
@@ -2241,7 +2081,6 @@ impl<'a> GoWrites<'a> {
                 .map(|r| self.value(r, 0))
                 .collect()
         };
-        // Resolve every RHS in the incoming state, then commit all bindings.
         if !declaration && lhs.iter().any(|id| self.writes_slot(*id)) {
             return true;
         }
@@ -2278,8 +2117,6 @@ impl<'a> GoWrites<'a> {
                     rhs.get(i).copied().flatten(),
                 )
             {
-                // Go copies array slots by value, preserving any shared
-                // inner rows. A slice of the array still refers to its slots.
                 if declared_array || matches!(sources.get(i), Some(None)) {
                     slot.array = true;
                     if slot.storage.is_empty() {
@@ -2300,8 +2137,6 @@ impl<'a> GoWrites<'a> {
         false
     }
 
-    // The current path stops at a jump. Save its bindings separately so
-    // subsequent statements on other paths cannot overwrite them.
     fn jump(&mut self, n: Node) -> Flow {
         let label = go_items(n).first().map(|id| text(*id, self.source));
         let continuing = n.kind() == "continue_statement";
@@ -2335,8 +2170,6 @@ impl<'a> GoWrites<'a> {
                     })
             })
         };
-        // A backward goto can introduce an unstructured loop. Don't claim
-        // a parameter is read-only if its reachable writes are unknown.
         let Some(target) = target else {
             return Flow::Write;
         };
@@ -2353,7 +2186,6 @@ impl<'a> GoWrites<'a> {
             return flow;
         };
         if flow == Flow::Return {
-            // Locals in the block that jumped have gone out of scope.
             saved.truncate(self.scopes.len());
             self.scopes = saved;
         } else {
@@ -2367,14 +2199,10 @@ impl<'a> GoWrites<'a> {
     }
 
     fn visit_node(&mut self, n: Node, depth: usize, executing_defer: bool) -> Flow {
-        // Bound work on deeply nested syntax or pathological nested loops.
-        // Exhaustion conservatively keeps a possibly mutating parameter.
         if depth > 96 || self.remaining == 0 {
             return Flow::Write;
         }
         self.remaining -= 1;
-        // A function literal already opened its parameter and result
-        // scope. Its body shares that scope, just like a named function.
         let literal_body =
             n.kind() == "block" && n.parent().is_some_and(|p| p.kind() == "func_literal");
         let scope = !literal_body
@@ -2392,8 +2220,6 @@ impl<'a> GoWrites<'a> {
                     | "default_case"
                     | "communication_case"
             );
-        // A closure value doesn't execute on creation. An escaping or
-        // deferred closure may run later, so retain the incoming state too.
         let closure = n.kind() == "func_literal";
         if closure
             && n.parent().and_then(|r| r.parent()).is_some_and(|a| {
@@ -2416,8 +2242,6 @@ impl<'a> GoWrites<'a> {
         if scope {
             self.scopes.push(HashMap::new());
         }
-        // A type-switch guard declares a separate variable in each clause,
-        // including default. Resolve its value before shadowing the outer name.
         if matches!(n.kind(), "type_case" | "default_case")
             && let Some(guard) = n.parent().filter(|p| p.kind() == "type_switch_statement")
             && let Some(alias) = guard.child_by_field_name("alias")
@@ -2459,8 +2283,6 @@ impl<'a> GoWrites<'a> {
         result
     }
 
-    // An explicit Go return assigns all named results before defers run.
-    // The result lives in the function block even when a local shadows it.
     fn return_values(&mut self, n: Node) {
         let Some(scope) = self
             .deferred_exits
@@ -2470,7 +2292,7 @@ impl<'a> GoWrites<'a> {
             return;
         };
         let Some(list) = go_items(n).first().copied() else {
-            return; // A bare return uses the current named bindings.
+            return;
         };
         let Some(result) = std::iter::successors(n.parent(), |p| p.parent())
             .find(|p| matches!(p.kind(), "func_literal" | "function_declaration"))
@@ -2511,8 +2333,6 @@ impl<'a> GoWrites<'a> {
                 if !slot.array {
                     slot.storage = storage;
                 } else if slot.alias == Alias::Elements {
-                    // Returning an array fills the named result's existing
-                    // slots. Slices of that result observe the new rows.
                     transfers.extend(&slot.storage);
                 }
             }
@@ -2520,8 +2340,6 @@ impl<'a> GoWrites<'a> {
         self.store_rows(&transfers);
     }
 
-    // Evaluate each argument exactly once, before any formal can shadow
-    // a caller name. Copies of arrays get fresh slots; slices retain theirs.
     fn invoke_literal(&mut self, call: Node, literal: Node, params: Node, depth: usize) -> Flow {
         let mut actuals = Vec::new();
         for arg in go_args(call) {
@@ -2549,8 +2367,6 @@ impl<'a> GoWrites<'a> {
                 let Some((mut slot, spread)) = actuals.next() else {
                     break;
                 };
-                // Explicit variadic arguments populate a fresh slice. A
-                // spread instead hands the existing slice to the callee.
                 if decl.kind() == "variadic_parameter_declaration" && !spread {
                     let shared = slot.alias != Alias::Detached
                         || actuals.any(|(b, _)| b.alias != Alias::Detached);
@@ -2583,14 +2399,11 @@ impl<'a> GoWrites<'a> {
             let function_body = n.parent().and_then(|p| p.parent()).is_some_and(|outer| {
                 matches!(outer.kind(), "func_literal" | "function_declaration")
             });
-            // Preserve explicit return paths in invoked closures as well.
             let outer = function_body.then(|| {
                 self.deferred_exits
                     .replace(vec![HashMap::new(); self.scopes.len()])
             });
             for child in go_items(n) {
-                // A directly deferred, parameterless closure reads its
-                // captures on exit. Explicit arguments, by contrast, run now.
                 if function_body
                     && flow == Next
                     && child.kind() == "defer_statement"
@@ -2599,13 +2412,9 @@ impl<'a> GoWrites<'a> {
                     && literal.kind() == "func_literal"
                     && go_args(call).is_empty()
                 {
-                    // Returns before this registration skip this defer.
                     let earlier = self
                         .deferred_exits
                         .replace(vec![HashMap::new(); self.scopes.len()]);
-                    // Capture the set of declarations here, but read their
-                    // final values at exit. A later local cannot shadow a
-                    // builtin or import inside an earlier closure.
                     let visible: HashSet<_> = self
                         .scopes
                         .last()
@@ -2627,16 +2436,12 @@ impl<'a> GoWrites<'a> {
                 }
             }
             if let Some(outer) = outer {
-                // An early return can leave a captured variable pointing to
-                // the caller even if the path that falls through rebinds it.
                 if let Some(exits) = self.deferred_exits.take() {
                     join_aliases(&mut self.scopes, &exits);
                 }
                 self.deferred_exits = outer;
             }
             for (literal, earlier, visible) in deferred.into_iter().rev() {
-                // The remaining defers were registered even earlier, and
-                // the function scope is discarded once they finish.
                 self.scopes
                     .last_mut()
                     .expect("function scope")
@@ -2659,8 +2464,6 @@ impl<'a> GoWrites<'a> {
                     return Write;
                 }
             }
-            // Each arm starts with the same incoming bindings. Only join
-            // aliases at the exit, and leave out paths that returned.
             let incoming = self.scopes.clone();
             let yes = n
                 .child_by_field_name("consequence")
@@ -2689,8 +2492,6 @@ impl<'a> GoWrites<'a> {
             n.kind(),
             "expression_switch_statement" | "type_switch_statement" | "select_statement"
         ) {
-            // The initializer and tag run once. Arms see the same state
-            // unless a Go fallthrough explicitly carries an earlier arm.
             let items = go_items(n);
             let first = items.partition_point(|c| {
                 !matches!(
@@ -2751,15 +2552,11 @@ impl<'a> GoWrites<'a> {
             if init.is_some_and(|v| self.visit(v, depth) == Write) {
                 return Write;
             }
-            // A range loop evaluates its source once, before binding keys and
-            // values. Rebinding the source in the body doesn't change that copy.
             let range = clause.filter(|c| c.kind() == "range_clause");
             let source = range.and_then(|c| c.child_by_field_name("right"));
             if source.is_some_and(|v| self.visit(v, depth) == Write) {
                 return Write;
             }
-            // A range copies an array's slots, but a captured slice or map
-            // sees rows stored through any alias before the next iteration.
             const CAPTURE: &str = "<range>";
             if let Some(expr) = source {
                 let alias = self.value(expr, 0).unwrap_or(Alias::Detached);
@@ -2821,8 +2618,6 @@ impl<'a> GoWrites<'a> {
                 return self.invoke_literal(n, f, params, depth);
             }
         }
-        // Visit call arguments and assignment RHSs before applying their
-        // effects. In m = slices.Delete(m, 0, 1), the old m is mutated.
         for child in go_items(n) {
             let flow = self.visit(child, depth);
             if flow != Next {
@@ -2915,7 +2710,6 @@ fn container_write(
         deferred_exits: None,
         remaining: body.byte_range().len().saturating_mul(32),
     };
-    // The function body shares its declaration scope with its parameters.
     check.step(body, 0) == Flow::Write
 }
 
@@ -2996,7 +2790,6 @@ fn exports_in(path: &str, source: &str, root: Node, context: &Declarations) -> V
                 }
             }
         }
-        // Results: none, one type, or a list; a trailing `error` is the error channel.
         let mut results: Vec<String> = Vec::new();
         if let Some(r) = node.child_by_field_name("result") {
             if r.kind() == "parameter_list" {
@@ -3062,8 +2855,6 @@ fn exports_in(path: &str, source: &str, root: Node, context: &Declarations) -> V
             let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
             blocker = super::effects::function_reason(super::Lang::Go, &names, text(node, source));
         }
-        // The wire type T[] represents both slices and fixed arrays.
-        // Only the Go underlying type tells us if an outer write is shared.
         let shared = |ty: &str| ty.starts_with("[]") || ty.starts_with("map[");
         let containers: Vec<_> = params
             .iter()
@@ -3082,8 +2873,6 @@ fn exports_in(path: &str, source: &str, root: Node, context: &Declarations) -> V
         let mut mutates = Vec::new();
         for p in &params {
             let shared_slots = containers.contains(&p.name.as_str());
-            // Defined arrays may have no wire type at all. Resolve their
-            // underlying item before deciding whether a row can be shared.
             let array_rows = !shared_slots
                 && p.native_type.as_deref().is_some_and(|ty| {
                     super::resolve_type_aliases(ty, &context.wire).is_ok_and(|r| {
@@ -3103,7 +2892,6 @@ fn exports_in(path: &str, source: &str, root: Node, context: &Declarations) -> V
                     && container_write(node, source, &p.name, &imports, context, nested, seed))
             {
                 mutates.push(p.name.clone());
-                // Copy-back cannot preserve aliases of nested containers.
                 if nested {
                     blocker.get_or_insert_with(|| format!(
                         "mutates nested container `{}`, whose aliases cannot be preserved by copy-back", p.name));
@@ -3139,7 +2927,6 @@ fn exports_in(path: &str, source: &str, root: Node, context: &Declarations) -> V
     out
 }
 
-/// The package clause of a Go file.
 pub fn package_name(source: &str) -> Option<String> {
     let source = super::without_bom(source);
     let tree = syntax::parse(&language(), source)?;
@@ -3214,8 +3001,6 @@ fn package_clause(root: Node, source: &str) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-/// Exported aliases and defined types used directly by the named functions' signatures, before
-/// alias expansion and before a defined type is turned into its underlying type.
 pub fn used_exported_aliases(sources: &[String], functions: &[String]) -> Vec<String> {
     let mut used = HashSet::new();
     let mut aliases = HashSet::new();
@@ -3230,8 +3015,6 @@ pub fn used_exported_aliases(sources: &[String], functions: &[String]) -> Vec<St
                 .map(|alias| alias.name)
                 .filter(|name| name.starts_with(char::is_uppercase)),
         );
-        // A defined type must travel with the wrapper too: `func Lookup(id ID)` names `ID`, and
-        // the generated package needs `type ID string` to compile.
         for decl in named_children(root)
             .into_iter()
             .filter(|n| n.kind() == "type_declaration")
@@ -3281,7 +3064,6 @@ pub fn used_exported_aliases(sources: &[String], functions: &[String]) -> Vec<St
     used
 }
 
-/// The `type` declarations named `names`, as written, from the given sources.
 pub fn type_decls(sources: &[String], names: &[String]) -> Vec<String> {
     fn dependencies(root: Node<'_>, source: &str) -> Vec<String> {
         let mut out = Vec::new();
@@ -3362,8 +3144,6 @@ pub fn type_decls(sources: &[String], names: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The exported fields of struct type `name`: (field, Go type, JSON key). `None` when the type
-/// is not a plain struct (embedded fields, a field JSON cannot carry, or not found).
 pub fn struct_fields(sources: &[String], name: &str) -> Option<Vec<(String, String, String)>> {
     for source in sources {
         let Some(tree) = syntax::parse(&language(), source) else {
@@ -3430,19 +3210,13 @@ pub fn struct_fields(sources: &[String], name: &str) -> Option<Vec<(String, Stri
     None
 }
 
-/// An exported package-level sentinel error variable (`var ErrNotFound = errors.New("not found")`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SentinelError {
     pub name: String,
-    /// The static error text when initialized with a string literal (`errors.New("...")` or
-    /// format-free `fmt.Errorf("...")`), `None` when the text is computed at run time.
     pub message: Option<String>,
-    /// Another exported sentinel in the same package that this variable aliases
-    /// (`var ErrAlias = ErrBase` or `var ErrAlias error = ErrBase`).
     pub alias_of: Option<String>,
 }
 
-/// Exported sentinel error variables declared in the unit's Go source files.
 pub fn sentinel_errors(sources: &[String]) -> Vec<SentinelError> {
     let mut out: Vec<SentinelError> = Vec::new();
     let mut pending_aliases: Vec<(String, String)> = Vec::new();
@@ -3475,7 +3249,6 @@ pub fn sentinel_errors(sources: &[String]) -> Vec<SentinelError> {
             }
         }
     }
-    // Resolve aliases whose target was declared later or in another file of the package.
     for (name, target) in pending_aliases {
         if out.iter().any(|s| s.name == name) {
             continue;
@@ -3491,7 +3264,6 @@ pub fn sentinel_errors(sources: &[String]) -> Vec<SentinelError> {
     out
 }
 
-/// Maps local import identifiers (`errors`, `stderrors`, `fmt`, ...) to their import paths.
 fn go_import_bindings(root: Node, source: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for node in named_children(root) {
@@ -3589,8 +3361,6 @@ fn collect_var_spec(
     }
 }
 
-/// Returns `Some(static_message)` when `expr` constructs a sentinel error (`errors.New(...)`,
-/// `fmt.Errorf(...)`, or an explicitly typed `var Err... error = ...`).
 fn error_initializer(
     expr: Node,
     source: &str,
@@ -3648,8 +3418,6 @@ fn unquote_go_literal(raw: &str) -> Option<String> {
             .map(|s| s.replace('\r', "")),
         b'"' => {
             let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
-            // Byte escapes can form one UTF-8 character together. Decode
-            // them before checking text, while Unicode escapes are scalars.
             let mut out = Vec::with_capacity(inner.len());
             let mut bytes = inner.bytes();
             while let Some(b) = bytes.next() {
@@ -5051,7 +4819,6 @@ func Local(xs Rows) int { n := 0; for _, row := range xs { n += row[0] }; row :=
         assert_eq!(go_to_ts("[32]byte", &none).unwrap(), "int[]");
         assert_eq!(go_to_ts(" [2]string ", &none).unwrap(), "string[]");
         assert_eq!(go_to_ts("[3][]float64", &none).unwrap(), "number[][]");
-        // Nested, encoding/json would pad or cut it where no length check runs.
         for nested in ["[][4]int", "[2][3]int", "map[string][4]int"] {
             let reason = go_to_ts(nested, &none).unwrap_err();
             assert!(
@@ -5059,9 +4826,7 @@ func Local(xs Rows) int { n := 0; for _, row := range xs { n += row[0] }; row :=
                 "{nested}: {reason}"
             );
         }
-        // The length has to be a number: a named constant is not read.
         assert!(go_to_ts("[N]int", &none).is_err());
-        // encoding/json writes each `[]byte` item as base64, not as a list of numbers.
         for bytes in [
             "[1][]byte",
             "[2][]uint8",
@@ -5077,7 +4842,6 @@ func Local(xs Rows) int { n := 0; for _, row := range xs { n += row[0] }; row :=
         }
         assert_eq!(go_to_ts("[2][]int", &none).unwrap(), "int[][]");
         assert_eq!(go_to_ts("[2][][]int", &none).unwrap(), "int[][][]");
-        // A plain `[N]byte` is not a byte slice: its items cross as numbers.
         assert_eq!(go_to_ts("[2]byte", &none).unwrap(), "int[]");
     }
 
@@ -5614,14 +5378,12 @@ require ()\n";
         let _tags = workload_tags(&["go".into(), "test".into(), "-tags=".into()]);
         let base = "package demo\n";
         assert!(host_applies("a.go", base));
-        // A file-name suffix the host does not match is out, and a plain word is not a suffix.
         assert_eq!(host_applies("a_windows.go", base), target().os == "windows");
         assert_eq!(
             host_applies("a_linux_amd64.go", base),
             target().matches_os("linux") && target().arch == "amd64"
         );
         assert!(host_applies("linux.go", base));
-        // A build line before the package clause decides.
         assert_eq!(
             host_applies("a.go", "//go:build windows\npackage demo\n"),
             target().os == "windows"
@@ -5639,7 +5401,6 @@ require ()\n";
             &format!("//go:build !{}\npackage demo\n", target().os)
         ));
         assert!(!host_applies("a.go", "//go:build ignore\npackage demo\n"));
-        // Old `// +build` lines: OR inside a line, AND across lines.
         assert!(host_applies(
             "a.go",
             &format!("// +build {}\n\npackage demo\n", target().os)

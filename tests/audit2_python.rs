@@ -1,9 +1,3 @@
-//! Audit 2026-12: Python class contracts the bridge must refuse rather than break.
-//!
-//! Each test names the behavior a caller relies on: keyword arguments in a class
-//! signature, a public attribute set outside `__init__`, and a factory that
-//! returns one of the unit's own classes.
-
 use rattle_anything::lang::python::exports;
 
 fn classes(source: &str) -> Vec<rattle_anything::ts::exports::ExportedClass> {

@@ -1,9 +1,3 @@
-// Generator aimed at GraphQL code the corpus never reaches (comment placement, string escapes,
-// block strings, BOM): tokenizes the corpus GraphQL fixtures with graphql-js and, per mutant,
-// applies 1-4 of: insert a `#` comment at a token boundary, replace a string token with one using
-// escapes (\uXXXX, surrogate pairs, \u{...}, \/ \b \f), swap a token run with one from another
-// fixture, insert a BOM or CRLF. Mutants are kept whether or not they parse.
-// Usage: node graphql.mjs [--n N] [--seed S]
 import { rng, loadSeeds, requireP, argValue, emit, filepathOf } from "./common.mjs";
 
 const { Lexer, Source, TokenKind } = requireP("graphql");
@@ -16,7 +10,7 @@ function tokens(text) {
   try {
     const lx = new Lexer(new Source(text));
     for (let t = lx.advance(); t.kind !== TokenKind.EOF; t = lx.advance()) out.push(t);
-  } catch { /* keep what was lexed */ }
+  } catch { }
   return out;
 }
 

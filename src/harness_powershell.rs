@@ -46,10 +46,6 @@ fn files(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Vec<PathBuf>> {
             .canonical()?;
         let (using, types): (Vec<String>, Vec<String>) = files
             .iter()
-            // A `.ps1` the Windows PowerShell ISE saved is UTF-16 with a byte-order mark, and
-            // `read_source` is the reader this crate gives a source: read as strict UTF-8 it
-            // contributed nothing, `types` came out empty, and the port raised a class no one
-            // had declared.
             .filter_map(|file| crate::analyze::read_source(file).map(|(source, _)| (file, source)))
             .map(|(file, source)| type_definitions(&source, file.parent()))
             .unzip();
@@ -65,9 +61,6 @@ fn files(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// The `using` lines and the classes and enums of an original file. The port raises a class the
-/// original defines, and in production the wrapper runs after the original has defined it; under
-/// `diff` the wrapper runs alone, so these run first.
 fn type_definitions(source: &str, dir: Option<&Path>) -> (String, String) {
     use crate::lang::syntax::{named_children, parse, text};
     let Some(tree) = parse(&tree_sitter_powershell::LANGUAGE.into(), source) else {
@@ -96,8 +89,6 @@ fn type_definitions(source: &str, dir: Option<&Path>) -> (String, String) {
     (using, types)
 }
 
-/// A static relative module path is resolved beside its source script. Moving the
-/// directive into the harness must not move its base or alter module name lookup.
 fn absolute_using(line: &str, dir: Option<&Path>) -> String {
     let unchanged = || format!("{line}\n");
     let Some(dir) = dir else {
@@ -113,11 +104,8 @@ fn absolute_using(line: &str, dir: Option<&Path>) -> String {
         return unchanged();
     }
     let target = target.trim_start();
-    // Keep a terminator or trailing comment outside the rewritten literal.
     let split = match target.chars().next() {
         Some(quote @ ('\'' | '"')) => {
-            // PowerShell doubles a literal quote. Stop at the closing quote
-            // even if a later comment also contains one.
             let mut chars = target.char_indices().skip(1).peekable();
             loop {
                 let Some((index, ch)) = chars.next() else {
@@ -139,7 +127,6 @@ fn absolute_using(line: &str, dir: Option<&Path>) -> String {
     let path = if let Some(s) = arg.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
         s.replace("''", "'")
     } else {
-        // Do not try to evaluate variables, expressions or PowerShell escapes.
         if arg.contains(['$', '`', '@', '{', '}']) {
             return unchanged();
         }
@@ -153,8 +140,6 @@ fn absolute_using(line: &str, dir: Option<&Path>) -> String {
     }
     let relative = path.replace(['/', '\\'], std::path::MAIN_SEPARATOR_STR);
     let joined: PathBuf = dir.join(relative).components().collect();
-    // A project directory can contain spaces, apostrophes and dollar signs.
-    // PowerShell treats smart single quotes as delimiters as well.
     let mut escaped = String::new();
     for ch in joined.to_string_lossy().chars() {
         if matches!(ch, '\'' | '\u{2018}'..='\u{201b}') {
@@ -383,7 +368,6 @@ mod tests {
         }
     }
 
-    /// A fresh directory from `app::temp_dir`, removed when the guard goes out of scope.
     struct TempDir(PathBuf);
 
     impl TempDir {
@@ -456,7 +440,6 @@ mod tests {
         let wrapper = crate_dir.join(crate::codegen_powershell::wrapper_path(&m));
         std::fs::create_dir_all(wrapper.parent().unwrap()).unwrap();
         std::fs::write(&wrapper, "# wrapper").unwrap();
-        // A path through `child/..` is never canonical, so the result must have been canonicalized.
         std::fs::create_dir(crate_dir.join("child")).unwrap();
         let got = files(&crate_dir.join("child").join(".."), &m, true);
         let expected = wrapper.canonical().unwrap();
@@ -514,9 +497,6 @@ mod tests {
 
     #[test]
     fn a_utf16_source_keeps_its_type_definitions_for_the_port() {
-        // PowerShell ISE saves a script as UTF-16 with a byte-order mark. The port has to read the
-        // classes the original defines out of it too, or the wrapper it runs alone under `diff`
-        // cannot raise the class the original throws.
         let tmp = TempDir::new("ps-utf16-types");
         let source = "class ValidationError : Exception {\n}\n\
                       \n\

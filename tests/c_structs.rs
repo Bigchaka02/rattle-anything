@@ -1,8 +1,3 @@
-//! C functions that take and return structs of scalars by value (`AVRational av_mul_q(AVRational,
-//! AVRational)`), and that set a `const char **` / `char **` to a position inside a string
-//! argument (`av_strstart`, `strtol`): bridged with the original signatures, recorded, ported,
-//! diffed and gated, and a wrong port is caught.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -275,8 +270,6 @@ fn structs_by_value_and_pointers_into_strings_cross_the_c_bridge() {
         "{lib}"
     );
 
-    // Run against the generated ABI helper, including a writable slot whose
-    // initial value points into the allocation but beyond the string.
     let slot_test = r#"
 #[test]
 fn writable_slot_beyond_nul() {

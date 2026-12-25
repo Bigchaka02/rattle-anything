@@ -1,14 +1,3 @@
-//! Which sources the built library came from, by content.
-//!
-//! Cargo and the age check in `harness` compare modification times, so a source put in place with
-//! an older date (`mv port.rs.bak port.rs`, `cp -p`, `tar x`, a restored backup) looks built
-//! already. `build` therefore hashes what the crate is built from. When that is not what the last
-//! build compiled, the crate's earlier builds are dropped from the target folder first, so Cargo
-//! has to compile what is there now. Afterwards it writes `.rattle-anything/built-from.json`: the
-//! hashes of the sources and of the installed library. A replay runs only when both still hold.
-//! Cargo's dep-info adds the files a scan of the sources misses: `#[path]` modules outside `src/`
-//! and the files a build script declares.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -31,25 +20,16 @@ const UNREADABLE: &str =
 struct Seal {
     schema: String,
     sources_sha256: String,
-    /// Apart from the sources: Cargo writes the file during a first build, and compares its
-    /// content itself.
     lockfile_sha256: Option<String>,
-    /// Files in `sources_sha256` that only Cargo's dep-info names.
     #[serde(default)]
     compiled: Vec<PathBuf>,
-    /// The crate with its tests and dev-dependencies, which `gate` compiles too. `None` when
-    /// they cannot be listed.
     #[serde(default)]
     tests_sha256: Option<String>,
     target: PathBuf,
-    /// When the crate's earlier builds were dropped, in seconds. A library linked before that
-    /// was not compiled from these sources.
     forgotten_at: u64,
-    /// `None` until a build has finished.
     library_sha256: Option<String>,
 }
 
-/// What the crate is built from right now.
 struct Inputs {
     files: Vec<PathBuf>,
     sources_sha256: String,
@@ -98,7 +78,6 @@ fn tests(crate_dir: &Path) -> Option<String> {
     fingerprint(&dir, &mut files, &gate::cargo_lockfile(&dir).ok()?).ok()
 }
 
-/// The files Cargo reports for this library that are neither in `known` nor made by the build.
 fn compiled(
     crate_dir: &Path,
     target: &Path,
@@ -171,7 +150,6 @@ fn discard(crate_dir: &Path) -> Result<()> {
     }
 }
 
-/// Where Cargo keeps its intermediate builds when `build.build-dir` moves them out of `target`.
 fn build_dir(crate_dir: &Path, target: &Path) -> Option<PathBuf> {
     let mut cargo = Command::new("cargo");
     cargo
@@ -211,8 +189,6 @@ fn forget(crate_dir: &Path, inputs: &Inputs, compiled: Vec<PathBuf>) -> Result<S
     Ok(seal)
 }
 
-/// Makes Cargo compile the sources and tests as they are now, in every profile, when they are not
-/// the ones it compiled last.
 pub(crate) fn before_gate(crate_dir: &Path) -> Result<()> {
     if let Some(seal) = prepare(crate_dir)?
         && seal.tests_sha256 != tests(crate_dir)
@@ -223,8 +199,6 @@ pub(crate) fn before_gate(crate_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `None` when the inputs cannot be listed: the build may go on, and leaves a library no replay
-/// accepts.
 fn prepare(crate_dir: &Path) -> Result<Option<Seal>> {
     let seal = load(crate_dir);
     let compiled = seal
@@ -244,7 +218,6 @@ fn prepare(crate_dir: &Path) -> Result<Option<Seal>> {
     forget(crate_dir, &inputs, compiled).map(Some)
 }
 
-/// Runs `build` on the crate's current sources and records what the library came from.
 pub(crate) fn build(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -259,8 +232,6 @@ pub(crate) fn build(
     bail!("cargo names other source files after every build, so the library cannot be recorded")
 }
 
-/// `None` when Cargo named files the record did not hold yet. They are in it now, and the next
-/// attempt sees a change to one of them since this build read it.
 fn attempt(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -352,7 +323,6 @@ fn linked_library(target: &Path, manifest: &Manifest) -> Result<PathBuf> {
         .with_context(|| format!("no library for `{lib}` in {}", folder.display()))
 }
 
-/// Refuses a library that is not recorded as built from the sources as they are now.
 pub(crate) fn require_current(crate_dir: &Path, manifest: &Manifest) -> Result<()> {
     let Some(library) =
         harness::replay_artifact(crate_dir, manifest).filter(|library| library.is_file())
@@ -637,8 +607,6 @@ pub fn record_app(app_dir: &Path, binary: &Path) -> Result<()> {
     place.forget(&inputs, Vec::new(), artifacts).map(drop)
 }
 
-/// Records the library in place as built from the sources as they are now, for a caller that
-/// compiled it itself: a mutation trial, or a test that uses a stand-in for the library.
 pub fn record(crate_dir: &Path) -> Result<()> {
     let manifest = Manifest::load(crate_dir)?;
     let library = harness::replay_artifact(crate_dir, &manifest).context("no library to record")?;

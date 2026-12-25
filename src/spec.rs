@@ -60,8 +60,6 @@ fn crate_name(name: &str, from_flag: bool) -> Result<String> {
     Ok(name.to_string())
 }
 
-/// The crate name a folder gives by default: its own name, read from the absolute path as the
-/// CLI reads it, so `.` and `./` name the folder they stand for.
 fn folder_name(dir: &Path) -> Result<String> {
     let dir = std::path::absolute(dir).with_context(|| format!("resolving {}", dir.display()))?;
     crate_name(
@@ -169,12 +167,6 @@ struct Approval {
     at: String,
 }
 
-/// `path` read as text, `None` when there is no such file.
-///
-/// A file that is there but cannot be read is an error naming it, not an empty file: a spec file
-/// saved as UTF-16 (PowerShell's `>` on Windows), or one whose mode a restore dropped, is not a
-/// file the user removed, and reading it as empty makes the command that reads it act on a
-/// decision the user never made. `known-failures.txt` and `known-diffs.jsonl` are read the same way.
 fn read_optional_text(path: &Path) -> Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -187,12 +179,6 @@ fn read_optional_text(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// The approvals the user made, none when they approved nothing yet.
-///
-/// A `spec/approved.json` that cannot be read is an error, not "no approvals": reading it as none
-/// made `spec check` say no case was approved (and named `spec approve` as the next step, which
-/// approves them again from scratch), and made `spec approve --case <one>` write the file without
-/// every other approval it could not see — the one record of what the user decided.
 fn load_approvals(dir: &Path) -> Result<Approvals> {
     let path = dir.join(APPROVED);
     let Some(text) = read_optional_text(&path)? else {
@@ -202,8 +188,6 @@ fn load_approvals(dir: &Path) -> Result<Approvals> {
         .with_context(|| format!("parsing {}", path.display()))
 }
 
-/// Whether `path` is a symlink whose target is a directory. Symlinks to files remain
-/// ordinary inputs; directory symlinks are skipped so recursive scans cannot loop.
 fn is_directory_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|link| {
         link.file_type().is_symlink() && std::fs::metadata(path).is_ok_and(|target| target.is_dir())
@@ -211,16 +195,12 @@ fn is_directory_symlink(path: &Path) -> bool {
 }
 
 fn files_in(dir: &Path, out: &mut Vec<PathBuf>) {
-    // Best-effort walk for `source_version` and `placeholders_check`: an unreadable folder or
-    // entry skips only that subtree, never the readable files that sort after it.
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for path in entries {
-        // Directory symlinks can point to this folder or one of its ancestors. Do not
-        // follow them: case hashing must terminate even when inputs contain a symlink cycle.
         if is_directory_symlink(&path) {
             continue;
         }
@@ -232,10 +212,6 @@ fn files_in(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The files under `dir`, in order; a folder that is not there holds none, and one that is there
-/// but cannot be listed is an error naming it. The case hash reads every file a folder holds, so
-/// an unreadable folder must not read as an empty one: the hash it made left the inputs out, and
-/// the case then read as changed once the folder's mode was restored.
 fn files_in_checked(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     files_in_checked_below(dir, &mut Vec::new(), out)
 }
@@ -248,8 +224,6 @@ fn files_in_checked_below(
     let entries = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        // A regular file in an optional folder slot (a stray `<case>.out`, an `fs.base` that names
-        // a file) holds no files; replay does not read it as a folder either.
         Err(_) if std::fs::metadata(dir).is_ok_and(|meta| !meta.is_dir()) => return Ok(()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", dir.display())),
     };
@@ -277,13 +251,6 @@ fn files_in_checked_below(
     Ok(())
 }
 
-/// The hash `spec approve` records and `spec check` compares: whole, or an error.
-///
-/// Every byte this reads is a decision the user made, so a file that is there but cannot be read
-/// stops it, as [`read_optional_text`] stops `spec/approved.json`: reading one as empty recorded
-/// an approval the user never gave (`spec approve` saved the hash of "no config" or of an empty
-/// input file over the approval it had), and the file's own contents then read as changed on the
-/// next `spec check`. The config decides how a case replays, so its bytes are part of the hash.
 fn case_hash(cases: &Path, name: &str) -> Result<String> {
     let mut h = Sha256::new();
     h.update(
@@ -423,14 +390,6 @@ pub fn approve(dir: &Path, cases: &[String]) -> Result<ApproveOutcome> {
     })
 }
 
-/// `path` holding all of `text`, or still holding what it had.
-///
-/// Writing in place empties the file first: an approve stopped between that and the write (Ctrl-C,
-/// a CI timeout, a full disk) leaves `spec/approved.json` empty, [`load_approvals`] reads an empty
-/// file as a parse error rather than as no approvals, and every later `spec approve` and `spec
-/// check` fails on `parsing …: EOF while parsing a value at line 1 column 0` — the approvals the
-/// user made are gone and nothing says so. The copy is renamed over `path` instead, as `state`
-/// writes `last-gate.json` and `gate` writes `tests.json`.
 fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -483,8 +442,6 @@ pub struct CheckOutcome {
     pub next: Option<String>,
 }
 
-/// The open questions `spec check` counts: none when `SPEC.md` is missing, and an error naming it
-/// when it cannot be read, as `known-diffs.jsonl` is read.
 fn read_open_questions(dir: &Path) -> Result<Vec<String>> {
     let path = dir.join(SPEC);
     Ok(read_optional_text(&path)?.map_or_else(Vec::new, |text| questions_in(&text)))
@@ -493,7 +450,6 @@ fn read_open_questions(dir: &Path) -> Result<Vec<String>> {
 fn questions_in(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
-            // Markdown writes an unchecked task item with `-`, `*` or `+` (#1764).
             let l = l.trim_start();
             ["- [ ]", "* [ ]", "+ [ ]"]
                 .iter()
@@ -671,8 +627,6 @@ impl RustScanner {
     }
 }
 
-/// Whether `code` calls the `todo!` or `unimplemented!` macro. A longer macro name
-/// such as `mytodo!` is not a placeholder.
 fn has_placeholder(code: &str) -> bool {
     ["todo", "unimplemented"].iter().any(|name| {
         let needle = format!("{name}!");
@@ -731,9 +685,6 @@ fn approved_cases_fail(failed: usize, total: usize) -> String {
     }
 }
 
-/// How many approved cases pass. `total` counts every case with an approval record, changed ones
-/// too, so `passed` counts the same cases: counting only the current approvals made the status
-/// line name a failure that no `failing` line shows, for a case that still passes.
 fn count(cases: &[CaseResult]) -> Count {
     let approved = || cases.iter().filter(|c| c.standing != Standing::Draft);
     Count {
@@ -746,9 +697,6 @@ fn first_line(text: &str) -> &str {
     text.lines().find(|l| !l.trim().is_empty()).unwrap_or("")
 }
 
-/// Why a problem fails: where the output first differs when it says, else the first line of the
-/// detail (a line diff starts with whatever comes first, which can be a line that matches). An
-/// `at` that names only a kind, such as a skipped case, says less than its detail.
 fn reason(p: &crate::app::Problem) -> String {
     match &p.at {
         Some(at) if at.line.is_some() || at.path.is_some() || at.context.is_some() => at.describe(),
@@ -776,7 +724,6 @@ pub fn check(dir: &Path, case: Option<&str>) -> Result<CheckOutcome> {
     let target = dir.join("target");
     let mut checks = Vec::new();
     let mut failures = Vec::new();
-    // Set when cargo itself could not start (not on PATH): the build line and `next` say so.
     let mut build_fix = None;
     let built = match crate::front_door::cargo_build(&dir, Some(&target)) {
         Ok(_) if names.is_empty() => true,
@@ -859,7 +806,6 @@ pub fn check(dir: &Path, case: Option<&str>) -> Result<CheckOutcome> {
     let next = if !built {
         Some(build_fix.unwrap_or_else(|| "fix the build (see `build`)".to_string()))
     } else if !removed.is_empty() && names.is_empty() {
-        // `spec approve` refuses a folder with no cases, so it is not advice here (issue #1490).
         Some(if removed.len() == 1 {
             format!(
                 "the approved case `{}` was removed. Put it back, or write new cases in {CASES}, then ask \
@@ -977,7 +923,6 @@ pub fn text(outcome: &CheckOutcome) -> String {
         outcome.app,
         if outcome.done { "done" } else { "not done" }
     );
-    // "0 of 0 pass" says nothing; say there is nothing approved yet (issue #1490).
     if outcome.approved.total == 0 {
         out.push_str("  approved cases: none yet\n");
     } else {
@@ -1157,15 +1102,9 @@ mod tests {
         );
     }
 
-    /// A run stopped between emptying `spec/approved.json` and writing it (Ctrl-C, a CI timeout, a
-    /// full disk) must keep the approvals the last run saved. Without them [`load_approvals`] reads
-    /// the empty file as a parse error, so every later `spec approve` and `spec check` stops on
-    /// `parsing …: EOF while parsing a value at line 1 column 0`. `ulimit -f 0` stops the write the
-    /// way a killed run does: the file is emptied first, then nothing can be written to it.
     #[cfg(unix)]
     #[test]
     fn an_approve_stopped_mid_write_keeps_the_approvals_it_had() {
-        // The other half: this test, run by the shell below with the app's folder to write into.
         if let Some(dir) = std::env::var_os("RA_SPEC_WRITE_INTO") {
             let _ = approve(Path::new(&dir), &[]);
             return;
@@ -1287,10 +1226,6 @@ fn real() {
         assert!(check.passed, "{check:?}");
     }
 
-    /// A `spec/approved.json` that is there but cannot be read is not "no approvals yet": reading
-    /// it as none made `spec check` say no case was approved, and made `spec approve --case
-    /// <one>` write the file with every other approval gone. The bytes are what the user decided,
-    /// so a run that cannot read them must say so and leave them alone.
     #[test]
     fn an_approved_file_that_cannot_be_read_is_an_error_that_leaves_it_alone() {
         let root = crate::app::temp_dir("spec-unreadable-approvals").unwrap();
@@ -1299,8 +1234,6 @@ fn real() {
         approve(&app, &[]).unwrap();
         let path = app.join(APPROVED);
         let text = std::fs::read_to_string(&path).unwrap();
-        // Not UTF-8, as a file written by PowerShell's `>` on Windows: `read_to_string` fails with
-        // `InvalidData`, which is not the file being absent.
         let mut misencoded = vec![0xff, 0xfe];
         misencoded.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
         std::fs::write(&path, &misencoded).unwrap();
@@ -1321,9 +1254,6 @@ fn real() {
         );
     }
 
-    /// A case's hash covers the config that says how it replays, so a config that is there but
-    /// cannot be read is an error naming it, not a hash of "no config": that hash is what an
-    /// approval was recorded against, and the config's own bytes then read as changed.
     #[test]
     fn a_case_hash_of_a_config_that_cannot_be_read_is_an_error() {
         let root = crate::app::temp_dir("spec-unreadable-config").unwrap();
@@ -1334,7 +1264,6 @@ fn real() {
         std::fs::write(cases.join("hello.stdout"), "Hello, world!\n").unwrap();
         let readable = case_hash(&cases, "hello");
         std::fs::remove_file(&config).unwrap();
-        // A folder where the file was: reading it as bytes fails on every platform, no mode bits.
         std::fs::create_dir(&config).unwrap();
         let unreadable = case_hash(&cases, "hello");
         let _ = std::fs::remove_dir_all(&root);
@@ -1346,9 +1275,6 @@ fn real() {
         assert!(err.contains("rattle-anything.json"), "{err}");
     }
 
-    /// `spec approve` on a config it cannot read saved the hash of an empty config over the
-    /// approval the user had, with no error: `spec check` then said the case "changed since the
-    /// user approved it" although nothing in the case moved. Approve must stop and keep the file.
     #[cfg(unix)]
     #[test]
     fn an_approve_that_cannot_read_the_config_keeps_the_approvals_it_had() {
@@ -1367,7 +1293,7 @@ fn real() {
         std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o644)).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         if hidden.is_ok() {
-            return; // Running as root: the mode does not hide the file.
+            return;
         }
         let err = again
             .err()
@@ -1377,8 +1303,6 @@ fn real() {
         assert_eq!(after, before, "approve wrote over the approval it had");
     }
 
-    /// An input folder that is there but cannot be listed is not an empty folder: reading it as
-    /// none made `spec approve` save a hash without the inputs in it, and `spec check` then said
     #[cfg(unix)]
     #[test]
     fn an_unreadable_folder_does_not_hide_its_readable_siblings_from_the_source_scan() {
@@ -1401,7 +1325,7 @@ fn real() {
         .unwrap();
         let _ = std::fs::remove_dir_all(&root);
         if hidden.is_ok() {
-            return; // Running as root: the mode does not hide the folder.
+            return;
         }
         assert!(
             files
@@ -1422,7 +1346,6 @@ fn real() {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// the case changed after the folder's mode was restored, although nothing in it moved.
     #[cfg(unix)]
     #[test]
     fn an_approve_that_cannot_list_an_input_folder_keeps_the_approvals_it_had() {
@@ -1450,7 +1373,7 @@ fn real() {
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         if hidden.is_ok() {
-            return; // Running as root: the mode does not hide the folder.
+            return;
         }
         let err = again
             .err()
@@ -1460,8 +1383,6 @@ fn real() {
         assert_eq!(after, before, "approve wrote over the approval it had");
     }
 
-    /// The same for a case's own input: an `fs.base` file that cannot be read was hashed as an
-    /// empty file, so the approval saved over the real one and the input then read as changed.
     #[cfg(unix)]
     #[test]
     fn an_approve_that_cannot_read_a_case_input_keeps_the_approvals_it_had() {
@@ -1489,7 +1410,7 @@ fn real() {
         std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o644)).unwrap();
         let _ = std::fs::remove_dir_all(&root);
         if hidden.is_ok() {
-            return; // Running as root: the mode does not hide the file.
+            return;
         }
         let err = again
             .err()
@@ -1498,8 +1419,6 @@ fn real() {
         assert!(err.contains("input.txt"), "{err}");
         assert_eq!(after, before, "approve wrote over the approval it had");
     }
-    /// Case input hashing must not recurse forever through self-referential or ancestor
-    /// directory symlinks. Symlinks to regular files remain part of the input set.
     #[cfg(unix)]
     #[test]
     fn case_hash_skips_directory_symlink_cycles() {

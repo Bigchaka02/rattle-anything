@@ -1,9 +1,3 @@
-//! inflection 3.0.2 (MIT): `singularize` and `pluralize`.
-//!
-//! The rules are JS regexes with the `gi` flags. Without the `u` flag, `i` matches an ASCII
-//! letter only against ASCII letters, while Rust's case-insensitive matching also folds `ſ` (long
-//! s) to `s` and the Kelvin sign to `k`; those two are kept away from the rules.
-
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -57,13 +51,11 @@ fn apply(word: &str, rules: &Rules) -> String {
     word.to_string()
 }
 
-/// `inflection.pluralize(word)`.
 pub fn pluralize(word: &str) -> String {
     static RULES: OnceLock<Rules> = OnceLock::new();
     apply(word, RULES.get_or_init(|| compile(PLURAL)))
 }
 
-/// `inflection.singularize(word)`.
 pub fn singularize(word: &str) -> String {
     static RULES: OnceLock<Rules> = OnceLock::new();
     apply(word, RULES.get_or_init(|| compile(SINGULAR)))

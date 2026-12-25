@@ -1,7 +1,3 @@
-//! The Ruby side of record, build, diff and bench. A generated driver calls the module
-//! functions by name: with the original files loaded to record, and with the wrapper over the
-//! Rust magnus extension loaded to diff.
-
 use crate::walk::Canonical;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,12 +25,10 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
     Ok(())
 }
 
-/// The wrapper file, relative to the crate.
 pub fn wrapper_path(m: &Manifest) -> String {
     format!("ruby/{}.rb", m.lib_name())
 }
 
-/// The files to load: the unit's sources, followed by the wrapper when `rust` is set.
 fn files(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = m
         .exports
@@ -81,9 +75,7 @@ fn driver_command(
     let targets = work.join("targets.json");
     std::fs::write(&targets, crate::codegen_ruby::targets(m).to_string())?;
     let mut cmd = Command::new("ruby");
-    // Source and data are UTF-8 whatever the machine's locale says.
     cmd.args(["-E", "UTF-8:UTF-8"]);
-    // `require "name"` finds project files (such as error modules) through each package's lib folder.
     if let Ok(ws) = crate::lang::ruby::discover(&m.root) {
         for p in &ws.packages {
             cmd.arg(format!("-I{}", m.root.join(&p.src_root).display()));
@@ -188,8 +180,6 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
     Ok(crate::harness::bench_rows(m, &timings[0], &timings[1]))
 }
 
-/// The extension Ruby loads a C extension from on this platform: `.bundle` on macOS, `.so`
-/// elsewhere.
 fn native_ext() -> &'static str {
     if cfg!(target_os = "macos") {
         "bundle"
@@ -198,23 +188,14 @@ fn native_ext() -> &'static str {
     }
 }
 
-/// Where [`build`] installs the extension: beside the wrapper, as `ruby/<lib>_native.<ext>`.
-/// Where `build` puts the extension, so callers that only need the path (tests included) do
-/// not spell the extension themselves.
 pub fn native_file(crate_dir: &Path, m: &Manifest) -> PathBuf {
     crate_dir.join(format!("ruby/{}_native.{}", m.lib_name(), native_ext()))
 }
 
-/// The built extension, when there is one: the file [`build`] installs. Only this platform's
-/// spelling counts, as the wrapper's extensionless `require_relative` loads no other.
 pub fn built_file(crate_dir: &Path, m: &Manifest) -> Option<PathBuf> {
     Some(native_file(crate_dir, m)).filter(|p| p.exists())
 }
 
-/// Fails before the driver runs when the extension was never built. Without this, the wrapper
-/// `build` installs `require_relative`s the missing file and Ruby answers with a LoadError stack,
-/// where PHP, C#, PowerShell and Swift each name the missing library and the command that writes
-/// it.
 fn need_built(crate_dir: &Path, m: &Manifest) -> Result<()> {
     if built_file(crate_dir, m).is_none() {
         bail!(
@@ -226,7 +207,6 @@ fn need_built(crate_dir: &Path, m: &Manifest) -> Result<()> {
     Ok(())
 }
 
-/// Builds the extension and puts it beside the wrapper as `ruby/<lib>_native.so`.
 pub fn build(crate_dir: &Path, m: &Manifest) -> Result<PathBuf> {
     let started = std::time::SystemTime::now();
     let lib = crate::harness_c::build(crate_dir, m).map_err(explain_old_ruby)?;
@@ -236,20 +216,13 @@ pub fn build(crate_dir: &Path, m: &Manifest) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// rb-sys's error for a Ruby it has no stable API for: older than it supports, or newer.
 const NO_STABLE_API: &str = "Stable API is needed but could not find a candidate";
 
-/// rb-sys answers a Ruby it has no stable API for with a hint about its own features. When the
-/// Ruby it built against (`RUBY`, else `ruby`) is older than `doctor`'s minimum, this adds that
-/// cause and doctor's fix. Only a failed build gets it, so a Ruby chosen through `RUBY` or a
-/// version manager never stops a build that would work.
 fn explain_old_ruby(err: anyhow::Error) -> anyhow::Error {
     if !err.to_string().contains(NO_STABLE_API) {
         return err;
     }
     let mut cmd = version_probe();
-    // Not the caller's folder: rb-sys runs Ruby from its own, where a version manager's
-    // `.ruby-version` of the project does not apply.
     let Ok(_scratch) = crate::harness::scratch_cwd(&mut cmd) else {
         return err;
     };
@@ -260,16 +233,12 @@ fn explain_old_ruby(err: anyhow::Error) -> anyhow::Error {
     old_ruby_note(err, banner.as_deref(), std::env::var_os("RUBY").is_some())
 }
 
-/// `ruby --version` for the Ruby rb-sys asks: `RUBY`, else `ruby`, without `RUBYOPT` as rb-sys
-/// runs it (an option the old Ruby rejects would make it fail before printing its version).
 fn version_probe() -> Command {
     let mut cmd = Command::new(std::env::var_os("RUBY").unwrap_or_else(|| "ruby".into()));
     cmd.arg("--version").env_remove("RUBYOPT");
     cmd
 }
 
-/// Fails before running the Ruby driver when `ruby` on PATH is below `doctor::minimum("ruby")`.
-/// If `ruby` cannot be probed, lets the driver itself report the launch error.
 fn check_ruby_version() -> Result<()> {
     let mut cmd = Command::new("ruby");
     cmd.arg("--version").env_remove("RUBYOPT");
@@ -290,9 +259,6 @@ fn check_ruby_banner(banner: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// The cause and doctor's fix when `banner` (`ruby --version`) is below the minimum.
-/// When `ruby_var` is true (`RUBY` chose that Ruby for rb-sys), installing another is not enough:
-/// `RUBY` has to change too.
 fn old_ruby_message(banner: Option<&str>, ruby_var: bool) -> Option<String> {
     let (Some(banner), Some(min)) = (banner.map(str::trim), crate::doctor::minimum("ruby")) else {
         return None;
@@ -319,8 +285,6 @@ fn old_ruby_message(banner: Option<&str>, ruby_var: bool) -> Option<String> {
     ))
 }
 
-/// `err` with the cause and doctor's fix when `banner` (`ruby --version`) is below the minimum.
-/// When `RUBY` chose that Ruby, installing another is not enough: `RUBY` has to change too.
 fn old_ruby_note(err: anyhow::Error, banner: Option<&str>, ruby_var: bool) -> anyhow::Error {
     let Some(msg) = old_ruby_message(banner, ruby_var) else {
         return err;
@@ -452,8 +416,6 @@ mod tests {
                 .to_string(),
             expected
         );
-        // The file `build` installs is what the check looks for: with it there the driver is the
-        // next thing to run, so the refusal is gone.
         std::fs::create_dir_all(root.join("ruby")).unwrap();
         std::fs::write(native_file(&root, &m), b"").unwrap();
         assert_eq!(built_file(&root, &m), Some(native_file(&root, &m)));

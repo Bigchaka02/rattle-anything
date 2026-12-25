@@ -1,14 +1,9 @@
-//! Small helpers over Python's tree-sitter tree: imports, literals, call arguments.
-
 use std::collections::{BTreeMap, HashMap};
 
 use tree_sitter::Node;
 
 use crate::lang::syntax::{named_children, text, walk};
 
-/// The names that a `from m import *` binds and that the detector reads, for the standard library
-/// modules whose exports it knows (`__all__` of Python 3.13, or the public names of a module
-/// without `__all__` such as `sys` and `posix`).
 pub(super) const STAR_NAMES: &[(&str, &[&str])] = &[
     (
         "os",
@@ -68,14 +63,10 @@ pub(super) const STAR_NAMES: &[(&str, &[&str])] = &[
     ("pathlib", &["Path", "PosixPath", "WindowsPath"]),
 ];
 
-/// What the `import`s of a file bind: local name to qualified name.
 #[derive(Default)]
 pub(super) struct Imports {
     names: HashMap<String, String>,
-    /// The head module of each import, with the line of the first.
     modules: BTreeMap<String, u32>,
-    /// The `from m import *`: the module as written (dots of a relative import included) and the
-    /// line.
     pub(super) stars: Vec<(String, u32)>,
 }
 
@@ -90,7 +81,6 @@ impl Imports {
         imports
     }
 
-    /// `import a.b` binds `a`; `import a.b as c` binds `c` to `a.b`.
     fn plain(&mut self, node: Node, source: &str) {
         let mut cursor = node.walk();
         for item in node.children_by_field_name("name", &mut cursor) {
@@ -104,7 +94,6 @@ impl Imports {
         }
     }
 
-    /// `from a.b import c as d` binds `d` to `a.b.c`.
     fn from(&mut self, node: Node, source: &str) {
         let Some(module) = node.child_by_field_name("module_name") else {
             return;
@@ -120,7 +109,6 @@ impl Imports {
             let local = alias.unwrap_or_else(|| name.clone());
             self.names.insert(local, format!("{module}.{name}"));
         }
-        // `from os import *`: the names that the detector reads are bound as by a named import.
         if named_children(node)
             .iter()
             .any(|c| c.kind() == "wildcard_import")
@@ -135,17 +123,14 @@ impl Imports {
         }
     }
 
-    /// The line of the first import whose head module is `module`.
     pub(super) fn line_of(&self, module: &str) -> Option<u32> {
         self.modules.get(module).copied()
     }
 
-    /// The head modules imported as absolute, with the line of the first import.
     pub(super) fn modules(&self) -> impl Iterator<Item = (&str, u32)> {
         self.modules.iter().map(|(m, l)| (m.as_str(), *l))
     }
 
-    /// The qualified name that a local name stands for through an import.
     pub(super) fn resolve(&self, local: &str) -> Option<&str> {
         self.names.get(local).map(String::as_str)
     }
@@ -154,8 +139,6 @@ impl Imports {
         self.modules.contains_key(module)
     }
 
-    /// The qualified name that an expression stands for through the imports: `o.environ` gives
-    /// `os.environ` after `import os as o`. `None` for anything that does not come from an import.
     pub(super) fn qualify(&self, node: Node, source: &str) -> Option<String> {
         let (base, names) = chain(node, source)?;
         let mut qualified = self.names.get(base)?.clone();
@@ -167,13 +150,8 @@ impl Imports {
     }
 }
 
-/// The depth beyond which a chain of attributes or parentheses is no longer read: no real program
-/// writes `a.b.c` over more than a few levels, and a chain of thousands of levels must neither
-/// overflow the stack nor cost quadratic time.
 pub(super) const MAX_DEPTH: usize = 64;
 
-/// The base of a chain `a.b.c` and its attributes, from the outermost to the innermost; `None` if
-/// the chain is not made of identifiers or exceeds `MAX_DEPTH`.
 fn chain<'a>(node: Node, source: &'a str) -> Option<(&'a str, Vec<&'a str>)> {
     let mut names = Vec::new();
     let mut current = node;
@@ -197,7 +175,6 @@ fn compact(name: &str) -> String {
     name.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-/// The dotted name of an import and its alias, if any.
 fn split_alias(item: Node, source: &str) -> (String, Option<String>) {
     if item.kind() == "aliased_import" {
         let name = item
@@ -212,17 +189,14 @@ fn split_alias(item: Node, source: &str) -> (String, Option<String>) {
     }
 }
 
-/// The last segment of a qualified name: `flask.app.Flask` gives `Flask`.
 pub(super) fn last(qualified: &str) -> &str {
     qualified.rsplit('.').next().unwrap_or(qualified)
 }
 
-/// The first segment of a qualified name: `flask.app.Flask` gives `flask`.
 pub(super) fn head(qualified: &str) -> &str {
     qualified.split('.').next().unwrap_or(qualified)
 }
 
-/// The value of a string literal without interpolation or `b` prefix; `None` otherwise.
 pub(super) fn literal_string(node: Node, source: &str) -> Option<String> {
     let mut node = node;
     for _ in 0..MAX_DEPTH {
@@ -242,8 +216,6 @@ pub(super) fn literal_string(node: Node, source: &str) -> Option<String> {
     }
 }
 
-/// The name of an environment variable: a string literal, or an ASCII bytes literal without
-/// escapes (`b"HOME"`, key of `os.environb`). `None` otherwise.
 pub(super) fn literal_name(node: Node, source: &str) -> Option<String> {
     literal_string(node, source).or_else(|| literal_bytes(node, source))
 }
@@ -293,7 +265,6 @@ fn string_body(node: Node, source: &str) -> Option<String> {
     (body.len() >= 2 * quote).then(|| body[quote..body.len() - quote].to_string())
 }
 
-/// The strings of a list, tuple or set of literals; `None` if an element is not one.
 pub(super) fn literal_strings(node: Node, source: &str) -> Option<Vec<String>> {
     match node.kind() {
         "list" | "tuple" | "set" => named_children(node)
@@ -305,12 +276,10 @@ pub(super) fn literal_strings(node: Node, source: &str) -> Option<Vec<String>> {
     }
 }
 
-/// The arguments of a call.
 #[derive(Default)]
 pub(super) struct Args<'t> {
     pub positional: Vec<Node<'t>>,
     pub keywords: Vec<(String, Node<'t>)>,
-    /// A `*args` or a `**kwargs` may hide other arguments.
     pub splat: bool,
 }
 
@@ -349,7 +318,6 @@ impl<'t> Args<'t> {
             .map(|(_, v)| *v)
     }
 
-    /// The argument at position `index` or, failing that, the keyword `name`.
     pub(super) fn get(&self, index: usize, name: &str) -> Option<Node<'t>> {
         self.positional
             .get(index)
@@ -358,7 +326,6 @@ impl<'t> Args<'t> {
     }
 }
 
-/// `a` or `self.parser`: the key under which a variable is tracked.
 pub(super) fn key(node: Node, source: &str) -> Option<String> {
     let (base, names) = chain(node, source)?;
     let mut key = base.to_string();
@@ -369,7 +336,6 @@ pub(super) fn key(node: Node, source: &str) -> Option<String> {
     Some(key)
 }
 
-/// The method name and the receiver of a call `receiver.method(...)`.
 pub(super) fn method_call<'t>(call: Node<'t>, source: &str) -> Option<(Node<'t>, String)> {
     let function = call.child_by_field_name("function")?;
     if function.kind() != "attribute" {
@@ -379,8 +345,6 @@ pub(super) fn method_call<'t>(call: Node<'t>, source: &str) -> Option<(Node<'t>,
     Some((function.child_by_field_name("object")?, name))
 }
 
-/// An identifier that is a reference to a variable, not an attribute name, a parameter name, a
-/// keyword or a part of an `import`.
 pub(super) fn is_reference(node: Node) -> bool {
     let Some(parent) = node.parent() else {
         return true;
@@ -409,7 +373,6 @@ pub(super) fn is_reference(node: Node) -> bool {
     }
 }
 
-/// The parameter names of a function definition.
 pub(super) fn parameter_names(function: Node, source: &str) -> Vec<String> {
     let Some(parameters) = function.child_by_field_name("parameters") else {
         return Vec::new();
@@ -430,15 +393,10 @@ pub(super) fn parameter_names(function: Node, source: &str) -> Vec<String> {
         .collect()
 }
 
-/// The function definitions that contain `node`, the nearest first.
-///
-/// `Node::parent` costs the depth of the node: so only `MAX_ANCESTORS` levels are climbed, which
-/// leaves plenty of room for real code and bounds the cost of a chain of thousands of levels.
 pub(super) fn enclosing_functions(node: Node) -> impl Iterator<Item = Node> {
     std::iter::successors(node.parent(), |n| n.parent())
         .take(MAX_ANCESTORS)
         .filter(|n| n.kind() == "function_definition")
 }
 
-/// How many ancestors are looked at, at most, to find the function that contains a node.
 const MAX_ANCESTORS: usize = 256;

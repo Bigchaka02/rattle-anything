@@ -1,14 +1,9 @@
 // A Rust port of FFmpeg n7.1 libavutil/mathematics.c, changed from the C original.
 // Copyright (c) 2005-2012 Michael Niedermayer
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of the integer, rescaling and Bessel functions of `mathematics.c`; `lib.rs`
-//! exports each function under its C name. `av_compare_ts`, `av_rescale_delta` and
-//! `av_add_stable` stay in C.
 
 #![forbid(unsafe_code)]
 
@@ -18,7 +13,6 @@ const AV_ROUND_NEAR_INF: c_int = 5;
 const AV_ROUND_PASS_MINMAX: c_int = 8192;
 const INT_MAX: i64 = i32::MAX as i64;
 
-/// Port of `int64_t av_gcd(int64_t a, int64_t b)` (`mathematics.c:37`): binary GCD.
 pub fn av_gcd(a: i64, b: i64) -> i64 {
     if a == 0 {
         return b;
@@ -41,8 +35,6 @@ pub fn av_gcd(a: i64, b: i64) -> i64 {
     ((u as u64) << k) as i64
 }
 
-/// Port of `int64_t av_rescale_rnd(int64_t a, int64_t b, int64_t c, enum AVRounding rnd)` (`mathematics.c:58`):
-/// `a * b / c` rounded as `rnd` says, `INT64_MIN` on invalid arguments or overflow.
 pub fn av_rescale_rnd(a: i64, b: i64, c: i64, rnd: c_int) -> i64 {
     let mode = rnd & !AV_ROUND_PASS_MINMAX;
     if c <= 0 || b < 0 || !((mode as u32) <= 5 && mode != 4) {
@@ -105,25 +97,20 @@ pub fn av_rescale_rnd(a: i64, b: i64, c: i64, rnd: c_int) -> i64 {
     t1 as i64
 }
 
-/// Port of `int64_t av_rescale(int64_t a, int64_t b, int64_t c)` (`mathematics.c:134`).
 pub fn av_rescale(a: i64, b: i64, c: i64) -> i64 {
     av_rescale_rnd(a, b, c, AV_ROUND_NEAR_INF)
 }
 
-/// Port of `int64_t av_rescale_q_rnd(int64_t a, AVRational bq, AVRational cq, enum AVRounding rnd)` (`mathematics.c:134`):
-/// `a * bq / cq`, rounded as `rnd` says.
 pub fn av_rescale_q_rnd(a: i64, bq: crate::AVRational, cq: crate::AVRational, rnd: c_int) -> i64 {
     let b = i64::from(bq.num) * i64::from(cq.den);
     let c = i64::from(cq.num) * i64::from(bq.den);
     av_rescale_rnd(a, b, c, rnd)
 }
 
-/// Port of `int64_t av_rescale_q(int64_t a, AVRational bq, AVRational cq)` (`mathematics.c:142`).
 pub fn av_rescale_q(a: i64, bq: crate::AVRational, cq: crate::AVRational) -> i64 {
     av_rescale_q_rnd(a, bq, cq, AV_ROUND_NEAR_INF)
 }
 
-/// Port of `int64_t av_compare_mod(uint64_t a, uint64_t b, uint64_t mod)` (`mathematics.c:160`).
 pub fn av_compare_mod(a: u64, b: u64, r#mod: u64) -> i64 {
     let c = a.wrapping_sub(b) & r#mod.wrapping_sub(1);
     if c > (r#mod >> 1) {
@@ -193,7 +180,6 @@ const Q2: [f64; 8] = [
     1.0,
 ];
 
-/// `eval_poly(p, y) / eval_poly(q, y)`, both polynomials stepped in one loop.
 #[inline(always)]
 fn ratio<const N: usize, const M: usize>(p: &[f64; N], q: &[f64; M], x: f64) -> f64 {
     let (mut a, mut b) = (0.0, 0.0);
@@ -212,8 +198,6 @@ fn ratio<const N: usize, const M: usize>(p: &[f64; N], q: &[f64; M], x: f64) -> 
     a / b
 }
 
-/// Port of `double av_bessel_i0(double x)` (`mathematics.c:257`): the modified Bessel function
-/// of the first kind of order zero, by Blair and Edwards' rational approximations.
 pub fn av_bessel_i0(x: f64) -> f64 {
     if x == 0.0 {
         return 1.0;

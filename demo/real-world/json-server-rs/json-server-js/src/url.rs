@@ -1,12 +1,7 @@
-//! URL decoding as `URLSearchParams`, Node's `querystring.parse`, `decodeURIComponent` and
-//! `decodeURI` do it.
-
 fn hex(b: u8) -> Option<u8> {
     (b as char).to_digit(16).map(|d| d as u8)
 }
 
-/// Percent-decodes every valid `%XX`, leaving the rest as it is, then decodes UTF-8 with
-/// replacement characters (WHATWG percent-decode, and Node's `unescapeBuffer`).
 pub fn percent_decode_lossy(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -26,8 +21,6 @@ pub fn percent_decode_lossy(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Node's `querystring.unescapeBuffer(s).toString()`: valid `%XX` become bytes, every other
-/// UTF-16 unit keeps only its low byte, then UTF-8 decoding with replacement characters.
 fn unescape_buffer(s: &str) -> String {
     let units: Vec<u16> = s.encode_utf16().collect();
     let unhex = |u: u16| char::from_u32(u32::from(u)).and_then(|c| c.to_digit(16));
@@ -58,12 +51,10 @@ fn unescape_buffer(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Node's `querystring.unescape`.
 fn node_unescape(s: &str) -> String {
     decode_uri_component(s).unwrap_or_else(|_| unescape_buffer(s))
 }
 
-/// Tracks whether a run of characters holds a valid `%XX`, as Node's parsers do.
 #[derive(Default)]
 struct EncodeCheck {
     state: u8,
@@ -87,7 +78,6 @@ impl EncodeCheck {
     }
 }
 
-/// `new URLSearchParams(query)` as Node parses it: name/value pairs in order.
 pub fn search_params(query: &str) -> Vec<(String, String)> {
     let qs = query.strip_prefix('?').unwrap_or(query);
     let mut out: Vec<String> = Vec::new();
@@ -165,7 +155,6 @@ fn form_encode(s: &str, out: &mut String) {
     }
 }
 
-/// `URLSearchParams.prototype.toString()`.
 pub fn serialize_search_params(pairs: &[(String, String)]) -> String {
     let mut out = String::new();
     for (i, (name, value)) in pairs.iter().enumerate() {
@@ -179,7 +168,6 @@ pub fn serialize_search_params(pairs: &[(String, String)]) -> String {
     out
 }
 
-/// One value of Node's `querystring.parse`: a string, or every value of a repeated key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryValue {
     One(String),
@@ -187,7 +175,6 @@ pub enum QueryValue {
 }
 
 impl QueryValue {
-    /// `ensureArray`: the values as a list.
     pub fn to_vec(&self) -> Vec<String> {
         match self {
             QueryValue::One(s) => vec![s.clone()],
@@ -228,7 +215,6 @@ fn add_key_value(
     }
 }
 
-/// Node's `querystring.parse(str)`, its loop ported as it is (at most 1000 keys).
 pub fn querystring(qs: &str) -> Vec<(String, QueryValue)> {
     let mut out: Vec<(String, QueryValue)> = Vec::new();
     if qs.is_empty() {
@@ -331,12 +317,10 @@ pub fn querystring(qs: &str) -> Vec<(String, QueryValue)> {
     out
 }
 
-/// Looks a key up in a parsed query string.
 pub fn query_get<'a>(query: &'a [(String, QueryValue)], key: &str) -> Option<&'a QueryValue> {
     query.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
-/// JS's `URIError: URI malformed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UriError;
 
@@ -394,12 +378,10 @@ fn decode_with(s: &str, keep: &str) -> Result<String, UriError> {
     String::from_utf8(out).map_err(|_| UriError)
 }
 
-/// `decodeURIComponent`: `Err` where JS throws a `URIError`.
 pub fn decode_uri_component(s: &str) -> Result<String, UriError> {
     decode_with(s, "")
 }
 
-/// `decodeURI`: like `decodeURIComponent`, but escapes of `;/?:@&=+$,#` stay escaped.
 pub fn decode_uri(s: &str) -> Result<String, UriError> {
     decode_with(s, ";/?:@&=+$,#")
 }

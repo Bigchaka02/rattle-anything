@@ -101,7 +101,6 @@
 [data-theme='dark'] .void-md div[class*='language-'] pre.shiki span {
   color: var(--shiki-dark) !important;
 }
-/* The GitHub Dark comment token loses contrast on the dark code panel. */
 .void-md div[class*='language-'] pre.shiki span[style*='--shiki-dark:#6a737d' i] {
   --shiki-dark: #a5aeb7 !important;
 }
@@ -309,7 +308,6 @@
   white-space: nowrap;
 }
 
-/* language logos in front of language names in docs tables */
 .void-md td:first-child a[href*="/docs/languages/"] {
   display: inline-flex;
   align-items: center;

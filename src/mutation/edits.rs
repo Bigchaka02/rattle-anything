@@ -1,5 +1,3 @@
-//! Single edits at syntactic expression sites. Leave comments, strings, macros,
-//! type syntax and test-only helpers alone.
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -61,7 +59,6 @@ pub(super) fn plan(source: &str, limit: usize, variants: &[PathBuf]) -> Result<V
         return Ok(edits);
     }
 
-    // Match byte offsets to the original even if the file has a UTF-8 BOM.
     ensure!(
         !source.starts_with('\u{feff}'),
         "remove the UTF-8 BOM from src/port.rs before generating mutations"
@@ -111,8 +108,6 @@ impl Sites<'_> {
     }
 }
 
-// Could this predicate have the requested truth value with `test` disabled?
-// Other flags are unknown, so e.g. any(test, unix) stays eligible.
 fn possible_in_release(meta: &syn::Meta, wanted: bool) -> bool {
     if let syn::Meta::Path(path) = meta {
         return !wanted || !path.is_ident("test");
@@ -155,7 +150,6 @@ fn literal_pattern(expr: &syn::ExprMethodCall) -> bool {
             if matches!(arg.lit, syn::Lit::Char(_) | syn::Lit::Str(_)))
 }
 
-// Check the owner before visiting any initializer, body or nested item.
 macro_rules! skip_test_only {
     ($($method:ident: $kind:ident),* $(,)?) => {
         $(
@@ -200,8 +194,6 @@ impl<'ast> Visit<'ast> for Sites<'_> {
     }
 
     fn visit_expr(&mut self, expr: &'ast syn::Expr) {
-        // A cfg can also guard an expression statement, block or argument.
-        // syn exposes these attributes on each concrete expression kind.
         macro_rules! test_expr {
             ($($kind:ident),* $(,)?) => {
                 match expr {
@@ -276,8 +268,6 @@ impl<'ast> Visit<'ast> for Sites<'_> {
             "ceil" => "floor",
             "is_some" => "is_none",
             "is_none" => "is_some",
-            // Both string predicates accept a character or string pattern.
-            // Leave membership checks such as `contains(&item)` alone.
             "contains" if literal_pattern(expr) => "starts_with",
             _ => "",
         };
@@ -295,7 +285,6 @@ impl<'ast> Visit<'ast> for Sites<'_> {
 
     fn visit_expr_call(&mut self, expr: &'ast syn::ExprCall) {
         self.visit_expr(&expr.func);
-        // Adapters that only call another library can still pass arguments out of order.
         if let (Some(syn::Expr::Path(a)), Some(syn::Expr::Path(b))) =
             (expr.args.first(), expr.args.get(1))
             && !tests(&a.attrs)
@@ -313,7 +302,6 @@ impl<'ast> Visit<'ast> for Sites<'_> {
                 "swap the first two call arguments",
             );
         }
-        // A direct return such as Ok(input) can have no operator to mutate.
         if let syn::Expr::Path(call) = &*expr.func
             && call.path.is_ident("Ok")
             && expr.args.len() == 1

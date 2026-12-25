@@ -1,6 +1,3 @@
-//! The `anneal` line of `gate`: Anneal (<https://github.com/google/anneal>) on a crate that keeps
-//! `unsafe`, a warning unless `gate-settings.json` sets `"anneal": "require"`.
-
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
@@ -178,10 +175,6 @@ fn check_with(
 
 fn run(crate_dir: &Path, program: &OsStr) -> Outcome {
     let receipt = crate_dir.join(RECEIPT);
-    // A receipt left by an earlier run must not stand in for this one: a program that exits 0
-    // without writing (a locked file, a read-only mount, another user's file in the folder)
-    // would otherwise be read as verified from the receipt it found. `bench` stops the same way
-    // when it cannot delete the timings of an earlier run (#2141).
     match std::fs::remove_file(&receipt) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -280,9 +273,6 @@ fn errors(receipt: Option<&Value>) -> String {
             .map(str::to_string)
             .collect(),
     };
-    // A receipt carries every entry Anneal refused; the check names the first three and, unlike a
-    // silent cut, says how many it left out and where they are (recording.rs says the same for the
-    // files that never ran).
     let total = lines.len();
     lines.truncate(3);
     if total > 3 {
@@ -578,8 +568,6 @@ mod tests {
     #[test]
     fn more_than_three_errors_say_how_many_the_receipt_holds() {
         let dir = crate_dir("many", true);
-        // The receipt's `detail` is a JSON string holding Anneal's own result, as `cargo anneal`
-        // writes it; `unsupported` is the list `errors` flattens into lines.
         let receipt = |n: usize| {
             let unsupported: Vec<Value> = (1..=n)
                 .map(|i| {
@@ -622,7 +610,6 @@ mod tests {
                  2 more errors, listed in {RECEIPT}"
             )
         );
-        // Three fit: no line says more were left out.
         assert_eq!(
             detail(3, &mut notes),
             "warning: not supported for this code: f1: unsupported type: &u64\n\
@@ -702,8 +689,6 @@ mod tests {
         std::fs::write(&receipt, r#"{"status":"selected_unit_verified"}"#).unwrap();
         let program = fake(&dir, 0, None);
         let folder = receipt.parent().unwrap().to_path_buf();
-        // A folder that cannot be written keeps the receipt: root removes it anyway, and then
-        // the run has no receipt of an earlier run to be read as its own.
         let probe = folder.join("probe");
         std::fs::write(&probe, "").unwrap();
         std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o500)).unwrap();

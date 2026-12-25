@@ -1,7 +1,3 @@
-//! `eslint --no-config-lookup ... --stdin`: linted in Rust by `eslint-linter-rs` when every flag,
-//! rule and construct in the file is ported; otherwise ESLint gets the case, with the stdin
-//! bytes already read.
-
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::process::ExitCode;
@@ -18,9 +14,6 @@ pub fn run(argv: &[OsString]) -> Option<ExitCode> {
     let Ok(text) = std::str::from_utf8(&input) else {
         return Some(original::run_with_stdin(argv, &input));
     };
-    // ESLint styles its output by the terminal and by FORCE_COLOR / NO_COLOR when neither
-    // --color nor --no-color is given, and reads ESLINT_FLAGS and TIMING; the port reads none of
-    // them, so those runs are ESLint's.
     let colored_by_environment = !args
         .iter()
         .any(|a| a == "--color" || a == "--no-color" || a.starts_with("--color="))

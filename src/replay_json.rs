@@ -1,5 +1,3 @@
-//! JSON used as replay evidence. A map would silently drop all but the
-//! last occurrence of a key, even when the two names use different escapes.
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use std::fmt;

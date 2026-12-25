@@ -1,5 +1,3 @@
-//! Prettier 3.6.2's language list (`getSupportInfo()`), for the parser of a fenced code block.
-
 pub struct Lang {
     pub name: &'static str,
     pub aliases: &'static [&'static str],

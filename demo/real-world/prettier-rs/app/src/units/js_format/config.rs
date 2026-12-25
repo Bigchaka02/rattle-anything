@@ -1,7 +1,3 @@
-//! `src/utils/ignore.js`, `src/config/resolve-config.js`, `src/config/editorconfig/`,
-//! `src/config/prettier-config/` and the `editorconfig` package's parser, as Prettier's CLI
-//! applies them to `--stdin-filepath`.
-
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value};

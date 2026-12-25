@@ -1,6 +1,3 @@
-//! The C side of record, build, diff and bench: the original is compiled into a shared
-//! library, and Python's ctypes calls it and the Rust library with the same signatures.
-
 use crate::walk::Canonical;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -39,11 +36,6 @@ pub(crate) fn compiler() -> &'static str {
     }
 }
 
-/// ctypes signatures: `{ name: { "args": [...], "ret": ... } }`. Pointer parameters are tagged:
-/// `bytes`, `buffer`, `len:<index>:<ctype>` (the length of the buffer at that index, which cases
-/// leave out), `out:<ctype>`, `outptr:<index>` (a `char **` into the parameter at that index);
-/// a returned pointer into parameter `i` is `ptr:<i>`. A struct by value, as an argument or the
-/// return, is `struct:<field>=<ctype>,...`.
 fn signatures(manifest: &Manifest) -> Value {
     use crate::codegen_c::{CKind, c_struct, kind, pointee, returns_into};
     let ctype = |c: &str| scalar(c).map_or("c_int", |(_, _, _, ct)| ct).to_string();
@@ -100,7 +92,6 @@ fn signatures(manifest: &Manifest) -> Value {
     Value::Object(map)
 }
 
-/// Compiles the project's C sources (without `main` and tests) into one shared library.
 fn build_original(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     let (sources, include_dirs) = original_sources(manifest)?;
     let out = crate_dir.join(WORK_DIR).join("original.so");
@@ -113,9 +104,6 @@ fn build_original(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     Ok(out)
 }
 
-/// Include flags: each header folder with `-I`, except a folder holding a header named like a
-/// C standard one (ffmpeg's `libavutil/time.h`), which gets `-iquote` so `<time.h>` stays the
-/// system's. Then the flags in `CFLAGS` (`-DHAVE_CONFIG_H`, `-include config.h`).
 fn include_args(dirs: &std::collections::BTreeSet<PathBuf>) -> Vec<String> {
     let mut out = Vec::new();
     for dir in dirs {
@@ -155,9 +143,6 @@ fn python() -> Result<Command> {
     Ok(cmd)
 }
 
-/// The driver runs each case in a forked child, so a case that crashes the original does not end
-/// the run. Windows has no `fork`: say so before compiling anything, instead of failing in the
-/// driver with `os.fork` missing.
 fn forking(windows: bool) -> Result<()> {
     if windows {
         bail!(
@@ -198,7 +183,6 @@ pub fn record(
     Ok(out)
 }
 
-/// The Rust library: `lib<name>.so`, `.dylib` or `.dll`.
 pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     let target = crate::cache::target_for(crate_dir)?;
     let started = std::time::SystemTime::now();
@@ -210,7 +194,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     crate::harness::run(&mut cmd, "cargo build")?;
     let release = target.dir.join("release");
     if rattle.is_some() {
-        // Rattle joins its code to a shared library. The static one would lack it.
         for folder in [&release, &crate_dir.join("target/release")] {
             let _ = std::fs::remove_file(folder.join(format!("lib{lib}.a")));
         }
@@ -232,7 +215,6 @@ pub fn build(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     .with_context(|| format!("no shared library for `{lib}` in {}", release.display()))
 }
 
-/// The built Rust library of a crate.
 pub fn built_library(crate_dir: &Path, manifest: &Manifest) -> Result<PathBuf> {
     let lib = manifest.lib_name();
     let release = crate_dir.join("target/release");
@@ -305,8 +287,6 @@ pub fn bench(crate_dir: &Path, manifest: &Manifest, min_ms: u64) -> Result<Vec<B
         .collect::<Result<_, _>>()?;
     let source = work.join("bench.c");
     std::fs::write(&source, bench_c(manifest, &cases, min_ms))?;
-    // The original, its functions renamed `<name>__original`, and the Rust library, whose
-    // `rattle_anything_<name>` aliases are the port: both called directly from one C program.
     let (sources, include_dirs) = original_sources(manifest)?;
     let bin = work.join("bench");
     let mut cmd = Command::new(compiler());
@@ -325,7 +305,6 @@ pub fn bench(crate_dir: &Path, manifest: &Manifest, min_ms: u64) -> Result<Vec<B
         .arg("-lm");
     run(&mut cmd, "cc (bench)")?;
     let out = work.join("bench.json");
-    // A run that ends early must not leave the previous timings to be read as its own.
     clear_timings(&out)?;
     run(Command::new(&bin).arg(&out), "bench")?;
     let timings: serde_json::Map<String, Value> =
@@ -375,12 +354,6 @@ pub(crate) fn timings(
     serde_json::from_str(&text).with_context(|| format!("reading {}", out.display()))
 }
 
-/// Removes the timings a previous run left at `out`, or stops the bench: a file that is still
-/// there after the driver exits (locked, owned by another user on a sticky folder, on a
-/// read-only mount) is a run that wrote nothing, and its numbers are not this run's. The drivers
-/// that ignore a failed write — Go's `os.WriteFile`, PHP's `file_put_contents`, PowerShell's
-/// `WriteAllText` — exit 0 and leave the file as they found it, so the deletion is the only
-/// place this is caught.
 fn clear_timings(out: &Path) -> Result<()> {
     match std::fs::remove_file(out) {
         Ok(()) => Ok(()),
@@ -392,7 +365,6 @@ fn clear_timings(out: &Path) -> Result<()> {
     }
 }
 
-/// The project's C sources without `main`, and the folders with headers.
 fn original_sources(
     manifest: &Manifest,
 ) -> Result<(Vec<PathBuf>, std::collections::BTreeSet<PathBuf>)> {
@@ -429,7 +401,6 @@ fn original_sources(
     Ok((sources, include_dirs))
 }
 
-/// A C string literal for `s`, byte by byte.
 fn c_literal(s: &str) -> String {
     let mut out = String::from("\"");
     for b in s.bytes() {
@@ -444,7 +415,6 @@ fn c_literal(s: &str) -> String {
     out
 }
 
-/// A C expression for a recorded argument of C type `c_type`; `None` when it has no C value.
 fn c_arg(v: &Value, c_type: &str, is_string: bool) -> Option<String> {
     if is_string {
         return match v {
@@ -479,7 +449,6 @@ fn c_arg(v: &Value, c_type: &str, is_string: bool) -> Option<String> {
     }
 }
 
-/// A C string literal for `bytes`.
 fn c_bytes_literal(bytes: &[u8]) -> String {
     let mut out = String::from("\"");
     for &b in bytes {
@@ -489,7 +458,6 @@ fn c_bytes_literal(bytes: &[u8]) -> String {
     out
 }
 
-/// A buffer argument as recorded: hex text, or a size for that many zero bytes.
 fn buffer_arg(v: &Value) -> Option<Option<Vec<u8>>> {
     match v {
         Value::Null => Some(None),
@@ -508,8 +476,6 @@ fn buffer_arg(v: &Value) -> Option<Option<Vec<u8>>> {
     }
 }
 
-/// The statements that set up one recorded call, and its argument list; `None` when an
-/// argument has no C value.
 fn c_call(
     f: &crate::ts::exports::ExportedFn,
     args: &[Value],
@@ -623,7 +589,6 @@ fn c_call(
     Some((globals, setup, exprs.join(", ")))
 }
 
-/// A C program that times each function's recorded calls on the original and on the port.
 fn bench_c(m: &Manifest, cases: &[Value], min_ms: u64) -> String {
     use std::fmt::Write as _;
     let mut out = String::from(
@@ -711,8 +676,6 @@ import signal
 import sys
 import time
 
-# Python switches C's locale to the user's at startup; a C program stays in "C" unless it calls
-# setlocale, so the library must see "C" here (isspace, toupper, strtod depend on it).
 locale.setlocale(locale.LC_ALL, "C")
 
 
@@ -857,7 +820,6 @@ def call(functions, c):
     slots = {}
     for i, (value, kind) in enumerate(zip(values, kinds)):
         if kind.startswith("outptr:") and value is not None:
-            # The starting pointer: an offset into its target argument, or NULL for `true`.
             target = int(kind.split(":")[1])
             start = None
             if isinstance(value, int) and not isinstance(value, bool):
@@ -949,7 +911,6 @@ def record(lib, sigs, inputs, out_path):
 def diff(lib, sigs, cases_path, out_path):
     functions = bind(lib, json.load(open(sigs)))
     summary = {"total": 0, "passed": 0, "failed": 0, "missing": [], "mismatches": [], "not_rerun": 0}
-    # The index of each case as it starts, for the watchdog that stops a port looping on one.
     progress = os.environ.get("RATTLE_ANYTHING_PROGRESS")
     progress = os.open(progress, os.O_WRONLY | os.O_APPEND | os.O_CREAT) if progress else None
     for index, c in enumerate(cases_of(cases_path)):
@@ -966,8 +927,6 @@ def diff(lib, sigs, cases_path, out_path):
             "returns a pointer outside its arguments",
             "writes a pointer outside its arguments",
         ):
-            # The original's behavior is undefined there: any answer of the port passes. They are
-            # counted apart, so the verdict says how many cases were not run against the port.
             summary["passed"] += 1
             summary["not_rerun"] += 1
             continue
@@ -1081,10 +1040,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A timings file the bench cannot delete is a run whose numbers may be the previous run's:
-    /// the drivers that ignore a failed write (Go's `os.WriteFile`, PHP's `file_put_contents`,
-    /// PowerShell's `WriteAllText`) exit 0 leaving it as they found it. Deleting it has to be
-    /// checked, not hoped for.
     #[cfg(unix)]
     #[test]
     fn a_timing_that_cannot_be_deleted_is_not_read_as_this_runs() {
@@ -1094,12 +1049,9 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let out = dir.join("bench-rust.json");
         std::fs::write(&out, r#"{"f": {"cases": 1, "ns": 5.0}}"#).unwrap();
-        // The folder refuses the deletion, the file stays readable, and the run that leaves it
-        // there writes nothing: exactly what an earlier run's timings surviving this one means.
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let deletable = std::fs::remove_file(&out).is_ok();
         if deletable {
-            // A privileged user ignores the mode, so this setup proves nothing here.
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
             let _ = std::fs::remove_dir_all(&root);
             return;

@@ -1,6 +1,3 @@
-//! A file that cannot be read cleanly must show up in `analyze` and stop `bridge`, not shorten the
-//! export list or make the unit look ready.
-
 use rattle_anything::analyze::{Status, analyze};
 use rattle_anything::bridge;
 use rattle_anything::lang::Lang;
@@ -60,7 +57,6 @@ fn bridge_refuses_a_unit_with_a_syntax_error_unless_forced() {
 
 #[test]
 fn analyze_reads_a_latin_1_file_and_says_it_was_not_utf_8() {
-    // `eval` is dynamic code: the unit used to be an empty, ready one when its file was skipped.
     let root = folder(
         "latin1",
         &[
@@ -90,9 +86,6 @@ fn analyze_reads_a_latin_1_file_and_says_it_was_not_utf_8() {
 
 #[test]
 fn one_not_utf_8_file_is_one_file_and_says_what_holds_for_a_unit_that_has_it() {
-    // The note read "results for their units are partial" for a single file, and a file that is a
-    // test is in no unit at all: one file is one file, and the note may only speak about the units
-    // that do hold one.
     let one = folder(
         "utf8-one",
         &[
@@ -118,7 +111,6 @@ fn one_not_utf_8_file_is_one_file_and_says_what_holds_for_a_unit_that_has_it() {
     );
     assert!(note.contains("Save it as UTF-8 to analyze it"), "{note}");
 
-    // Two files still read as files, and a folder with none says nothing.
     let two = folder(
         "utf8-two",
         &[
@@ -166,8 +158,6 @@ fn one_not_utf_8_file_is_one_file_and_says_what_holds_for_a_unit_that_has_it() {
 
 #[test]
 fn files_scanned_on_many_threads_keep_their_order_and_their_not_utf_8_flag() {
-    // Enough files for every scan thread to take several; each imports the one before it, so a
-    // result stored under the wrong file changes the waves, and only the odd file is Latin-1.
     let mut files: Vec<(String, Vec<u8>)> =
         vec![("package.json".into(), b"{\"name\":\"p\"}".to_vec())];
     for i in 0..120 {

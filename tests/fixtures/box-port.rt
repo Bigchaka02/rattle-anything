@@ -27,7 +27,6 @@ pub fn count(words: Vec<String>) -> Result<Value, String> {
     Ok(Value::Object(seen))
 }
 
-/// The names of the parameters are the generated code's own.
 pub fn r#move(args: Vec<f64>, result: f64) -> Result<f64, String> {
     Ok(args.iter().sum::<f64>() + result)
 }
@@ -39,7 +38,6 @@ pub fn matches(what: js::RegExp, text: String) -> Result<bool, String> {
     Ok(what.flags == "i" && text.to_lowercase().contains(&what.source))
 }
 
-/// Nothing calls this. It shows that these parameters compile on both sides.
 pub fn borrowed(to: Option<&mut f64>, by: Option<&[f64]>, all: &mut [f64], name: &str) {
     if let (Some(to), Some(by)) = (to, by) {
         *to += by.len() as f64 + name.len() as f64;

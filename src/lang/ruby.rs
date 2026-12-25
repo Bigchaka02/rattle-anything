@@ -1,6 +1,3 @@
-//! Ruby: gems, requires, risks, the gem-to-crate table, and module functions (`def self.x`,
-//! `module_function`, `extend self`) with YARD types mapped into the TS-like type dialect.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -29,9 +26,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     ".bundle",
 ];
 
-// ---- discovery -------------------------------------------------------------------------------
-
-/// Whether a Ruby line opens a block that its own `end` closes.
 fn opens_a_block(line: &str) -> bool {
     let keyword = line == "begin"
         || ["if ", "unless ", "while ", "until ", "case ", "begin "]
@@ -43,8 +37,6 @@ fn opens_a_block(line: &str) -> bool {
     line.ends_with(" do") || line.contains(" do |")
 }
 
-/// How many more blocks a line opens than its `end`s close: `if`, `unless`, `while`, `until`,
-/// `case` and `begin` where a statement starts, and `do` outside a loop's own condition.
 fn block_balance(line: &str) -> i32 {
     let mut code = String::with_capacity(line.len());
     let mut quote: Option<char> = None;
@@ -91,9 +83,6 @@ fn block_balance(line: &str) -> i32 {
     balance
 }
 
-/// The byte offset of the `end` that closes a `do` opened on this line, or `None` when the
-/// line leaves its block open. A one-line `group :test do gem "rspec" end` groups only the
-/// code before its `end`, not a trailing statement or the lines that follow.
 fn inline_do_close(line: &str) -> Option<usize> {
     let mut quote = None;
     let mut chars = line.char_indices().peekable();
@@ -171,8 +160,6 @@ fn runtime_group(line: &str) -> bool {
     pattern.is_match(line.trim_start())
 }
 
-/// Whether the trailing options on a `gem` line assign it to a Bundler group (`group:`,
-/// `groups:`, `:group =>`, `:groups =>`) outside string literals and `#` comments.
 fn has_inline_group(rest: &str) -> bool {
     static INLINE_GROUP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let pattern = INLINE_GROUP.get_or_init(|| {
@@ -205,11 +192,6 @@ fn has_inline_group(rest: &str) -> bool {
     pattern.is_match(&code)
 }
 
-/// The structural braces of a Ruby line in source order: `(byte offset, brace)` pairs,
-/// ignoring braces inside quoted strings or after a `#` comment, so a path like
-/// `"vendor/{x}"` or a trailing `# }` opens and closes nothing. A `group` written with
-/// braces ends at its matching `}`; reading the delimiters in source order lets a `}`
-/// that precedes a later `{` on one line close its group before the new frame opens.
 fn brace_events(line: &str) -> Vec<(usize, char)> {
     let mut events = Vec::new();
     let mut quote = None;
@@ -233,9 +215,6 @@ fn brace_events(line: &str) -> Vec<(usize, char)> {
     events
 }
 
-/// The gem names called with `gem` in a fragment of a line (inside a one-line block):
-/// only calls in executable tokens count, so the contents of comments and of unrelated
-/// strings are skipped, while a real call's own string argument is read.
 fn inline_gems(body: &str) -> Vec<String> {
     let chars: Vec<(usize, char)> = body.char_indices().collect();
     let word = |c: char| c.is_alphanumeric() || c == '_';
@@ -304,8 +283,6 @@ fn inline_gems(body: &str) -> Vec<String> {
     out
 }
 
-/// The part of a Ruby line before its comment, with quoted strings kept whole, so an
-/// opener is judged on the code alone (`group(:test) do # test tools` opens its block).
 fn code_before_comment(line: &str) -> &str {
     let mut quote = None;
     let mut chars = line.char_indices().peekable();
@@ -327,10 +304,6 @@ fn code_before_comment(line: &str) -> &str {
     line
 }
 
-/// Whether the `{` that follows `before` opens a `group` body: a `group` call
-/// (`group :test`, `group(:test)`) since the last delimiter marks it. A `do` group's
-/// braces are ordinary hash frames, and a `group` inside a quoted string or after a
-/// `#` is not a call.
 fn is_group_opener(before: &str, do_block: bool) -> bool {
     if do_block {
         return false;
@@ -363,9 +336,6 @@ fn is_group_opener(before: &str, do_block: bool) -> bool {
     false
 }
 
-/// The `gem` calls in one stretch of a line (between two structural braces), read with
-/// the group context of that stretch. `inline_gems` skips comments and unrelated strings,
-/// so a decoy `gem` in a quoted string does not count.
 fn add_segment_gems(segment: &str, in_group: bool, deps: &mut Vec<String>, dev: &mut Vec<String>) {
     let grouped = in_group || has_inline_group(segment);
     for name in inline_gems(segment) {
@@ -381,23 +351,14 @@ fn any_group(do_frames: &[bool], brace_frames: &[bool]) -> bool {
     do_frames.iter().any(|f| *f) || brace_frames.iter().any(|f| *f)
 }
 
-/// `spec.add_dependency "name"` and `gem "name"` lines. A gem inside a `group` block is a
-/// development one. Blocks nest (`platform :mri do ... end`), so the group ends at its own
-/// `end`, not at the first one: otherwise every gem after a nested block is read as a runtime
-/// dependency. A group written with braces ends at its matching `}` instead.
 fn gem_names(text: &str) -> (Vec<String>, Vec<String>) {
     let text = super::without_bom(text);
-    // Join only a bare gem call before its first argument, preserving group scope.
     static GEM_START: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let joined = GEM_START
         .get_or_init(|| regex::Regex::new(r"(?m)^[ \t]*gem[ \t]*\(\s*\n\s*").unwrap())
         .replace_all(text, "gem(");
     let text = joined.as_ref();
     let (mut deps, mut dev) = (Vec::new(), Vec::new());
-    // One frame per open block, `true` for a `group` frame: `do`/`end` frames and brace
-    // frames are separate stacks, since each closer ends only its own kind. A stack, not a
-    // single marker, so a nested `group` never replaces the enclosing one, and closing
-    // the inner group leaves the outer one active.
     let mut do_frames: Vec<bool> = Vec::new();
     let mut brace_frames: Vec<bool> = Vec::new();
     for line in text.lines() {
@@ -408,10 +369,6 @@ fn gem_names(text: &str) -> (Vec<String>, Vec<String>) {
         let events = brace_events(t);
         let group_line = (t.starts_with("group ") || t.starts_with("group(")) && !runtime_group(t);
         let code = code_before_comment(t).trim_end();
-        // The actual delimiter decides the frame: a group whose line carries a trailing
-        // options hash and a `do` is a `do` group, and its balanced hash braces are
-        // ordinary frames that open and close on the same line. A block that closes on the
-        // same line leaves no frame open.
         let do_block = opens_a_block(code) && block_balance(code) > 0;
         if t == "end" || t.starts_with("end ") {
             do_frames.pop();
@@ -424,11 +381,6 @@ fn gem_names(text: &str) -> (Vec<String>, Vec<String>) {
         } else {
             None
         };
-        // Walk the delimiters in source order: a `}` closes the active group before a
-        // later `{` on the same line opens a new frame. The gems in each stretch of code
-        // are read with the group context of that stretch, so a one-line group's body is
-        // development-only while a statement after its `}` (`gem "rack"`) is a runtime
-        // dependency, and a second group on the line keeps its own body in its frame.
         let mut cuts: Vec<(usize, Option<char>)> = events
             .iter()
             .map(|&(pos, brace)| (pos, Some(brace)))
@@ -664,8 +616,6 @@ fn join(dir: &str, rest: &str) -> String {
     }
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
 const CORE_CLASSES: &[&str] = &[
     "String",
     "Array",
@@ -780,7 +730,6 @@ pub fn scan(source: &str) -> FileFacts {
             if node.child_by_field_name("superclass").is_some() {
                 add(&mut facts, Risk::ClassInheritance, node);
             }
-            // Reopening a core class changes it for every caller.
             let name = node
                 .child_by_field_name("name")
                 .map_or("", |n| text(n, source));
@@ -796,7 +745,6 @@ pub fn scan(source: &str) -> FileFacts {
                 .strip_prefix('/')
                 .and_then(|p| p.rsplit_once('/'))
                 .map_or(pattern, |(b, _)| b);
-            // Onigmo's \h is hex, not horizontal space; other features need fancy-regex.
             if regex_needs_fancy(body, "") || body.contains("\\h") {
                 add(&mut facts, Risk::RegexSyntax, node);
             }
@@ -826,10 +774,6 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// Whether the file holds a regex literal, wherever it sits: a `case` pattern (`when /…/`), a
-/// `%r` with any delimiter, an argument or an operand. A literal is its own syntax, so this asks
-/// the grammar instead of reading the text for the shapes a file might use; `risks::uses_regex`
-/// adds the calls that take a pattern from somewhere else (`s.match?(pattern)`, `Regexp.new`).
 pub fn uses_regex(source: &str) -> bool {
     let Some(tree) = syntax::parse(&language(), source) else {
         return false;
@@ -841,7 +785,6 @@ pub fn uses_regex(source: &str) -> bool {
     found
 }
 
-/// Ruby's standard library and default gems: no crate needed to replace a `require` of them.
 const STDLIB: &[&str] = &[
     "json",
     "set",
@@ -942,14 +885,10 @@ fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Rust counterparts of common gems.
 pub fn lookup(gem: &str) -> Option<CrateMatch> {
     crate::crates::find("ruby", gem)
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// A YARD type list (`String, nil`, `Array<Integer>`, `Hash{String => Integer}`) in the dialect.
 pub fn yard_to_ts(types: &str) -> String {
     let parts = split_top(types, ',');
     if parts.len() > 1 {
@@ -1021,7 +960,6 @@ fn split_top(text: &str, sep: char) -> Vec<String> {
     out
 }
 
-/// The comment lines right above line `row` (0-based), top to bottom.
 fn doc_above(lines: &[&str], row: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = row;
@@ -1038,8 +976,6 @@ fn doc_above(lines: &[&str], row: usize) -> Vec<String> {
     out
 }
 
-/// The first constant a default reads (`SEP`, `Core::SEP`, the `DEFAULTS` of `DEFAULTS[:sep]`),
-/// written as in the source.
 fn first_constant<'a>(node: Node, source: &'a str) -> Option<&'a str> {
     if matches!(node.kind(), "constant" | "scope_resolution") {
         return Some(text(node, source));
@@ -1049,7 +985,6 @@ fn first_constant<'a>(node: Node, source: &'a str) -> Option<&'a str> {
     children.into_iter().find_map(|c| first_constant(c, source))
 }
 
-/// The dialect type of a literal default (`"-"`, `0`, `1_000`, `0xff`, `1.5`, `true`, `[]`).
 fn literal_type(value: &str) -> Option<&'static str> {
     let v = value.trim();
     if v.starts_with('"') || v.starts_with('\'') {
@@ -1073,8 +1008,6 @@ fn method_fn(
     let yard_param = |p: &str| {
         doc.iter().find_map(|l| {
             let rest = l.strip_prefix("@param ")?;
-            // YARD takes the name and the type in either order: `@param name [Type]` and
-            // `@param [Type] name`.
             let (pname, types) = if rest.trim_start().starts_with('[') {
                 let close = rest.trim_start().find(']')?;
                 let types = &rest.trim_start()[1..close];
@@ -1128,8 +1061,6 @@ fn method_fn(
                 |n| text(n, source).to_string(),
             );
             let value_node = p.child_by_field_name("value");
-            // The wrapper and the shadow define the method outside the original's module, so a
-            // constant the default reads is not found there.
             if let Some(constant) = value_node.and_then(|v| first_constant(v, source)) {
                 blocker.get_or_insert_with(|| {
                     format!("has a default that names a constant (`{constant}`)")
@@ -1174,7 +1105,6 @@ fn method_fn(
         }
     }
     infer_numbers(&mut params, node, source);
-    // A method that yields takes a block, even without `&block`.
     if let Some(body) = node.child_by_field_name("body") {
         let mut yields = false;
         syntax::walk(body, |n| yields |= n.kind() == "yield");
@@ -1182,8 +1112,6 @@ fn method_fn(
             blocker.get_or_insert_with(|| "yields to a block".into());
         }
     }
-    // The type table maps `Symbol` to `string`, so the original would only ever be called with
-    // Strings, and a Symbol result would be compared as a String.
     if blocker.is_none()
         && doc
             .iter()
@@ -1214,7 +1142,6 @@ fn method_fn(
     })
 }
 
-/// Parameters without a YARD type that the body uses in arithmetic become `number`.
 fn infer_numbers(params: &mut [Param], node: Node, source: &str) {
     let Some(body) = node.child_by_field_name("body") else {
         return;
@@ -1253,9 +1180,6 @@ fn infer_numbers(params: &mut [Param], node: Node, source: &str) {
     }
 }
 
-/// Module functions: `def self.name` in a module or class, and methods after `module_function`,
-/// in a module that calls `extend self`, or inside `class << self`. The receiver goes into
-/// `prototype` as `Module::Path.name(...)`.
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     if !path.ends_with(".rb") {
         return Vec::new();
@@ -1274,9 +1198,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     out
 }
 
-/// `def self.x` and `def x` inside `class << self` replace the same method.
-/// A new definition gets the current default visibility, even if a named
-/// visibility call previously changed the method it replaces.
 fn define_singleton(
     found: &mut Vec<ExportedFn>,
     hidden: &mut HashSet<String>,
@@ -1294,7 +1215,6 @@ fn define_singleton(
     }
 }
 
-/// The module functions of one `module` or `class`, and of the namespaces nested in it.
 fn namespace(
     path: &str,
     node: Node,
@@ -1313,7 +1233,6 @@ fn namespace(
         .child_by_field_name("body")
         .map(named_children)
         .unwrap_or_default();
-    // Unlike `module_function`, `extend self` covers the methods defined before it too.
     let extend_self = is_module
         && body
             .iter()
@@ -1324,7 +1243,6 @@ fn namespace(
     let mut private_names: Vec<String> = Vec::new();
     let mut extended = Vec::new();
     let mut found = Vec::new();
-    // Instance methods so far, for `module_function :name` after them.
     let mut instance: Vec<Node> = Vec::new();
     for item in body {
         match item.kind() {
@@ -1374,11 +1292,7 @@ fn namespace(
             }
             "call" if is_module && bare_method(item, source) == Some("module_function") => {
                 let args = visibility_arguments(item);
-                // Exact symbols: `:soundex_str` must not also name `soundex`.
                 let named = visibility_names(&args, source);
-                // `module_function def area ... end` defines and exports the method in one
-                // statement; the definition is the call's argument, not an earlier item in the
-                // module body.
                 for &arg in &args {
                     if arg.kind() == "method" {
                         define_singleton(
@@ -1436,8 +1350,6 @@ fn namespace(
                         "call" if changes_default_visibility(m, source) => {
                             private_here = bare_method(m, source) != Some("public");
                         }
-                        // Here private_class_method targets the singleton class's
-                        // own singleton methods, one level higher.
                         "call"
                             if matches!(
                                 bare_method(m, source),
@@ -1472,8 +1384,6 @@ fn namespace(
             _ => {}
         }
     }
-    // A singleton definition shadows the method inherited via extend self,
-    // including when the overriding method is private.
     extended
         .retain(|f| !private_names.contains(&f.name) && !found.iter().any(|s| s.name == f.name));
     found.extend(extended);
@@ -1499,8 +1409,6 @@ fn bare_method<'a>(call: Node<'_>, source: &'a str) -> Option<&'a str> {
     call.child_by_field_name("method").map(|m| text(m, source))
 }
 
-/// Visibility calls name only their arguments. Blocks and method bodies
-/// can contain unrelated symbols, even names of other private methods.
 fn visibility_arguments(call: Node<'_>) -> Vec<Node<'_>> {
     let mut pending = call
         .child_by_field_name("arguments")
@@ -1551,15 +1459,11 @@ fn set_visibility(hidden: &mut HashSet<String>, names: Vec<String>, private: boo
     }
 }
 
-/// Ruby's operator method names, longest first so `:[]=` is not read as `[]`.
 const OPERATORS: [&str; 28] = [
     "[]=", "===", "<=>", "[]", "==", "=~", "!=", "!~", "<=", ">=", "<<", ">>", "**", "+@", "-@",
     "+", "-", "*", "/", "%", "<", ">", "!", "~", "&", "|", "^", "`",
 ];
 
-/// The symbol literals a call names (`private :a, :b`), with a method name's `?`, `!` or `=`
-/// suffix kept (`:save!` is `save!`) and operator names whole (`:+`, `:[]=`). Skips `Foo::Bar`
-/// and `key:`, and a hash rocket (`:a=>1`) ends at `a`.
 fn symbols(call: &str) -> Vec<String> {
     let word = |c: char| c.is_alphanumeric() || c == '_' || !c.is_ascii();
     let chars: Vec<char> = call.chars().collect();
@@ -1603,8 +1507,6 @@ fn symbols(call: &str) -> Vec<String> {
     out
 }
 
-/// A grouping or argument list must contain just one expression. For
-/// example, `(self; helper)` evaluates to the helper, not the module.
 fn single_expression(node: Node<'_>) -> Option<Node<'_>> {
     let mut expressions = named_children(node)
         .into_iter()
@@ -1623,7 +1525,6 @@ fn is_self(mut node: Node<'_>) -> bool {
     node.kind() == "self"
 }
 
-/// A bare `extend` call with `self` as its only argument.
 fn is_extend_self(call: Node<'_>, source: &str) -> bool {
     call.child_by_field_name("receiver").is_none()
         && call.child_by_field_name("block").is_none()
@@ -1636,7 +1537,6 @@ fn is_extend_self(call: Node<'_>, source: &str) -> bool {
             .is_some_and(is_self)
 }
 
-/// The receiver and method name of an export: `("Textkit::Words", "slugify")`.
 pub fn receiver(f: &ExportedFn) -> (String, String) {
     let proto = f.prototype.as_deref().unwrap_or(&f.name);
     let head = proto.split('(').next().unwrap_or(proto);
@@ -1646,7 +1546,6 @@ pub fn receiver(f: &ExportedFn) -> (String, String) {
     }
 }
 
-/// The parameter list as written: `text, sep = "-", max: nil`.
 pub fn signature(f: &ExportedFn) -> String {
     let proto = f.prototype.as_deref().unwrap_or("");
     proto
@@ -1876,7 +1775,6 @@ group :test {
             .map(|p| (p.name.as_str(), p.ts_type.as_str()))
             .collect();
         assert_eq!(params, [("v", "int"), ("lo", "int"), ("hi", "int")]);
-        // The signature is pasted into the wrapper: a `#` left in it would comment out the rest.
         let prototype = fns[0].prototype.as_deref().unwrap();
         assert!(!prototype.contains('#'), "{prototype}");
     }
@@ -1894,7 +1792,6 @@ group :test {
 
     #[test]
     fn module_function_symbol_that_extends_another_name_is_not_a_second_export() {
-        // text gem's soundex.rb: `:soundex_str` used to match `soundex` as a substring.
         let src = "module Soundex\n  def soundex(s)\n    s\n  end\n  module_function :soundex\n\n  \
                    private\n\n  def soundex_str(s)\n    s\n  end\n  module_function :soundex_str\nend\n";
         let fns = exports("lib/soundex.rb", src);
@@ -1920,7 +1817,6 @@ end
 
     #[test]
     fn module_function_symbols_keep_their_bang_and_setter_suffixes() {
-        // `:save!` names `save!`, not `save`: exporting `save` again would stop `bridge`.
         let src = "module Store\n  def save(x)\n    x\n  end\n  module_function :save\n\n  \
                    def save!(x)\n    x\n  end\n  module_function :save!\nend\n";
         let fns = exports("lib/store.rb", src);
@@ -1935,8 +1831,6 @@ end
 
     #[test]
     fn module_function_operator_symbols_stay_listed() {
-        // `def +(x)` exported with `module_function :+` is listed (and kept in Ruby by
-        // `method_fn`'s name check), not dropped because `:+` is not a word.
         let src = "module Ops\n  def +(x)\n    x\n  end\n  module_function :+\n\n  \
                    def [](i)\n    i\n  end\n  module_function :[]\nend\n";
         let fns = exports("lib/ops.rb", src);

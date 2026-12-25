@@ -1,6 +1,3 @@
-// Generator b: random option combinations. Reads cases (JSONL, or the seed corpus by default),
-// drops their formatting flags, and emits each with random values for every option the port
-// reads. Usage: node options.mjs [--in FILE|-] [--per K] [--seed S] [--max N]
 import fs from "node:fs";
 import { rng, SEEDS, argValue, emit, stdinLines } from "./common.mjs";
 

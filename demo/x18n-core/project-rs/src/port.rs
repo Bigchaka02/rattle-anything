@@ -1,9 +1,3 @@
-//! The Rust port of the pure helpers in `packages/core/src/project/`.
-//!
-//! The rest of `project/` is the engine (`createProject`, `createPlanner`, ...): it calls JS
-//! plugins and hosts through callbacks and stays in TS. Strings are handled as UTF-16 code
-//! units where JS semantics depend on it; invalid input returns an error where JS throws.
-
 #![forbid(unsafe_code)]
 
 use std::cmp::Ordering;
@@ -12,9 +6,6 @@ use serde_json::{Map, Value, json};
 
 use crate::js;
 
-// ---- isOutdated, valueText, sourceHash -------------------------------------------------------
-
-/// Port of `isOutdated` (`project/history.ts:8`): the target changed before its source.
 pub fn is_outdated(source: Value, target: Value) -> Result<bool, String> {
     if js::is_undefined(&source) || js::is_undefined(&target) {
         return Ok(false);
@@ -24,7 +15,6 @@ pub fn is_outdated(source: Value, target: Value) -> Result<bool, String> {
     Ok(less_than(target_at.as_ref(), source_at.as_ref()))
 }
 
-/// Port of `valueText` (`project/reviews.ts:8`): `''` for null, else `String(value)`.
 pub fn value_text(value: Value) -> Value {
     if value.is_null() {
         return Value::String(String::new());
@@ -32,16 +22,12 @@ pub fn value_text(value: Value) -> Value {
     js::utf16_string(&to_js_string(&value))
 }
 
-/// Port of `sourceHash` (`project/reviews.ts:15`): `hashText(JSON.stringify(value))`.
 pub fn source_hash(value: Value) -> Result<String, String> {
     let text = json_stringify(&value)
         .ok_or("TypeError: Cannot read properties of undefined (reading 'length')")?;
     Ok(cyrb53(&text))
 }
 
-// ---- findReview, sortReviews -----------------------------------------------------------------
-
-/// Port of `findReview` (`project/reviews.ts:91`): the comment with `id`, with its key and locale.
 pub fn find_review(data: Value, id: String) -> Result<Value, String> {
     let threads = prop(&data, "threads")?.unwrap_or_else(js::undefined);
     for (key, by_locale) in object_entries(&threads)? {
@@ -59,7 +45,6 @@ pub fn find_review(data: Value, id: String) -> Result<Value, String> {
     Ok(js::undefined())
 }
 
-/// Port of `sortReviews` (`project/reviews.ts:115`): keys and locales in code order, empty keys dropped.
 pub fn sort_reviews(data: Value) -> Result<Value, String> {
     let threads = sort_section(&prop(&data, "threads")?.unwrap_or_else(js::undefined))?;
     let sources = sort_section(&prop(&data, "sources")?.unwrap_or_else(js::undefined))?;
@@ -83,14 +68,10 @@ fn sort_section(section: &Value) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-/// `byCode`: JS `<` on strings, which compares UTF-16 code units (not code points).
 fn by_code(a: &str, b: &str) -> Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
-// ---- prefixMatches, suppressedRanges, categoriesOf -------------------------------------------
-
-/// Port of `prefixMatches` (`project/usages.ts:100`): a `prefix` usage whose key starts `key`.
 pub fn prefix_matches(usage: Value, key: String) -> Result<bool, String> {
     if prop(&usage, "dynamic")?.as_ref() != Some(&Value::String("prefix".into())) {
         return Ok(false);
@@ -104,11 +85,6 @@ pub fn prefix_matches(usage: Value, key: String) -> Result<bool, String> {
         .starts_with(&to_js_string(&prefix)))
 }
 
-/// Port of `suppressedRanges` (`project/usages.ts:105`): ranges under `x18n-disable-next-line`,
-/// and from `x18n-disable` to `x18n-enable`. Offsets are UTF-16 code units.
-///
-/// Searches the UTF-8 bytes (the markers and `\n` are ASCII, so byte matches are exactly the
-/// JS matches) and converts only the positions it reports to UTF-16 offsets.
 pub fn suppressed_ranges(text: String) -> Vec<Value> {
     if !text.contains("x18n-disable") {
         return Vec::new();
@@ -123,7 +99,6 @@ pub fn suppressed_ranges(text: String) -> Vec<Value> {
     let mut offsets = Utf16Offsets::new(&text);
     let mut ranges = Vec::new();
 
-    // /x18n-disable-next-line/g
     let mut next_line = Vec::new();
     for (index, _) in text.match_indices("x18n-disable-next-line") {
         let Some(line_end) = newline(index) else {
@@ -138,7 +113,6 @@ pub fn suppressed_ranges(text: String) -> Vec<Value> {
         ranges.push(json!({ "start": start, "end": end }));
     }
 
-    // /x18n-disable(?![-\w])/g: the `regex` crate has no lookahead, so check the next byte.
     let mut offsets = Utf16Offsets::new(&text);
     let mut ends = Utf16Offsets::new(&text);
     for (index, marker) in text.match_indices("x18n-disable") {
@@ -156,7 +130,6 @@ pub fn suppressed_ranges(text: String) -> Vec<Value> {
     ranges
 }
 
-/// UTF-8 byte offsets to UTF-16 offsets, for increasing byte offsets in one pass.
 struct Utf16Offsets<'t> {
     text: &'t str,
     byte: usize,
@@ -177,7 +150,6 @@ impl<'t> Utf16Offsets<'t> {
             *self = Self::new(self.text);
         }
         let segment = &self.text.as_bytes()[self.byte..byte];
-        // ASCII runs are one unit per byte; only non-ASCII needs decoding.
         self.utf16 += if segment.is_ascii() {
             segment.len()
         } else {
@@ -188,7 +160,6 @@ impl<'t> Utf16Offsets<'t> {
     }
 }
 
-/// Port of `categoriesOf` (`project/usages.ts:136`).
 pub fn categories_of(info: Value, kind: Value) -> Result<Value, String> {
     let field = if kind == Value::String("ordinal".into()) {
         "ordinalCategories"
@@ -198,9 +169,6 @@ pub fn categories_of(info: Value, kind: Value) -> Result<Value, String> {
     Ok(prop(&info, field)?.unwrap_or_else(js::undefined))
 }
 
-// ---- renderPrompt ----------------------------------------------------------------------------
-
-/// Port of `renderPrompt` (`project/prompt.ts:223`): the Markdown prompt for agents.
 pub fn render_prompt(data: Value) -> Result<Value, String> {
     let get = |key: &str| prop(&data, key);
     let to = get("to")?;
@@ -375,8 +343,6 @@ fn render_item(item: &Value, to: &[u16]) -> Result<Vec<Vec<u16>>, String> {
     Ok(out)
 }
 
-// ---- JS semantics ----------------------------------------------------------------------------
-
 fn s(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
@@ -401,19 +367,16 @@ fn join_with(parts: &[Vec<u16>], sep: &str) -> Vec<u16> {
     out
 }
 
-/// `` `${value}` `` for a property that may be missing.
 fn opt_string(value: Option<&Value>) -> Vec<u16> {
     value.map_or_else(|| s("undefined"), to_js_string)
 }
 
-/// `JSON.stringify(value)` interpolated: `undefined` when it has no JSON form.
 fn stringify_or_undefined(value: Option<&Value>) -> Vec<u16> {
     value
         .and_then(json_stringify)
         .unwrap_or_else(|| s("undefined"))
 }
 
-/// `value[key]`: `None` is `undefined`; reading from null or undefined throws.
 fn prop(value: &Value, key: &str) -> Result<Option<Value>, String> {
     if value.is_null() || js::is_undefined(value) {
         return Err(format!(
@@ -447,7 +410,6 @@ fn index(key: &str) -> Option<usize> {
     (i.to_string() == key).then_some(i)
 }
 
-/// `value.length` (throws on null or undefined).
 fn length_value(value: Option<&Value>) -> Result<Option<Value>, String> {
     match value {
         None => Err("TypeError: Cannot read properties of undefined (reading 'length')".into()),
@@ -455,12 +417,10 @@ fn length_value(value: Option<&Value>) -> Result<Option<Value>, String> {
     }
 }
 
-/// `${value.length}`.
 fn length(value: Option<&Value>) -> Result<Vec<u16>, String> {
     Ok(opt_string(length_value(value)?.as_ref()))
 }
 
-/// Elements for `.map` / `.flatMap`: only arrays have them.
 fn array(value: Option<&Value>, name: &str) -> Result<Vec<Value>, String> {
     match value {
         Some(Value::Array(items)) => Ok(items.clone()),
@@ -473,7 +433,6 @@ fn array(value: Option<&Value>, name: &str) -> Result<Vec<Value>, String> {
     }
 }
 
-/// Elements for `for...of`: arrays, and strings by code point.
 fn iterate(value: Option<&Value>) -> Result<Vec<Value>, String> {
     match value {
         Some(Value::Array(items)) => Ok(items.clone()),
@@ -490,7 +449,6 @@ fn iterate(value: Option<&Value>) -> Result<Vec<Value>, String> {
     }
 }
 
-/// `value > 0` for a property that may be missing (`undefined > 0` is false).
 fn greater_than_zero(value: Option<&Value>) -> bool {
     value.is_some_and(|v| to_number(v) > 0.0)
 }
@@ -512,7 +470,6 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// JS `a < b` (abstract relational comparison); `None` is `undefined`.
 fn less_than(a: Option<&Value>, b: Option<&Value>) -> bool {
     if let (Some(a), Some(b)) = (a, b)
         && let (Some(x), Some(y)) = (string_prim(a), string_prim(b))
@@ -524,7 +481,6 @@ fn less_than(a: Option<&Value>, b: Option<&Value>) -> bool {
     x < y
 }
 
-/// The UTF-16 units of `ToPrimitive(value)` when that is a string.
 fn string_prim(value: &Value) -> Option<Vec<u16>> {
     if js::as_number(value).is_some() || js::is_undefined(value) {
         return None;
@@ -537,7 +493,6 @@ fn string_prim(value: &Value) -> Option<Vec<u16>> {
     }
 }
 
-/// JS `ToNumber`.
 fn to_number(value: &Value) -> f64 {
     if js::is_undefined(value) {
         return f64::NAN;
@@ -575,7 +530,6 @@ fn string_to_number(text: &str) -> f64 {
     }
 }
 
-/// JS `ToString`, as UTF-16 code units.
 fn to_js_string(value: &Value) -> Vec<u16> {
     if js::is_undefined(value) {
         return s("undefined");
@@ -607,7 +561,6 @@ fn to_js_string(value: &Value) -> Vec<u16> {
     }
 }
 
-/// ECMAScript `Number::toString(10)`: shortest round-trip digits, exponent past 1e21 and below 1e-6.
 fn number_to_string(n: f64) -> String {
     if n.is_nan() {
         return "NaN".into();
@@ -625,7 +578,6 @@ fn number_to_string(n: f64) -> String {
     if n < 0.0 {
         return format!("-{}", number_to_string(-n));
     }
-    // Rust's `{:e}` prints the shortest digits that round-trip, like JS.
     let exp_form = format!("{n:e}");
     let (mantissa, exponent) = exp_form.split_once('e').unwrap_or((&exp_form, "0"));
     let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
@@ -653,7 +605,6 @@ fn number_to_string(n: f64) -> String {
     }
 }
 
-/// `JSON.stringify(value)` as UTF-16 code units; `None` when JS returns `undefined`.
 fn json_stringify(value: &Value) -> Option<Vec<u16>> {
     if js::is_undefined(value) {
         return None;
@@ -690,12 +641,10 @@ fn json_stringify(value: &Value) -> Option<Vec<u16>> {
     })
 }
 
-/// Strings are handled by `string_units` above; this keeps the match exhaustive.
 fn unreachable_string() -> Vec<u16> {
     Vec::new()
 }
 
-/// JSON string quoting as `JSON.stringify` does it, lone surrogates escaped.
 fn quote(units: &[u16]) -> Vec<u16> {
     let mut out = s("\"");
     let mut i = 0;
@@ -728,7 +677,6 @@ fn quote(units: &[u16]) -> Vec<u16> {
     out
 }
 
-/// `Object.entries(value)`.
 fn object_entries(value: &Value) -> Result<Vec<(String, Value)>, String> {
     if value.is_null() || js::is_undefined(value) {
         return Err("TypeError: Cannot convert undefined or null to object".into());
@@ -754,7 +702,6 @@ fn object_entries(value: &Value) -> Result<Vec<(String, Value)>, String> {
     })
 }
 
-/// `hashText`: cyrb53 over UTF-16 code units, as hex.
 fn cyrb53(units: &[u16]) -> String {
     let mut h1: u32 = 0xDEAD_BEEF;
     let mut h2: u32 = 0x41C6_CE57;
@@ -813,7 +760,6 @@ mod tests {
 
     #[test]
     fn sorts_by_utf16_code_units() {
-        // U+FFFD sorts after an emoji's high surrogate in JS, before it by code point.
         assert_eq!(by_code("\u{FFFD}", "😀"), Ordering::Greater);
     }
 }

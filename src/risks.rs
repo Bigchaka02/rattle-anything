@@ -1,12 +1,9 @@
-//! The catalog of source-language behaviors to account for when porting to Rust.
-
 use std::borrow::Cow;
 
 use serde::Serialize;
 
 use crate::lang::Lang;
 
-/// A construct whose source-language semantics differ from the obvious Rust translation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Risk {
@@ -24,53 +21,27 @@ pub enum Risk {
     Callbacks,
     NumberSemantics,
     Json,
-    /// Unbounded or differently sized integers (Python `int`, C/Go/Java widths and overflow).
     IntegerSemantics,
-    /// Floor division and modulo that differ from Rust's (`//`, `%` on negatives, C `/` by zero).
     DivisionSemantics,
-    /// Iteration over hash sets or maps whose order a port cannot reproduce.
     UnorderedIteration,
-    /// Raw pointers, pointer arithmetic, manual memory.
     Pointers,
-    /// Threads, goroutines, locks, shared mutable state.
     Concurrency,
-    /// Null references that any object value may hold (Java, Go nil, C NULL).
     NullReferences,
-    /// Changing classes, modules or methods at runtime (monkeypatching, `method_missing`).
     Monkeypatching,
-    /// Code already compiled to machine code (numba, Cython, JAX): Rust gains little speed.
     AlreadyCompiled,
-    /// Parameters typed as numpy arrays, which `record` cannot generate.
     ArrayParameters,
-    /// C that depends on the target: inline assembly, `volatile` hardware access, bitfields,
-    /// packed layouts, compiler extensions, integers cast to addresses.
     PlatformSpecific,
-    /// Reads of the clock or random numbers, which change between runs.
     ClockAndRandom,
-    /// PowerShell sends every uncaptured value to the pipeline and unrolls arrays on the way out.
     PipelineOutput,
-    /// PowerShell's `-eq`, `-like`, `-match`, `-contains`, `switch` and hashtable keys ignore case.
     CaseInsensitive,
-    /// PowerShell converts between types on its own: the left operand decides, `/` on integers
-    /// gives a double, an integer that overflows becomes a double, `[int]` rounds to even.
     LooseConversion,
-    /// JS `Intl` and locale-aware string methods: word breaks, collation, normalization.
     Intl,
-    /// `Date.parse` and `new Date(string)`: implementation-defined formats and local time.
     DateParsing,
-    /// WHATWG `URL`/`URLSearchParams` and the encoding APIs (`TextEncoder`, `atob`).
     WebApis,
-    /// Swift stops the program on integer overflow, `!` on nil, an index out of range and
-    /// division by zero.
     SwiftTraps,
-    /// Swift strings count, index and compare by grapheme cluster and canonical equivalence.
     GraphemeStrings,
-    /// Swift's text form of a `Double`: shortest round-trip digits, `1.0`, `1e-05`, `inf`.
     DoubleFormatting,
-    /// Module, package or global variables that a function reads or changes, and the
-    /// environment it reads: a port owns a second copy, and a recording holds one machine's value.
     SharedState,
-    /// Reads of state the running app owns: singletons, static fields that change.
     AppState,
 }
 
@@ -383,8 +354,6 @@ impl Risk {
         }
     }
 
-    /// The guidance for a unit of `lang`. Division and number semantics differ too much between
-    /// languages for one text, so they get one per language. Every other risk reads the same.
     pub fn guidance_for(self, lang: Lang) -> Cow<'static, str> {
         match (self, lang) {
             (Self::NumberSemantics, Lang::Ts) => Cow::Borrowed(
@@ -531,9 +500,6 @@ impl Risk {
     }
 }
 
-/// Strings where regex engines disagree most: `\\w`, `\\d`, `\\s` and `\\b` on non-ASCII,
-/// case-insensitive matching (Turkish i, Kelvin sign, long s, final sigma), joiners, line
-/// separators and combining marks.
 pub const REGEX_TRAPS: [&str; 12] = [
     "Iı İi",
     "K \u{212A} k",
@@ -549,7 +515,6 @@ pub const REGEX_TRAPS: [&str; 12] = [
     "ΣΑΣ σας ς",
 ];
 
-/// Whether source text uses regular expressions, so its string inputs get [`REGEX_TRAPS`].
 pub fn uses_regex(lang: crate::lang::Lang, source: &str) -> bool {
     use crate::lang::Lang;
     static JS_LITERAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -568,10 +533,6 @@ pub fn uses_regex(lang: crate::lang::Lang, source: &str) -> bool {
         }
         Lang::Python => has(&["re.compile("]) || python_imports_regex(source),
         Lang::Ruby => {
-            // A literal (`/…/`, `%r{…}`) is its own syntax: the grammar finds it wherever it sits,
-            // a `case` pattern included, as `ruby::scan` does. A pattern held in a variable is a
-            // regex too, and only the call or operator that takes one names it: `s.match?(pattern)`,
-            // `Regexp.new(text)`, `s =~ pattern`.
             crate::lang::ruby::uses_regex(source) || has(&["=~", "Regexp", ".match(", ".match?("])
         }
         Lang::Go => has(&["\"regexp\""]),
@@ -629,7 +590,6 @@ pub fn uses_regex(lang: crate::lang::Lang, source: &str) -> bool {
     }
 }
 
-/// Whether Python source contains an `import` or `from ... import` statement naming `re` or `regex`.
 fn python_imports_regex(source: &str) -> bool {
     let bytes = source.strip_prefix('\u{FEFF}').unwrap_or(source).as_bytes();
     let (mut i, mut depth, mut buf) = (0, 0usize, Vec::new());
@@ -707,8 +667,6 @@ fn is_py_regex_import(stmt: &str) -> bool {
     }
 }
 
-/// What compiles a Python function to machine code, from one of its decorators
-/// (`@njit`, `@numba.jit(cache=True)`, `@cython.cfunc`, `@jax.jit`).
 pub fn compiled_by(decorator: &str) -> Option<&'static str> {
     let d = decorator.trim().trim_start_matches('@');
     let name = d.split('(').next().unwrap_or(d).trim();
@@ -727,7 +685,6 @@ pub fn compiled_by(decorator: &str) -> Option<&'static str> {
     (numba_module && numba_name).then_some("numba")
 }
 
-/// The Python functions a decorator compiles: name, line of the `def`, compiler.
 pub fn python_compiled(source: &str) -> Vec<(String, u32, &'static str)> {
     let mut out = Vec::new();
     let (mut pending, mut depth) = (None, 0i32);
@@ -763,8 +720,6 @@ fn paren_balance(line: &str) -> i32 {
     })
 }
 
-/// Whether a JS regex matches case-insensitively where Rust's `(?i)` folds more: without the
-/// `u` or `v` flag JS never folds `ſ` to `s` or the Kelvin sign to `k`.
 pub fn regex_folds_differently(pattern: &str, flags: &str) -> bool {
     if !flags.contains('i') || flags.contains('u') || flags.contains('v') {
         return false;
@@ -777,9 +732,6 @@ pub fn regex_folds_differently(pattern: &str, flags: &str) -> bool {
     })
 }
 
-/// Whether a JS regex uses a class whose meaning differs between JS and the `regex` crate:
-/// `\d`, `\w` and `\b` are ASCII-only in JS (Unicode in Rust unless written `(?-u)`), and
-/// `\s` covers other spaces (U+FEFF; Rust's `\s` has U+0085).
 pub fn regex_classes_differ(pattern: &str) -> bool {
     let mut chars = pattern.chars();
     while let Some(c) = chars.next() {
@@ -793,7 +745,6 @@ pub fn regex_classes_differ(pattern: &str) -> bool {
     false
 }
 
-/// Whether a JS regex uses features the `regex` crate does not support.
 pub fn regex_needs_fancy(pattern: &str, flags: &str) -> bool {
     if flags.contains('y') {
         return true;
@@ -957,8 +908,6 @@ mod tests {
 
     #[test]
     fn a_ruby_regex_literal_counts_wherever_it_sits() {
-        // A literal is its own syntax, so a `case` pattern, a `%r` with any delimiter, an
-        // argument and an operand all count, as `ruby::scan` sees them.
         for src in [
             "case code\nwhen /\\A[a-z_]+\\z/ then :ident\nend\n",
             "if /a/ === value\n  1\nend\n",
@@ -970,7 +919,6 @@ mod tests {
         ] {
             assert!(uses_regex(Lang::Ruby, src), "expected regex: {src:?}");
         }
-        // Division and a slash in a string are not regexes.
         for src in ["half = a / b\n", "s = \"a/b\"\n", "path = \"x/y/z\"\n"] {
             assert!(!uses_regex(Lang::Ruby, src), "unexpected regex: {src:?}");
         }

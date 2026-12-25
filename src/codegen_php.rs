@@ -132,22 +132,16 @@ fn signature(f: &ExportedFn) -> String {
     crate::lang::ruby::signature(f)
 }
 
-/// One generated function or method. The signature can carry a multiline default copied from the
-/// source; the writer must not indent its continuation lines, or the spaces become string content.
 struct Entry {
     signature: String,
     body: String,
 }
 
-/// A wrapper entry: a top-level function, or the static methods of one class.
 enum Def {
     Function(Entry),
     Class { name: String, methods: Vec<Entry> },
 }
 
-/// Write an entry with `indent` at the start of its signature and body lines. The signature's
-/// continuation lines are written as they are: a multiline string default keeps its bytes, and a
-/// multiline array or heredoc default stays valid PHP.
 fn write_entry(out: &mut String, entry: &Entry, indent: &str) {
     let mut signature = entry.signature.split('\n');
     if let Some(first) = signature.next() {
@@ -161,15 +155,12 @@ fn write_entry(out: &mut String, entry: &Entry, indent: &str) {
     }
 }
 
-/// The class a static method belongs to (`Acme\Text\Words::count` → `Words`).
 fn method_class(f: &ExportedFn) -> Option<String> {
     let (_, full) = qualified(f);
     let (class, _) = full.split_once("::")?;
     class.rsplit('\\').next().map(str::to_string)
 }
 
-/// The variable that holds the dispatcher's response. A parameter with the same name would
-/// overwrite it on write-back (`$answer = $answer['after'][0]`), so pick one no parameter uses.
 fn response_var(f: &ExportedFn) -> String {
     let mut name = "__response".to_string();
     while f.params.iter().any(|p| p.name == name) {
@@ -181,7 +172,6 @@ fn response_var(f: &ExportedFn) -> String {
 pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let (dylib, dll, so) = library_names(m);
     let class = native_class(m);
-    // Issue #1198: what stays in PHP is not in this file, which replaces the original.
     let kept = crate::bridge::kept_header(&m.js_only, "PHP");
     let mut out = format!(
         "<?php\n\n\
@@ -238,9 +228,6 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
         let php_name = f.name.rsplit_once("::").map_or(f.name.as_str(), |(_, m)| m);
         let signature = format!("{vis}function {php_name}({sig})", sig = signature(f),);
         let body = if !f.mutates.is_empty() || f.prints {
-            // The dispatcher answers `{ret, after, error, stdout}`: each parameter taken by
-            // reference gets its value after the call, the text is echoed, then the result is
-            // returned or the error thrown.
             let response = response_var(f);
             let writes: String = crate::codegen::changed_params(f, api)
                 .into_iter()
@@ -317,9 +304,6 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     out
 }
 
-/// The classes, interfaces, traits and enums the ported files declare besides the classes this
-/// wrapper defines, each with its namespace and imports: the wrapper replaces those files, so the
-/// exception classes their functions throw must stay declared.
 fn kept_types(m: &Manifest) -> String {
     use crate::lang::syntax::{named_children, parse, text};
     let defined: Vec<String> = m
@@ -422,7 +406,6 @@ const DRIVER_PHP: &str = r#"namespace {
 
     \ini_set('display_errors', 'stderr');
     [, $mode, $targetsPath, $casesPath, $outPath, $minMs] = $argv;
-    // Load replay inputs before any Composer or port initialization runs.
     $recorded = $mode === 'diff' ? rattle_anything_lines($casesPath) : [];
     $autoload = \getenv('RATTLE_ANYTHING_PHP_AUTOLOAD');
     if ($autoload !== false && $autoload !== '') {
@@ -504,8 +487,6 @@ const DRIVER_PHP: &str = r#"namespace {
         return \json_encode(Codec::enc($args), Codec::FLAGS | \JSON_INVALID_UTF8_SUBSTITUTE | \JSON_PARTIAL_OUTPUT_ON_ERROR);
     }
 
-    // `fx` is what the call changed besides returning: the arguments it took by reference, after it
-    // (`args_after`, only when they changed). `now` is the arguments after the call, for a mismatch.
     function rattle_anything_call(string $target, array $c): array
     {
         $args = rattle_anything_args($target, $c);
@@ -550,8 +531,6 @@ const DRIVER_PHP: &str = r#"namespace {
         return $out;
     }
 
-    // The return value or the error: all a case recorded before `post` holds, and so all such a
-    // case is compared on. What the call printed is post-call state, compared with the rest of it.
     function rattle_anything_same(array $expected, array $got): bool
     {
         if (\str_starts_with((string) ($got['error'] ?? ''), 'Rust panic:')) {
@@ -577,7 +556,6 @@ const DRIVER_PHP: &str = r#"namespace {
                 $result = rattle_anything_call($targets[$c['fn']], $c);
                 $fx = $result['fx'];
                 unset($result['fx'], $result['now']);
-                // `post`: this line holds what the call changed, so the port is compared on it.
                 $line = ['fn' => $c['fn'], 'args' => $c['args'] ?? []] + $result + ['post' => true] + $fx;
                 try {
                     \fwrite($out, \json_encode($line, Codec::FLAGS) . "\n");
@@ -615,13 +593,10 @@ const DRIVER_PHP: &str = r#"namespace {
                 if ($c['post'] ?? false) {
                     if (\array_key_exists('args_after', $c)) {
                         $expected['args_after'] = $c['args_after'];
-                        // A mismatch shows the arguments after the call, changed or not.
                         $got['args_after'] = $fx['args_after'] ?? $now;
                     } elseif (\array_key_exists('args_after', $fx)) {
                         $got['args_after'] = $fx['args_after'];
                     }
-                    // `record` keeps what the call printed beside the arguments after it. A
-                    // mismatch shows an empty text the same way it shows the arguments.
                     if (\array_key_exists('output', $c)) {
                         $got['output'] = $got['output'] ?? '';
                     }
@@ -762,31 +737,26 @@ mod tests {
             ..Default::default()
         };
 
-        // Fallback to name when prototype is None
         assert_eq!(
             qualified(&fn_with("slugify", None)),
             (String::new(), "slugify".into())
         );
 
-        // No namespace in prototype
         assert_eq!(
             qualified(&fn_with("slugify", Some("slugify(string $s)"))),
             (String::new(), "slugify".into())
         );
 
-        // One level namespace
         assert_eq!(
             qualified(&fn_with("slugify", Some(r"Text\slugify(string $s)"))),
             ("Text".into(), r"Text\slugify".into())
         );
 
-        // Several levels namespace
         assert_eq!(
             qualified(&fn_with("slugify", Some(r"Acme\Text\slugify(string $s)"))),
             (r"Acme\Text".into(), r"Acme\Text\slugify".into())
         );
 
-        // Prototype with spaces before '('
         assert_eq!(
             qualified(&fn_with(
                 "slugify",
@@ -795,7 +765,6 @@ mod tests {
             (r"Acme\Text".into(), r"Acme\Text\slugify".into())
         );
 
-        // A static method keeps its class in the callable name.
         assert_eq!(
             qualified(&fn_with(
                 "count",
@@ -810,7 +779,6 @@ mod tests {
 
     #[test]
     fn the_header_names_what_stays_in_php() {
-        // Issue #1198: the wrapper is required in place of the original, which also holds these.
         let mut m = manifest();
         let header = |m: &Manifest| -> String {
             let w = wrapper(m, &Default::default());
@@ -1036,8 +1004,6 @@ mod tests {
             );
             serde_json::from_str(&std::fs::read_to_string(dir.join("out.json")).unwrap()).unwrap()
         };
-        // A case recorded before `post` holds no post-call state, so it holds nothing about what
-        // the call printed: the note says so, and the port's text is not compared.
         let legacy = run(
             "prints.php",
             "{\"fn\":\"say\",\"args\":[\"hi\"],\"ok\":2}\n",
@@ -1045,21 +1011,18 @@ mod tests {
         assert_eq!(legacy["total"], 1);
         assert_eq!(legacy["legacy_cases"], 1, "{legacy}");
         assert_eq!(legacy["passed"], 1, "{legacy}");
-        // A case that recorded its post-call state and printed nothing fails the same port.
         let posted = run(
             "prints.php",
             "{\"fn\":\"say\",\"args\":[\"hi\"],\"ok\":2,\"post\":true}\n",
         );
         assert_eq!(posted["legacy_cases"], 0, "{posted}");
         assert_eq!(posted["failed"], 1, "{posted}");
-        // A port that prints nothing fails a case that recorded the text.
         let silent = run(
             "quiet.php",
             "{\"fn\":\"say\",\"args\":[\"hi\"],\"ok\":2,\"output\":\"hi!\",\"post\":true}\n",
         );
         assert_eq!(silent["failed"], 1, "{silent}");
         assert_eq!(silent["mismatches"][0]["actual"]["output"], "", "{silent}");
-        // And one that recorded the text passes the port that prints it.
         let printed = run(
             "prints.php",
             "{\"fn\":\"say\",\"args\":[\"hi\"],\"ok\":2,\"output\":\"hi!\",\"post\":true}\n",

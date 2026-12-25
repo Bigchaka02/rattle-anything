@@ -1,6 +1,3 @@
-//! `src/language-css/`: parser-postcss.js (`parseNestedCSS`), loc.js and printer-postcss.js with
-//! its print/ and utils/ helpers, for the `css` parser.
-
 mod media;
 mod postcss;
 mod selector;
@@ -40,7 +37,6 @@ enum Params {
     Raw(String),
     Media(Box<M>),
     MediaUnknown(String),
-    /// `parseMediaQuery`'s fallback when the parser throws.
     SelectorUnknown(String),
     Root(Box<V>),
     Unknown(String),
@@ -91,8 +87,6 @@ fn parse_val(s: &str, root_offset: i64, p: Parser) -> R<Option<V>> {
     value::parse_value(s, root_offset, p == Parser::Scss).or_else(|_| bail("css value"))
 }
 
-/// `value.match(/(\s*)(!default).*$/u)`: `.` stops at line terminators and `$` is the end, so
-/// the first occurrence with no line break after it.
 fn directive(value: &str, word: &str) -> Option<(usize, String)> {
     let i = value
         .match_indices(word)
@@ -103,9 +97,6 @@ fn directive(value: &str, word: &str) -> Option<(usize, String)> {
     Some((start, value[start..].to_string()))
 }
 
-/// The index of the text a postcss tree was parsed from, and the original text Prettier slices
-/// (`options.originalText`, the text after front matter is blanked); they differ in custom-property
-/// blocks.
 #[derive(Clone, Copy)]
 struct Src<'t> {
     idx: &'t Idx,
@@ -298,7 +289,6 @@ fn process(n: postcss::Node, src: Src, p: Parser) -> R<N> {
     }
     if p == Parser::Css && n.kind == Kind::AtRule && n.name == "custom-selector" {
         let p = n.params.clone().unwrap_or_default();
-        // `params.match(/:--\S+\s+/)[0].trim()`: the first `:--` with a name and whitespace.
         let found = p.match_indices(":--").find_map(|(i, _)| {
             let rest = &p[i..];
             let name_end = rest.find(is_js_whitespace).unwrap_or(rest.len());
@@ -312,7 +302,6 @@ fn process(n: postcss::Node, src: Src, p: Parser) -> R<N> {
         };
         let custom = trim(&rest[..ws_end]).to_string();
         out.custom_selector = Some(custom.clone());
-        // `node.params.slice(customSelector.length)`: from the start, not from the match.
         let Some(rest) = Idx::new(&p).slice(&p, len16(&custom), None) else {
             return bail("custom-selector splits a surrogate pair");
         };
@@ -554,18 +543,14 @@ fn has_extend_call(v: &str) -> bool {
     false
 }
 
-/// `getValueRootOffset` for an at-rule: `1 + name.length + afterName.match(/^\s*:?\s*/)`.
 fn atrule_offset(start: i64, name: &str, after_name: &str) -> i64 {
     let rest = after_name.trim_start_matches(is_js_whitespace);
     let rest = rest.strip_prefix(':').unwrap_or(rest);
     let rest = rest.trim_start_matches(is_js_whitespace);
-    // Every character `\s` matches is one UTF-16 unit.
     let ws = after_name[..after_name.len() - rest.len()].chars().count() as i64;
     start + 1 + len16(name) + ws
 }
 
-/// `isSCSSNestedPropertyNode`: `node.selector` (postcss's, without `raws.between`) with the
-/// first `/\/\*.*?\*\//u` and `/\/\/.*\n/u` match removed, ending in `:`.
 fn is_nested_prop(selector: &str) -> bool {
     let mut s = selector.to_string();
     let block = s.match_indices("/*").find_map(|(i, _)| {
@@ -780,7 +765,6 @@ struct Top<'a> {
 }
 
 impl<'a> Pr<'a> {
-    /// `options.originalText.slice(a, b)`.
     fn slice(&self, a: i64, b: Option<i64>) -> R<String> {
         match self.idx.slice(self.text, a, b) {
             Some(t) => Ok(t.to_string()),
@@ -788,7 +772,6 @@ impl<'a> Pr<'a> {
         }
     }
 
-    /// The byte offset of UTF-16 index `u` in `options.originalText`.
     fn byte(&self, u: i64) -> R<usize> {
         match self.idx.byte(u) {
             Some(b) => Ok(b),
@@ -1621,7 +1604,6 @@ impl<'a> Pr<'a> {
                 continue;
             }
             if prev.is_some_and(|p| {
-                // `indexOf`: the first backslash is the last character.
                 !p.value.is_empty() && p.value.find('\\') == Some(p.value.len() - 1)
             }) && cur.ty == "operator"
                 && cur.value == "/"
@@ -1766,7 +1748,6 @@ impl<'a> Pr<'a> {
                 continue;
             }
             if cur.value.ends_with('#') && next.value == "{" {
-                // `isParenGroupNode(iNextNode.group)` reads `.type` of `undefined` and throws.
                 let Some(g) = next.group.as_deref() else {
                     return bail("printCommaSeparatedValueGroup throws on `#` before `{`");
                 };
@@ -2130,7 +2111,6 @@ fn replace_directive(raw: &str, word: &str) -> String {
     }
 }
 
-/// Prettier's `css` parser and printer: the doc for `text`.
 pub fn print(text: &str, opts: &Options) -> R {
     let fm = crate::markdown::remark::parse_front_matter(text);
     let content: String;

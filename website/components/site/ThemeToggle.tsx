@@ -19,7 +19,6 @@ function apply(mode: Mode) {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
 }
 
-// Both controls share the same in-memory selection, even without browser storage.
 export function useTheme() {
   const [saved, setMode] = useState<Mode | null>(null)
   const mode = saved ?? 'dark'

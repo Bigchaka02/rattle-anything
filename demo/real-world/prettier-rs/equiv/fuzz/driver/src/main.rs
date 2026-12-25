@@ -1,13 +1,3 @@
-//! Differential driver: runs every case through prettier-js-rs (in a child `rust-worker`
-//! process, so hangs, aborts and stack overflows are caught) and through Prettier (in a
-//! long-lived Node oracle), and classifies the pair.
-//!
-//! Subcommands:
-//!   run --gen NAME --in CASES.jsonl --out DIR [--workers 4] [--feedback] [--limit N]
-//!   minimize --in FINDINGS.jsonl --out DIR [--workers 4] [--budget 3000]
-//!   one FILE ARGS...         (prints both outputs for one input)
-//!   rust-worker              (internal)
-
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -19,7 +9,6 @@ use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    // The oracle exits at once without it, which would look like Prettier failing every input.
     if matches!(args.get(1).map(String::as_str), Some("run" | "minimize" | "one"))
         && std::env::var_os("PRETTIER_DIST").is_none_or(|v| v.is_empty())
     {
@@ -44,8 +33,6 @@ fn main() {
 #[path = "../../header.rs"]
 mod header;
 
-/// cov-run < CASES.jsonl: formats every case (and its output again) in this process, Rust only,
-/// for line coverage under `cargo llvm-cov run`.
 fn cov_run() {
     std::panic::set_hook(Box::new(|_| {}));
     let mut n = 0u64;
@@ -61,7 +48,6 @@ fn cov_run() {
     eprintln!("cov-run: {n} cases");
 }
 
-/// encode-seeds CASES.jsonl DIR: writes each case as a libFuzzer input (default options).
 fn encode_seeds(args: &[String]) {
     let dir = Path::new(&args[1]);
     std::fs::create_dir_all(dir).unwrap();
@@ -86,7 +72,6 @@ fn encode_seeds(args: &[String]) {
     eprintln!("wrote {n} seeds");
 }
 
-/// decode-corpus DIR: prints each libFuzzer corpus file as a case line.
 fn decode_corpus(args: &[String]) {
     let mut entries: Vec<_> = std::fs::read_dir(&args[0]).unwrap().flatten().map(|e| e.path()).collect();
     entries.sort();
@@ -99,8 +84,6 @@ fn decode_corpus(args: &[String]) {
         }
     }
 }
-
-// ---------------------------------------------------------------- rust worker
 
 fn rust_worker() {
     std::panic::set_hook(Box::new(|_| {}));
@@ -151,8 +134,6 @@ fn fmt(text: &str, opts: &prettier_js_rs::Options) -> Result<String, Value> {
         }
     }
 }
-
-// ---------------------------------------------------------------- child processes
 
 enum Fail {
     Timeout,
@@ -254,8 +235,6 @@ impl Drop for Proc {
     }
 }
 
-// ---------------------------------------------------------------- evaluation
-
 #[derive(Clone, Debug)]
 enum RustRes {
     Ok { out: String, second: Value },
@@ -278,7 +257,6 @@ struct Outcome {
     prettier: PRes,
     category: &'static str,
     idem: Option<&'static str>,
-    /// Prettier's output of its own output, when the idempotence check needed it.
     prettier2: Option<PRes>,
 }
 
@@ -497,8 +475,6 @@ fn finding_json(gen_name: &str, name: &str, args: &[String], text: &str, o: &Out
     })
 }
 
-// ---------------------------------------------------------------- run
-
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()
         .position(|a| a == name)
@@ -561,7 +537,6 @@ fn run(args: &[String]) {
     let workers: usize = flag(args, "--workers").map_or(4, |v| v.parse().unwrap());
     let limit: u64 = flag(args, "--limit").map_or(u64::MAX, |v| v.parse().unwrap());
     let feedback = args.iter().any(|a| a == "--feedback");
-    // --log-all FILE: one {name, category, idem} line per case (used by triage.mjs)
     let log_all = flag(args, "--log-all").map(|p| {
         Arc::new(Mutex::new(std::fs::File::create(p).expect("log-all file")))
     });
@@ -674,8 +649,6 @@ fn run(args: &[String]) {
     eprintln!("[{gen_name}] done {} cases in {:.0}s", s.done, started.elapsed().as_secs_f64());
 }
 
-// ---------------------------------------------------------------- one
-
 fn one(args: &[String]) {
     let text = std::fs::read_to_string(&args[0]).unwrap();
     let cargs = args[1..].to_vec();
@@ -686,8 +659,6 @@ fn one(args: &[String]) {
         serde_json::to_string_pretty(&finding_json("one", &args[0], &cargs, &text, &o)).unwrap()
     );
 }
-
-// ---------------------------------------------------------------- minimize
 
 fn same_class(target: &Value, o: &Outcome) -> bool {
     let cat = target["category"].as_str().unwrap();
@@ -731,8 +702,6 @@ fn ddmin(units: Vec<String>, budget: &mut i64, test: &mut dyn FnMut(&str) -> boo
     units
 }
 
-/// First line of Prettier's error without `(line:col)` positions, used to keep a soundness
-/// finding's root cause while minimizing.
 fn err_sig(p: &PRes) -> String {
     match p {
         PRes::Err(e) => {
@@ -759,7 +728,6 @@ fn err_sig(p: &PRes) -> String {
     }
 }
 
-/// A panic message without the numbers and quoted characters that vary with the input.
 fn panic_sig(m: &str) -> String {
     let mut out = String::new();
     let mut quoted = false;
@@ -775,7 +743,6 @@ fn panic_sig(m: &str) -> String {
 }
 
 fn split_flags(cargs: &[String]) -> Vec<Vec<String>> {
-    // groups of [flag] or [flag, value]; values never start with "--"
     let mut groups: Vec<Vec<String>> = Vec::new();
     for a in cargs {
         if a.starts_with("--") || groups.is_empty() {
@@ -799,7 +766,6 @@ fn minimize_one(slot: &mut Slot, f: &Value, budget: i64) -> Value {
         f["category"].as_str(),
         Some("RUST_PANIC" | "RUST_CRASH" | "RUST_TIMEOUT")
     );
-    // A Rust failure where Prettier succeeded must stay one; otherwise Prettier is not needed.
     let need_prettier_ok = rust_failure && f["prettier"]["ok"] == true;
     let want_prettier = !rust_failure || need_prettier_ok;
     let panic_msg = f["rust"]["reason"].as_str().map(String::from);
@@ -823,7 +789,6 @@ fn minimize_one(slot: &mut Slot, f: &Value, budget: i64) -> Value {
                     _ => true,
                 })
     };
-    // lines (keeping terminators), then characters
     let lines: Vec<String> = text.split_inclusive('\n').map(String::from).collect();
     let lines = {
         let a = cargs.clone();
@@ -835,7 +800,6 @@ fn minimize_one(slot: &mut Slot, f: &Value, budget: i64) -> Value {
         ddmin(chars, &mut budget, &mut |t| check(slot, &a, t))
     };
     let min = chars.concat();
-    // then drop each option flag that is not needed (never --stdin-filepath)
     let mut groups = split_flags(&cargs);
     let mut i = 0;
     while i < groups.len() {

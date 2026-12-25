@@ -1,9 +1,3 @@
-// The Node side of the differential test: reads cases (JSON lines) and
-// writes, per case, the result line `examples/oracle.rs` writes for jsre.
-//
-//   node oracle/node_eval.js < cases.jsonl > node.jsonl
-//
-// Strings are arrays of UTF-16 code units so that lone surrogates survive.
 'use strict';
 
 const readline = require('readline');
@@ -20,7 +14,6 @@ const toUnits = (s) => {
 };
 const errJson = (e) => ({ err: [e.constructor.name, String(e.message).toWellFormed()] });
 
-// A match with positions: `re` has the `d` flag.
 function posMatch(m) {
   if (m === null) return null;
   const c = [];
@@ -32,7 +25,6 @@ function posMatch(m) {
   return { i: m.index, c, g };
 }
 
-// A match with texts.
 function strMatch(index, caps, groups) {
   const c = caps.map((x) => (x === undefined ? null : toUnits(x)));
   let g = null;
@@ -40,7 +32,6 @@ function strMatch(index, caps, groups) {
   return { i: index, c, g };
 }
 
-// String patterns (gen.js str).
 function runStrCase(c) {
   const s = fromUnits(c.s);
   const tpls = c.tpl.map(fromUnits);
@@ -61,8 +52,6 @@ function runStrCase(c) {
   return { id: c.id, str };
 }
 
-// Every match of a global expression over all code units, and over the
-// Latin-1 units only (gen.js classes).
 let scanInputs = null;
 function runScanCase(c) {
   if (scanInputs === null) {
@@ -122,7 +111,6 @@ function runCase(c) {
     out.res.push(r);
   }
   if (c.twin) {
-    // The same pattern with its flags applied by hand (see gen.js dense).
     const t = runCase({ id: c.id, p: c.twin.p, f: c.twin.f, inputs: c.inputs, li: c.li, tpl: c.tpl, mode: c.mode });
     out.twin = t.err ? { err: t.err } : { res: t.res };
   }

@@ -1,11 +1,3 @@
-// Maskito against the port after the program changes its time zone. Maskito makes its default min
-// and max dates and the `Intl.DateTimeFormat` that `stringifyDate` reads when its module loads,
-// and keeps them when `process.env.TZ` changes later, while every other `Date` method follows the
-// new zone; the port has to do the same. Loads both in the zone it starts in, then assigns each
-// zone of the list to `process.env.TZ` and compares the date functions on dates from 1899 to 2040
-// and at the ends of the range.
-//
-//   TZ=Asia/Tokyo node rust/maskito-rs/scripts/zone-switch.mjs <maskito checkout> [port's index.cjs]
 import { createRequire } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
 import { pathToFileURL } from 'node:url'

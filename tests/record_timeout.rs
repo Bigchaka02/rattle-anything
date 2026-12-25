@@ -1,6 +1,3 @@
-//! `record` on an original that never returns for some inputs (#80): the case is stopped after
-//! the time limit, the other cases are kept, and the stuck inputs are reported.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -19,8 +16,6 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-/// Bridges and records `unit` with the CLI, with `args` and a one-second limit per case. Returns
-/// what `record` printed and the recorded cases.
 fn record_stuck(
     root: &Path,
     unit: &str,

@@ -1,5 +1,3 @@
-//! lib/rules/no-empty-character-class.js
-
 use super::util::regex_of;
 use crate::ast::NodeId;
 use crate::linter::Cx;

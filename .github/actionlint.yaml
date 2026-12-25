@@ -1,7 +1,5 @@
 self-hosted-runner:
   labels: []
-# actionlint 1.7.12 predates GitHub's concurrency.queue. Remove this single
-# diagnostic once the pinned linter knows the key. Keep every other check.
 paths:
   .github/workflows/contributor-cards.yml:
     ignore:

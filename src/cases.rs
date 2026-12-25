@@ -24,8 +24,6 @@ pub struct Summary {
     pub cases: usize,
     pub threw: usize,
     pub top_errors: Vec<ErrorCount>,
-    /// Recorded lines by where they came from: `generated`, `inputs`, `tests`, `fuzz`, a
-    /// journal's source, or `unknown` for a recording made before sources were kept.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub sources: BTreeMap<String, usize>,
 }
@@ -121,8 +119,6 @@ pub fn summaries(cases: &[Value]) -> Vec<Summary> {
         .collect()
 }
 
-/// Adds to each summary how many of its lines came from each source. `kept` says whether the
-/// recording puts a source on every case it did not generate.
 pub fn count_sources(summaries: &mut [Summary], cases: &[Value], kept: bool) {
     for case in cases {
         let (name, _) = owner(case);
@@ -249,7 +245,6 @@ fn count_markers(v: &Value, found: &mut BTreeMap<String, usize>) {
         if m == "$object"
             && let Some(fields) = v["$object"].as_object()
         {
-            // The immediate object is escaped data. Its values are still wire values.
             fields.values().for_each(|x| count_markers(x, found));
             return;
         }
@@ -316,8 +311,6 @@ pub fn stats(cases: &[Value], summaries: &[Summary]) -> Vec<Stats> {
             count_markers(kwargs, &mut in_args);
         }
         let results: Vec<&Value> = if class {
-            // The schedule and its argument markers survive a failed constructor,
-            // but none of the scheduled methods ran.
             let constructed = error_class(&case["results"][0]).is_none();
             for call in case["calls"].as_array().into_iter().flatten() {
                 if constructed && let Some(method) = call["method"].as_str() {
@@ -410,40 +403,27 @@ pub fn stats_lines(stats: &[Stats]) -> Vec<String> {
     lines
 }
 
-/// What `cases --minimize` found: the lines it drops and why. Nothing is written unless asked.
 #[derive(Debug, Serialize)]
 pub struct Minimized {
     pub schema: String,
     pub file: String,
-    /// Recorded lines before.
     pub cases: usize,
-    /// Lines that stay.
     pub kept: usize,
     pub dropped: Vec<Dropped>,
-    /// Whether `cases.jsonl` was rewritten (`--write`).
     pub written: bool,
-    /// Whether the recording says where each case came from. Without that (a recording made
-    /// before sources were kept) only exact duplicates are dropped.
     pub sources_known: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Dropped {
-    /// Line in `cases.jsonl`, from 1.
     pub line: usize,
     #[serde(rename = "fn")]
     pub function: String,
-    /// `exact duplicate`, or `same shape and outcome` for a generated case.
     pub reason: String,
-    /// The line that stays and covers it.
     pub same_as: usize,
     pub source: String,
 }
 
-/// The shape of a value, finer than its [`kind`]: the sign of a number, whether it is whole and
-/// whether it fits 32 bits or 53, whether a string is empty, ASCII or not and its rough length,
-/// the shapes inside a list and their order, and the keys of an object. Two generated arguments
-/// of one shape that give the same outcome test the same thing.
 fn shape(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),
@@ -514,8 +494,6 @@ fn shape(v: &Value) -> String {
     }
 }
 
-/// `<` for a list of numbers or strings in ascending order, `>` for descending, `~` for neither:
-/// a sort or a search tells those apart.
 fn order(items: &[Value]) -> &'static str {
     if items.len() < 2 {
         return "";
@@ -540,8 +518,6 @@ fn order(items: &[Value]) -> &'static str {
     }
 }
 
-/// A line without its source, numbers and key order made canonical: two lines with the same
-/// identity record the same call with the same outcome.
 fn identity(case: &Value, language: crate::lang::Lang) -> String {
     let mut c = case.clone();
     if let Some(map) = c.as_object_mut() {
@@ -551,8 +527,6 @@ fn identity(case: &Value, language: crate::lang::Lang) -> String {
     crate::fuzz::norm_for_language(&c, language).to_string()
 }
 
-/// The function, the shapes of its arguments and what it did: everything but the values of the
-/// arguments. `None` for a class scenario, which is a sequence and never merged.
 fn signature(case: &Value, language: crate::lang::Lang) -> Option<String> {
     let name = case["fn"].as_str()?;
     let mut outcome = case.clone();
@@ -581,10 +555,6 @@ fn signature(case: &Value, language: crate::lang::Lang) -> Option<String> {
     ))
 }
 
-/// The lines of a recording to drop: exact duplicates of an earlier line (any source), and
-/// generated cases whose argument shapes and outcome a kept line already has. Cases from tests,
-/// inputs files, fuzz finds and journals stay, and so does any case a `known-diffs.jsonl` or
-/// `known-failures.txt` entry names. Returns the dropped lines and the number of recorded lines.
 fn plan(
     text: &str,
     kept: bool,
@@ -771,9 +741,6 @@ fn case_display_name(case: &Value) -> String {
         .to_string()
 }
 
-/// `cases --minimize`: what dropping the cases that add nothing new would remove from the
-/// recording, and with `write`, the recording without them. Preserve each retained case's bytes,
-/// the separators between cases and whether the file ends in a newline. Update the saved hash.
 pub fn minimize(crate_dir: &Path, write: bool) -> Result<Minimized> {
     let path = crate_dir.join(CASES);
     if !path.exists() {
@@ -797,8 +764,6 @@ pub fn minimize(crate_dir: &Path, write: bool) -> Result<Minimized> {
     } else {
         crate::lang::Lang::Ts
     };
-    // A file that does not parse names no case, so treating it as empty would drop the cases it
-    // lists: refuse it first, as every other reader of `known-diffs.jsonl` does.
     let known = crate::recording::known_diffs(crate_dir)?;
     let listed = crate::known_failures::read(crate_dir)?;
     let (dropped, cases) = plan(&text, kept, &known, language, &listed)?;
@@ -824,12 +789,9 @@ fn write_minimized(
 ) -> Result<bool> {
     let written = write && !dropped.is_empty();
     if written {
-        // Before the recording is replaced: a `recorded-from.json` that cannot take the note
-        // would otherwise be refused after `cases.jsonl` had already changed.
         crate::recording::check_rehashable(crate_dir)?;
         let gone: std::collections::HashSet<usize> = dropped.iter().map(|d| d.line).collect();
         let mut out = String::with_capacity(text.len());
-        // The BOM belongs to the file even when the first case is dropped.
         if text.starts_with('\u{feff}') {
             out.push('\u{feff}');
         }
@@ -841,7 +803,6 @@ fn write_minimized(
                 out.push_str(line);
             }
         }
-        // If the last case was dropped, its preceding separator is now at EOF.
         if !text.ends_with('\n') && out.ends_with('\n') {
             out.pop();
             if out.ends_with('\r') {
@@ -860,8 +821,6 @@ fn write_minimized(
     Ok(written)
 }
 
-/// The report of `cases --minimize`, largest functions first, with the line each dropped one
-/// duplicates.
 pub fn minimize_text(m: &Minimized) -> String {
     let mut out = format!(
         "{}: {} of {} {} add nothing new\n",
@@ -1062,8 +1021,6 @@ mod tests {
                 "calls": [{"method": "get", "args": ["key"]}],
                 "results": [{"error": "negative capacity"}]
             }),
-            // Direct callers of stats can supply a panic even though the
-            // recording reader rejects it as a class step.
             json!({
                 "class": "Cache", "ctor": [0],
                 "calls": [{"method": "get", "args": ["key"]}],
@@ -1150,7 +1107,6 @@ mod tests {
         );
         assert_eq!(cache.results, BTreeMap::from([("null".into(), 1)]));
         let lines = stats_lines(&stats);
-        // One recorded case reads "1 case", as `summary_lines` writes it (#2232).
         assert!(
             lines.contains(&"Cache (class): 1 case, 1 threw (100%)".to_string()),
             "{lines:?}"
@@ -1255,7 +1211,6 @@ mod tests {
             "\n",
         );
         std::fs::write(dir.join(CASES), cases).unwrap();
-        // No `reason`: `known_diffs` refuses the entry, so it cannot say which cases stay.
         std::fs::write(
             dir.join(crate::recording::KNOWN_DIFFS),
             r#"{"fn":"f","args":[4],"actual":0}"#,

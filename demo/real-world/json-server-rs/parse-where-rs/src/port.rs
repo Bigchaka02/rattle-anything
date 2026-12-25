@@ -1,6 +1,3 @@
-//! The Rust port of `src/parse-where.ts` (json-server, MIT): a query string such as
-//! `views:gt=100&title:contains=json` becomes a where object, `{"views":{"gt":100},...}`.
-
 #![forbid(unsafe_code)]
 
 use json_server_js::{dotprop, number, url};
@@ -29,7 +26,6 @@ fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 
-/// `splitKey`: the path and the operator; `None` for an unknown operator after a colon.
 fn split_key(key: &str) -> (&str, Option<&'static str>) {
     if let Some(colon) = key.rfind(':') {
         let (path, op) = (&key[..colon], &key[colon + 1..]);
@@ -38,7 +34,6 @@ fn split_key(key: &str) -> (&str, Option<&'static str>) {
         }
         return (path, operator(op));
     }
-    // `/^(.*)_([a-z]+)$/`: `.` stops at line terminators, so the path cannot hold one.
     if let Some(underscore) = key.rfind('_') {
         let (path, op) = (&key[..underscore], &key[underscore + 1..]);
         let matched = !op.is_empty()
@@ -54,7 +49,6 @@ fn split_key(key: &str) -> (&str, Option<&'static str>) {
     (key, Some("eq"))
 }
 
-/// `coerceValue`: `true`, `false`, `null`, finite numbers, or the string itself.
 pub fn coerce_value(value: &str) -> Value {
     match value {
         "true" => return Value::Bool(true),
@@ -72,7 +66,6 @@ pub fn coerce_value(value: &str) -> Value {
     Value::String(value.to_string())
 }
 
-/// `parseWhere` into an existing object, for callers that already hold the pairs.
 pub fn parse_where_pairs(pairs: &[(String, String)]) -> Result<Map<String, Value>, String> {
     let mut out = Map::new();
     for (raw_key, raw_value) in pairs {
@@ -95,7 +88,6 @@ pub fn parse_where_pairs(pairs: &[(String, String)]) -> Result<Map<String, Value
     Ok(out)
 }
 
-/// Port of `parseWhere` (`src/parse-where.ts:58`).
 pub fn parse_where(query: String) -> Result<serde_json::Value, String> {
     parse_where_pairs(&url::search_params(&query)).map(Value::Object)
 }

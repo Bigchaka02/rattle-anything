@@ -1,5 +1,3 @@
-//! lib/rules/no-compare-neg-zero.js
-
 use crate::ast::{NodeId, Prop};
 use crate::linter::Cx;
 use crate::report::SugVal;

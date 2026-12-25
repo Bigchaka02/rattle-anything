@@ -1,7 +1,3 @@
-//! `app drift`: whether the recording still describes the original, and the port still matches
-//! it. Replays the original and the build against `rust/app-cases`, and lists the documented
-//! examples no case records.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +10,6 @@ pub const REPORT_FILE: &str = "drift-report.md";
 
 pub struct DriftOptions<'a> {
     pub repo: &'a Path,
-    /// Command line of the build to check; `rust/app`, built with cargo, when `None` and it exists.
     pub build: Option<&'a str>,
     pub timeout_secs: Option<u64>,
 }
@@ -29,16 +24,11 @@ pub struct Drifted {
 
 #[derive(Debug, Serialize)]
 pub struct DriftOutcome {
-    /// The build checked, if any.
     pub build: Option<Vec<String>>,
     pub cases: usize,
-    /// Cases the original no longer matches: it changed upstream.
     pub changed: Vec<Drifted>,
-    /// Cases whose recording was edited, skipped or removed: the original was not what changed.
     pub recording: Vec<Drifted>,
-    /// Cases the build no longer matches.
     pub failing: Vec<Drifted>,
-    /// Examples in the original's docs that no case records.
     pub new: Vec<String>,
     pub drifted: bool,
     pub report: PathBuf,
@@ -48,7 +38,6 @@ fn fields(f: &Failure) -> Vec<String> {
     f.problems.iter().map(|p| p.field.clone()).collect()
 }
 
-/// `edited`, `skipped` or `removed` when replay found the case's recording itself touched.
 fn recording_change(f: &Failure) -> Option<&str> {
     f.problems
         .iter()
@@ -113,9 +102,6 @@ pub fn drift(opts: &DriftOptions) -> Result<DriftOutcome> {
 
     let original_failed = failed(&original);
     let port_failed = port.as_ref().map(failed).unwrap_or_default();
-    // A case whose files were edited, skipped or removed says nothing about the original: list it
-    // apart, and not as a port failure either, since the recording it was checked against is not
-    // the one `record` wrote.
     let recording: Vec<Drifted> = original
         .failures
         .iter()
@@ -217,9 +203,6 @@ fn diffs(out: &mut String, drifted: &[Drifted], replay: &ReplayOutcome) {
     }
 }
 
-/// `passed/total case(s) matches`: the noun comes from `report::count`, so a recording of one
-/// case reads "1/1 case matches" instead of "1/1 cases match", and only the verb is left to
-/// agree with it, as `card`'s accepted note does.
 fn matched(passed: usize, total: usize) -> String {
     format!(
         "{passed}/{} {}",
@@ -228,19 +211,9 @@ fn matched(passed: usize, total: usize) -> String {
     )
 }
 
-/// The words of `## Recording changed` that agree with how many cases were touched.
-///
-/// `matched` settles one noun and leaves the verb to it; here the pronoun (`this`/`these`), the
-/// possessive (`case's`/`cases'`) and the noun (`file`/`files`) agree with the count too, and so
-/// do `restore` and `again` later in the same sentence. That is why `#2086` left this one out
-/// rather than routing it through `report::count`: one case is the only singular, so the set is
-/// closed here and nowhere else.
 struct Touched {
-    /// `This case's file in the recording was edited, marked skipped or removed`
     lead: &'static str,
-    /// `Restore the file` / `Restore the files`
     restore: &'static str,
-    /// `record it again` / `record them again`
     again: &'static str,
 }
 
@@ -397,7 +370,6 @@ mod tests {
         assert!(!text.contains("## "), "{text}");
     }
 
-    /// A recording of one case read "1/1 cases match", in both lines.
     #[test]
     fn one_recorded_case_reads_singular() {
         let one = ReplayOutcome {
@@ -425,10 +397,6 @@ mod tests {
         assert!(!text.contains("1/1 cases"), "{text}");
     }
 
-    /// A recording of one case whose files were edited read "These cases' files … were edited" and
-    /// "record them again" — the plural, for a single case — because the sentence was a constant
-    /// with `{repo}` and `{inputs_note}` in it. The count decides every word that agrees with it
-    /// now, which is what `#2086` left to this change (`src/drift.rs:266` there).
     #[test]
     fn one_touched_recording_reads_one_case() {
         let with = |verdicts: &[&str]| {
@@ -443,7 +411,6 @@ mod tests {
             out.drifted = true;
             report(&out, &replay(&["node", "cli.js"], 3, vec![]), None, "cli")
         };
-        // Anchored on the heading the sentence follows: prose inserted before it cannot stand in.
         let one = with(&["recording edited"]);
         assert!(
             one.contains(
@@ -460,7 +427,6 @@ mod tests {
         assert!(!one.contains("These cases'"), "{one}");
         assert!(!one.contains("Restore the files"), "{one}");
 
-        // Two touched cases keep the plural in all of them.
         let two = with(&["recording edited", "recording removed"]);
         assert!(
             two.contains(

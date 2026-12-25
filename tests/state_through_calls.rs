@@ -45,7 +45,6 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     root
 }
 
-/// Bridges `unit` of `lang` and returns the bridged export names and the kept names with their reasons.
 fn bridge_unit(lang: Lang, root: &Path, unit: &str) -> anyhow::Result<(Vec<String>, Vec<String>)> {
     let out = root.join("port");
     let outcome = bridge::bridge(&bridge::Options {
@@ -128,8 +127,6 @@ public final class Query {
 
 #[test]
 fn a_seam_over_a_bigdecimal_method_is_bridged_and_one_over_state_is_not() {
-    // `BigDecimal` keeps `fee` in Java but is no state, so the text seam over it is bridged;
-    // `localized` also reads a singleton, which its seam inherits.
     let fees = r#"package mini;
 
 import java.math.BigDecimal;
@@ -240,8 +237,6 @@ object Vault {
 
 #[test]
 fn a_caller_of_a_kotlin_function_kept_for_an_unsigned_type_is_bridged() {
-    // An unsigned type stays in Kotlin for the wire, not as an object of a class, so a caller that
-    // takes and returns an `Int` is bridged, as a caller of a `Char` function is.
     let bits = "package mini\n\nobject Bits {\n    \
                 @JvmStatic fun low(x: UInt): Int = (x and 0xffu).toInt()\n\n    \
                 @JvmStatic fun wide(x: ULong): Long = x.toLong()\n\n    \
@@ -470,8 +465,6 @@ public final class Query {
 
 #[test]
 fn a_helper_in_another_unit_carries_the_state_it_reads() {
-    // Issue #1042: `Query -> PostDataHelper -> LocaleManager` is three files in three packages. The
-    // caller used to be bridged as a pure stub because only the unit's own functions were followed.
     let root = project(
         "cross-unit",
         &[
@@ -533,9 +526,6 @@ public final class Query {
 
 #[test]
 fn a_helper_reaches_state_through_its_own_calls_and_a_package_qualified_name() {
-    // The three points of #1100's review: `b.PostDataHelper.createQueryTV` is the same helper as
-    // `PostDataHelper.createQueryTV`, and `createQueryTV` reaches `LocaleManager.instance` through its
-    // own same-file `language()`.
     let root = project(
         "two-step",
         &[
@@ -544,7 +534,6 @@ fn a_helper_reaches_state_through_its_own_calls_and_a_package_qualified_name() {
             ("c/LocaleManager.java", CROSS_LOCALE_MANAGER),
         ],
     );
-    // Every export stays: `bridge` refuses the unit and names the chain.
     let err = bridge_unit(Lang::Java, &root, "a").unwrap_err().to_string();
     let _ = std::fs::remove_dir_all(&root);
     assert!(
@@ -591,8 +580,6 @@ public final class Query {
 
 #[test]
 fn a_same_named_method_of_another_class_does_not_block_the_caller() {
-    // #1100's review: `PureHelper.value()` is not `StatefulHelper.value()`, even though both are
-    // `value`.
     let root = project(
         "same-name",
         &[
@@ -641,8 +628,6 @@ public final class Query {
 
 #[test]
 fn a_package_qualified_call_does_not_match_a_class_in_another_package() {
-    // #1100's review: `a.PureHelper.value()` is not `b.PureHelper.value`, though both end in
-    // `PureHelper.value`.
     let root = project(
         "other-package",
         &[
@@ -788,15 +773,12 @@ def basename(p):
 
 #[test]
 fn a_python_function_that_reads_the_environment_through_another_module_stays() {
-    // wcwidth's `wcstwidth` calls `resolve_terminal` from `._constants`, which reads
-    // `TERM_PROGRAM`; only the unit's own module was followed, so it was bridged.
     let root = project(
         "python-cross-module",
         &[
             ("src/pkg/__init__.py", ""),
             ("src/pkg/_constants.py", PY_CONSTANTS),
             ("src/pkg/width.py", PY_WIDTH),
-            // A project module named like the standard one: `os.path.basename` is not it.
             ("src/other/path.py", PY_OTHER_PATH),
         ],
     );

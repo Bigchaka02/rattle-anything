@@ -1,5 +1,3 @@
-//! `maskitoTime` and the time utilities the date-time mask shares with it.
-
 use std::rc::Rc;
 
 use super::core::{self, Expr, Item, Mask, Options, Post, Pre, State};
@@ -11,19 +9,16 @@ use super::kproc;
 use super::kutil::{self, Seg, Segs, TimeNums};
 use super::rx::{self, Rx};
 
-/// `MaskitoTimeParams` as the adapter accepts them (a missing key and `undefined` are `None`).
 #[derive(Clone, Debug, Default)]
 pub struct TimeRaw {
     pub mode: S,
     pub separators: Option<Vec<S>>,
     pub day_period: Option<(S, S)>,
-    /// `timeSegmentMaxValues`, the keys given.
     pub max: Vec<(Seg, f64)>,
     pub prefix: Option<S>,
     pub postfix: Option<S>,
 }
 
-/// `maskitoWithTimeDefaults(params)`, the fields maskito reads when it transforms.
 #[derive(Clone, Debug)]
 pub struct TimeCfg {
     pub mode: S,
@@ -40,7 +35,6 @@ fn is_fixed(c: &[u16]) -> bool {
     c == [u16::from(b':')] || c == [u16::from(b'.')]
 }
 
-/// `maskitoWithTimeDefaults(params)`.
 pub fn with_time_defaults(raw: &TimeRaw) -> TimeCfg {
     let day_period = if jstr::includes(&raw.mode, w!("AA")) {
         (u("AM"), u("PM"))
@@ -87,12 +81,10 @@ thread_local! {
     static DIGIT: Rx = rx::new(w!("\\d"), "").expect("a valid regex");
 }
 
-/// The `/\d/` of the masks: without flags it keeps no state, so one serves them all.
 pub fn digit() -> Rx {
     DIGIT.with(Rx::clone)
 }
 
-/// `createTimeMaskExpression({mode, separators, dayPeriod})`.
 pub fn time_mask_expression(
     mode: &[u16],
     separators: &[S],
@@ -118,7 +110,6 @@ pub fn time_mask_expression(
         out.push(Item::Fixed(vec![NBSP]));
         let (am, pm) = day_period;
         for (i, &unit) in am.iter().enumerate() {
-            // `escapeRegExp(dayPeriod[1][i])` of a missing unit is `undefined`, written as text.
             let pm_part = match pm.get(i) {
                 Some(&p) => kutil::escape_reg_exp(&[p]),
                 None => u("undefined"),
@@ -130,8 +121,6 @@ pub fn time_mask_expression(
     Ok(out)
 }
 
-/// `createDayPeriodMatchers(dayPeriod)`: `anyDayPeriodCharRE`, `fullDayPeriodRE` and
-/// `initialCharRE`, compiled in that order.
 pub struct DayPeriodMatchers {
     pub any_char: Rx,
     pub full: Rx,
@@ -176,8 +165,6 @@ pub fn day_period_matchers(day_period: &(S, S)) -> JsResult<DayPeriodMatchers> {
     Ok(DayPeriodMatchers { any_char, full })
 }
 
-/// `createMeridiemPreprocessor(dayPeriod)`: with an empty `data` it never changes the state,
-/// but it builds its regexes when it is created.
 pub fn meridiem_pre(day_period: &(S, S)) -> JsResult<Pre> {
     if kutil::has_day_period(day_period) {
         day_period_matchers(day_period)?;
@@ -185,7 +172,6 @@ pub fn meridiem_pre(day_period: &(S, S)) -> JsResult<Pre> {
     Ok(core::identity_pre())
 }
 
-/// `createMeridiemPostprocessor(dayPeriod)`.
 pub fn meridiem_post(day_period: &(S, S)) -> JsResult<Post> {
     if !kutil::has_day_period(day_period) {
         return Ok(core::identity_post());
@@ -230,7 +216,6 @@ pub fn meridiem_post(day_period: &(S, S)) -> JsResult<Post> {
     }))
 }
 
-/// `pickMeridiem(value, am, pm)`: compares the two by code unit, lowercased.
 fn pick_meridiem(value: &[u16], am: &[u16], pm: &[u16]) -> S {
     let value_lc = jstr::to_lower(value);
     for i in 0..am.len().min(pm.len()) {
@@ -248,12 +233,10 @@ fn pick_meridiem(value: &[u16], am: &[u16], pm: &[u16]) -> S {
     am.to_vec()
 }
 
-/// `padStartTimeSegments` of the max values: `String(value).padStart(length, '0')`.
 fn padded_max(max: &TimeNums, key: Seg) -> JsResult<S> {
     jstr::pad_start(&jnum::to_units(max.get(key)), key.time_length(), w!("0"))
 }
 
-/// `enrichTimeSegmentsWithZeroes({value, selection}, {mode, separators, timeSegmentMaxValues})`.
 pub fn enrich_time_segments_with_zeroes(
     value: &[u16],
     (from, to): (i64, i64),
@@ -269,7 +252,6 @@ pub fn enrich_time_segments_with_zeroes(
         padded_zeroes += zeroes as i64;
         validated.set(*name, v);
     }
-    // `value.match(/^\D+(?=\d)/g)` and `value.match(/\D+$/g)`.
     let first_digit = value.iter().position(|&c| kutil::is_digit(c));
     let leading: &[u16] = match first_digit {
         Some(k) if k > 0 => &value[..k],
@@ -314,7 +296,6 @@ pub fn enrich_time_segments_with_zeroes(
     })
 }
 
-/// `cutExpression(expression, value)` of the time mask with a postfix.
 fn cut_expression(expression: &[Item], value: &[u16]) -> Vec<Item> {
     let regexes = expression
         .iter()
@@ -340,7 +321,6 @@ fn cut_expression(expression: &[Item], value: &[u16]) -> Vec<Item> {
     expression[..after_last_digit].to_vec()
 }
 
-/// `maskitoTime(params)`.
 pub fn time_options(raw: &TimeRaw) -> JsResult<Options> {
     let cfg = with_time_defaults(raw);
     let mut expression: Vec<Item> = jstr::code_points(&cfg.prefix)
@@ -393,7 +373,6 @@ pub fn time_options(raw: &TimeRaw) -> JsResult<Options> {
     })
 }
 
-/// `String(n).padStart(length, '0')` for each segment.
 fn pad_start_numbers(segments: &[(Seg, f64)]) -> JsResult<Segs> {
     let mut out = Segs::default();
     for (key, value) in segments {
@@ -405,7 +384,6 @@ fn pad_start_numbers(segments: &[(Seg, f64)]) -> JsResult<Segs> {
     Ok(out)
 }
 
-/// The milliseconds in a second, a minute and an hour under the max values.
 fn units(max: &TimeNums) -> (f64, f64, f64) {
     let second = max.milliseconds + 1.0;
     let minute = (max.seconds + 1.0) * second;
@@ -413,7 +391,6 @@ fn units(max: &TimeNums) -> (f64, f64, f64) {
     (second, minute, hour)
 }
 
-/// `maskitoParseTime(maskedTime, params)`.
 pub fn parse_time(masked: &[u16], raw: &TimeRaw) -> JsResult<f64> {
     let cfg = with_time_defaults(raw);
     let (second, minute, hour) = units(&cfg.max);
@@ -433,7 +410,6 @@ pub fn parse_time(masked: &[u16], raw: &TimeRaw) -> JsResult<f64> {
         + num(Seg::Milliseconds))
 }
 
-/// `maskitoStringifyTime(milliseconds, params)`.
 pub fn stringify_time(milliseconds: f64, raw: &TimeRaw) -> JsResult<S> {
     let cfg = with_time_defaults(raw);
     let meridiem = kutil::has_day_period(&cfg.day_period);

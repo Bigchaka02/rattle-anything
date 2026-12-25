@@ -1,5 +1,3 @@
-//! Doc builders and doc utilities: `src/document/builders.js` and `src/document/utils.js`.
-
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -34,8 +32,6 @@ pub fn conditional_group(states: Vec<Doc>, should_break: bool) -> Doc {
     cond_group(states, should_break, None)
 }
 
-/// A group with expanded states whose `contents` is the same node as `states[0]`, as
-/// `conditionalGroup` and `mapDoc` build it.
 pub fn cond_group(states: Vec<Doc>, should_break: bool, id: Option<String>) -> Doc {
     let (contents, states) = doc_printer_rs::port::conditional_group_parts(states);
     Doc::Group {
@@ -222,7 +218,6 @@ pub fn can_break(doc: &Doc) -> bool {
     find(doc, &|d| matches!(d, Doc::Line { .. }))
 }
 
-/// `cleanDoc(doc)` when it reduces to a string.
 pub fn clean_string(doc: &Doc) -> Option<String> {
     match doc {
         Doc::Str(text) => Some(text.to_string()),
@@ -254,7 +249,6 @@ pub fn is_empty(doc: &Doc) -> bool {
     }
 }
 
-/// `replaceEndOfLine(doc)`: every `\n` in a string becomes a `literalline`.
 pub fn replace_end_of_line(text: &str) -> Doc {
     if !text.contains('\n') {
         return s(text.to_string());
@@ -265,7 +259,6 @@ pub fn replace_end_of_line(text: &str) -> Doc {
     )
 }
 
-/// `removeLines(doc)`: soft and plain lines become `""` and `" "`, `if-break` its flat contents.
 pub fn remove_lines(doc: &Doc) -> Doc {
     match doc {
         Doc::Line {
@@ -310,7 +303,6 @@ pub fn remove_lines(doc: &Doc) -> Doc {
     }
 }
 
-/// `cleanDoc(doc)`.
 pub fn clean_doc(doc: &Doc) -> Doc {
     let mut cache: doc_printer_rs::port::fx::FxHashMap<*const Doc, Doc> = Default::default();
     clean_rec(doc, &mut cache)

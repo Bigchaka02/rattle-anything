@@ -1,4 +1,3 @@
-// Tallies driver output.  node summarize.mjs base out/base-*.jsonl | node summarize.mjs sweep out/sweep-*.jsonl
 import fs from "node:fs";
 
 const [mode, ...files] = process.argv.slice(2);

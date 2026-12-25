@@ -1,5 +1,3 @@
-// Bounded-exhaustive run: every canonical doc of each size in [min, max] over an alphabet.
-// Usage: node run.mjs --alphabet full --min 1 --max 4 [--worker k --workers W]
 import fs from "node:fs";
 import { here } from "./lib.mjs";
 import { ALPHABETS, makeEnumerator, canonical, hasIndentation } from "./grammar.mjs";

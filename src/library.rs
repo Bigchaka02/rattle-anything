@@ -1,8 +1,3 @@
-//! Libraries (no `main`, no server): the front door is the library's public API as a Rust crate,
-//! `rust/app`, re-exporting each unit's `port.rs` once it is wired. Until the lift, the original
-//! package keeps its callers and reaches Rust through each unit's bindings and shadow drop-in,
-//! which honors the unit's kill switch.
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,24 +10,16 @@ use crate::built_from::{self, Built, Place};
 use crate::front_door::{APP_DIR, State, ident};
 use crate::lang::Lang;
 
-/// One unit of the library's public API, as `analyze` found it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiUnit {
     pub unit: String,
-    /// The module that re-exports it in `rust/app`.
     pub module: String,
     pub exports: Vec<String>,
 }
 
-/// The exported functions and classes of `files`, as `bridge` sees them.
 fn exports_of(root: &Path, lang: Lang, files: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for file in files {
-        // The reader the rest of the tool reads a source with: `analyze` found this unit in this
-        // file and `bridge` reads it through `read_source`, which decodes UTF-16 and, failing that,
-        // decodes lossily. Read as strict UTF-8 instead, a file they can read gave no exports, and
-        // the unit left the public API in silence (`app front-door` answered "found no exported
-        // function or class" for a folder whose unit `analyze` had just listed).
         let Some((text, _)) = crate::analyze::read_source(&root.join(file)) else {
             continue;
         };
@@ -56,7 +43,6 @@ fn exports_of(root: &Path, lang: Lang, files: &[String]) -> Vec<String> {
     out
 }
 
-/// The public API: every unit that moves to Rust, with its exports.
 pub(crate) fn public_api(root: &Path, report: &crate::analyze::Report) -> Vec<ApiUnit> {
     let mut taken = BTreeSet::new();
     let mut out = Vec::new();
@@ -85,7 +71,6 @@ pub(crate) fn public_api(root: &Path, report: &crate::analyze::Report) -> Vec<Ap
     out
 }
 
-/// `stem` as a module name no earlier unit took: `util`, then `util_2`, `util_3`.
 fn module_name(taken: &mut BTreeSet<String>, stem: &str) -> String {
     let base = ident(stem);
     let mut module = base.clone();
@@ -112,7 +97,6 @@ pub(crate) fn cargo_toml(package: &str, name: &str) -> String {
     )
 }
 
-/// `rust/app/src/lib.rs`: the wired units' ports, one module each.
 pub(crate) fn lib_rs(state: &State, lifted: bool) -> String {
     let safe_name = state.name.replace(['\r', '\n'], " ");
     let mut out = if lifted {
@@ -159,8 +143,6 @@ pub(crate) fn lib_rs(state: &State, lifted: bool) -> String {
 
 pub(crate) const CARGO_CONFIG: &str = ".cargo/config.toml";
 
-/// A PyO3 unit's `cdylib` gets linked when `rust/app` depends on it; on macOS the Python symbols
-/// are only there at load time.
 pub(crate) fn allow_python_symbols(app_dir: &Path) -> Result<()> {
     let path = app_dir.join(CARGO_CONFIG);
     if path.exists() {
@@ -230,8 +212,6 @@ fn library_file(messages: &str, app_dir: &Path) -> Result<PathBuf> {
         .context("cargo built no library")
 }
 
-/// The public API exports Rust does not answer yet: unwired units, and exports kept in the
-/// original language.
 pub(crate) fn pending(state: &State) -> Vec<String> {
     let mut out = Vec::new();
     for api in &state.api {
@@ -248,13 +228,10 @@ pub(crate) fn pending(state: &State) -> Vec<String> {
     out
 }
 
-/// The recorded cases of every wired unit, through its bindings (`diff`), and the share of the
-/// API still answered by the original.
 pub(crate) fn replay(repo: &Path, state: &State, unit: Option<&str>) -> Result<ReplayOutcome> {
     crate::app::write_report(crate::app::grouped(replay_unwritten(repo, state, unit)?))
 }
 
-/// `replay` without writing the report.
 pub(crate) fn replay_unwritten(
     repo: &Path,
     state: &State,
@@ -365,7 +342,6 @@ pub(crate) fn replay_unwritten(
     Ok(outcome)
 }
 
-/// Files of the original that name a unit's bindings or shadow: after the lift those are gone.
 pub(crate) fn original_references(repo: &Path, state: &State) -> Vec<String> {
     let needles: Vec<String> = state
         .units
@@ -385,11 +361,6 @@ pub(crate) fn original_references(repo: &Path, state: &State) -> Vec<String> {
         if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > 1 << 20) {
             continue;
         }
-        // The file the rest of the tool reads: a source in another encoding (UTF-16 with a byte
-        // order mark, or bytes `read_source` decodes lossily) is text, and it carries the names
-        // this looks for. Read as strict UTF-8, that file was skipped and its naming of a unit was
-        // counted as naming nothing, so the checklist answered `pass` "nothing in the original
-        // names the units' bindings or shadows" beside a file that names them.
         let Some((text, _)) = crate::analyze::read_source(path) else {
             continue;
         };
@@ -406,7 +377,6 @@ pub(crate) fn original_references(repo: &Path, state: &State) -> Vec<String> {
     out
 }
 
-/// The unit a library crate ports, checked against the public API.
 pub(crate) fn api_unit<'s>(state: &'s State, unit: &str) -> Result<&'s ApiUnit> {
     let wanted = unit.trim_end_matches('/');
     match state
@@ -427,7 +397,6 @@ pub(crate) fn api_unit<'s>(state: &'s State, unit: &str) -> Result<&'s ApiUnit> 
     }
 }
 
-/// The shadow drop-in for a crate: written once, then kept.
 pub(crate) fn shadow_for(crate_dir: &Path, previous: Option<&str>) -> Result<Option<PathBuf>> {
     if let Some(p) = previous {
         return Ok(Some(PathBuf::from(p)));
@@ -445,7 +414,6 @@ mod tests {
     use crate::front_door::{State, WiredUnit};
     use crate::lang::Lang;
 
-    /// `state(api, wired)`: the public API, and the units that are wired, each with its exports.
     fn state(api: &[(&str, &[&str])], wired: &[(&str, Option<&str>, &[&str])]) -> State {
         State {
             schema: String::new(),
@@ -491,8 +459,6 @@ mod tests {
 
     #[test]
     fn every_export_is_pending_until_its_unit_is_wired() {
-        // Issue #719: the fallback rate comes from this list, so an unwired unit has to list every
-        // export it still answers for.
         let s = state(
             &[("src/textkit", &["split", "join"]), ("src/net", &["get"])],
             &[],
@@ -533,7 +499,6 @@ mod tests {
             "src/textkit",
             "a trailing slash on the argument still finds the unit"
         );
-        // The other way round: the saved unit carries the slash and the argument does not.
         let slashed = state(&[("src/textkit/", &["split"])], &[]);
         assert_eq!(
             api_unit(&slashed, "src/textkit").unwrap().unit,
@@ -555,7 +520,6 @@ mod tests {
         );
     }
 
-    /// The file as a Windows editor writes it: UTF-16 with a byte order mark.
     fn utf16(text: &str) -> Vec<u8> {
         let mut bytes = vec![0xff, 0xfe];
         for unit in text.encode_utf16() {
@@ -564,9 +528,6 @@ mod tests {
         bytes
     }
 
-    /// One source read two ways: `analyze` and `bridge` read it through `read_source`, so the unit
-    /// is listed with its functions, while this reading of the same file found no exports and the
-    /// unit left the API without a word. A file `read_source` can read must name its exports here.
     #[test]
     fn a_source_analyze_can_read_names_the_same_exports_here() {
         let root = crate::app::temp_dir("library-exports").unwrap();
@@ -576,20 +537,14 @@ mod tests {
         assert!(text.contains("def twice"), "the shared reader reads it");
         let files = ["util.py".to_string()];
         assert_eq!(exports_of(&root, Lang::Python, &files), ["twice"]);
-        // A file that is not there stays no exports: the fallback is not a made-up API.
         assert!(exports_of(&root, Lang::Python, &["gone.py".to_string()]).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// The list of files that name a unit is read out of the text, whatever wrote the file: a
-    /// legacy-encoded source (Latin-1, bytes no UTF-8 reader takes) is read by `read_source`, which
-    /// decodes it lossily, so the name it carries is found. Read as strict UTF-8 instead, the file
-    /// was skipped and the checklist answered that nothing in the original named the unit.
     #[test]
     fn a_legacy_encoded_source_names_the_unit_too() {
         let root = crate::app::temp_dir("library-references").unwrap();
         std::fs::create_dir_all(root.join("legacy")).unwrap();
-        // `mylib_rs` as a Latin-1 editor writes it: `é` is one byte no UTF-8 reader takes.
         let mut source = b"import mylib_rs.Math;\n// caf".to_vec();
         source.push(0xe9);
         source.extend_from_slice(b"\n");
@@ -599,7 +554,6 @@ mod tests {
         let (_, lossy) = crate::analyze::read_source(&port).unwrap();
         assert!(lossy, "the shared reader decodes this file lossily");
         assert_eq!(original_references(&root, &wired), ["legacy/Port.java"]);
-        // A file that names nothing stays out: the list is what the text says, not every file read.
         std::fs::write(root.join("legacy/Readme.java"), "class Readme {}\n").unwrap();
         assert_eq!(original_references(&root, &wired), ["legacy/Port.java"]);
         std::fs::remove_dir_all(&root).unwrap();

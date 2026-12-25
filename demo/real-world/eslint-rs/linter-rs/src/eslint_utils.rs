@@ -1,10 +1,6 @@
-//! @eslint-community/eslint-utils 4.9.1 (the parts rules use) and the scope-related helpers of
-//! lib/rules/utils/ast-utils.js.
-
 use crate::ast::{Ast, NodeId, Prop};
 use crate::scope::{ScopeId, ScopeManager, VarId};
 
-/// `getInnermostScope(initialScope, node)`.
 pub fn get_innermost_scope(
     sm: &ScopeManager,
     ast: &Ast,
@@ -25,12 +21,10 @@ pub fn get_innermost_scope(
     }
 }
 
-/// `findVariable(initialScope, name)`.
 pub fn find_variable_by_name(sm: &ScopeManager, initial: ScopeId, name: &str) -> Option<VarId> {
     sm.variable_by_name(initial, name)
 }
 
-/// `findVariable(initialScope, identifierNode)`.
 pub fn find_variable(
     sm: &ScopeManager,
     ast: &Ast,
@@ -42,7 +36,6 @@ pub fn find_variable(
     sm.variable_by_name(scope, name)
 }
 
-/// `String(literal.value)` as ast-utils `getStaticStringValue` computes it.
 pub fn get_static_string_value(ast: &Ast, node: NodeId) -> Option<String> {
     match ast.kind(node) {
         "Literal" => {
@@ -78,7 +71,6 @@ pub fn get_static_string_value(ast: &Ast, node: NodeId) -> Option<String> {
     }
 }
 
-/// ast-utils `getStaticPropertyName(node)`.
 pub fn get_static_property_name(ast: &Ast, node: NodeId) -> Option<String> {
     let prop = match ast.kind(node) {
         "ChainExpression" => return get_static_property_name(ast, ast.child(node, "expression")?),
@@ -92,7 +84,6 @@ pub fn get_static_property_name(ast: &Ast, node: NodeId) -> Option<String> {
     get_static_string_value(ast, prop)
 }
 
-/// ast-utils `skipChainExpression(node)`.
 pub fn skip_chain_expression(ast: &Ast, node: NodeId) -> NodeId {
     if ast.is(node, "ChainExpression") {
         ast.child(node, "expression").unwrap_or(node)
@@ -101,8 +92,6 @@ pub fn skip_chain_expression(ast: &Ast, node: NodeId) -> NodeId {
     }
 }
 
-/// ast-utils `isSpecificMemberAccess(node, objectName, propertyName)` with predicates for the
-/// names (`None` skips the check).
 pub fn is_specific_member_access(
     ast: &Ast,
     node: NodeId,
@@ -130,7 +119,6 @@ pub fn is_specific_member_access(
     true
 }
 
-/// ast-utils `isInLoop(node)`.
 pub fn is_in_loop(ast: &Ast, node: NodeId) -> bool {
     let mut cur = Some(node);
     while let Some(n) = cur {

@@ -1,21 +1,3 @@
-//! The routes and the port, bound to the HTTP cases.
-//!
-//! A case is a method, a path without a query and a response status. A route is bound only when
-//! it is the only one that can answer the request: frameworks break a tie between two fitting
-//! routes by declaration order (express, FastAPI) or by specificity (flask), and a path that is
-//! read does not say which one applies. The rules, as they are:
-//!
-//! - Only a 2xx response counts: a 3xx, a 4xx or a 5xx can come from another handler (a
-//!   middleware, a default 404). The cases set aside for this reason are cited in the note.
-//! - The link is strict (same case, same trailing slash), but competition is judged broadly:
-//!   frameworks often ignore case and the trailing slash, so another route that would fit that
-//!   way prevents the link. A route relative to an unread mount prefix, `USE` and a form that
-//!   cannot be evaluated are competitors too.
-//! - If the registry counts unread route sites, a route with a parameter is never bound
-//!   automatically: one of those sites may answer the request. A fully literal route can still
-//!   be bound.
-//! - `WEBSOCKET` and its neighbours do not answer an ordinary HTTP request: they bind nothing.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
@@ -27,17 +9,13 @@ use crate::obligations::{Family, Ledger, Obligation};
 
 use super::{Verdict, cite};
 
-/// The methods that fit any request.
 const ALL_METHODS: [&str; 4] = ["ALL", "ANY", "USE", "*"];
-/// The detail of a route declared under a mount prefix that was not read.
 const RELATIVE: &str = "relative to a mount prefix";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Seg {
     Literal(String),
-    /// A simple parameter: it takes a non-empty segment that satisfies the converter.
     Param(Conv),
-    /// A form the rule cannot evaluate: it may fit any segment.
     Wild,
 }
 
@@ -55,38 +33,27 @@ struct Route {
     id: String,
     method: String,
     segs: Vec<Seg>,
-    /// The path also fits what extends it (trailing wildcard, `USE`).
     tail: bool,
-    /// Why the route is never bound automatically, when that is the case.
     unlinkable: Option<String>,
-    /// The method `WEBSOCKET` or a neighbour: does not answer an ordinary HTTP request.
     ignored: bool,
 }
 
 #[derive(PartialEq, Eq)]
 enum Fit {
     No,
-    /// The route certainly answers.
     Yes,
-    /// It might answer (an unevaluated form).
     Maybe,
 }
 
 pub(super) struct Index {
     routes: Vec<Route>,
-    /// How many route sites the registry could not read.
     unread: usize,
     links: BTreeMap<String, BTreeSet<String>>,
     ambiguous: BTreeMap<String, BTreeSet<String>>,
-    /// The cases that would have bound the route without the unread sites.
     blocked: BTreeMap<String, BTreeSet<String>>,
-    /// The cases set aside because their response is not 2xx, per route that could have
-    /// received them.
     discarded: BTreeMap<String, BTreeSet<String>>,
     requests: Vec<String>,
     port: Result<(), String>,
-    /// Why the registry does not allow explaining a request that has no case (no reason: it
-    /// allows it).
     closed: Option<String>,
 }
 
@@ -200,10 +167,6 @@ impl Index {
         Verdict::uncovered(note, candidate)
     }
 
-    /// Does the registry explain a request that no case records? `Ok(route)` only if the rule
-    /// above binds it to a route, as it would bind a case that answers 200; otherwise the
-    /// reason. Written refusal first: an open registry, an unread site, a competing route or an
-    /// unevaluable one explains nothing. `target` may carry a query (`?a=1`).
     pub fn explains(&self, method: &str, target: &str) -> Result<String, String> {
         if let Some(why) = &self.closed {
             return Err(why.clone());
@@ -224,7 +187,6 @@ impl Index {
         }
     }
 
-    /// `env:PORT`: the variable that chooses the listening port, which every server start gives.
     pub fn port(&self, o: &Obligation) -> Verdict {
         let candidate = Some(serde_json::json!({ "method": "GET", "path": "/" }).to_string());
         match &self.port {
@@ -234,8 +196,6 @@ impl Index {
     }
 }
 
-/// Why the route family does not allow explaining a request: absent from the registry, open
-/// (`partial`, `unknown`) or with an unread site. `None`: it allows it.
 fn closed_reason(ledger: &Ledger, unread: usize) -> Option<String> {
     match ledger.families.iter().find(|f| f.family == Family::Route) {
         None => Some("the ledger has no route family".to_string()),
@@ -247,8 +207,6 @@ fn closed_reason(ledger: &Ledger, unread: usize) -> Option<String> {
     }
 }
 
-/// The port is chosen by `PORT` when HTTP cases exist, the start takes a free port (`http.port`
-/// absent) and the command does not receive it through `{port}`.
 fn port_facts(requests: &[RecordedRequest], config: Option<&Config>) -> Result<(), String> {
     if requests.is_empty() {
         return Err("no recorded HTTP case".to_string());
@@ -275,18 +233,11 @@ fn port_facts(requests: &[RecordedRequest], config: Option<&Config>) -> Result<(
     Ok(())
 }
 
-/// Where the rule files a request: the only function that judges a request against the routes,
-/// for the recorded cases and for the lines of the fallback journal.
 enum Placement {
-    /// No absolute path: the request is judged against nothing.
     Skipped,
-    /// A non-2xx response: the routes that could have received it.
     Discarded(Vec<String>),
-    /// The only route that answers it, without reservation.
     Linked(String),
-    /// The only route, but an unread site may also answer it.
     Blocked(String),
-    /// Several routes (or a route and a competitor): it is not known which one.
     Ambiguous(Vec<String>),
 }
 
@@ -338,7 +289,6 @@ fn is_param(seg: &Seg) -> bool {
     matches!(seg, Seg::Param(_))
 }
 
-/// The segments of a request read broadly: no trailing slash, lowercase.
 fn broad_parts(parts: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = parts.iter().map(|p| p.to_ascii_lowercase()).collect();
     while out.len() > 1 && out.last().is_some_and(String::is_empty) {
@@ -347,8 +297,6 @@ fn broad_parts(parts: &[&str]) -> Vec<String> {
     out
 }
 
-/// Does the route answer these segments? With `broad`, case and the trailing slash are ignored:
-/// that is the read that finds competitors, not the one that binds.
 fn fit<S: AsRef<str>>(route: &Route, parts: &[S], broad: bool) -> Fit {
     let mut segs: &[Seg] = &route.segs;
     if broad {
@@ -357,7 +305,6 @@ fn fit<S: AsRef<str>>(route: &Route, parts: &[S], broad: bool) -> Fit {
         }
     }
     let wild = segs.contains(&Seg::Wild);
-    // An unevaluated segment may be optional: the request may lack it.
     let min = if wild {
         segs.len().saturating_sub(1)
     } else {
@@ -414,7 +361,6 @@ fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The route of an obligation: `METHOD /path`.
 fn route_of(o: &Obligation) -> Route {
     let (method, path) = o.name.split_once(' ').unwrap_or(("", o.name.as_str()));
     let method = method.to_ascii_uppercase();
@@ -452,8 +398,6 @@ fn route_of(o: &Obligation) -> Route {
     }
 }
 
-/// A path segment: what it is, whether it can also cover what follows, why it cannot be
-/// evaluated.
 fn segment(part: &str) -> (Seg, bool, Option<String>) {
     let unknown = |why: String| (Seg::Wild, true, Some(why));
     let name = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
@@ -500,7 +444,6 @@ fn segment(part: &str) -> (Seg, bool, Option<String>) {
     (Seg::Literal(part.to_string()), false, None)
 }
 
-/// The path of a candidate case: parameters become `<name>`.
 fn route_candidate(o: &Obligation) -> String {
     let (method, path) = o.name.split_once(' ').unwrap_or(("GET", o.name.as_str()));
     let method = if ALL_METHODS.contains(&method) || method == "WEBSOCKET" {
@@ -585,8 +528,6 @@ mod tests {
 
     #[test]
     fn a_competitor_that_reads_the_request_loosely_prevents_the_link() {
-        // `/About` does not fit `/about` in the strict sense, but an application that ignores
-        // case would send it there: `/:slug` cannot be bound for certain.
         let i = index(
             &[("GET /about", None), ("GET /:slug", None)],
             0,
@@ -594,7 +535,6 @@ mod tests {
         );
         assert!(linked(&i, "GET /:slug").is_empty());
         assert!(linked(&i, "GET /about").is_empty());
-        // The trailing slash: `/about/` does not fit `/:slug/` strictly, but broadly it does.
         let i = index(
             &[("GET /about", None), ("GET /about/", None)],
             0,
@@ -713,7 +653,6 @@ mod tests {
             let r = route(name, None);
             assert!(r.unlinkable.is_some(), "{name} must not be linkable");
         }
-        // A trailing wildcard fits what extends the path, and only as "maybe".
         let star = route("GET /files/*", None);
         assert!(fits(&star, "/files/a/b") == Fit::Maybe);
         assert!(fits(&star, "/other/a") == Fit::No);

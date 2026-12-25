@@ -1,6 +1,3 @@
-//! Scope analysis for rules: eslint-scope 9.1.2 (`scope/analyze.rs`) on the `Ast` arena, plus
-//! the globals `SourceCode#applyLanguageOptions`, `applyInlineConfig` and `finalize` add.
-
 mod analyze;
 mod globals;
 
@@ -85,9 +82,7 @@ pub struct Definition {
     pub node: NodeId,
     pub parent: Option<NodeId>,
     pub index: Option<usize>,
-    /// `def.kind`: the declaration kind (`var`, `let`, ...) for `Variable` definitions.
     pub decl_kind: Option<String>,
-    /// `ParameterDefinition#rest`.
     pub rest: Option<bool>,
 }
 
@@ -102,9 +97,7 @@ pub struct Variable {
     pub scope: ScopeId,
     pub eslint_implicit_global_setting: Option<String>,
     pub eslint_explicit_global: bool,
-    /// Comment indices (into `sc.comments`) of the `/* global */` comments declaring it.
     pub eslint_explicit_global_comments: Option<Vec<usize>>,
-    /// `variable.writeable`: set on variables `finalize` added (`None` = `undefined`).
     pub writeable: Option<bool>,
     pub eslint_used: Cell<bool>,
     pub eslint_exported: bool,
@@ -118,7 +111,6 @@ pub struct Reference {
     pub resolved: Option<VarId>,
     pub flag: u8,
     pub write_expr: Option<NodeId>,
-    /// Set only for write references, as in eslint-scope.
     pub partial: Option<bool>,
     pub init: Option<bool>,
     pub(crate) maybe_implicit_global: Option<(NodeId, NodeId)>,
@@ -165,7 +157,6 @@ pub struct Scope {
     pub upper: Option<ScopeId>,
     pub is_strict: bool,
     pub child_scopes: Vec<ScopeId>,
-    /// Global scope only.
     pub implicit: Implicit,
     pub(crate) left: Option<Vec<RefId>>,
 }
@@ -197,12 +188,10 @@ impl ScopeManager {
         &self.refs[r as usize]
     }
 
-    /// `ScopeManager#getDeclaredVariables`.
     pub fn declared_variables(&self, node: NodeId) -> &[VarId] {
         self.declared.get(&node).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// `ScopeManager#acquire(node, inner)`.
     pub fn acquire(&self, node: NodeId, inner: bool) -> Option<ScopeId> {
         let scopes = self.node_to_scope.get(&node)?;
         if scopes.is_empty() {
@@ -229,7 +218,6 @@ impl ScopeManager {
             .unwrap_or(&[])
     }
 
-    /// `SourceCode#getScope(node)`.
     pub fn get_scope(&self, ast: &Ast, node: NodeId) -> ScopeId {
         let inner = ast.kind(node) != "Program";
         let mut cur = Some(node);
@@ -246,12 +234,10 @@ impl ScopeManager {
         0
     }
 
-    /// `scope.set.get(name)`.
     pub fn lookup(&self, s: ScopeId, name: &str) -> Option<VarId> {
         self.scope(s).set.get(name).copied()
     }
 
-    /// `astUtils.getVariableByName(initScope, name)`.
     pub fn variable_by_name(&self, s: ScopeId, name: &str) -> Option<VarId> {
         let mut cur = Some(s);
         while let Some(c) = cur {
@@ -263,7 +249,6 @@ impl ScopeManager {
         None
     }
 
-    /// `Scope#resolve(ident)`.
     pub fn resolve(&self, s: ScopeId, ident: NodeId) -> Option<RefId> {
         self.scope(s)
             .references
@@ -272,7 +257,6 @@ impl ScopeManager {
             .find(|r| self.reference(*r).identifier == ident)
     }
 
-    /// `SourceCode#markVariableAsUsed(name, refNode)`.
     pub fn mark_variable_as_used(
         &self,
         ast: &Ast,
@@ -306,7 +290,6 @@ impl ScopeManager {
         false
     }
 
-    /// `SourceCode#isGlobalReference(node)`.
     pub fn is_global_reference(&self, ast: &Ast, node: NodeId) -> bool {
         if !ast.is(node, "Identifier") {
             return false;
@@ -326,7 +309,6 @@ impl ScopeManager {
             .any(|r| self.reference(*r).identifier == node)
     }
 
-    /// Whether `scope` is a strict-mode scope (`scope.isStrict`).
     pub fn is_strict(&self, s: ScopeId) -> bool {
         self.scope(s).is_strict
     }
@@ -366,7 +348,6 @@ impl ScopeData {
         })
     }
 
-    /// The analyzed scopes, built on first use.
     pub fn manager(&self, sc: &SourceCode) -> &ScopeManager {
         self.manager.get_or_init(|| {
             let mut sm = analyze::analyze(&sc.ast, sc.root, self.source_type, self.jsx);
@@ -384,17 +365,14 @@ impl ScopeData {
 }
 
 impl<'a> Cx<'a> {
-    /// `context.sourceCode.scopeManager`, analyzed on first use.
     pub fn sm(&self) -> &'a ScopeManager {
         self.scope.manager(self.sc)
     }
 
-    /// `sourceCode.getScope(node)`.
     pub fn get_scope(&self, node: NodeId) -> ScopeId {
         self.sm().get_scope(&self.sc.ast, node)
     }
 
-    /// `sourceCode.getDeclaredVariables(node)`.
     pub fn declared_variables(&self, node: NodeId) -> &'a [VarId] {
         self.sm().declared_variables(node)
     }

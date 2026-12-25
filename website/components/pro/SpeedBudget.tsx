@@ -6,8 +6,6 @@ export default function SpeedBudget() {
   useEffect(() => setReady(true), [])
   const [share, setShare] = useState(62)
   const [goal, setGoal] = useState(2)
-  // Amdahl's law, normalized to a 100-unit run. Zero remaining time
-  // would require an infinitely fast function.
   const budget = 100 / goal - (100 - share)
   const possible = budget > 0
   const target = (Math.ceil(share / budget * 100 - 1e-9) / 100).toFixed(2)

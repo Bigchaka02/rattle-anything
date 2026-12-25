@@ -1,10 +1,3 @@
-//! The Swift side of record, build and diff. A generated `main.swift` driver is compiled by
-//! `swiftc` with the unit's target sources to record, and with the generated wrapper over the
-//! Rust library to diff. The targets the unit imports are built as modules first, so an `import`
-//! of another target in the same package resolves the way `swift build` makes it. Swift stops the
-//! whole program on a trap (an overflow, `!` on nil), so the driver runs in a loop: a case that
-//! stops it is kept as a trap, and the driver starts again on the next case.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -19,7 +12,6 @@ use crate::ts::discover::FileKind;
 
 const WORK_DIR: &str = ".rattle-anything";
 
-/// The `error_type` of a case that stopped the program.
 pub const TRAP: &str = "trap";
 
 pub(crate) fn swiftc() -> String {
@@ -51,16 +43,12 @@ fn succeeded(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Whether a Swift file declares the program's entry point, which the driver's own top-level
-/// code would clash with.
 fn is_entry(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "main.swift")
         || std::fs::read_to_string(path)
             .is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("@main")))
 }
 
-/// The folder of the target a file belongs to: `Sources/<Target>` in a SwiftPM package, else
-/// the file's own folder.
 fn target_dir(file: &str) -> String {
     let parts: Vec<&str> = file.split('/').collect();
     if let Some(i) = parts.iter().position(|p| *p == "Sources")
@@ -72,7 +60,6 @@ fn target_dir(file: &str) -> String {
         .map_or(String::new(), |(d, _)| d.to_string())
 }
 
-/// The targets holding the unit's exports, as `target_dir` spells them.
 fn unit_targets(m: &Manifest) -> Vec<String> {
     let mut targets: Vec<String> = m
         .exports
@@ -85,7 +72,6 @@ fn unit_targets(m: &Manifest) -> Vec<String> {
     targets
 }
 
-/// The non-test, non-UI sources of the targets holding the unit's exports, without entry points.
 fn sources(m: &Manifest) -> Result<Vec<PathBuf>> {
     let ws = crate::lang::swift::discover(&m.root)?;
     let targets = unit_targets(m);
@@ -109,8 +95,6 @@ fn sources(m: &Manifest) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-/// Whether `dir` is a SwiftPM target folder, `Sources/<Target>` with the target last, which is
-/// where the module name comes from.
 fn is_target_dir(dir: &str) -> bool {
     let parts: Vec<&str> = dir.split('/').collect();
     parts
@@ -119,7 +103,6 @@ fn is_target_dir(dir: &str) -> bool {
         .is_some_and(|at| at + 2 == parts.len())
 }
 
-/// The module a target folder builds, which is its name when Swift accepts that name as one.
 fn module_name(dir: &str) -> Option<&str> {
     let name = dir.rsplit('/').next()?;
     let mut chars = name.chars();
@@ -132,27 +115,18 @@ fn module_name(dir: &str) -> Option<&str> {
         .then_some(name)
 }
 
-/// A sibling target, built as a module before the driver: `swiftc` reads `Sources/<Target>`'s
-/// files into a module named after the folder, the way `swift build` does, so the unit's
-/// `import Utils` resolves instead of stopping at `error: no such module 'Utils'`.
 #[derive(Debug)]
 struct Module {
     name: String,
     files: Vec<PathBuf>,
 }
 
-/// The `Sources` folder the unit's package keeps its targets in: the target folders beside the
-/// unit's own are the siblings an `import` can name. A folder that is not a SwiftPM target (a
-/// plain folder of functions) has none, so nothing about it changes.
 fn sources_dir(unit: &str) -> Option<String> {
     let dir = target_dir(unit);
     let name = dir.rsplit('/').next()?;
     is_target_dir(&dir).then(|| dir[..dir.len() - name.len()].to_string())
 }
 
-/// The sibling targets of the unit's package by module name. The unit's own targets are left out
-/// (they compile with the driver), as are entry points and folders whose name is not a module
-/// name; a target folder is one component under `Sources`, so no two of them can share a name.
 fn sibling_targets(
     m: &Manifest,
     ws: &crate::ts::discover::Workspace,
@@ -186,10 +160,6 @@ fn sibling_targets(
         .collect()
 }
 
-/// The sibling targets the unit imports, each one after the targets it imports itself: the order
-/// `swiftc` has to build them in, which is why a target's own imports are read before it is
-/// added. A module the toolchain or the OS provides (`Foundation`) and a package SwiftPM fetched
-/// are not `Sources/<Target>` folders, so no import of them shows up here.
 fn module_plan(m: &Manifest, unit_files: &[PathBuf]) -> Result<Vec<Module>> {
     let Some(sources) = sources_dir(&m.unit) else {
         return Ok(Vec::new());
@@ -243,7 +213,6 @@ fn order_modules(
     Ok(())
 }
 
-/// The folder the plan's modules were built into: removed once the driver is compiled.
 struct Modules(PathBuf);
 
 impl Drop for Modules {
@@ -252,8 +221,6 @@ impl Drop for Modules {
     }
 }
 
-/// Builds the plan's targets into one folder: `-I` reaches their modules, the archives link their
-/// code into the driver.
 fn build_modules(plan: &[Module]) -> Result<Modules> {
     let dir = crate::app::temp_dir("swift-modules")?;
     for module in plan {
@@ -312,7 +279,6 @@ impl Drop for Driver {
     }
 }
 
-/// The Swift wrapper of the crate, or an error that names the file and the crate to refresh.
 fn swift_wrapper(crate_dir: &Path, m: &Manifest) -> Result<PathBuf> {
     let rel = crate::codegen_swift::wrapper_path(m);
     let path = crate_dir.join(&rel);
@@ -325,7 +291,6 @@ fn swift_wrapper(crate_dir: &Path, m: &Manifest) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
-/// Compiles the driver, with the originals or with the wrapper over the Rust library.
 fn prepare(crate_dir: &Path, m: &Manifest, rust: bool) -> Result<Driver> {
     let dir = crate::app::temp_dir(if rust { "swift-rust" } else { "swift-original" })?;
     let exe = dir.join(if cfg!(windows) {
@@ -344,7 +309,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool, driver: &Driver) -> Resul
     std::fs::write(&main, crate::codegen_swift::driver(m, rust))?;
     let mut cmd = Command::new(swiftc());
     cmd.args(["-O", "-module-name", crate::codegen_swift::DRIVER_MODULE]);
-    // The modules built for this one compile: dropped once the link below is done.
     let mut modules: Option<Modules> = None;
     let mut archives: Vec<PathBuf> = Vec::new();
     if rust {
@@ -375,7 +339,6 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool, driver: &Driver) -> Resul
         cmd.args(files);
     }
     cmd.arg(&main).arg("-o").arg(exe);
-    // After the sources: a static archive has to come after the objects that need it.
     cmd.args(&archives);
     let outcome = run(
         &mut cmd,
@@ -389,15 +352,10 @@ fn compile(crate_dir: &Path, m: &Manifest, rust: bool, driver: &Driver) -> Resul
     outcome
 }
 
-/// What the driver made of one case.
 enum Ran {
-    /// The result fields: `ok`, or `error` and `error_type`.
     Fields(Map<String, Value>),
-    /// The arguments do not convert to the parameter types.
     Inapplicable,
-    /// The driver never answered.
     Skipped,
-    /// The case stopped the program.
     Trap(String),
     TimedOut,
 }
@@ -417,8 +375,6 @@ fn trap_message(status: ExitStatus, stderr: &str) -> String {
     format!("stopped ({status})")
 }
 
-/// Runs the driver over `cases`, again from the next case each time one stops it or runs past
-/// the time limit.
 fn run_cases(exe: &Path, cases: &[Value], what: &str, sandbox: Option<&Path>) -> Result<Vec<Ran>> {
     let timeout = crate::harness::case_timeout();
     let mut results: Vec<Option<Ran>> = (0..cases.len()).map(|_| None).collect();
@@ -634,7 +590,6 @@ pub fn record(
     Ok(out)
 }
 
-/// The fields of a recorded case that `diff` compares.
 fn expected(case: &Value) -> Map<String, Value> {
     let mut fields: Map<String, Value> = ["ok", "error", "error_type"]
         .iter()
@@ -647,8 +602,6 @@ fn expected(case: &Value) -> Map<String, Value> {
     fields
 }
 
-/// A private or `fileprivate` error type's name as the caller writes it: Swift reflects it as
-/// `(unknown context at $100a2b848).PrivErr`, with an address that changes on every build.
 fn plain_type(ty: &str) -> String {
     let mut out = ty.to_string();
     while let Some(start) = out.find("(unknown context at $") {
@@ -660,8 +613,6 @@ fn plain_type(ty: &str) -> String {
     out
 }
 
-/// The case of a Swift enum error, as `String(describing:)` prints it: `outOfRange` for
-/// `outOfRange(150)`, none for text of another shape.
 fn enum_case(text: &str) -> Option<&str> {
     let name = text.split_once('(').map_or(text, |(name, _)| name);
     let mut chars = name.chars();
@@ -673,8 +624,6 @@ fn enum_case(text: &str) -> Option<&str> {
     .then_some(name)
 }
 
-/// Where a thrown error of the recorded type differs, when it is another case of the enum:
-/// another error, not other wording.
 fn other_case(expected: &Map<String, Value>, actual: &Map<String, Value>) -> Option<Value> {
     let text = |m: &Map<String, Value>| m.get("error").and_then(Value::as_str).map(str::to_string);
     let (want, got) = (text(expected)?, text(actual)?);
@@ -695,8 +644,6 @@ fn other_case(expected: &Map<String, Value>, actual: &Map<String, Value>) -> Opt
 
 fn same(expected: &Map<String, Value>, actual: &Map<String, Value>, text: bool) -> bool {
     match expected.get("error_type").and_then(Value::as_str) {
-        // A trap agrees with a trap (DECISIONS M14): an `Int` overflow traps in Swift, and the port
-        // reproduces it by panicking, which the wrapper turns into `fatalError`.
         Some(TRAP) => actual.get("error_type").and_then(Value::as_str) == Some(TRAP),
         Some(_) => {
             actual.get("error_type") == expected.get("error_type")
@@ -793,9 +740,6 @@ pub(crate) fn diff_from(
 }
 
 pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow>> {
-    // Two runs of the same driver: once against the original, once through the Rust library, as the
-    // C# and PHP harnesses do. The driver's third argument puts it in bench mode and names how long
-    // to keep calling for (issue #1052).
     let path = crate_dir.join(CASES);
     if !path.exists() {
         bail!(
@@ -803,9 +747,6 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
             crate_dir.display()
         );
     }
-    // The driver reads one JSON array, while `cases.jsonl` holds one case per line. A case the
-    // original trapped on cannot be timed: the trap ends the whole process, which is why `diff`
-    // restarts the driver after one (review of #1052).
     let cases: Vec<serde_json::Value> = std::fs::read_to_string(&path)?
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -820,7 +761,6 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
     let inputs = work.join("bench-cases.json");
     std::fs::write(&inputs, serde_json::to_string(&cases)?)?;
     let inputs = inputs.to_string_lossy().to_string();
-    // One `min_ms` per function, plus room for the start and the JSON parse.
     let functions = cases
         .iter()
         .filter_map(|c| c["fn"].as_str())
@@ -837,10 +777,6 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
         } else {
             "bench-original.json"
         });
-        // The driver truncates `out` before timing and writes it with `try?`, so a run that ends
-        // before the write exits 0 and leaves the file as it found it: the previous run's timings,
-        // which would be read as this one's (#2020). `harness_c::timings` removes the file for the
-        // other harnesses but ignores a failure, so the removal has to be checked here.
         clear_timings(&out)?;
         timings.push(crate::harness_c::timings(&out, || {
             let mut cmd = Command::new(&driver.exe);
@@ -853,9 +789,6 @@ pub fn bench(crate_dir: &Path, m: &Manifest, min_ms: u64) -> Result<Vec<BenchRow
     Ok(crate::harness::bench_rows(m, &timings[0], &timings[1]))
 }
 
-/// Removes the timings a previous run left at `out`, or stops the bench: a file that is still there
-/// after the driver exits (locked, owned by another user on a sticky folder, on a read-only mount)
-/// is a run that wrote nothing, and its numbers are not this run's.
 fn clear_timings(out: &Path) -> Result<()> {
     match std::fs::remove_file(out) {
         Ok(()) => Ok(()),
@@ -902,7 +835,6 @@ mod tests {
         let trap = fields(json!({"error": "stopped by signal 5", "error_type": "trap"}));
         let panic =
             fields(json!({"error": "Fatal error: Rust panic: overflow", "error_type": "trap"}));
-        // A port that panics where Swift traps reproduces the trap (DECISIONS M14).
         assert!(same(&trap, &panic, true));
         let thrown = fields(json!({"error": "empty", "error_type": "ParseError"}));
         assert!(same(&thrown, &thrown.clone(), true));
@@ -947,14 +879,10 @@ mod tests {
     fn timings_of_an_earlier_run_are_removed_or_refused() {
         let dir = crate::app::temp_dir("swift-stale-timings").unwrap();
         let out = dir.join("bench-rust.json");
-        // A run that ended before writing leaves its timings behind, and they are not this run's.
         std::fs::write(&out, r#"{"f": {"cases": 1, "ns": 5.0}}"#).unwrap();
         clear_timings(&out).unwrap();
         assert!(!out.exists());
-        // Nothing left to remove is not a failure.
         clear_timings(&out).unwrap();
-        // A timings file that cannot be removed stops the bench: reading it would report the
-        // earlier run's numbers as this run's.
         std::fs::create_dir(&out).unwrap();
         assert!(clear_timings(&out).is_err());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1091,10 +1019,7 @@ mod tests {
             "public func greeting(_ name: String) -> String",
         );
         let own = sources(&m).unwrap();
-        // The unit's own files are still just its target's.
         assert_eq!(own, [root.join("Sources/Core/Core.swift")]);
-        // `Foundation` is the toolchain's, `Tooling` is not imported, and `Utils` is built before
-        // the `Text` it imports itself.
         let plan = module_plan(&m, &own).unwrap();
         let names: Vec<&str> = plan.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Text", "Utils"], "{plan:?}");
@@ -1104,8 +1029,6 @@ mod tests {
             "{plan:?}"
         );
 
-        // A package with one target has nothing to build first: the plain `swiftc` line it always
-        // had.
         let solo = crate::app::temp_dir("swift-solo").unwrap();
         std::fs::write(solo.join("Package.swift"), "// swift-tools-version:5.9\n").unwrap();
         write(
@@ -1122,20 +1045,15 @@ mod tests {
         let solo_files = sources(&solo_m).unwrap();
         assert_eq!(solo_files, [solo.join("Sources/Solo/Solo.swift")]);
         assert!(module_plan(&solo_m, &solo_files).unwrap().is_empty());
-        // A plain folder of functions is not a SwiftPM target: nothing to build first either.
         assert_eq!(sources_dir("lib/Text.swift"), None);
         assert_eq!(
             sources_dir("Sources/Core/Core.swift").as_deref(),
             Some("Sources/")
         );
 
-        // `swiftc` compiles the unit against the module, and the driver answers through it.
         if crate::setup::on_path(&swiftc()) {
             let crate_dir = root.join("rust/unit-rs");
             std::fs::create_dir_all(&crate_dir).unwrap();
-            // The plan above is what this test is about; the end-to-end half needs a Swift
-            // toolchain that can build a module and link it, which not every runner has. Skipped
-            // rather than unwrapped, so a CI image with a different `swiftc` does not fail here.
             let Ok(driver) = prepare(&crate_dir, &m, false) else {
                 return;
             };

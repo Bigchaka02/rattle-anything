@@ -1,9 +1,5 @@
-// Loads the wasm-bindgen (nodejs target) output built by `rattle-anything build`.
 const native = require('./pkg/project_rs.js')
 
-// Structured values cross as JSON text. JSON has no `undefined`, NaN or -0, and Rust strings no
-// lone surrogates: those travel as `{"$undefined": true}`, `{"$num": "NaN"}` and
-// `{"$utf16": [...]}` (see `js.rs`), so `{ a: undefined }`, `null` and half an emoji survive.
 const replacer = (_, v) => v === undefined ? { $undefined: true }
   : typeof v === 'number' ? (Number.isFinite(v) && !Object.is(v, -0) ? v : { $num: Object.is(v, -0) ? '-0' : String(v) })
   : typeof v === 'string' && !v.isWellFormed() ? { $utf16: Array.from({ length: v.length }, (_, i) => v.charCodeAt(i)) }
@@ -17,7 +13,6 @@ const revive = v => Array.isArray(v) ? v.map(revive)
       : single(v, '$num') ? Number(v.$num)
       : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])))
     : v
-// Most results carry no marker: skip the walk unless the text has one.
 const decode = text => {
   const value = JSON.parse(text)
   return text.includes('"$') ? revive(value) : value
@@ -45,9 +40,7 @@ const classes = {
 
 }
 const convert = result => result === 'json' ? decode : result === 'units' ? fromUnits : x => x
-// An omitted structured argument is `undefined`, not a missing value.
 const prepare = (a, structured) => Array.from({ length: Math.max(a.length, structured.length) }, (_, i) => structured[i] ? encode(a[i]) : a[i])
-// Functions: [structured arguments, result kind, async].
 for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
   const call = native[name]
   const out = convert(result)
@@ -55,7 +48,6 @@ for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
     ? async (...a) => out(await call(...prepare(a, structured)))
     : (...a) => out(call(...prepare(a, structured)))
 }
-// Classes: a JS class around the native one, converting arguments and results.
 const INNER = Symbol('native')
 for (const [name, [ctor, methods]] of Object.entries(classes)) {
   const Native = native[name]
@@ -67,13 +59,10 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
   module.exports[name] = Wrapped
 }
 
-// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
-// wasm memory in one step; results are read where the Rust side left them.
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
 const mem = native.rattleAnythingWireMemory()
 let wOut = new Uint8Array(mem.buffer), ov = new DataView(mem.buffer)
 const regrow = () => {}
-// Growing wasm memory replaces its buffer: views are made again when that happened.
 const views = () => {
   if (wOut.buffer !== mem.buffer) {
     wOut = new Uint8Array(mem.buffer)
@@ -134,7 +123,6 @@ const wDyn = v => {
 const rU8 = () => ov.getUint8(p++)
 const rU32 = () => { const v = ov.getUint32(p, true); p += 4; return v }
 const rF64 = () => { const v = ov.getFloat64(p, true); p += 8; return v }
-// ignoreBOM: a leading U+FEFF is part of the string, not a byte-order mark.
 const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true })
 const rUnits = (wellFormed) => {
   const n = rU32()
@@ -147,7 +135,6 @@ const rUnits = (wellFormed) => {
   p += 2 * n
   return s
 }
-// Tag 1: a string from Rust (well-formed); 4: raw code units, lone surrogates included.
 const rStr = () => rUnits(rU8() === 1)
 const rDyn = () => {
   switch (rU8()) {
@@ -162,7 +149,6 @@ const rDyn = () => {
   }
 }
 
-// `isOutdated`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.isOutdated
 const call = native.isOutdatedWire
@@ -315,7 +301,6 @@ module.exports.isOutdated = function isOutdated (...a) {
 }
 }
 
-// `valueText`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.valueText
 const call = native.valueTextWire
@@ -337,7 +322,6 @@ module.exports.valueText = function valueText (...a) {
 }
 }
 
-// `sourceHash`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.sourceHash
 const call = native.sourceHashWire
@@ -359,7 +343,6 @@ module.exports.sourceHash = function sourceHash (...a) {
 }
 }
 
-// `findReview`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.findReview
 const call = native.findReviewWire
@@ -674,7 +657,6 @@ module.exports.findReview = function findReview (...a) {
 }
 }
 
-// `sortReviews`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.sortReviews
 const call = native.sortReviewsWire
@@ -969,7 +951,6 @@ module.exports.sortReviews = function sortReviews (...a) {
 }
 }
 
-// `prefixMatches`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.prefixMatches
 const call = native.prefixMatchesWire
@@ -1183,7 +1164,6 @@ module.exports.prefixMatches = function prefixMatches (...a) {
 }
 }
 
-// `suppressedRanges`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.suppressedRanges
 const call = native.suppressedRangesWire
@@ -1240,7 +1220,6 @@ module.exports.suppressedRanges = function suppressedRanges (...a) {
 }
 }
 
-// `categoriesOf`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.categoriesOf
 const call = native.categoriesOfWire
@@ -1380,7 +1359,6 @@ module.exports.categoriesOf = function categoriesOf (...a) {
 }
 }
 
-// `renderPrompt`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.renderPrompt
 const call = native.renderPromptWire

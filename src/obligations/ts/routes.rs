@@ -1,11 +1,3 @@
-//! HTTP routes: express, koa-router, fastify, hono, tinyhttp, restify, polka, itty-router, hapi;
-//! and raw servers (`http.createServer`, `Bun.serve`, `Deno.serve`), which cannot be
-//! enumerated.
-//!
-//! Routes are read only in a file that imports one of these frameworks. A call
-//! `x.get("/path", handler)` is a route: a literal first argument starting with `/` or
-//! `*` and at least one more argument, which rules out `map.get("/x")` and an HTTP client.
-
 use oxc_ast::ast::ArrayExpressionElement;
 use oxc_ast::ast::{
     Argument, ArrayExpression, BinaryExpression, BinaryOperator, CallExpression, Expression,
@@ -27,34 +19,20 @@ use oxc_ast::ast::{AssignmentExpression, AssignmentOperator, AssignmentTarget, B
 const NOT_LITERAL_PATH: &str = "route path is not a string literal";
 const RAW_SERVER: &str = "requests are handled by a raw http server; routes cannot be enumerated";
 
-/// Where an object comes from, on which `x.get("/path", h)` is called.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Origin {
-    /// An object of a server framework (`express()`, `new Hono()`, `Router()`...).
     Framework,
-    /// An object of an external package that is not a known server framework (HTTP client,
-    /// cache...): never a route, but a call shaped like a route on it is a site.
     External(String),
-    /// An object known not to be from the framework (`new Map()`, a literal...).
     Other,
-    /// Parameter, import of a local file, property `this.x`...
     Unknown,
 }
 
-/// What a call `x.verb(path, ...)` is, given the origin of `x`.
 enum Receiver {
     Route,
     NotRoute,
-    /// Not an obligation: a site if the call is shaped like a route. `external`: the object
-    /// comes from a named package, which the registry classifies elsewhere (a package known to
-    /// declare nothing, or the unknown package's site); otherwise its origin is unknown.
-    Site {
-        reason: String,
-        external: bool,
-    },
+    Site { reason: String, external: bool },
 }
 
-/// The native classes: constructing one proves the object is not a framework object.
 const GLOBAL_CLASSES: &[&str] = &[
     "Map",
     "Set",
@@ -73,8 +51,6 @@ const GLOBAL_CLASSES: &[&str] = &[
     "Error",
 ];
 
-/// The methods that every framework the detector reads declares (express, koa-router, fastify,
-/// hono, tinyhttp, restify, polka, itty-router): on an object of unknown origin, they are routes.
 const COMMON_VERBS: &[(&str, &str)] = &[
     ("get", "GET"),
     ("post", "POST"),
@@ -87,12 +63,6 @@ const COMMON_VERBS: &[(&str, &str)] = &[
     ("all", "ALL"),
 ];
 
-/// The other routing methods. Express (`app.METHOD`, `router.METHOD`, `route.METHOD`),
-/// koa-router and tinyhttp define one per entry of Node's `http.METHODS`, in lowercase
-/// (Node 24: ACL ... UNSUBSCRIBE, read from `require("http").METHODS`); tinyhttp adds `pri`,
-/// hono `query`, polka `connect` and `trace`, restify writes `opts` for OPTIONS (and `del`).
-/// These names are used elsewhere too (`fs.copy`, `lock`, `search`): they make a route only on
-/// a framework object, and a site on an object of unknown origin.
 const OTHER_VERBS: &[(&str, &str)] = &[
     ("opts", "OPTIONS"),
     ("acl", "ACL"),
@@ -126,14 +96,10 @@ const OTHER_VERBS: &[(&str, &str)] = &[
     ("unsubscribe", "UNSUBSCRIBE"),
 ];
 
-/// The methods of a framework object that take a path without declaring a route
-/// (`app.listen("/tmp/app.sock", f)`, hono's `app.request("/x", init)`, fastify's `inject`).
 const NOT_ROUTE_METHODS: &[&str] = &[
     "listen", "set", "engine", "render", "request", "inject", "fetch", "url",
 ];
 
-/// The HTTP method for a call's method name (`get` → `GET`, `del` → `DELETE`), and whether it
-/// is common to all the frameworks the detector reads.
 pub(super) fn http_verb(name: &str) -> Option<(&'static str, bool)> {
     if let Some((_, verb)) = COMMON_VERBS.iter().find(|(n, _)| *n == name) {
         return Some((verb, true));
@@ -157,19 +123,14 @@ pub(super) fn prefix_reason(prefix: Option<&str>) -> String {
     }
 }
 
-/// What the first argument of `use(x, ...)` is.
 enum Prefix {
-    /// Not a prefix: a function, a router, a middleware from a package, `"/"`.
     None,
-    /// Literal paths (an array gives several).
     Paths(Vec<String>),
-    /// May be a path that is not read.
     Computed,
 }
 
 impl Prefix {
     fn of_text(text: &str) -> Self {
-        // `use("/", r)` prefixes nothing; `use("name", r)` is not a path.
         if text.starts_with('/') && text != "/" {
             Self::Paths(vec![text.to_string()])
         } else {
@@ -178,8 +139,6 @@ impl Prefix {
     }
 }
 
-/// The methods that return the object they are called on (or, for koa-router's `routes()`,
-/// what mounts it): the foot of a chain for mounts.
 const CHAINABLE: &[&str] = &[
     "route",
     "use",
@@ -190,7 +149,6 @@ const CHAINABLE: &[&str] = &[
     "prefix",
 ];
 
-/// The path of `app.route("/x")` that a `.get(h).post(h)` chain starts from.
 pub(super) fn chain_route_arg<'e, 'a>(recv: &'e Expression<'a>) -> Option<&'e Argument<'a>> {
     let mut current = recv;
     for _ in 0..MAX_DEPTH {
@@ -204,7 +162,6 @@ pub(super) fn chain_route_arg<'e, 'a>(recv: &'e Expression<'a>) -> Option<&'e Ar
     None
 }
 
-/// The foot of a chain of verbs: `doc` in `doc.get(h).post(h)`.
 fn chain_foot_name<'a>(recv: &Expression<'a>) -> Option<&'a str> {
     let mut current = recv;
     for _ in 0..MAX_DEPTH {
@@ -224,8 +181,6 @@ fn chain_foot_name<'a>(recv: &Expression<'a>) -> Option<&'a str> {
 }
 
 impl Collector {
-    /// A route that was read; it is listed only at the end (`emit_routes`), once the mounts of
-    /// the file are known.
     fn found_route(&mut self, verb: &str, path: &str, span: Span, handler: Option<String>) {
         let (foot, unknown) = self
             .mounts
@@ -246,7 +201,6 @@ impl Collector {
         }
     }
 
-    /// The origin of the object an expression stands for.
     pub(super) fn origin(&self, expr: &Expression<'_>, depth: usize) -> Origin {
         if depth > MAX_DEPTH {
             return Origin::Unknown;
@@ -269,7 +223,6 @@ impl Collector {
             _ => match as_call(inner) {
                 Some(call) => match call.common_js_require() {
                     Some(lit) => package_origin(&lit.value.display().to_string()),
-                    // A method called on an object returns an object of the same origin.
                     None => match receiver(call) {
                         Some(object) => self.origin(object, depth + 1),
                         None => self.callee_origin(&call.callee, depth + 1),
@@ -280,7 +233,6 @@ impl Collector {
         }
     }
 
-    /// The origin of what `callee(...)` or `new callee(...)` returns.
     fn callee_origin(&self, callee: &Expression<'_>, depth: usize) -> Origin {
         if let Some(name) = ident(callee) {
             return match self.name_origin(name) {
@@ -294,10 +246,7 @@ impl Collector {
         }
     }
 
-    /// A variable declared here, otherwise an import, otherwise nothing known.
     fn name_origin(&self, name: &str) -> Origin {
-        // Bound several times (two declarations, a parameter of the same name...): without
-        // scopes, it is not known which one is at play.
         if self.bindings.is_ambiguous(name) {
             return Origin::Unknown;
         }
@@ -309,8 +258,6 @@ impl Collector {
             .map_or(Origin::Unknown, package_origin)
     }
 
-    /// The first external package (neither a module of the project nor a Node module) that the
-    /// file imports.
     fn external_import(&self) -> Option<String> {
         self.imports
             .runtime()
@@ -319,7 +266,6 @@ impl Collector {
             .map(str::to_string)
     }
 
-    /// `const app = express()`: remembers where the variable comes from.
     pub(super) fn track_origin(&mut self, it: &VariableDeclarator<'_>) {
         let (BindingPattern::BindingIdentifier(id), Some(init)) = (&it.id, &it.init) else {
             return;
@@ -332,14 +278,12 @@ impl Collector {
         self.origins.insert(id.name.as_str().to_string(), origin);
     }
 
-    /// `app = express()`.
     pub(super) fn track_origin_assignment(&mut self, it: &AssignmentExpression<'_>) {
         if let (AssignmentOperator::Assign, AssignmentTarget::AssignmentTargetIdentifier(id)) =
             (it.operator, &it.left)
         {
             let origin = self.origin(&it.right, 0);
             let name = id.name.as_str().to_string();
-            // A reassignment to another origin makes the origin unknown.
             let merged = match self.origins.get(&name) {
                 Some(old) if *old != origin => Origin::Unknown,
                 _ => origin,
@@ -348,11 +292,6 @@ impl Collector {
         }
     }
 
-    /// Is a call `x.verb(path, ...)` a route, given the origin of `x`? A framework object,
-    /// yes. An object of another origin, no: `Other` is proven (`new Map()`, a literal, a
-    /// function), never assumed. An object of another package is not one but a site; of unknown
-    /// origin, a route or a site (`unknown_receiver`), unless nothing after the path is
-    /// anything but an object literal (`client.post("/x", { a })`).
     fn route_receiver(&self, it: &CallExpression<'_>) -> Receiver {
         match receiver(it).map_or(Origin::Unknown, |r| self.origin(r, 0)) {
             Origin::Framework => Receiver::Route,
@@ -370,9 +309,6 @@ impl Collector {
         }
     }
 
-    /// An object of unknown origin stays a route, except in a file that imports no framework
-    /// but another package, and whose object does not come from a module of the project: the
-    /// object (a parameter) may come from that package, so the call is a site.
     fn unknown_receiver(&self, it: &CallExpression<'_>) -> Receiver {
         if !self.libs.frameworks.is_empty() {
             return Receiver::Route;
@@ -398,13 +334,9 @@ impl Collector {
             Some(object) => (self.foot(object), self.origin(object, 0) == Origin::Unknown),
             None => (Foot::Unknown, false),
         });
-        // Before the verbs: `bind` is also the HTTP method BIND, but `app.get.bind(app)` is the
-        // indirect call of a routing method, not a BIND route.
         if self.indirect_call(it) {
             return;
         }
-        // An HTTP verb is read everywhere: a router imported from another file does not need
-        // this one to import a framework.
         if let Some((verb, common)) = method(it).as_deref().and_then(http_verb) {
             self.verb_call(it, verb, common, span);
             return;
@@ -414,10 +346,6 @@ impl Collector {
         }
         self.computed_verb_call(it);
         if self.libs.frameworks.is_empty() {
-            // `router.use("/api", sub)` on a router received from elsewhere: the prefix counts
-            // outside a framework file too. The other forms (`route`, `register`, `on`,
-            // `basePath`) are read only under their framework: outside it, they are not routes
-            // (`i18n.use(x)`, `emitter.on("e", f)`).
             let origin = receiver(it).map(|r| self.origin(r, 0));
             let unknown = matches!(origin, Some(Origin::Unknown | Origin::Framework));
             if unknown && method(it).as_deref() == Some("use") {
@@ -439,8 +367,6 @@ impl Collector {
         match name.as_str() {
             "route" => self.route_registration(it, span),
             "use" => {
-                // A prefix that is not a literal is looked for only on an object that may be from
-                // the framework (`passport.use(name, strategy)` has none).
                 let loose = receiver(it).is_none_or(|r| {
                     matches!(self.origin(r, 0), Origin::Unknown | Origin::Framework)
                 });
@@ -464,8 +390,6 @@ impl Collector {
         self.libs.has_framework("@koa/router") || self.libs.has_framework("koa-router")
     }
 
-    /// Does the object the method is called on come from a framework (or, in a framework
-    /// file, from an unknown origin)?
     fn framework_receiver(&self, it: &CallExpression<'_>) -> bool {
         match receiver(it).map_or(Origin::Unknown, |r| self.origin(r, 0)) {
             Origin::Framework => true,
@@ -474,9 +398,6 @@ impl Collector {
         }
     }
 
-    /// Another method of a framework object, called with a path and a handler: the detector
-    /// does not know what it declares (itty-router makes a route of any method name, a plugin
-    /// can add some).
     fn other_framework_method(&mut self, it: &CallExpression<'_>, name: &str, span: Span) {
         if NOT_ROUTE_METHODS.contains(&name)
             || it.arguments.len() < 2
@@ -498,12 +419,9 @@ impl Collector {
         }
     }
 
-    /// koa-router `router.redirect("/old", "/new")` declares `ALL /old` (`this.all(source, ...)`
-    /// in `@koa/router`); a source that does not start with `/` is a route name.
     fn koa_redirect(&mut self, it: &CallExpression<'_>, span: Span) {
         let framework = receiver(it).is_some_and(|r| self.origin(r, 0) == Origin::Framework);
         let second_is_text = it.arguments.get(1).and_then(arg_text).is_some();
-        // koa's `ctx.redirect("/login")` has only one argument.
         if !framework && !(second_is_text && it.arguments.len() >= 2) {
             return;
         }
@@ -525,8 +443,6 @@ impl Collector {
         }
     }
 
-    /// hono `app.mount("/legacy", handler)`: another application serves everything under the
-    /// path.
     fn hono_mount(&mut self, it: &CallExpression<'_>, span: Span) {
         if !self.framework_receiver(it) || it.arguments.len() < 2 {
             return;
@@ -540,7 +456,6 @@ impl Collector {
         self.unresolved(Family::Route, span, &reason);
     }
 
-    /// `express.static("public")`: the files served are paths that cannot be listed.
     fn static_files(&mut self, it: &CallExpression<'_>) -> bool {
         let is_static = match method(it).as_deref() {
             Some("static") => receiver(it).is_some_and(|r| self.is_express_module(r)),
@@ -563,7 +478,6 @@ impl Collector {
         is_static
     }
 
-    /// The express module itself (`import express from "express"`, `require("express")`).
     pub(super) fn is_express_module(&self, expr: &Expression<'_>) -> bool {
         if let Some(name) = ident(expr) {
             return !self.bindings.is_ambiguous(name)
@@ -576,8 +490,6 @@ impl Collector {
             })
     }
 
-    /// `get("/x", h)` where `get` is a routing method detached from its object
-    /// (`const get = app.get.bind(app)`, `const { get } = app`).
     fn detached_call(&mut self, it: &CallExpression<'_>) -> bool {
         let Some(name) = callee_ident_name(it) else {
             return false;
@@ -641,8 +553,6 @@ impl Collector {
         true
     }
 
-    /// `app.post.call(app, "/x", h)`, `app.post.apply(app, ["/x", h])` and
-    /// `app.get.bind(app)` passed anywhere other than to a variable read here.
     fn indirect_call(&mut self, it: &CallExpression<'_>) -> bool {
         let Some(kind) = method(it).filter(|m| matches!(m.as_str(), "call" | "apply" | "bind"))
         else {
@@ -674,7 +584,6 @@ impl Collector {
             }
             return true;
         };
-        // The arguments of the method, without `this`.
         let args: Vec<Option<&Expression<'_>>> = if kind == "call" {
             it.arguments
                 .iter()
@@ -713,7 +622,6 @@ impl Collector {
         true
     }
 
-    /// `new Router({ prefix: "/api" })`.
     pub(super) fn router_options_new(&mut self, it: &NewExpression<'_>) {
         if !self.libs.frameworks.is_empty() && last_name(&it.callee).as_deref() == Some("Router") {
             let koa = self.created_by(&it.callee) == Some((Kit::Koa, Role::Router));
@@ -721,8 +629,6 @@ impl Collector {
         }
     }
 
-    /// `koa`: a koa-router router created here, whose literal prefix is composed with its
-    /// paths (`koa_own`) instead of leaving a site.
     fn router_options(&mut self, options: Option<&Argument<'_>>, span: Span, koa: bool) {
         let Some(options) = options else {
             return;
@@ -736,7 +642,6 @@ impl Collector {
             return;
         };
         if koa && prop(object, "prefix").and_then(text).is_some() {
-            // Composed with the router's paths.
         } else if let Some(prefix) = prop(object, "prefix").or_else(|| prop(object, "base")) {
             self.unresolved(Family::Route, span, &prefix_reason(text(prefix).as_deref()));
         } else if object.properties.iter().any(|p| p.is_spread()) {
@@ -748,11 +653,6 @@ impl Collector {
         }
     }
 
-    // --- `app.get("/path", handler)` ---
-
-    /// The path of `app.route(path)` that the verb chain `recv` starts from, directly or
-    /// through a variable (`const doc = app.route("/doc"); doc.get(h)`): `Some(None)` if it is
-    /// computed.
     fn chain_path(&self, recv: &Expression<'_>) -> Option<Option<String>> {
         if let Some(arg) = chain_route_arg(recv) {
             return Some(arg_text(arg));
@@ -775,8 +675,6 @@ impl Collector {
             }
             return;
         }
-        // `app.get(...args)`: the path is computed, and may be followed by a handler. Only an
-        // object proven not to be from a framework (`new Map()`) rules it out.
         if it
             .arguments
             .first()
@@ -788,8 +686,6 @@ impl Collector {
             return;
         }
         let receiver_kind = match self.route_receiver(it) {
-            // A method that only some frameworks declare (`copy`, `search`...) is a route only
-            // on a framework object; elsewhere, at most a site.
             Receiver::Route
                 if !common
                     && !receiver(it).is_some_and(|r| self.origin(r, 0) == Origin::Framework) =>
@@ -807,8 +703,6 @@ impl Collector {
             }
             other => other,
         };
-        // Without an argument after the path, `x.get("/p")` reads a value (a `Map`, an express
-        // setting, a client): no route is declared without a handler.
         let [first, rest @ ..] = &it.arguments[..] else {
             return;
         };
@@ -820,16 +714,8 @@ impl Collector {
         };
         match receiver_kind {
             Receiver::Route => {}
-            // Proven not to be from a framework (see `route_receiver`), or only object literals
-            // after the path of an unknown object.
             Receiver::NotRoute => return,
             Receiver::Site { reason, external } => {
-                // The shape of a route: a literal path `/...` followed by something other than
-                // object literals (`client.post("/x", { a })` is not one), or a computed path
-                // followed by a handler: `handler_shaped` on an object of a named package,
-                // `may_be_handler` on an object of unknown origin, which nothing else
-                // flags. A literal that does not start with `/` or `*`
-                // (`cache.get("key", fallback)`) is not a path.
                 let shaped = match text(expr) {
                     Some(path) => is_route_path(&path) && !only_objects_after_path(it),
                     None if external => handler_shaped(it),
@@ -850,11 +736,6 @@ impl Collector {
         }
     }
 
-    /// A computed path is an unenumerated site in a framework file or on a framework object;
-    /// elsewhere, the object is of unknown origin (a router received as a parameter, imported
-    /// from another file) and the call is a site as soon as its last argument may be a
-    /// handler. `map.get(key, fallback)` makes one too many; `app.get(PATH, handler)` no
-    /// longer passes in silence.
     fn reports_computed_path(&self, it: &CallExpression<'_>) -> bool {
         if !self.libs.frameworks.is_empty() {
             return true;
@@ -865,10 +746,6 @@ impl Collector {
         may_be_handler(it)
     }
 
-    /// `app[m]("/p", h)`: a call whose method is computed and that has the shape of a route
-    /// (literal path `/...`, or computed path in a framework file or on a framework object,
-    /// followed by something other than object literals). An object proven not to be from a
-    /// framework does not make it one.
     pub(super) fn computed_verb_call(&mut self, it: &CallExpression<'_>) {
         let Some(member) = as_member(&it.callee) else {
             return;
@@ -889,7 +766,6 @@ impl Collector {
         }
     }
 
-    /// A literal path; koa-router accepts a route name before the path.
     fn literal_path(
         &mut self,
         it: &CallExpression<'_>,
@@ -910,8 +786,6 @@ impl Collector {
         }
     }
 
-    /// `app.get(["/a", "/b"], h)`; a computed element is flagged only if the array is a list
-    /// of paths.
     fn array_paths(
         &mut self,
         paths: &ArrayExpression<'_>,
@@ -940,17 +814,12 @@ impl Collector {
                 Some(path) if is_route_path(path) => {
                     self.found_route(verb, path, span, handler.clone());
                 }
-                // A literal that is not a path (koa-router: a route name).
                 Some(_) => {}
                 None => self.unresolved(Family::Route, span, NOT_LITERAL_PATH),
             }
         }
     }
 
-    // --- `app.route(...)`, `use`, `register`, `on` ---
-
-    /// `route({ method, url })`, `route([{...}])`, `route("/prefix", sub)`; `route("/x")` alone
-    /// opens a verb chain read at each verb.
     fn route_registration(&mut self, it: &CallExpression<'_>, span: Span) {
         let args: Vec<Option<&Expression<'_>>> =
             it.arguments.iter().map(|a| a.as_expression()).collect();
@@ -965,13 +834,9 @@ impl Collector {
                         "route definition is not an object literal",
                     );
                 }
-                // `route("/x")` opens a chain read at each verb (`chain_route_arg`), and
-                // `route(path)` without a verb declares nothing.
                 _ => {}
             },
             [Some(first), Some(sub)] if self.libs.has_framework("hono") => {
-                // hono `app.route("/books", books)`: the routes of `books` go under the path
-                // (`mergePath`).
                 let prefix = text(first);
                 let line = self.lines.of(span);
                 let mount = Mount {
@@ -984,7 +849,6 @@ impl Collector {
                 };
                 self.mounts.mounts.push(mount);
             }
-            // A spread or several definitions: the objects are not seen.
             [] => {}
             _ if self.has_object_routes() => self.unresolved(
                 Family::Route,
@@ -995,7 +859,6 @@ impl Collector {
         }
     }
 
-    /// fastify and hapi describe a route with an object.
     fn has_object_routes(&self) -> bool {
         self.libs.has_framework("fastify") || self.libs.has_framework("@hapi/hapi")
     }
@@ -1013,7 +876,6 @@ impl Collector {
         }
     }
 
-    /// `{ method: "GET" | ["GET", "POST"], url | path: "/x" }`.
     fn route_object(&mut self, object: &ObjectExpression<'_>, span: Span) {
         let methods = prop(object, "method").and_then(texts);
         let path = prop(object, "url")
@@ -1038,18 +900,12 @@ impl Collector {
         }
     }
 
-    /// `app.use("/prefix", router)`: the router's paths are relative to the prefix.
-    /// `loose`: the object may be from the framework, so a first argument that is not a
-    /// literal (imported constant, parameter, call) may be a prefix; otherwise only texts
-    /// are.
     fn mount_use(&mut self, it: &CallExpression<'_>, span: Span, loose: bool) {
         let prefix = match it.arguments.first() {
             None => return,
-            // `use(router)`: a mount without a prefix.
             Some(_) if it.arguments.len() < 2 => Prefix::None,
             Some(first) => match first.as_expression() {
                 Some(first) => self.mount_prefix(first, loose, 0),
-                // `use(...args, r)`: the prefix may be in the spread.
                 None if loose => Prefix::Computed,
                 None => Prefix::None,
             },
@@ -1094,8 +950,6 @@ impl Collector {
         });
     }
 
-    /// What the first argument of `use` is: a path, maybe a path, or surely not one
-    /// (function, router, middleware from a package).
     fn mount_prefix(&self, expr: &Expression<'_>, loose: bool, depth: usize) -> Prefix {
         if depth > MAX_DEPTH {
             return Prefix::Computed;
@@ -1159,7 +1013,6 @@ impl Collector {
         }
     }
 
-    /// A name passed as the first argument of `use`.
     fn prefix_name(&self, name: &str, loose: bool) -> Prefix {
         if self.bindings.is_ambiguous(name) {
             return if loose {
@@ -1177,8 +1030,6 @@ impl Collector {
             return Prefix::None;
         }
         if !loose {
-            // Outside a framework file, a name imported from a project module may be a
-            // prefix (`import { PREFIX } from './config'`): when in doubt, a site.
             let relative = self
                 .imports
                 .package_for(name)
@@ -1196,14 +1047,10 @@ impl Collector {
         }
     }
 
-    /// fastify `register(plugin, { prefix: "/x" })`, hapi
-    /// `register(plugin, { routes: { prefix } })`. Options that are not an object literal may
-    /// carry a prefix.
     fn fastify_register(&mut self, it: &CallExpression<'_>, span: Span) {
         if !self.framework_receiver(it) {
             return;
         }
-        // The prefixes, and the site that the registration leaves if it is not followed.
         let (prefixes, reason) = match it.arguments.get(1) {
             None => (Some(String::new()), None),
             Some(options) => match arg_object(options) {
@@ -1237,8 +1084,6 @@ impl Collector {
         };
         let line = self.lines.of(span);
         match self.inline_plugin(it) {
-            // A plugin written inline: its routes go under the prefix (fastify ignores the
-            // prefix of a plugin wrapped by `fastify-plugin`, which is not written inline).
             Some(node) => {
                 let mount = Mount {
                     children: vec![Foot::Expr(node)],
@@ -1258,8 +1103,6 @@ impl Collector {
         }
     }
 
-    /// fastify `register(async (instance) => { ... })`: the plugin becomes a routing object,
-    /// and its parameter names it in its body.
     fn inline_plugin(&mut self, it: &CallExpression<'_>) -> Option<u64> {
         if !self.libs.has_framework("fastify") {
             return None;
@@ -1293,8 +1136,6 @@ impl Collector {
         Some(key(span))
     }
 
-    /// hono `app.basePath("/api")`: a new object that shares the application's routes and
-    /// prefixes its own.
     fn base_path(&mut self, it: &CallExpression<'_>, span: Span) {
         let prefix = it.arguments.first().and_then(arg_text);
         let own = prefix.clone().map_or(Own::Unread, Own::Prefix);
@@ -1316,7 +1157,6 @@ impl Collector {
         self.mounts.mounts.push(mount);
     }
 
-    /// koa-router `router.prefix("/api")`: the router's own prefix, judged at the end.
     fn koa_prefix(&mut self, it: &CallExpression<'_>, span: Span) {
         if !self.framework_receiver(it) {
             return;
@@ -1327,8 +1167,6 @@ impl Collector {
         self.mounts.prefix_calls.push((foot, prefix, line));
     }
 
-    /// The foot of an expression for mounts: the name or object at the end of the calls that
-    /// return the same object (`app.use(...).get(...)`, `router.routes()`).
     pub(super) fn foot(&self, expr: &Expression<'_>) -> Foot {
         let mut current = expr;
         for _ in 0..MAX_DEPTH {
@@ -1352,14 +1190,11 @@ impl Collector {
         Foot::Unknown
     }
 
-    /// What a mounted argument is: a routing object (judged at the end) or, proven, something
-    /// else (a function, `express.json()`, a middleware from a package).
     fn mount_child(&self, expr: &Expression<'_>) -> Foot {
         let inner = expr.get_inner_expression();
         if is_function(inner) || matches!(inner, Expression::ClassExpression(_)) {
             return Foot::NotRouter;
         }
-        // An array may mix routers and middlewares.
         if matches!(inner, Expression::ArrayExpression(_)) {
             return Foot::Unknown;
         }
@@ -1381,7 +1216,6 @@ impl Collector {
         self.foot(inner)
     }
 
-    /// The routing object that a call `callee(...)` or `new callee(...)` creates.
     pub(super) fn created_by(&self, callee: &Expression<'_>) -> Option<(Kit, Role)> {
         let callee = callee.get_inner_expression();
         let (package, imported) = match ident(callee) {
@@ -1413,7 +1247,6 @@ impl Collector {
         }
     }
 
-    /// `express()`, `express.Router()`, `Fastify()`, koa-router's `Router({ prefix })`.
     pub(super) fn mount_node_call(&mut self, it: &CallExpression<'_>) {
         let created = match method(it).as_deref() {
             None => self.created_by(&it.callee),
@@ -1430,7 +1263,6 @@ impl Collector {
         }
     }
 
-    /// `new Hono()`, `new Router({ prefix })`, `new Koa()`, `new express.Router()`.
     pub(super) fn mount_node_new(&mut self, it: &NewExpression<'_>) {
         let created = match as_member(&it.callee) {
             Some(member) => (member_name(member).as_deref() == Some("Router")
@@ -1446,7 +1278,6 @@ impl Collector {
         }
     }
 
-    /// `const api = express.Router()`: what the name refers to, judged at the end.
     pub(super) fn mount_var(&mut self, it: &VariableDeclarator<'_>) {
         if let (BindingPattern::BindingIdentifier(id), Some(init)) = (&it.id, &it.init) {
             let foot = self.foot(init);
@@ -1454,7 +1285,6 @@ impl Collector {
         }
     }
 
-    /// `app = express()`; any other assignment of the name makes it unknown.
     pub(super) fn mount_assignment(&mut self, it: &AssignmentExpression<'_>) {
         if let AssignmentTarget::AssignmentTargetIdentifier(id) = &it.left {
             let foot = if it.operator == AssignmentOperator::Assign {
@@ -1466,9 +1296,7 @@ impl Collector {
         }
     }
 
-    /// hono `app.on("GET", "/x", handler)` and `app.on(["GET", "POST"], "/x", handler)`.
     fn hono_on(&mut self, it: &CallExpression<'_>, span: Span) {
-        // `app.on("evt", f)` with two arguments is not a route.
         let [methods, path, _, ..] = &it.arguments[..] else {
             return;
         };
@@ -1488,10 +1316,6 @@ impl Collector {
         }
     }
 
-    // --- raw servers ---
-
-    /// An HTTP server without a framework: `http.createServer(handler)`, `Bun.serve`,
-    /// `Deno.serve`.
     pub(super) fn server_call(&mut self, it: &CallExpression<'_>) {
         if !self.libs.frameworks.is_empty() || !self.is_raw_server(it) {
             return;
@@ -1520,7 +1344,6 @@ impl Collector {
         }
     }
 
-    /// A value that refers to the `http`, `https` or `http2` module.
     fn is_http_module(&self, expr: &Expression<'_>) -> bool {
         if let Some(name) = ident(expr) {
             return self
@@ -1537,8 +1360,6 @@ impl Collector {
     }
 }
 
-/// The own prefix of a koa-router router: `new Router({ prefix: "/api" })`. Options that are
-/// not an object literal, or that are spread, may carry one that is not read.
 fn koa_own(kit: Kit, role: Role, options: Option<&Argument<'_>>) -> Own {
     if (kit, role) != (Kit::Koa, Role::Router) {
         return Own::None;
@@ -1556,7 +1377,6 @@ fn koa_own(kit: Kit, role: Role, options: Option<&Argument<'_>>) -> Own {
     }
 }
 
-/// The origin of an imported package.
 fn package_origin(specifier: &str) -> Origin {
     let package = super::imports::package_of(specifier);
     if FRAMEWORKS.contains(&package.as_str()) {
@@ -1564,17 +1384,12 @@ fn package_origin(specifier: &str) -> Origin {
     } else if super::imports::is_relative_package(&package) {
         Origin::Unknown
     } else if KNOWN_INERT.contains(&package.as_str()) {
-        // A package on the list declares no route by definition (`axios`, `lru-cache`).
         Origin::Other
     } else {
         Origin::External(package)
     }
 }
 
-/// The handler of a route: the last argument if it is a named reference.
-/// Nothing after the first argument is anything but an object literal (or there is nothing).
-/// An object that carries a `handler` property is not data: fastify declares a route this way
-/// (`fastify.get("/x", { schema, handler })`).
 fn only_objects_after_path(it: &CallExpression<'_>) -> bool {
     it.arguments.iter().skip(1).all(|a| {
         a.as_expression()
@@ -1583,9 +1398,6 @@ fn only_objects_after_path(it: &CallExpression<'_>) -> bool {
     })
 }
 
-/// Nothing after the path is anything but literal data: text, number, boolean, `null`,
-/// template, array of such data, object without a `handler` property
-/// (`sftp.get("/remote", "/local")`). On an object of unknown origin, this is not a route.
 fn only_literals_after_path(it: &CallExpression<'_>) -> bool {
     it.arguments
         .iter()
@@ -1613,10 +1425,6 @@ fn is_literal_value(expr: &Expression<'_>, depth: usize) -> bool {
     }
 }
 
-/// After a computed path on an object of unknown origin, the last argument may be a
-/// handler: a function, a name, a member, a call, an array of handlers, spread
-/// arguments. Only a literal that is never a function rules it out
-/// (`cache.get(key, 0)`, `client.post(url, { a })`).
 fn may_be_handler(it: &CallExpression<'_>) -> bool {
     let Some(last) = it.arguments.last().filter(|_| it.arguments.len() > 1) else {
         return false;
@@ -1637,9 +1445,6 @@ fn may_be_handler(it: &CallExpression<'_>) -> bool {
     }
 }
 
-/// After a computed path, the last argument looks like a handler: a function written
-/// inline, a member (`ctrl.list`) or a call (`wrap(fn)`). A plain name or a
-/// literal is not one (`map.get(key, fallback)`,`cache.get(key, 0)`).
 fn handler_shaped(it: &CallExpression<'_>) -> bool {
     it.arguments.len() > 1
         && it
@@ -1660,14 +1465,10 @@ fn handler_name(it: &CallExpression<'_>) -> Option<String> {
     ident(last).map(str::to_string)
 }
 
-/// `"/a" + x`: the concatenation starts with a path.
 fn starts_with_path(binary: &BinaryExpression<'_>) -> bool {
     text(&binary.left).is_some_and(|s| is_route_path(&s))
 }
 
-/// An object that never carries a path: a framework object (a router, `express.json()`),
-/// a proven object (a function, `new Map()`), or an object of a package that is neither a
-/// Node module nor a configuration library (`cors()`, `helmet()`, `passport.authenticate()`).
 fn middleware_origin(origin: &Origin) -> bool {
     match origin {
         Origin::Framework | Origin::Other => true,

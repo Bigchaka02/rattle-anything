@@ -31,7 +31,6 @@ async fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     let banner = units::app::banner();
-    // A local replay must never fall back to listening on a public interface.
     let addresses = if std::env::var_os("JSON_SERVER_LOOPBACK_ONLY").is_some() {
         [
             SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
@@ -64,7 +63,6 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// Ctrl-C or SIGTERM: stop taking requests and finish the open ones.
 pub async fn shutdown_signal() {
     #[cfg(unix)]
     {

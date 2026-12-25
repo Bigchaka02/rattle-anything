@@ -1,6 +1,3 @@
-//! `package`: the layouts it writes, and a napi port installed from its npm tarballs that
-//! replays its recording, then falls back to the original where no binary fits.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -43,8 +40,6 @@ fn bridged(root: &Path, unit: &str, kind: Kind) -> PathBuf {
     dir
 }
 
-/// Stands in for a finished port in tests that only look at what `package` writes: the stub's
-/// `unimplemented!` is what `package` refuses.
 fn pretend_ported(crate_dir: &Path) {
     let path = crate_dir.join("src/port.rs");
     let text = std::fs::read_to_string(&path).unwrap();
@@ -236,8 +231,6 @@ fn napi_package_installs_from_tarballs_and_falls_back_to_the_original() {
         ],
     );
     assert_eq!(native, "false");
-    // `diff` through a package that cannot load its Rust build must fail: it used to pass N/N on
-    // the original's answers, with no Rust running.
     let through_fallback = harness::diff(&DiffOptions {
         crate_dir: &dir,
         module: Some(&installed.join("index.cjs")),
@@ -250,7 +243,6 @@ fn napi_package_installs_from_tarballs_and_falls_back_to_the_original() {
         error.contains("does not fall back to the original"),
         "{error}"
     );
-    // In ordinary use the package still answers from the original, and says so.
     assert_eq!(run(&app, "node", &["-e", backend]), "original");
     let strict = Command::new("node")
         .args(["-e", backend])
@@ -298,7 +290,6 @@ fn package_refuses_a_crate_that_is_still_a_stub() {
     let text = format!("{err:#}");
     assert!(text.contains("is not a port yet"), "{text}");
     assert!(!dir.join("package").exists());
-    // Listing what would be written is not packaging.
     package::package(&Options {
         dry_run: true,
         ..options(&dir)
@@ -344,7 +335,6 @@ fn package_dry_run_names_what_it_counts() {
         "{first}"
     );
 
-    // -o is --out, as for analyze, bridge, report and shadow.
     let short_out = root.join("short-out");
     let out = common::cli()
         .args(["package", "--dry-run", "-o"])
@@ -465,7 +455,6 @@ fn python_package_is_a_maturin_project_named_like_the_original() {
     }
     assert!(workflow.contains("manylinux: auto"));
     assert!(!workflow.contains("command: publish") && !workflow.contains("twine"));
-    // Unrefreshed units from before the module feature cannot build with --features python-module.
     let mut legacy: toml_edit::DocumentMut = std::fs::read_to_string(dir.join("Cargo.toml"))
         .unwrap()
         .parse()
@@ -599,7 +588,6 @@ fn cli_package_runs_the_front_door_and_falls_back_to_the_pinned_original() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A front door whose release binary is a stand-in, with one wired unit crate beside it.
 #[cfg(unix)]
 fn cli_with_unit(tag: &str) -> PathBuf {
     let root = project(
@@ -658,7 +646,6 @@ fn cli_package_refuses_a_binary_older_than_the_wired_crates() {
     let binary = app.join("target/release/tool");
     let hour = std::time::Duration::from_secs(3600);
     let now = std::time::SystemTime::now();
-    // The binary is newer than every source: it packages.
     set_modified(&binary, now + hour);
     package::package(&Options {
         dry_run: true,
@@ -666,7 +653,6 @@ fn cli_package_refuses_a_binary_older_than_the_wired_crates() {
         ..options(&app)
     })
     .unwrap();
-    // A port.rs changed after it was built: the front door's own sources are old, the unit's are not.
     set_modified(&binary, now - hour);
     set_modified(&app.join("Cargo.toml"), now - 2 * hour);
     set_modified(&app.join("src/original.rs"), now - 2 * hour);
@@ -751,7 +737,6 @@ fn cli_package_replays_the_binary_it_ships() {
         sandbox: false,
     })
     .unwrap();
-    // The stand-in prints `rust`, the original `hi`: the shipped binary fails the recording.
     let err = package::package(&Options {
         out: Some(root.join("out")),
         ..options(&app)
@@ -846,7 +831,6 @@ fn package_refuses_cli_flags_on_unit_crates() {
         ],
     );
     let port = bridged(&root, "src/calc.js", Kind::Wasm);
-    // Both --bin and --original
     let err = package::package(&Options {
         crate_dir: &port,
         dry_run: true,
@@ -860,7 +844,6 @@ fn package_refuses_cli_flags_on_unit_crates() {
         "--bin and --original are for CLI front doors (`rust/app`); this is a wasm crate"
     );
 
-    // Only --bin
     let err_bin = package::package(&Options {
         crate_dir: &port,
         dry_run: true,
@@ -873,7 +856,6 @@ fn package_refuses_cli_flags_on_unit_crates() {
         "--bin is for CLI front doors (`rust/app`); this is a wasm crate"
     );
 
-    // Only --original
     let err_orig = package::package(&Options {
         crate_dir: &port,
         dry_run: true,

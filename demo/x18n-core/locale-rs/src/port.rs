@@ -1,8 +1,3 @@
-//! The Rust port of `packages/core/src/locale.ts`.
-//!
-//! `parseLocaleInfo` stays in TS: it reads CLDR data through `Intl`, which differs between JS
-//! engines and versions; a Rust copy of that data would drift from the one users see.
-
 #![forbid(unsafe_code)]
 
 use serde_json::{Map, Value};
@@ -11,7 +6,6 @@ use crate::js;
 
 const NOT_OBJECT: &str = "TypeError: Cannot convert undefined or null to object";
 
-/// Port of `resolveFallbacks` (`packages/core/src/locale.ts:37`): the fallback of each locale.
 pub fn resolve_fallbacks(
     setting: Value,
     locales: Vec<String>,
@@ -31,8 +25,6 @@ pub fn resolve_fallbacks(
         if *locale == source_locale {
             continue;
         }
-        // `locale.search(/[-_][^-_]*$/)`: the last separator. Separators are ASCII, so byte
-        // positions cut where JS's UTF-16 positions do.
         let mut cut = last_separator(locale);
         while let Some(at) = cut.filter(|&at| at > 0) {
             let parent = &locale[..at];
@@ -46,9 +38,6 @@ pub fn resolve_fallbacks(
     Ok(Value::Object(fallbacks))
 }
 
-/// Port of `fallbackChain` (`packages/core/src/locale.ts:56`): nearest first, stops at a cycle.
-///
-/// Returns JSON values: JS returns whatever values the map holds, strings or not.
 pub fn fallback_chain(fallbacks: Value, locale: String) -> Result<Vec<Value>, String> {
     let mut chain: Vec<Value> = Vec::new();
     let mut next = get(&fallbacks, &locale)?;
@@ -63,7 +52,6 @@ pub fn fallback_chain(fallbacks: Value, locale: String) -> Result<Vec<Value>, St
     Ok(chain)
 }
 
-/// Port of `localeSpellingKey` (`packages/core/src/locale.ts:131`): `zh_CN` and `zh-cn` agree.
 pub fn locale_spelling_key(code: String) -> String {
     code.replace('_', "-").to_lowercase()
 }
@@ -72,7 +60,6 @@ fn last_separator(s: &str) -> Option<usize> {
     s.rfind(['-', '_'])
 }
 
-/// `value[key]` for a JSON value; `None` is `undefined`.
 fn get(value: &Value, key: &str) -> Result<Option<Value>, String> {
     if value.is_null() || js::is_undefined(value) {
         return Err(format!(
@@ -97,13 +84,11 @@ fn get(value: &Value, key: &str) -> Result<Option<Value>, String> {
     })
 }
 
-/// A canonical array index (`"0"`, `"12"`, not `"01"`).
 fn index(key: &str) -> Option<usize> {
     let i: usize = key.parse().ok()?;
     (i.to_string() == key).then_some(i)
 }
 
-/// `Object.entries(value)`.
 fn object_entries(value: &Value) -> Result<Vec<(String, Value)>, String> {
     if value.is_null() || js::is_undefined(value) {
         return Err(NOT_OBJECT.into());
@@ -126,7 +111,6 @@ fn object_entries(value: &Value) -> Result<Vec<(String, Value)>, String> {
     })
 }
 
-/// JS `ToPropertyKey`.
 fn property_key(value: &Value) -> String {
     if js::is_undefined(value) {
         return "undefined".into();

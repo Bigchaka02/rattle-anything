@@ -1,7 +1,3 @@
-//! `record --sandbox`, `app record --sandbox` and `fuzz --sandbox`: the original runs with no
-//! network and a read-only source tree. Each test records the same original with and without the flag; it is
-//! skipped where the sandbox tool (bubblewrap on Linux, sandbox-exec on macOS) cannot run.
-
 mod common;
 
 use std::net::TcpListener;
@@ -70,7 +66,6 @@ def touch(name: str) -> str:
     return "wrote"
 "#;
 
-/// What `cases.jsonl` holds for `function`: its `ok` value, or `error: ...`.
 fn outcome(crate_dir: &Path, function: &str) -> String {
     let text = std::fs::read_to_string(crate_dir.join("cases.jsonl")).unwrap();
     let case: serde_json::Value = text
@@ -184,7 +179,6 @@ fn a_sandboxed_fuzz_run_cannot_write_the_source() {
         "--out".as_ref(),
         crate_dir.as_os_str(),
     ]));
-    // A pure-Python stand-in for the built package, so the port side needs no build.
     let lib = rattle_anything::bridge::Manifest::load(&crate_dir)
         .unwrap()
         .lib_name();

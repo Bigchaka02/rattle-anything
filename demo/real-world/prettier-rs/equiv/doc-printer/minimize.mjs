@@ -1,6 +1,3 @@
-// Shrinks a mismatching doc + options to a minimal repro (greedy: subtree → child / leaf,
-// list item removal, string shortening, smaller options) and writes it as JSON.
-// Usage: node minimize.mjs <mismatch.jsonl> <line-number (1-based)> <out.json>
 import fs from "node:fs";
 import { rust } from "./lib.mjs";
 import { jsPrint } from "./compare.mjs";
@@ -8,7 +5,7 @@ import { jsPrint } from "./compare.mjs";
 const [file, lineNo, outFile] = process.argv.slice(2);
 const rec = JSON.parse(fs.readFileSync(file, "utf8").trim().split("\n")[Number(lineNo) - 1]);
 const wire = o => (o.printWidth === Infinity || o.printWidth === null ? { ...o, printWidth: { $num: "Infinity" } } : o);
-if (rec.opts.printWidth === null) rec.opts.printWidth = Infinity; // JSON.stringify(Infinity) is null
+if (rec.opts.printWidth === null) rec.opts.printWidth = Infinity;
 const run = (doc, opts) => {
   const s = JSON.stringify(doc);
   const js = jsPrint(s, [opts])[0];
@@ -22,7 +19,6 @@ const size = d => JSON.stringify(d).length;
 const clone = d => JSON.parse(JSON.stringify(d));
 const fixCg = d => { if (d && d.cg) { if (d.expandedStates?.length) d.contents = clone(d.expandedStates[0]); else delete d.cg; } };
 
-// all docs obtained from `d` by one shrinking step
 function* shrinks(d) {
   if (typeof d === "string") { if (d.length) { yield ""; if ([...d].length > 1) yield [...d].slice(1).join(""); } return; }
   if (d === null || typeof d !== "object") return;

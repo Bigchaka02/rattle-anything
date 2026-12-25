@@ -11,7 +11,6 @@ const exe = process.platform === 'win32' ? 'rattle-anything.exe' : 'rattle-anyth
 
 const bundled = !require('../package.json').optionalDependencies
 function find() {
-  // A bundled release must never pick up another version from a sibling package.
   if (bundled) {
     const local = path.join(__dirname, '..', 'binaries', key, exe)
     return fs.existsSync(local) ? local : null

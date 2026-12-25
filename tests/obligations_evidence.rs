@@ -1,10 +1,3 @@
-//! The evidence of the obligation ledger: which recorded cases exercise which obligation.
-//!
-//! Every test builds a small repository in a temp folder from a copy of an `obligations-*` fixture,
-//! writes the recorded cases by hand in the formats `app record`, `app record --http` and `record`
-//! leave (so the rules are tested apart from the recorders), and reads the evidence. One test goes
-//! through the real recorder.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -48,7 +41,6 @@ fn scratch(tag: &str) -> PathBuf {
     dir
 }
 
-/// A copy of the `obligations-<name>` fixture, in its own folder.
 fn repo(name: &str, tag: &str) -> PathBuf {
     let root = scratch(tag);
     let dir = if name == "classes" {
@@ -70,7 +62,6 @@ fn quoted(s: &str) -> String {
     serde_json::to_string(s).unwrap()
 }
 
-/// A recorded CLI case, as `app record` writes it.
 fn cli_case(root: &Path, name: &str, args: &[&str], env: &[&str], status: Option<&str>) {
     let list: Vec<String> = args.iter().map(|a| quoted(a)).collect();
     let mut text = format!("args = [{}]\n", list.join(", "));
@@ -86,7 +77,6 @@ fn cli_case(root: &Path, name: &str, args: &[&str], env: &[&str], status: Option
     put(root, &format!("rust/app-cases/{name}.toml"), &text);
 }
 
-/// A recorded HTTP case, as `app record --http` writes it.
 fn http_case(root: &Path, name: &str, method: &str, path: &str, status: u16) {
     let text = format!(
         "[request]\nmethod = {}\npath = {}\n\n[response]\nstatus = {status}\n",
@@ -127,7 +117,6 @@ fn class(name: &str, file: &str, methods: &[&str]) -> Value {
     })
 }
 
-/// A bridged crate `rust/<name>` for the unit `unit`, with the lines of its `cases.jsonl`.
 fn unit_crate(
     root: &Path,
     name: &str,
@@ -175,7 +164,6 @@ fn entry<'a>(ev: &'a Evidence, id: &str) -> &'a Entry {
     })
 }
 
-/// The id of the one obligation whose id holds `needle`.
 fn id_with(ledger: &Ledger, needle: &str) -> String {
     let found: Vec<&str> = ledger
         .obligations
@@ -197,8 +185,6 @@ fn assert_matched(ev: &Evidence, id: &str, rule: &str, cases: &[&str]) {
     assert!(e.note.is_none() && e.candidate.is_none(), "{id}: {e:#?}");
 }
 
-/// The entry has no case; its note says why and (unless it is a module-level raise) it carries a
-/// candidate.
 #[track_caller]
 fn assert_uncovered<'a>(ev: &'a Evidence, id: &str) -> &'a Entry {
     let e = entry(ev, id);
@@ -220,9 +206,6 @@ fn assert_note(ev: &Evidence, id: &str, needle: &str) {
     let note = e.note.as_deref().unwrap();
     assert!(note.contains(needle), "{id}: `{needle}` not in `{note}`");
 }
-
-// ---------------------------------------------------------------------------------------------
-// Unit crates: exports, classes, methods, error paths.
 
 const PARSE: &str = "src/parse.ts";
 
@@ -268,7 +251,6 @@ fn a_function_export_is_linked_to_the_cases_that_call_it() {
         "unit-fn",
         &[&format!("unit:{unit}:3")],
     );
-    // Bridged, but no case calls it: the note says so and names the crate.
     assert_note(
         &ev,
         "export:src/parse.ts#double",
@@ -346,15 +328,12 @@ fn classes_and_methods_are_linked_only_when_the_results_line_up() {
         "unit-class",
         &[&format!("{c}:3")],
     );
-    // The constructor failed, so which result goes with which call is unknown: not linked.
     assert_note(&ev, "export:src/stats.ts#LruCache.get", "do not line up");
-    // A constructor is never linked on its own.
     assert_note(
         &ev,
         "export:src/stats.ts#TextStats.constructor",
         "constructor is not linked automatically",
     );
-    // The error path of a constructor is not a method the bridge lists.
     let ctor_error = ev
         .entries
         .iter()
@@ -382,7 +361,6 @@ fn a_class_with_no_case_that_constructs_it_stays_uncovered() {
         "export:src/stats.ts#Blocked",
         "no recorded case constructs",
     );
-    // TextStats is not in this crate at all.
     assert_note(
         &ev,
         "export:src/stats.ts#TextStats.add",
@@ -423,7 +401,6 @@ fn an_error_path_is_linked_only_by_a_failure_that_carries_its_message() {
     let (ledger, ev) = read(&root);
     let empty = id_with(&ledger, "empty input");
     assert_matched(&ev, &empty, "error-message", &["unit:rust/parse-port:1"]);
-    // The other path of `parse` was never seen: a success does not exercise it.
     let range = id_with(&ledger, "not a number");
     assert_note(
         &ev,
@@ -435,7 +412,6 @@ fn an_error_path_is_linked_only_by_a_failure_that_carries_its_message() {
 
 #[test]
 fn the_type_of_a_recorded_failure_must_be_the_one_the_statement_throws() {
-    // `parse` throws `RangeError('not a number')`: a `TypeError` with the same text is another path.
     let root = repo("errors", "unit-error-type");
     parse_crate(
         &root,
@@ -457,7 +433,6 @@ fn the_type_of_a_recorded_failure_must_be_the_one_the_statement_throws() {
 
 #[test]
 fn a_longer_message_that_only_contains_the_literal_does_not_link_the_path() {
-    // `empty input` is a prefix of `empty input line after trim`: the text is compared whole.
     let root = repo("errors", "unit-error-whole");
     parse_crate(
         &root,
@@ -483,7 +458,6 @@ fn two_error_paths_with_the_same_message_are_never_told_apart() {
     for id in [first.as_str(), second.as_str()] {
         assert_note(&ev, id, "same message as another error path of `check`");
     }
-    // The export itself is linked: the function was called.
     assert_eq!(entry(&ev, "export:src/parse.ts#check").state, Link::Matched);
 }
 
@@ -553,13 +527,10 @@ fn a_lone_error_path_without_a_literal_is_never_linked_by_a_failure_of_its_owner
     );
     let (ledger, ev) = read(&root);
     let id = id_with(&ledger, "throw makeError");
-    // Any failure of the owner could come from another line: nothing is linked.
     let note = assert_uncovered(&ev, &id).note.clone().unwrap();
     assert!(note.contains("bind a case"), "{note}");
 }
 
-/// A template with enough fixed text is linked by its anchored pattern; a concatenation is not
-/// read at all.
 #[test]
 fn a_template_with_enough_fixed_text_is_linked_and_a_concatenation_is_not_read() {
     let root = repo("errors", "unit-error-unreadable");
@@ -698,8 +669,6 @@ fn a_template_with_too_little_fixed_text_is_not_linked() {
     assert_note(&ev, &id, "too little fixed text");
 }
 
-/// The ledger keeps the statement with its whitespace collapsed, while the message keeps the
-/// template's line break.
 #[test]
 fn a_template_written_over_two_lines_links_the_message_with_its_line_break() {
     let root = repo("errors", "template-newline");
@@ -724,7 +693,6 @@ fn a_template_written_over_two_lines_links_the_message_with_its_line_break() {
     assert_matched(&ev, &id, "error-message", &["unit:rust/lines-port:1"]);
 }
 
-/// An empty `${n}` leaves the two spaces around it next to each other.
 #[test]
 fn a_template_links_the_message_of_an_empty_interpolation() {
     let root = repo("errors", "template-empty-hole");
@@ -773,7 +741,6 @@ fn a_template_without_interpolation_links_its_message_over_two_lines() {
     assert_matched(&ev, &id, "error-message", &["unit:rust/flat-port:1"]);
 }
 
-/// Without `${}` a template is a literal: like a quoted one, only its owner's paths compete.
 #[test]
 fn a_template_without_interpolation_competes_only_with_its_owner() {
     let root = repo("errors", "template-no-hole-owner");
@@ -807,7 +774,6 @@ fn a_template_without_interpolation_competes_only_with_its_owner() {
     assert_matched(&ev, &id, "error-message", &["unit:rust/same-port:1"]);
 }
 
-/// `helper` can write any message; `outer("")` fails through it with `bad  end`.
 #[test]
 fn a_template_with_too_little_fixed_text_still_competes() {
     let root = repo("errors", "template-thin-rival");
@@ -838,7 +804,6 @@ fn a_template_with_too_little_fixed_text_still_competes() {
     assert_note(&ev, &id, "another error path");
 }
 
-/// The helper writes `bad\n1 end` without interpolation; `outer`'s own template never ran.
 #[test]
 fn a_multiline_helper_blocks_a_template_of_its_caller() {
     let root = repo("errors", "template-multiline-rival");
@@ -872,7 +837,6 @@ fn a_multiline_helper_blocks_a_template_of_its_caller() {
     assert_note(&ev, &id, "another error path");
 }
 
-/// Node's own `cb is not a function`, thrown by a callee, fits `${name} is not ${kind}`.
 #[test]
 fn a_template_with_no_fixed_text_at_either_end_is_not_linked() {
     let root = repo("errors", "template-floating");
@@ -1004,9 +968,6 @@ fn a_template_rival_of_a_simple_path_is_ambiguous_even_when_its_text_differs() {
     assert_note(&ev, &id, "same message as another error path of `pick`");
 }
 
-/// The source writes `'a\nb'` (a line feed once evaluated); the case records the four characters
-/// `a`, `\`, `n`, `b`. Read as is, the text of the source would equal the case's message and the
-/// error would be linked by mistake: a literal with an escape is not read.
 #[test]
 fn a_message_literal_with_an_escape_is_not_linked_even_if_its_text_equals_the_recorded_one() {
     let root = repo("errors", "unit-error-escape");
@@ -1110,7 +1071,6 @@ fn a_unit_that_is_a_folder_links_only_the_export_of_the_file_the_bridge_lists() 
             "export function run(n: number): number {\n  return n\n}\n",
         );
     }
-    // The unit is the folder `src`, so both files are covered, but only `a.ts` is bridged.
     unit_crate(
         &root,
         "src-port",
@@ -1131,8 +1091,6 @@ fn a_unit_that_is_a_folder_links_only_the_export_of_the_file_the_bridge_lists() 
     assert!(b.cases.is_empty());
 }
 
-/// Same folder, another guard: what `b.ts` keeps in JavaScript says nothing about the `run` of
-/// `a.ts`.
 #[test]
 fn what_one_file_of_a_folder_unit_keeps_in_the_original_does_not_reach_the_same_name_of_another() {
     let root = repo("errors", "unit-folder-kept");
@@ -1168,7 +1126,6 @@ fn what_one_file_of_a_folder_unit_keeps_in_the_original_does_not_reach_the_same_
 fn a_manifest_of_another_schema_or_another_repository_is_not_read() {
     let root = repo("errors", "unit-foreign");
     parse_crate(&root, &[r#"{"fn":"double","args":[2],"ok":4}"#]);
-    // A second crate whose manifest points at a different repository.
     unit_crate(
         &root,
         "elsewhere",
@@ -1183,7 +1140,6 @@ fn a_manifest_of_another_schema_or_another_repository_is_not_read() {
         .unwrap()
         .replace("\"../..\"", "\"../../..\"");
     std::fs::write(&path, text).unwrap();
-    // A third one with a schema that is not a bridge's.
     put(
         &root,
         "rust/other/rattle-anything.json",
@@ -1270,7 +1226,6 @@ fn a_failure_of_another_method_does_not_link_this_methods_error_path() {
         vec![],
         vec![class("Two", "src/two.ts", &["a", "b"])],
         vec![],
-        // The constructor passes, `b` fails with the text of `a`'s statement.
         &[
             r#"{"class":"Two","ctor":[],"calls":[{"method":"b","args":[-1]}],"results":[{"ok":null},{"error":"boom"}]}"#,
         ],
@@ -1335,9 +1290,6 @@ fn a_class_case_without_results_is_not_a_call() {
     assert_note(&ev, &negative, "no recorded case of `Counter.step` fails");
 }
 
-// ---------------------------------------------------------------------------------------------
-// CLI cases: commands, flags, environment variables.
-
 #[test]
 fn commands_flags_and_variables_are_linked_to_the_cases_that_pass_them() {
     let root = repo("ts-cli", "cli-basic");
@@ -1366,7 +1318,6 @@ fn commands_flags_and_variables_are_linked_to_the_cases_that_pass_them() {
         &ev,
         &format!("command:{f}#build"),
         "cli-command",
-        // `build -v` runs `build` with the global `--verbose` after the command.
         &["cli:build-out", "cli:verbose", "cli:with-env"],
     );
     assert_matched(
@@ -1375,21 +1326,18 @@ fn commands_flags_and_variables_are_linked_to_the_cases_that_pass_them() {
         "cli-flag",
         &["cli:serve-port"],
     );
-    // `-H` is the short spelling of `--host`, and `s` an alias of `serve`.
     assert_matched(
         &ev,
         &format!("flag:{f}#serve/--host"),
         "cli-flag",
         &["cli:alias-host"],
     );
-    // `--out=dist` names the flag.
     assert_matched(
         &ev,
         &format!("flag:{f}#build/--out"),
         "cli-flag",
         &["cli:build-out"],
     );
-    // A global flag, passed before the command.
     assert_matched(
         &ev,
         &format!("flag:{f}#--verbose"),
@@ -1406,9 +1354,7 @@ fn commands_flags_and_variables_are_linked_to_the_cases_that_pass_them() {
         &format!("flag:{f}#--no-color"),
         "no recorded case passes",
     );
-    // A positional argument is never linked automatically.
     assert_note(&ev, &format!("flag:{f}#serve/<dir>"), "positional");
-    // The variable is linked by the case that adds it to the environment.
     assert_matched(&ev, "env:TOOL_HOST", "cli-env", &["cli:with-env"]);
     assert_note(&ev, "env:NODE_ENV", "no recorded CLI case sets `NODE_ENV`");
     assert_eq!(
@@ -1425,7 +1371,6 @@ fn a_case_that_starts_with_an_option_designates_no_command() {
     cli_case(&root, "verbose", &["-v", "build"], &[], None);
     let (_, ev) = read(&root);
     let why = "cli:verbose is not read: it puts an option before the command";
-    // Neither the command nor the global flag is linked, and both notes name the case.
     assert_uncovered(&ev, "command:src/cli.ts#build");
     assert_uncovered(&ev, "flag:src/cli.ts#--verbose");
     assert_note(&ev, "command:src/cli.ts#build", why);
@@ -1434,7 +1379,6 @@ fn a_case_that_starts_with_an_option_designates_no_command() {
 
 #[test]
 fn a_lone_option_or_an_option_with_a_value_before_the_command_links_nothing() {
-    // `["-v"]` alone: a program with commands prints help or fails; nothing is linked.
     let root = repo("ts-cli", "cli-lone-option");
     let path = root.join("src/cli.ts");
     let text = std::fs::read_to_string(&path).unwrap().replace(
@@ -1444,7 +1388,6 @@ fn a_lone_option_or_an_option_with_a_value_before_the_command_links_nothing() {
     assert!(text.contains("--config"));
     std::fs::write(&path, text).unwrap();
     cli_case(&root, "lone", &["-v"], &["PORT"], None);
-    // `["--config", "serve"]`: `serve` is the value of `--config`, no command runs.
     cli_case(&root, "cfg", &["--config", "serve"], &[], None);
     let (_, ev) = read(&root);
     let lone = "cli:lone is not read: it puts an option before the command";
@@ -1546,8 +1489,6 @@ fn a_flag_that_takes_a_value_before_the_command_hides_the_command() {
     );
     assert!(text.contains("--config"));
     std::fs::write(&path, text).unwrap();
-    // `serve` here is the value of `--config` and the command is `build`, but the rule cannot know
-    // whether `--config` takes a value: nothing is read as a command.
     cli_case(
         &root,
         "config-first",
@@ -1564,7 +1505,6 @@ fn a_flag_that_takes_a_value_before_the_command_hides_the_command() {
         "{:#?}",
         ev.entries.iter().map(|e| &e.id).collect::<Vec<_>>()
     );
-    // Both cases put an option before the command: neither is read, so `--config` is not either.
     assert_uncovered(&ev, "flag:src/cli.ts#--config");
     for id in ["command:src/cli.ts#build", "command:src/cli.ts#serve"] {
         let e = assert_uncovered(&ev, id);
@@ -1606,7 +1546,6 @@ fn a_nested_command_is_not_covered_by_a_case_of_its_subcommand() {
         "no recorded case runs `db`",
     );
 
-    // The group itself, run on its own, is not read: it is given no subcommand.
     cli_case(&root, "group", &["db"], &[], None);
     let (_, ev) = read(&root);
     assert_note(
@@ -1635,7 +1574,6 @@ fn a_click_flag_and_its_variable_are_linked_through_the_command() {
         &["cli:serve"],
     );
     assert_matched(&ev, "env:SHOP_PORT", "cli-env", &["cli:serve"]);
-    // `--no-debug` is the other spelling of `--debug`.
     assert_matched(
         &ev,
         &format!("flag:{f}#--debug"),
@@ -1652,7 +1590,6 @@ fn a_click_flag_and_its_variable_are_linked_through_the_command() {
 #[test]
 fn a_flag_right_after_an_option_may_be_the_value_of_that_option() {
     let root = repo("ts-cli", "cli-after-option");
-    // `--host` may be the value of `-H`... here of `--port`: it is not read as passed.
     cli_case(
         &root,
         "after",
@@ -1687,8 +1624,6 @@ fn a_flag_right_after_an_option_may_be_the_value_of_that_option() {
         "flag:src/cli.ts#build/--watch",
         "right after an option that may take it as a value (cli:out-first)",
     );
-    // After `--out=dist` (which has its value), the next option is free; `--watch=1` right after a
-    // bare `--out` could still be its value.
     cli_case(&root, "equal", &["build", "--out=dist", "-w"], &[], None);
     cli_case(
         &root,
@@ -1749,13 +1684,11 @@ fn a_command_and_a_flag_declared_in_two_files_are_not_told_apart() {
         ledger.obligations
     );
     for file in ["src/cli.ts", "src/other.ts"] {
-        // The same command twice: no case belongs to one of them rather than the other.
         assert_note(
             &ev,
             &format!("command:{file}#serve"),
             "could run it or another command of the same name",
         );
-        // The same flag of the same command twice.
         assert_note(
             &ev,
             &format!("flag:{file}#serve/--port"),
@@ -1776,7 +1709,6 @@ fn a_declared_version_flag_does_not_credit_the_other_flags_of_its_case() {
     std::fs::write(&path, text).unwrap();
     cli_case(&root, "version", &["-v", "--version"], &[], None);
     let (_, ev) = read(&root);
-    // The case is not read: `--verbose` is not credited, and the note says which case and why.
     assert_note(
         &ev,
         "flag:tool/cli.py#--verbose",
@@ -1793,7 +1725,6 @@ fn a_declared_version_flag_does_not_credit_the_other_flags_of_its_case() {
 fn a_declared_help_spelling_credits_nothing() {
     let root = repo("ts-cli", "cli-help-declared");
     let path = root.join("src/cli.ts");
-    // Declare `-h` on the `build` command as an ordinary flag.
     let text = std::fs::read_to_string(&path).unwrap().replace(
         "build.option(\"-w, --watch\");",
         "build.option(\"-w, --watch\");\nbuild.option(\"-h, --hoist\");",
@@ -1802,7 +1733,6 @@ fn a_declared_help_spelling_credits_nothing() {
     std::fs::write(&path, text).unwrap();
     cli_case(&root, "hoist", &["build", "--watch=1", "-h"], &[], None);
     let (_, ev) = read(&root);
-    // Declared or not, the program may have printed its help and stopped: nothing is credited.
     assert_note(
         &ev,
         "flag:src/cli.ts#build/--hoist",
@@ -1813,13 +1743,9 @@ fn a_declared_help_spelling_credits_nothing() {
     assert_note(&ev, "command:src/cli.ts#build", why);
 }
 
-// ---------------------------------------------------------------------------------------------
-// A case is read only when the registry explains every token before `--`.
-
 #[test]
 fn a_cluster_or_a_prefix_that_is_not_a_declared_option_makes_the_case_unread_in_argparse() {
     let root = repo("py-cli", "cli-unread-argparse");
-    // argparse runs these as help (`-fh`, `--hel`) or as `--verbose` and a prefix of `--version`.
     cli_case(&root, "c1", &["build", "src", "-fh"], &["PORT"], None);
     cli_case(
         &root,
@@ -1984,7 +1910,6 @@ fn a_word_that_is_not_a_declared_subcommand_makes_the_case_unread() {
         "env:SHOP_PORT",
         "cli:d is not read: `help` is not a declared subcommand of `db`",
     );
-    // The declared subcommand is read.
     let migrate = ledger
         .obligations
         .iter()
@@ -2110,10 +2035,6 @@ fn a_case_that_sets_the_variable_to_an_empty_value_does_not_link_it() {
     assert_matched(&ev, "env:NODE_ENV", "cli-env", &["cli:set"]);
 }
 
-// ---------------------------------------------------------------------------------------------
-// HTTP cases: routes and the port.
-
-/// The `ts-server` fixture without its route built at run time: every route site is read.
 fn ts_server_fully_read(tag: &str) -> PathBuf {
     let root = repo("ts-server", tag);
     let path = root.join("src/server.ts");
@@ -2232,13 +2153,11 @@ fn a_route_is_not_linked_when_another_route_can_answer_the_same_request() {
     http_case(&root, "seven", "GET", "/users/7", 200);
     let (_, ev) = read(&root);
     let f = "src/server.ts";
-    // `/users/me` fits both routes: which one answered depends on the order they were declared.
     assert_note(
         &ev,
         &format!("route:{f}#GET /users/me"),
         "also fit another route",
     );
-    // `/users/7` fits only `/users/:id`.
     assert_matched(
         &ev,
         &format!("route:{f}#GET /users/:id"),
@@ -2257,8 +2176,6 @@ fn a_route_that_reads_the_request_loosely_competes_with_an_exact_one() {
     );
     assert!(text.contains("/:slug"));
     std::fs::write(&path, text).unwrap();
-    // Exact for `/:slug` only (the case differs from `/about`), but a server that ignores the case
-    // would send it to `/about`: the two routes compete.
     http_case(&root, "upper", "GET", "/About", 200);
     http_case(&root, "plain", "GET", "/about", 200);
     let (_, ev) = read(&root);
@@ -2285,9 +2202,6 @@ fn a_trailing_slash_of_the_request_is_ignored_to_find_competitors() {
     );
     assert!(text.contains("\"/users/\""));
     std::fs::write(&path, text).unwrap();
-    // Exact for `/users/` only, but `/users/:id?` also answers `/users` once the final slash of the
-    // request is dropped: two routes fit, so nothing is linked. Without that, the optional one is
-    // the only competitor counted and `/users/` would be linked by its own count.
     http_case(&root, "slash", "GET", "/users/", 200);
     let (_, ev) = read(&root);
     let id = "route:src/server.ts#GET /users/";
@@ -2296,7 +2210,6 @@ fn a_trailing_slash_of_the_request_is_ignored_to_find_competitors() {
 
 #[test]
 fn a_route_site_that_was_not_read_blocks_a_route_with_a_parameter_only() {
-    // The `ts-server` fixture builds a route path at run time: one of its sites is not read.
     let root = repo("ts-server", "http-unread");
     http_case(&root, "health", "GET", "/health", 200);
     http_case(&root, "user", "GET", "/users/7", 200);
@@ -2364,7 +2277,6 @@ fn the_port_variable_is_not_linked_when_the_recording_fixes_the_port() {
     let (_, ev) = read(&root);
     assert_note(&ev, "env:PORT", "{port}");
 
-    // No configuration, or one for a CLI: nothing says how the port was chosen.
     let root = repo("ts-server", "http-port-none");
     http_case(&root, "health", "GET", "/health", 200);
     let (_, ev) = read(&root);
@@ -2373,9 +2285,6 @@ fn the_port_variable_is_not_linked_when_the_recording_fixes_the_port() {
     let (_, ev) = read(&root);
     assert_note(&ev, "env:PORT", "no `http` section");
 }
-
-// ---------------------------------------------------------------------------------------------
-// Declared bindings.
 
 fn bindings(root: &Path, text: &str) {
     put(root, BINDINGS_FILE, text);
@@ -2523,9 +2432,6 @@ fn a_bindings_file_that_is_a_dangling_link_is_an_error() {
     assert!(err.contains(BINDINGS_FILE), "{err}");
 }
 
-// ---------------------------------------------------------------------------------------------
-// Files that leave the repository, or that never end, are not read.
-
 #[cfg(unix)]
 mod unreadable {
     use super::*;
@@ -2537,7 +2443,6 @@ mod unreadable {
         assert!(status.success());
     }
 
-    /// `read`, with a time limit: a read that opens a FIFO never comes back.
     fn read_within(root: &Path) -> Evidence {
         let root = root.to_path_buf();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2567,7 +2472,6 @@ mod unreadable {
         symlink(&outside, root.join("rust/app-cases")).unwrap();
         let ev = read_within(&root);
         assert_eq!(ev.sources.cli_cases, 0);
-        // The folder itself is refused, once, and never listed: no line per file inside it.
         assert_eq!(
             ev.sources.refused,
             ["rust/app-cases: a link that leaves the repository"],
@@ -2579,7 +2483,6 @@ mod unreadable {
             "command:src/cli.ts#serve",
             "no recorded case runs `serve`",
         );
-        // The report says what was left out.
         assert!(evidence::evidence_text(&ev).contains("Not read"));
     }
 
@@ -2630,7 +2533,6 @@ mod unreadable {
     #[test]
     fn a_recorded_case_naming_files_that_never_end_is_read_without_opening_them() {
         let root = repo("ts-cli", "fifo-fs");
-        // The text of a case may point anywhere; only the text itself is read.
         put(
             &root,
             "rust/app-cases/odd.toml",
@@ -2657,7 +2559,6 @@ mod unreadable {
         cli_case(&root, "inside", &["build"], &[], None);
         let ev = read_within(&root);
         assert_eq!(ev.sources.cli_cases, 1, "{:#?}", ev.sources);
-        // It is not opened, and it is listed rather than skipped in silence.
         assert_eq!(
             ev.sources.refused,
             ["rust/app-cases/pipe.toml: not a regular file"],
@@ -2688,9 +2589,6 @@ fn a_folder_named_like_a_case_file_is_listed_as_not_read() {
     assert!(evidence::evidence_text(&ev).contains("Not read"));
 }
 
-// ---------------------------------------------------------------------------------------------
-// The whole evidence.
-
 #[test]
 fn a_repository_with_no_recorded_case_has_every_obligation_uncovered_and_no_error() {
     for name in [
@@ -2712,7 +2610,6 @@ fn a_repository_with_no_recorded_case_has_every_obligation_uncovered_and_no_erro
         for e in &ev.entries {
             assert_eq!(e.state, Link::Uncovered, "{name}: {e:#?}");
             assert!(e.note.is_some(), "{name}: {e:#?}");
-            // A raise at module level has no input that reaches it on its own.
             assert!(
                 e.candidate.is_some() || e.id.contains("#(module):"),
                 "{name}: {e:#?}"
@@ -2745,7 +2642,6 @@ fn the_entries_follow_the_ledger_order_and_two_reads_give_the_same_json() {
     assert_eq!(ids, ledger_ids);
     let families: Vec<Family> = first.families.iter().map(|f| f.family).collect();
     assert_eq!(families, Family::ALL);
-    // Cases are sorted, whatever order the folder is read in.
     let serve = entry(&first, "command:src/cli.ts#serve");
     assert_eq!(serve.cases, ["cli:a"]);
 }
@@ -2811,9 +2707,6 @@ fn the_evidence_file_is_written_with_a_final_newline_next_to_the_ledger() {
     assert_eq!(back, ev);
 }
 
-// ---------------------------------------------------------------------------------------------
-// The command line.
-
 fn run(args: &[&str]) -> std::process::Output {
     Command::new(CLI).args(args).output().unwrap()
 }
@@ -2876,11 +2769,9 @@ fn invalid_bindings_or_an_unreadable_recorded_case_are_the_errors_of_the_evidenc
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("is not in the ledger"), "{err}");
-    // Without the flag the bindings are not read.
     let out = run(&["obligations", root.to_str().unwrap()]);
     assert!(out.status.success());
 
-    // A recorded case that does not read as a case is an error too, not a silent gap.
     let root = repo("ts-cli", "cmd-bad-case");
     put(&root, "rust/app-cases/broken.toml", "args = [\"serve\"\n");
     let out = run(&["obligations", "--evidence", root.to_str().unwrap()]);
@@ -2890,7 +2781,6 @@ fn invalid_bindings_or_an_unreadable_recorded_case_are_the_errors_of_the_evidenc
     let out = run(&["obligations", root.to_str().unwrap()]);
     assert!(out.status.success());
 
-    // A bindings file that does not open is an error too (here a folder, not a regular file).
     let root = repo("ts-cli", "cmd-bindings-folder");
     std::fs::create_dir_all(root.join("rust/obligations-bindings.toml")).unwrap();
     let out = run(&["obligations", "--evidence", root.to_str().unwrap()]);
@@ -2898,7 +2788,6 @@ fn invalid_bindings_or_an_unreadable_recorded_case_are_the_errors_of_the_evidenc
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("is not opened"), "{err}");
 
-    // A file that is not text is not an error: it is listed under "Not read", and the exit is 0.
     let root = repo("ts-cli", "cmd-binary-case");
     std::fs::create_dir_all(root.join("rust/app-cases")).unwrap();
     std::fs::write(
@@ -2936,10 +2825,6 @@ fn without_the_evidence_flag_the_output_is_the_ledger_byte_for_byte() {
     );
 }
 
-// ---------------------------------------------------------------------------------------------
-// The real recorder.
-
-/// The argparse CLI of `obligations-py-cli`, run from its repository so that `tool` imports.
 fn py_cli_run(root: &Path) -> Vec<String> {
     let code = format!(
         "import sys; sys.path.insert(0, {}); from tool.cli import main; sys.exit(main())",
@@ -2994,7 +2879,6 @@ fn cases_recorded_by_the_real_recorder_are_linked() {
     let e = entry(&ev, &format!("command:{f}#serve"));
     assert_eq!(e.state, Link::Matched, "{e:#?}");
     assert_eq!(e.rule.as_deref(), Some("cli-command"));
-    // The recorder names the cases; the three given names are in the references.
     for name in ["serve-port", "serve-alias"] {
         assert!(e.cases.iter().any(|c| c.ends_with(name)), "{name}: {e:#?}");
     }
@@ -3031,7 +2915,6 @@ fn cases_recorded_by_the_real_recorder_are_linked() {
         "env:TOOL_HOME",
         "no recorded CLI case sets `TOOL_HOME`",
     );
-    // A raise at module level has no candidate.
     let module = ev
         .entries
         .iter()
@@ -3077,10 +2960,8 @@ fn http_cases_recorded_by_the_real_node_recorder_are_read() {
     assert_eq!(outcome.cases, 2, "{outcome:?}");
 
     let (ledger, ev) = read(&root);
-    // The recorder's own files are what is read: names, methods, paths and statuses as written.
     assert_eq!(ev.sources.http_cases, 2, "{:#?}", ev.sources);
     assert!(ev.sources.refused.is_empty(), "{:#?}", ev.sources);
-    // A raw server has no route the ledger can list, so nothing can be linked by those cases.
     assert!(ledger.unresolved.iter().any(|u| u.family == Family::Route));
     assert!(ev.entries.iter().all(|e| e.family != Family::Route));
 }
@@ -3127,7 +3008,6 @@ fn app_record_ends_with_the_obligations_that_have_no_case() {
     assert!(text.contains("  flag:tool/cli.py#--verbose"), "{text}");
     assert!(!text.contains("  command:tool/cli.py#serve\n"), "{text}");
 
-    // A bindings file that does not read is one note line, and the recording is still a success.
     bindings(&root, "[[bind]\nnot toml");
     let out = run(&refs);
     assert!(
@@ -3141,7 +3021,6 @@ fn app_record_ends_with_the_obligations_that_have_no_case() {
         "{text}"
     );
 
-    // The machine-readable outcome has nothing added.
     let mut json_args = refs.clone();
     json_args.insert(2 + 1, "--json");
     let out = run(&json_args);
@@ -3158,7 +3037,6 @@ fn app_record_on_a_script_with_no_obligations_says_so_instead_of_0_of_0() {
     if !common::have("python3") {
         return;
     }
-    // It reads sys.argv directly, so no command or flag can be listed.
     let root = scratch("record none");
     put(
         &root,
@@ -3295,9 +3173,6 @@ fn obligations_evidence_hint_accepts_a_dashed_relative_repo() {
     assert_eq!(stdout(&copied), stdout(&explicit));
 }
 
-// The recorded exit code, the absent subcommands and the scope of same-named options.
-
-/// A CLI case written as is, for the headers that `cli_case` cannot write.
 fn cli_case_raw(root: &Path, name: &str, text: &str) {
     put(root, &format!("rust/app-cases/{name}.toml"), text);
 }
@@ -3327,7 +3202,6 @@ fn only_a_recorded_exit_code_of_zero_proves_a_command_a_flag_or_a_variable() {
             assert_note(&ev, id, &why);
         }
     }
-    // The same case with exit 0, written three ways or absent: everything is linked.
     for (tag, header) in [
         ("absent", ""),
         ("success", "status = \"success\"\n"),
@@ -3361,7 +3235,6 @@ fn a_binding_to_a_case_that_is_not_read_still_declares_it() {
     let e = entry(&ev, "command:tool/cli.py#build");
     assert_eq!(e.state, Link::Declared, "{e:#?}");
     assert_eq!(e.cases, ["cli:boom"]);
-    // The case stays unread for the other obligations.
     assert_uncovered(&ev, "env:PORT");
 }
 
@@ -3412,7 +3285,6 @@ fn an_option_of_a_command_that_exists_twice_is_not_declared_for_the_other_one() 
         "rust/obligations-source.toml",
         "include = [\"src/**\"]\n",
     );
-    // `--port` is an option of `serve`, not of `build`, in both files.
     cli_case(
         &root,
         "c1",
@@ -3430,11 +3302,6 @@ fn an_option_of_a_command_that_exists_twice_is_not_declared_for_the_other_one() 
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// A positional that takes the rest of the line (argparse.REMAINDER), with the real recorder.
-
-/// The py-cli repository whose `build` also takes `rest`, declared with `nargs`; one case is
-/// recorded with the real recorder.
 fn recorded_build_with_rest(tag: &str, nargs: &str, args: &[&str]) -> PathBuf {
     let root = repo("py-cli", tag);
     let path = root.join("tool/cli.py");
@@ -3485,7 +3352,6 @@ fn a_flag_after_a_word_is_not_credited_when_the_command_takes_the_rest_of_the_li
     }
     let fast = "flag:tool/cli.py#build/--fast";
     let build = "command:tool/cli.py#build";
-    // `--fast` is swallowed by `rest`: the case exits 0 and the flag was never applied.
     let root = recorded_build_with_rest(
         "remainder-after",
         "argparse.REMAINDER",
@@ -3496,7 +3362,6 @@ fn a_flag_after_a_word_is_not_credited_when_the_command_takes_the_rest_of_the_li
     assert_note(&ev, fast, "takes the rest of the line (`rest`)");
     assert_note(&ev, build, "takes the rest of the line (`rest`)");
 
-    // An option before any word is the parser's own.
     let root = recorded_build_with_rest(
         "remainder-before",
         "argparse.REMAINDER",
@@ -3505,22 +3370,15 @@ fn a_flag_after_a_word_is_not_credited_when_the_command_takes_the_rest_of_the_li
     let (_, ev) = read(&root);
     assert_matched(&ev, fast, "cli-flag", &["cli:the-case"]);
 
-    // `nargs="*"` does not take options: the same case applies the flag and is credited.
     let root = recorded_build_with_rest("star-after", "\"*\"", &["build", "src", "x", "--fast"]);
     let (_, ev) = read(&root);
     assert_matched(&ev, fast, "cli-flag", &["cli:the-case"]);
 
-    // The literal `"..."` is REMAINDER itself.
     let root = recorded_build_with_rest("dots-after", "\"...\"", &["build", "src", "x", "--fast"]);
     let (_, ev) = read(&root);
     assert_note(&ev, fast, "takes the rest of the line");
 }
 
-// ---------------------------------------------------------------------------------------------
-// An option that takes the rest of the line (`nargs=argparse.REMAINDER`), with the real recorder.
-
-/// A CLI whose `build` inherits `--rest` (REMAINDER) and `--fast` from a `parents=[...]` parser,
-/// and whose `remote add` has its own `--tail` (`"..."`) and `--fast`.
 const REST_OPTION_CLI: &str = r#"import argparse
 import sys
 
@@ -3545,13 +3403,10 @@ def main(argv=None):
     return 0
 "#;
 
-/// The REST_OPTION_CLI repository with these cases recorded by the real recorder (name, args).
 fn recorded_rest_option(tag: &str, cases: &[(&str, &[&str])]) -> PathBuf {
     recorded_py_cli(tag, REST_OPTION_CLI, cases)
 }
 
-/// The `py-cli` repository with `source` as its `tool/cli.py` and these cases recorded by the
-/// real recorder (name, args).
 fn recorded_py_cli(tag: &str, source: &str, cases: &[(&str, &[&str])]) -> PathBuf {
     let root = repo("py-cli", tag);
     put(&root, "tool/cli.py", source);
@@ -3607,9 +3462,6 @@ fn an_option_that_takes_the_rest_of_the_line_swallows_the_options_after_it() {
         format!("flag:{f}#remote add/--tail"),
         format!("flag:{f}#remote add/--fast"),
     );
-    // Inherited through `parents=[...]` and declared under a nested subcommand, the option keeps
-    // its mark; the parser swallows `--fast` and exits 0, so nothing is credited, not even the
-    // option that swallowed it.
     let root = recorded_rest_option(
         "rest-option-swallow",
         &[
@@ -3624,8 +3476,6 @@ fn an_option_that_takes_the_rest_of_the_line_swallows_the_options_after_it() {
         assert_note(&ev, id, "takes the rest of the line");
     }
 
-    // Nothing that looks like an option after it: the option is applied and credited, and a flag
-    // written before it is the parser's own.
     let root = recorded_rest_option(
         "rest-option-alone",
         &[
@@ -3637,14 +3487,12 @@ fn an_option_that_takes_the_rest_of_the_line_swallows_the_options_after_it() {
     );
     let (_, ev) = read(&root);
     assert_eq!(ev.sources.cli_cases, 4, "{:#?}", ev.sources);
-    // (`--rest` right after `--fast` could be its value, so only the other case credits it.)
     assert_matched(&ev, &rest, "cli-flag", &["cli:build-alone"]);
     assert_matched(&ev, &fast, "cli-flag", &["cli:build-before"]);
     assert_matched(&ev, &tail, "cli-flag", &["cli:add-alone"]);
     assert_matched(&ev, &tail_fast, "cli-flag", &["cli:add-before"]);
 }
 
-/// A CLI whose `--rest` options come from a dictionary the detector does not read.
 const SPLAT_CLI: &str = r#"import argparse
 import sys
 
@@ -3665,7 +3513,6 @@ def main(argv=None):
     return 0
 "#;
 
-/// A CLI whose `build` command writes its options with `+` and `-`.
 const PLUS_CLI: &str = r#"import argparse
 import sys
 
@@ -3694,8 +3541,6 @@ fn a_flag_is_not_linked_while_an_option_declaration_is_unpacked_from_a_value() {
         format!("flag:{f}#build/--rest"),
         format!("flag:{f}#build/--fast"),
     );
-    // Python gives `rest=['a', '--fast'], fast=False` for this case and exits 0: the rule must
-    // not credit `--fast` because its spelling is among the arguments.
     let root = recorded_py_cli(
         "flag-site-splat",
         SPLAT_CLI,
@@ -3714,7 +3559,6 @@ fn a_flag_is_not_linked_while_an_option_declaration_is_unpacked_from_a_value() {
         assert_note(&ev, id, "a flag declaration is not read");
         assert_note(&ev, id, "bind a case");
     }
-    // The way out stays open: a declared binding is accepted.
     bindings(
         &root,
         &format!(
@@ -3738,7 +3582,6 @@ fn a_flag_is_not_linked_when_a_parser_writes_its_options_with_another_prefix() {
         format!("flag:{f}#build/+r"),
         format!("flag:{f}#build/--fast"),
     );
-    // `build ++rest a --fast`: argparse hands `--fast` to `++rest`; only `-` is known to the rule.
     let root = recorded_py_cli(
         "flag-site-prefix",
         PLUS_CLI,
@@ -3774,8 +3617,6 @@ fn a_flag_is_linked_without_a_site_and_unlinked_once_another_file_has_one() {
     );
     assert_matched(&ev, &fast, "cli-flag", &["cli:fast"]);
 
-    // The same repository with a second parser file that unpacks its options: the registry has a
-    // site anywhere, and nothing is linked by a rule.
     put(
         &root,
         "tool/other.py",
@@ -3790,7 +3631,6 @@ fn a_flag_is_linked_without_a_site_and_unlinked_once_another_file_has_one() {
     assert_note(&ev, &fast, "a flag declaration is not read");
 }
 
-/// A CLI whose declarations are all plain literals.
 const PLAIN_CLI: &str = r#"import argparse
 import sys
 

@@ -1,6 +1,3 @@
-//! `src/language-js/print/template-literal.js`, with the embed detection of
-//! `src/language-js/embed/*.js` (embedded languages are not ported, so those templates bail).
-
 use crate::value::Value;
 
 use crate::doc::*;
@@ -21,7 +18,6 @@ fn render_flat(p: &Printer<'_>, doc: &Doc, end_of_line: &'static str) -> R<Strin
     }
 }
 
-/// `None` stands for the `NaN` Prettier computes when a tab meets `tabWidth: 0`.
 fn get_indent_size(value: &str, tab_width: usize) -> Option<usize> {
     let Some(i) = value.rfind('\n') else {
         return Some(0);
@@ -46,7 +42,6 @@ fn add_alignment_to_doc(doc: Doc, size: Option<usize>, tab_width: usize) -> R<Do
         return Ok(doc);
     };
     if tab_width == 0 {
-        // `Math.floor(size / 0)` is `Infinity`: Prettier never finishes this loop.
         return bail("template alignment with tabWidth 0");
     }
     let mut aligned = doc;

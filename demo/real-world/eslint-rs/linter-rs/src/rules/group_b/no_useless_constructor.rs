@@ -1,5 +1,3 @@
-//! lib/rules/no-useless-constructor.js
-
 use crate::ast::{Ast, NodeId};
 use crate::linter::Cx;
 use crate::report::SugVal;

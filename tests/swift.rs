@@ -1,6 +1,3 @@
-//! Swift units: bridge, record, build, diff and gate on a SwiftPM target's top-level functions,
-//! through `swiftc` (skipped without it).
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -247,9 +244,6 @@ fn a_target_records_diffs_and_gates() {
 
     let gate = rattle_anything::gate::gate(&dir, &[]).unwrap();
     assert!(gate.passed, "{:?}", gate.checks);
-    // `gate` appends to `<repo>/rust/audit.jsonl`. The bridge above works on a copy, so the committed
-    // fixture must still have no output folder of its own (issue #1059: a run used to add a tracked file
-    // holding this machine's temp path).
     assert!(
         !fixture().join("rust").exists(),
         "the test wrote into the committed fixture: {}",
@@ -474,7 +468,6 @@ fn unsigned_parameters_record_and_diff_above_i64_max() {
 
 #[test]
 fn a_swift_crate_is_benched_with_a_row_per_function() {
-    // Issue #1052: `bench` used to refuse Swift outright.
     if !common::have("swiftc") {
         return;
     }
@@ -483,7 +476,6 @@ fn a_swift_crate_is_benched_with_a_row_per_function() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    // Bridging reads the fixture; only `gate` writes into it, and this test does not gate.
     bridge::bridge(&options(&fixture(), &dir, Vec::new())).unwrap();
     with_segmentation(&dir);
     port(&dir, PORT);
@@ -509,7 +501,6 @@ fn a_swift_crate_is_benched_with_a_row_per_function() {
             row.name
         );
         assert!(row.rust_ns > 0.0, "{}: port time is positive", row.name);
-        // Each function reports its own case count: a slow case cannot starve a fast one.
         assert!(row.cases > 0, "{}: has cases", row.name);
     }
 }

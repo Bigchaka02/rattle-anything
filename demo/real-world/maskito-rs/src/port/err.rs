@@ -1,5 +1,3 @@
-//! JS errors: what the original throws, with its class, for the bindings to rethrow.
-
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,8 +38,6 @@ impl JsError {
 }
 
 impl fmt::Display for JsError {
-    /// `TypeError: message`, which the bindings turn back into a `TypeError`; a plain `Error`
-    /// is its message alone.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.kind {
             Kind::Error => write!(f, "{}", self.message),

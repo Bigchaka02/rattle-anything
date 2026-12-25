@@ -104,8 +104,6 @@ fn record(root: &Path, module: &Path, escaped: bool) -> anyhow::Result<()> {
     );
     assert_eq!(recording.errors, 0);
     let receipt = rattle_anything::contract::check(&out, None)?;
-    // Linux filesystems permit arbitrary bytes in names. Adding, editing and
-    // removing a sibling in an imported package must change the fingerprint.
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -243,8 +241,6 @@ func Echo(s string) (string,error) {
     rattle_anything::rattle::write_port(&implementation, port)?;
     harness::build(&out)?;
     std::fs::rename(&root, dir.join("removed"))?;
-    // An escaped literal in the generated wrapper is still a static error.
-    // The sentinel name alone must not excuse dropping its wrapping context.
     let wrong = rattle_anything::contract::check(&out, Some(&original.sha256))?;
     assert!(!wrong.passed, "bare sentinels lost the original context");
     assert_eq!(wrong.matched, Some(recorded.cases - 2));

@@ -1,5 +1,3 @@
-//! lib/rules/no-debugger.js
-
 use crate::rules::{Rule, RuleDef};
 use crate::ast::NodeId;
 use crate::linter::Cx;

@@ -1,5 +1,3 @@
-//! The options the JS printer reads, and the CLI flags that set them.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrailingComma {
     All,
@@ -200,7 +198,6 @@ pub enum EndOfLine {
 }
 
 impl EndOfLine {
-    /// `convertEndOfLine`; `format` resolves `Auto` before printing.
     pub fn as_str(self) -> &'static str {
         match self {
             EndOfLine::Crlf => "\r\n",
@@ -283,8 +280,6 @@ impl Options {
         })
     }
 
-    /// Reads the Prettier CLI arguments this port understands: `--stdin-filepath <path>` and the
-    /// formatting flags. Anything else returns `None` and the original handles the call.
     pub fn from_cli(args: &[String]) -> Option<Self> {
         let mut path = None;
         let mut flags: Vec<(String, Option<String>)> = Vec::new();

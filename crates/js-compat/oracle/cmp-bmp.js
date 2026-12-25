@@ -1,7 +1,3 @@
-// Compares the outputs of `node oracle/bmp.js` and `oracle bmp` line by line
-// (as JSON values: the two sides order keys differently).
-//
-//   node oracle/cmp-bmp.js node-bmp.jsonl rust-bmp.jsonl
 'use strict';
 
 const fs = require('fs');

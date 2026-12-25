@@ -1,9 +1,3 @@
-//! Step 4: a drop-in module that runs the TS original and the Rust port side by side.
-//!
-//! Import the generated module where the app imported the original. Every call returns the
-//! original's result; the Rust result is compared and mismatches are reported. Once production
-//! traffic shows no mismatches, `RATTLE_ANYTHING_MODE=new` switches to Rust, still without a code change.
-
 use crate::walk::Canonical;
 use std::path::{Component, Path, PathBuf};
 
@@ -106,17 +100,8 @@ pub(crate) fn unsupported_shadow_advice(crate_dir: &Path, manifest: &Manifest) -
     manual_switch_advice(crate_dir, manifest)
 }
 
-/// The environment variable that names the file a TS or Python shadow appends each mismatching
-/// call to, one JSON line in `record --inputs` format with what each side gave. `fuzz --journal`
-/// reads it back, and `record --inputs` accepts a line as it is, dropping `expected`, `actual`
-/// and `at` before it runs the call again. Only calls of functions are journaled: a class method or constructor
-/// (`Counter.add`, `Counter constructor`) is reported on stderr but never written to the file,
-/// since a journal line holds one call and a class mismatch depends on the calls before it.
 pub const JOURNAL_ENV: &str = "RATTLE_ANYTHING_SHADOW_JOURNAL";
 
-/// What `shadow` tells the user about the journal of a TS or Python shadow that exports
-/// `exports` (as [`ShadowOutcome::exports`] lists them: classes are `class <Name>`). A unit of
-/// classes only has nothing to journal, so it gets no command that could never produce a case.
 pub fn journal_notes(exports: &[String], fuzz_path: &str) -> Vec<String> {
     let classes = exports.iter().any(|e| e.starts_with("class "));
     let functions = exports.iter().any(|e| !e.starts_with("class "));
@@ -138,14 +123,10 @@ pub fn journal_notes(exports: &[String], fuzz_path: &str) -> Vec<String> {
     notes
 }
 
-/// How a TS or Python shadow mirrors calls: which, how many and until when.
 #[derive(Debug, Default, Clone)]
 pub struct Mirror {
-    /// The share of calls compared, above 0 and at most 1; every call when `None`.
     pub sample: Option<f64>,
-    /// Compare until the end of this UTC day (`YYYY-MM-DD`); after it the original runs alone.
     pub until: Option<String>,
-    /// Exports and classes with side effects: the original runs alone, the port is never called.
     pub side_effects: Vec<String>,
 }
 
@@ -163,7 +144,6 @@ impl Mirror {
         Ok(sample)
     }
 
-    /// The first second after the `until` day, UTC.
     fn until_secs(&self) -> Result<Option<i64>> {
         self.until.as_deref().map(end_of_day).transpose()
     }
@@ -186,7 +166,6 @@ impl Mirror {
     }
 }
 
-/// The first second after the UTC day `date` (`YYYY-MM-DD`), as seconds since 1970.
 fn end_of_day(date: &str) -> Result<i64> {
     let bad = || anyhow::anyhow!("`--until {date}`: write the last day to compare as YYYY-MM-DD");
     let mut parts = date.split('-');
@@ -233,7 +212,6 @@ pub fn shadow(crate_dir: &Path, out: Option<&Path>) -> Result<ShadowOutcome> {
     shadow_with(crate_dir, out, &Mirror::default())
 }
 
-/// [`shadow`], mirroring calls as `mirror` says (TS/JS and Python).
 pub fn shadow_with(crate_dir: &Path, out: Option<&Path>, mirror: &Mirror) -> Result<ShadowOutcome> {
     let manifest = Manifest::load(crate_dir)?;
     let crate_dir = crate_dir
@@ -304,8 +282,6 @@ pub fn shadow_with(crate_dir: &Path, out: Option<&Path>, mirror: &Mirror) -> Res
         }
         let dir = path.parent().context("output path has no folder")?;
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        // `build` puts the extension in `<crate>/ruby`; the shadow may be written anywhere, so say
-        // where it is from the shadow's own folder (just its name when they are the same folder).
         let extension = crate_dir
             .canonical()?
             .join("ruby")
@@ -713,7 +689,6 @@ pub fn shadow_with(crate_dir: &Path, out: Option<&Path>, mirror: &Mirror) -> Res
         .collect();
     for f in &manifest.exports {
         let i = files.iter().position(|file| *file == f.file).unwrap_or(0);
-        // `default` is not a binding name: the wrapper gets a local name and is exported as it.
         let local = aliases[f.name.as_str()].as_str();
         let (kind, original) = if commonjs.contains(&i) {
             (
@@ -805,8 +780,6 @@ pub fn shadow_with(crate_dir: &Path, out: Option<&Path>, mirror: &Mirror) -> Res
         .iter()
         .filter(|j| j.name != "default" || default_written)
     {
-        // A quoted alias or keyword can be an export name without being a legal local
-        // binding. The `export *` below already forwards it from the original.
         if !crate::ts::exports::valid_module_binding(&j.name) && !in_commonjs(j) {
             continue;
         }
@@ -875,10 +848,6 @@ pub fn shadow_with(crate_dir: &Path, out: Option<&Path>, mirror: &Mirror) -> Res
     })
 }
 
-/// Makes the shadow honor the unit's kill switch, `RATTLE_ANYTHING_UNIT_<NAME>=original`, before
-/// `RATTLE_ANYTHING_MODE`: the original package can send one unit back on its own.
-/// What a refusal adds when the wrapper it points to leaves out functions that stay in the
-/// original file (issue #1198); empty when none stay.
 fn kept_first(manifest: &Manifest) -> String {
     crate::bridge::kept_cut_over(&manifest.js_only, manifest.language.name(), None)
         .map(|note| format!("; {note}"))
@@ -899,8 +868,6 @@ fn has_default_export(path: &std::path::Path) -> bool {
     })
 }
 
-/// Replaces comments and string or template literal contents with spaces, keeping line breaks,
-/// so declaration scans do not mistake commented-out or quoted text for real code.
 fn mask_comments_and_strings(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut chars = source.chars().peekable();
@@ -989,7 +956,6 @@ fn with_kill_switch(text: &str, crate_name: &str) -> String {
     )
 }
 
-/// An ES import specifier for `to`, relative to the folder `from`.
 pub(crate) fn relative(from: &Path, to: &Path) -> String {
     let from: Vec<Component> = from.components().collect();
     let to_parts: Vec<Component> = to.components().collect();
@@ -1013,7 +979,6 @@ pub(crate) fn relative(from: &Path, to: &Path) -> String {
     }
 }
 
-/// The Python shadow module: same functions and classes, original first, Rust compared.
 fn shadow_python(
     crate_dir: &Path,
     manifest: &Manifest,
@@ -1051,7 +1016,6 @@ fn shadow_python(
             .collect::<Vec<_>>()
             .join(", ")
     );
-    // The exports whose port changes arguments or prints: run on copies, compared on all three.
     let effectful_names = format!(
         "{{{}}}",
         manifest
@@ -1229,9 +1193,6 @@ fn shadow_python(
     })
 }
 
-/// Builds `BIG`, `enc`, `enc_str`, `standard_value` from `harness_py::DRIVER_PY` so shadow
-/// comparisons stay in sync with the Python driver, paired with the shadow-only helpers below.
-/// The slice starts at the driver's first line, so it brings the modules `enc` uses.
 fn py_helpers() -> String {
     let driver = crate::harness_py::DRIVER_PY;
     let end = driver
@@ -1248,9 +1209,6 @@ fn py_helpers() -> String {
     format!("\n{driver_enc}{PY_HELPERS}\n\n{driver_same}\n")
 }
 
-/// `canon`, `error_text`, `_close`, `_agrees` and `load` helpers for the Python shadow module;
-/// `BIG`, `enc`, `enc_str`, `standard_value`, `error_type` and `same` are sliced directly from
-/// `harness_py::DRIVER_PY`.
 const PY_HELPERS: &str = r#"
 
 
@@ -1322,7 +1280,6 @@ def load(path):
     return importlib.import_module(".".join(parts))
 "#;
 
-/// C: a shadow translation unit, and the `-D` flags that rename the originals beside it.
 fn shadow_c(crate_dir: &Path, manifest: &Manifest, out: Option<&Path>) -> Result<ShadowOutcome> {
     let stem = manifest
         .crate_name
@@ -1394,7 +1351,6 @@ mod tests {
 
     #[test]
     fn the_php_refusal_names_what_stays_in_php() {
-        // Issue #1198: requiring the wrapper in place of the original drops what stayed there.
         let source = "<?php\nfunction slugify(string $s): string { return strtolower($s); }\n\
                       function total(int ...$xs): int { return array_sum($xs); }\n";
         let (root, crate_dir) = bridged("php-kept", "text.php", source);
@@ -1523,7 +1479,6 @@ mod tests {
                       def loud_level(n, *, at=0):\n    print(n)\n    return level(n, at=at)\n";
         let stand_in = "import sys\n\n\ndef level(n, *, at=0):\n    return 2 if n > at else 1\n\n\n\
                         def loud_level(n, *, at=0):\n    sys.stdout.write(f\"{n}\\n\")\n    return level(n, at=at)\n";
-        // The journal's arguments call the original again, so an enum argument is kept by value.
         let script = "import enum, json, sys\n\
                       sys.path.insert(0, sys.argv[1])\n\
                       import orig_shadow as s\n\
@@ -1548,7 +1503,6 @@ mod tests {
             serde_json::json!({ "calls": 2, "mismatches": 2 }),
             "{out}"
         );
-        // `loud_level` prints, so it goes through the path that also compares the output.
         let lines: Vec<serde_json::Value> = std::fs::read_to_string(&journal)
             .unwrap()
             .lines()
@@ -1594,9 +1548,6 @@ mod tests {
         let Some(python) = python() else {
             return;
         };
-        // Runs a slice alone and follows each global name the roots load, through the functions
-        // the slice defines: a name neither defined nor built in fails only on the value that
-        // reaches it (an object reached `dataclasses` and `instance_fields`, #2730).
         let check = "import builtins, dis, sys, types\n\
                      ns = {'__name__': 'sliced', '__file__': sys.argv[1]}\n\
                      exec(compile(open(sys.argv[1], encoding='utf-8').read(), 'sliced', 'exec'), ns)\n\
@@ -1977,7 +1928,6 @@ mod tests {
 
     #[test]
     fn an_out_under_a_file_names_the_file() {
-        // Issue #1749: the folder could not be created, and the error named nothing.
         let source = "def shout(s: str) -> str:\n    return s.upper() + \"!\"\n";
         let (root, crate_dir) = bridged("out-under-file", "shout.py", source);
         let notes = root.join("notes.txt");

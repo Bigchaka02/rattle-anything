@@ -1,5 +1,3 @@
-//! `src/language-js/needs-parens.js`, for the JavaScript nodes this port prints.
-
 use crate::value::Value;
 
 use crate::node::*;
@@ -9,7 +7,6 @@ use crate::utils::*;
 type Pred<'p> = Option<&'p dyn Fn(&Value, Option<&str>) -> bool>;
 
 impl Printer<'_> {
-    /// `path.match(...predicates)`: predicate `i` gets the node `i` levels up and its key.
     pub fn matches(&self, preds: &[Pred<'_>]) -> bool {
         for (level, pred) in preds.iter().enumerate() {
             let Some(frame) = self.frame(level) else {
@@ -452,8 +449,6 @@ pub fn needs_parens(p: &mut Printer<'_>) -> R<bool> {
                         }
                         "TaggedTemplateExpression" => object = o.field("tag"),
                         "TSNonNullExpression" => object = o.field("expression"),
-                        // Babel has no `ChainExpression`: the chain's links are its
-                        // `Optional*` nodes, which this loop walks through.
                         "ChainExpression" if p.opts.parser == crate::options::Parser::Babel => {
                             object = o.field("expression")
                         }
@@ -495,9 +490,6 @@ pub fn needs_parens(p: &mut Printer<'_>) -> R<bool> {
     }
 }
 
-/// `isDecoratorMemberExpression`. typescript-estree keeps `ChainExpression` inside a member
-/// chain (`(a?.b).c`), which `isMemberExpression` sees through but `node.property` does not:
-/// Prettier throws there.
 fn is_decorator_member_expression(n: &Value, ts: bool) -> R<bool> {
     if n.is("Identifier") {
         return Ok(true);

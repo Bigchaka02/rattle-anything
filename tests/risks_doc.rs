@@ -1,13 +1,8 @@
-//! The risk table in `docs/how-it-works.md` lists every title `src/risks.rs` can emit, with the
-//! severity it scores: a risk added to the code without a row (the three Swift risks were) fails here.
-
 use std::collections::BTreeMap;
 
-/// `title -> severity` from the `title()` and `severity()` match arms of `src/risks.rs`.
 fn code_titles() -> BTreeMap<String, String> {
     let src =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/risks.rs")).unwrap();
-    // `Self::Name => "Title"` inside `pub fn title`.
     let titles_part = src
         .split("pub fn title(self)")
         .nth(1)
@@ -28,7 +23,6 @@ fn code_titles() -> BTreeMap<String, String> {
             );
         }
     }
-    // The severity of each name, from `pub fn severity(self)`: arms group names with `|`.
     let severity_part = src
         .split("pub fn severity(self)")
         .nth(1)
@@ -88,7 +82,6 @@ fn the_risk_table_and_src_risks_agree_on_titles_and_severities() {
             "`{title}` is scored `{severity}` in src/risks.rs"
         );
     }
-    // The prose gives the count.
     let prose =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/how-it-works.md"))
             .unwrap();

@@ -1,6 +1,3 @@
-//! `crates/js-compat` ships the `src/js.rs` that `bridge` writes as its `json` module: a change to
-//! the generated file without the crate's copy (or the other way round) fails here.
-
 #[test]
 fn js_compat_json_module_is_the_generated_js_rs() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/crates/js-compat/src/json.rs");

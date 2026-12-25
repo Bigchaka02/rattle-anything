@@ -1,5 +1,3 @@
-//! lib/rules/no-extra-boolean-cast.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::report::Fix;

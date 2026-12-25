@@ -1,5 +1,3 @@
-//! lib/rules/no-regex-spaces.js
-
 use super::util::{node_text16, regex_of, string_value, utf16};
 use crate::ast::NodeId;
 use crate::linter::Cx;

@@ -1,14 +1,3 @@
-//! Pinned clock and random numbers (`record --pin-clock`), so units that read them can be
-//! recorded and diffed.
-//!
-//! The setting lives in `pinned.json` next to the recording. While it is there, `record`, `diff`,
-//! `fuzz` and `gate` start the original and the port with `RATTLE_ANYTHING_NOW_MS`,
-//! `RATTLE_ANYTHING_SEED` and `TZ=UTC`. The JS and Python drivers replace the clock (`Date.now()`,
-//! `new Date()`; `time.time`, `datetime.now`) with that instant and the random numbers
-//! (`Math.random`; the `random` module) with mulberry32 from that seed. Before each case they
-//! restart the generator and set `RATTLE_ANYTHING_CASE`, so a case's numbers do not depend on the
-//! cases before it. The port reproduces both with the helper in [`HELPER`].
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
@@ -24,15 +13,12 @@ pub const FILE: &str = "pinned.json";
 pub const NOW_MS: &str = "RATTLE_ANYTHING_NOW_MS";
 pub const SEED: &str = "RATTLE_ANYTHING_SEED";
 pub const CASE: &str = "RATTLE_ANYTHING_CASE";
-/// Where `record --pin-clock` writes the port's helper (`mod pinned;` in `port.rs`).
 pub const HELPER: &str = "src/port/pinned.rs";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
-    /// Milliseconds since the Unix epoch that every clock read returns.
     pub now_ms: i64,
-    /// The mulberry32 seed every case starts from.
     pub seed: u32,
 }
 
@@ -45,8 +31,6 @@ impl Default for Pin {
     }
 }
 
-/// Whether pinning reaches this crate's original and port: the Node and Python drivers, with a
-/// native port that can read environment variables.
 pub fn supported(m: &Manifest) -> bool {
     match m.language {
         Lang::Python => true,
@@ -86,12 +70,6 @@ pub(crate) fn would_settle(crate_dir: &Path, m: &Manifest) -> bool {
     reads_pinned
 }
 
-/// The crate's pinned values, if it records with a pinned clock.
-///
-/// Only a crate without `pinned.json` is not pinned: a file that is there and cannot be read is
-/// an error. Read as absent, `record`, `diff` and `fuzz` started the original and the port
-/// unpinned without saying so (every clock and random read in the recording went to the real
-/// ones), and [`set`] wrote the default over the `now_ms` and `seed` it could not read.
 pub fn load(crate_dir: &Path) -> Result<Option<Pin>> {
     let path = crate_dir.join(FILE);
     let text = match std::fs::read_to_string(&path) {
@@ -108,14 +86,10 @@ pub fn load(crate_dir: &Path) -> Result<Option<Pin>> {
         .with_context(|| format!("reading {} (`now_ms`, `seed`)", path.display()))
 }
 
-/// Turns pinning on (keeping values already chosen) or off. Turning it on writes the port's
-/// helper when the crate has none yet, and returns its path then.
 pub fn set(crate_dir: &Path, on: bool) -> Result<Option<PathBuf>> {
     set_as(crate_dir, on, "--pin-clock")
 }
 
-/// `set`, naming the option as the caller spells it: `--pin-clock` on the command line,
-/// `pin_clock` for the MCP tool.
 pub fn set_as(crate_dir: &Path, on: bool, flag: &str) -> Result<Option<PathBuf>> {
     let path = crate_dir.join(FILE);
     if !on {
@@ -149,12 +123,6 @@ pub fn set_as(crate_dir: &Path, on: bool, flag: &str) -> Result<Option<PathBuf>>
     Ok(Some(helper))
 }
 
-/// `path` holding all of `text` or still holding what it had.
-///
-/// Writing in place empties the file first: a run stopped between that and the write (Ctrl-C, a
-/// CI timeout, a full disk) leaves an empty `pinned.json`, and every command that reads the
-/// crate then fails on it — `record --pin-clock` included, since it reads the setting before it
-/// writes one. The copy is renamed over `path` instead, as `record` writes the recording.
 fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -168,8 +136,6 @@ fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
         })
 }
 
-/// Sets the pinned environment on a driver command, or clears it when the crate is not pinned,
-/// so a variable left in the caller's shell cannot change a recording.
 pub fn apply(cmd: &mut Command, crate_dir: &Path) -> Result<()> {
     match load(crate_dir)? {
         Some(pin) => {
@@ -185,8 +151,6 @@ pub fn apply(cmd: &mut Command, crate_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Installed in the Node record and diff scripts after the codec: a fixed `Date` and a seeded
-/// `Math.random` when `RATTLE_ANYTHING_NOW_MS` is set, and `pinCase(index)` to call before each case.
 pub const PIN_JS: &str = r#"
 const pinCase = (() => {
   const now = process.env.RATTLE_ANYTHING_NOW_MS
@@ -215,31 +179,7 @@ const pinCase = (() => {
 })()
 "#;
 
-/// The port's side: `src/port/pinned.rs`, declared with `mod pinned;` in `port.rs`.
 pub const HELPER_RS: &str = r#"//! The clock and random numbers the original saw while rattle-anything recorded it.
-//!
-//! Written by `rattle-anything record --pin-clock`. Declare it with `mod pinned;` in `port.rs`,
-//! then call `pinned::now_ms()` where the original reads the clock and `pinned::random()` where
-//! it draws a random number. While `record`, `diff`, `fuzz` and `gate` run, the clock is fixed at
-//! `RATTLE_ANYTHING_NOW_MS` (time zone UTC) and the numbers come from mulberry32 seeded with
-//! `RATTLE_ANYTHING_SEED`, restarted at every case (the drivers change `RATTLE_ANYTHING_CASE` between
-//! cases). Without those variables (in production) the real clock and a clock seed are used.
-//!
-//! The generator, as the drivers run it, on wrapping `u32` arithmetic:
-//!
-//! ```text
-//! state = state + 0x6D2B79F5
-//! t = (state ^ (state >> 15)) * (state | 1)
-//! t = t ^ (t + (t ^ (t >> 7)) * (t | 61))
-//! next_u32 = t ^ (t >> 14)
-//! ```
-//!
-//! JS `Math.random()` and Python `random.random()` are `next_u32() / 2^32`. Python's
-//! `getrandbits(k)` is `next_u32() >> (32 - k)` up to 32 bits and fills wider values 32 bits at a
-//! time from the low end; `randint`, `choice`, `shuffle` and the other `random` functions are
-//! CPython's own on top of those two, drawing indexes with `randbelow`. `random.seed()` does
-//! nothing while pinned. `Date.now()`, `new Date()` and `Date()` read `now_ms()`; `time.time()`,
-//! `datetime.now()`, `datetime.utcnow()` and `date.today()` read `now_secs()`.
 
 #![allow(dead_code)]
 
@@ -260,17 +200,14 @@ fn real_ms() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-/// Milliseconds since the Unix epoch, like JS `Date.now()`.
 pub fn now_ms() -> f64 {
     var::<i64>("RATTLE_ANYTHING_NOW_MS").map_or_else(|| real_ms().floor(), |ms| ms as f64)
 }
 
-/// Seconds since the Unix epoch, like Python `time.time()`.
 pub fn now_secs() -> f64 {
     var::<i64>("RATTLE_ANYTHING_NOW_MS").map_or_else(|| real_ms() / 1000.0, |ms| ms as f64 / 1000.0)
 }
 
-/// The next 32 random bits.
 pub fn next_u32() -> u32 {
     let seed = var::<u32>("RATTLE_ANYTHING_SEED");
     let case = var::<u64>("RATTLE_ANYTHING_CASE");
@@ -287,12 +224,10 @@ pub fn next_u32() -> u32 {
     })
 }
 
-/// A float in `[0, 1)`, like JS `Math.random()` and Python `random.random()`.
 pub fn random() -> f64 {
     f64::from(next_u32()) / 4_294_967_296.0
 }
 
-/// Python's `random.getrandbits(k)`, for `k` up to 64.
 pub fn getrandbits(k: u32) -> u64 {
     assert!(k <= 64, "getrandbits takes at most 64 bits here");
     match k {
@@ -305,7 +240,6 @@ pub fn getrandbits(k: u32) -> u64 {
     }
 }
 
-/// CPython's `Random._randbelow(n)`: an integer in `[0, n)`, as `randint`, `randrange`,
 /// `choice` and `shuffle` draw them.
 pub fn randbelow(n: u64) -> u64 {
     if n == 0 {
@@ -383,7 +317,6 @@ mod tests {
         assert_eq!(v["case"], "1");
     }
 
-    /// A crate folder with a manifest that pinning supports and no setting yet.
     fn crate_dir(tag: &str) -> PathBuf {
         let dir = crate::app::temp_dir(tag).unwrap();
         std::fs::write(
@@ -395,15 +328,10 @@ mod tests {
         dir
     }
 
-    /// A `pinned.json` that is there but cannot be read is not a crate without one: read as
-    /// absent, `record` pinned nothing (the cases came from the real clock) and
-    /// `record --pin-clock` wrote the default over the values it could not read.
     #[test]
     fn a_pinned_file_that_cannot_be_read_is_an_error_not_a_crate_without_one() {
         let dir = crate_dir("pin-unreadable");
         let path = dir.join(FILE);
-        // A Windows editor's default: the same JSON, UTF-16 with its BOM, which is not text to
-        // `read_to_string` (without the BOM the NULs are valid UTF-8 and the parse below refuses).
         let mut utf16: Vec<u8> = vec![0xFF, 0xFE];
         utf16.extend(
             "{\"now_ms\": 1111111111111, \"seed\": 4242}\n"
@@ -441,7 +369,6 @@ mod tests {
         assert_eq!(after, utf16, "the values it could not read were kept");
     }
 
-    /// The same for a file this process may not read.
     #[cfg(unix)]
     #[test]
     fn a_pinned_file_the_process_cannot_read_is_an_error() {
@@ -451,7 +378,6 @@ mod tests {
         std::fs::write(&path, "{\"now_ms\": 1, \"seed\": 2}\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::read_to_string(&path).is_ok() {
-            // root reads it anyway: there is no unreadable file to test with here.
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
             let _ = std::fs::remove_dir_all(&dir);
             return;
@@ -465,13 +391,9 @@ mod tests {
         );
     }
 
-    /// A run stopped between emptying `pinned.json` and writing it (Ctrl-C, a CI timeout, a full
-    /// disk) must not leave a setting every command then fails on. `ulimit -f 0` stops the write
-    /// the way a killed run does: the file is created, then nothing can be written to it.
     #[cfg(unix)]
     #[test]
     fn a_run_stopped_mid_write_keeps_the_setting_it_had() {
-        // The other half: this test, run by the shell below with the folder to write.
         if let Some(dir) = std::env::var_os("RA_PIN_WRITE_INTO") {
             let _ = set(Path::new(&dir), true);
             return;

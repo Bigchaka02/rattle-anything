@@ -1,13 +1,9 @@
-//! Compare the two sides independently. The speedup can stay flat when both slow down.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-// JSON represents a non-finite result as null. Require all three fields to
-// distinguish such a saved result from a baseline or truncated report.
-// Keep this tolerance local to offline comparison, away from the budget gate.
 #[derive(Default, Serialize, Deserialize)]
 pub struct SavedRow {
     #[serde(rename = "fn")]

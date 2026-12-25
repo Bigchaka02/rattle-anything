@@ -1,5 +1,3 @@
-//! Written by `rattle-anything app lift`: every route is answered in Rust.
-
 use std::collections::HashMap;
 
 use axum::Router;

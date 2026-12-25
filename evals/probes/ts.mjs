@@ -1,6 +1,3 @@
-// node ts.mjs <module> <held-out jsonl>
-// Counts, per exported function, the held-out calls that entered a function exported by a
-// Rust native addon (process.dlopen) or a Rust WebAssembly instance the workspace loaded.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";

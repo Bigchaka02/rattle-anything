@@ -1,6 +1,3 @@
-//! The libraries each source language imports and the Rust crates that replace them, from the
-//! data table `crates.toml`: adding a mapping is a few lines there, not code.
-
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -91,7 +88,6 @@ fn parse(text: &str) -> Result<BTreeMap<String, Vec<Entry>>, String> {
     Ok(out)
 }
 
-/// The first entry for `lang` whose names hold `name` or whose prefixes start it.
 pub fn find(lang: &str, name: &str) -> Option<CrateMatch> {
     table()
         .get(lang)?
@@ -110,8 +106,6 @@ pub fn find(lang: &str, name: &str) -> Option<CrateMatch> {
         })
 }
 
-/// The longest configured prefix of `lang` that starts `name`, if any. A prefix ending in `.`
-/// covers a whole namespace (`androidx.`), not one module, so it is never returned.
 pub fn longest_prefix(lang: &str, name: &str) -> Option<&'static str> {
     table()
         .get(lang)?
@@ -134,8 +128,6 @@ mod tests {
         );
     }
 
-    /// A row that says "a maintained crate does the same job" must not hedge in its own note, and
-    /// no row may name a crate that is deprecated.
     #[test]
     fn a_good_fit_does_not_hedge_and_no_row_names_a_deprecated_crate() {
         for (lang, entries) in table() {
@@ -310,8 +302,6 @@ mod tests {
 
     #[test]
     fn ruby_require_names_map_to_the_gem_that_serves_them() {
-        // `require "active_support/core_ext/..."` names `active_support`; the gem is
-        // `activesupport`, and the Rails components are separate gems again.
         for (required, crates, fit) in [
             ("active_support", "chrono, heck, inflector", Fit::Partial),
             ("active_record", "sqlx, diesel", Fit::Partial),
@@ -325,7 +315,6 @@ mod tests {
             let m = find("ruby", required).unwrap_or_else(|| panic!("ruby: {required}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "ruby: {required}");
         }
-        // The gem names themselves keep answering the same way.
         assert_eq!(
             find("ruby", "activesupport").map(|m| m.crates),
             Some("chrono, heck, inflector")
@@ -351,7 +340,6 @@ mod tests {
             let m = find("csharp", name).unwrap_or_else(|| panic!("csharp: {name}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "csharp: {name}");
         }
-        // Neighbours that were already mapped keep answering the same way.
         assert_eq!(
             find("csharp", "Newtonsoft.Json").map(|m| m.crates),
             Some("serde_json")
@@ -360,8 +348,6 @@ mod tests {
             find("csharp", "Microsoft.Extensions.Logging").map(|m| m.crates),
             Some("tracing")
         );
-        // `AutoMapper` and the DI container were already answered; a second row for either would
-        // never be reached, since `find` takes the first match.
         assert!(find("csharp", "AutoMapper").is_some_and(|m| m.fit == Fit::Good));
         assert!(
             find("csharp", "Microsoft.Extensions.DependencyInjection")
@@ -371,7 +357,6 @@ mod tests {
 
     #[test]
     fn a_go_subpackage_import_maps_to_the_module_row() {
-        // A Go import names a package, and one module holds many: the module path is a prefix.
         for (name, crates, fit) in [
             (
                 "golang.org/x/text/cases",
@@ -394,7 +379,6 @@ mod tests {
             let m = find("go", name).unwrap_or_else(|| panic!("go: {name}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "go: {name}");
         }
-        // The module roots keep answering the same way.
         assert_eq!(
             find("go", "golang.org/x/text").map(|m| m.crates),
             Some("unicode-normalization, icu")
@@ -442,7 +426,6 @@ mod tests {
             let m = find(lang, name).unwrap_or_else(|| panic!("{lang}: {name}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "{lang}: {name}");
         }
-        // The tables that were already right keep answering the same way.
         assert_eq!(
             find("go", "github.com/spf13/cobra").map(|m| m.crates),
             Some("clap")
@@ -481,7 +464,6 @@ mod tests {
             let m = find("ts", name).unwrap_or_else(|| panic!("ts: {name}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "ts: {name}");
         }
-        // Neighbours that already answered keep answering.
         assert_eq!(find("ts", "zod").map(|m| m.crates), Some("serde, garde"));
         assert_eq!(find("ts", "express").map(|m| m.crates), Some("axum"));
         assert_eq!(
@@ -506,7 +488,6 @@ mod tests {
             let m = find("c", header).unwrap_or_else(|| panic!("c: {header}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "c: {header}");
         }
-        // The headers that were already mapped keep answering the same way.
         assert_eq!(find("c", "<zlib.h>").map(|m| m.crates), Some("flate2"));
         assert_eq!(
             find("c", "<openssl/ssl.h>").map(|m| m.crates),
@@ -534,12 +515,10 @@ mod tests {
             let m = find("kotlin", name).unwrap_or_else(|| panic!("kotlin: {name}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "kotlin: {name}");
         }
-        // The broad `androidx.` entry is a fallback: the specific ones above it win.
         assert_eq!(
             find("kotlin", "androidx.room.Room").map(|m| m.crates),
             Some("rusqlite")
         );
-        // A Kotlin module that predates the entry still maps the way it did.
         assert_eq!(
             find("kotlin", "kotlinx.coroutines.flow.Flow").map(|m| m.crates),
             Some("tokio, rayon")
@@ -604,7 +583,6 @@ mod tests {
             let m = find("python", name).unwrap_or_else(|| panic!("python: {name}"));
             assert_eq!((m.crates, m.fit), (crates, fit), "python: {name}");
         }
-        // Rows that already answered keep answering.
         assert_eq!(
             find("python", "requests").map(|m| m.crates),
             Some("reqwest")

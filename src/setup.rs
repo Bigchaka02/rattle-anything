@@ -1,10 +1,3 @@
-//! `setup`: register rattle-anything with the coding agents on this machine, in one command.
-//!
-//! For each agent it finds (or is told about), it adds the MCP server (`rattle-anything mcp`) to
-//! the agent's own configuration and, where the agent reads skills, installs the workflow skill.
-//! Existing settings are kept: only the `rattle-anything` entries are added or replaced, and a file
-//! that does not parse is left alone with an error. `--remove` takes the entries out again.
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -12,10 +5,8 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-/// The server and skill name in every agent.
 pub const NAME: &str = "rattle-anything";
 
-/// The workflow skill, as shipped in `skills/rattle-anything/SKILL.md`.
 pub const SKILL: &str = include_str!("../skills/rattle-anything/SKILL.md");
 pub(crate) const SKILL_FILES: &[(&str, &str)] = &[
     ("SKILL.md", SKILL),
@@ -108,7 +99,6 @@ impl Agent {
         }
     }
 
-    /// The agent's folder in the home directory, and its command.
     fn markers(self) -> (&'static str, &'static str) {
         match self {
             Agent::Claude => (".claude", "claude"),
@@ -119,7 +109,6 @@ impl Agent {
         }
     }
 
-    /// The settings file that holds the agent's MCP servers.
     pub(crate) fn config(self, home: &Path) -> PathBuf {
         home.join(match self {
             Agent::Claude => ".claude.json",
@@ -130,7 +119,6 @@ impl Agent {
         })
     }
 
-    /// Where the workflow skill goes, for agents that read skills.
     pub(crate) fn skill_dir(self, home: &Path) -> Option<PathBuf> {
         match self {
             Agent::Claude => Some(home.join(".claude/skills").join(NAME)),
@@ -141,21 +129,16 @@ impl Agent {
         }
     }
 
-    /// Whether the agent seems installed: its folder exists or its command is on `PATH`.
     pub(crate) fn present(self, home: &Path) -> bool {
         let (dir, command) = self.markers();
         home.join(dir).is_dir() || on_path(command)
     }
 }
 
-/// Whether `command` would run from `PATH`. The same lookup `process` uses, so agent detection
-/// and `spawn` cannot disagree about what is installed.
 pub(crate) fn on_path(command: &str) -> bool {
     on_path_in(command, std::env::var_os("PATH").as_deref())
 }
 
-/// `on_path` with the `PATH` value passed in, so the rule can be tested without rewriting the
-/// process environment.
 fn on_path_in(command: &str, paths: Option<&OsStr>) -> bool {
     paths.is_some_and(|paths| {
         crate::process::find_on_path(OsStr::new(command), paths, None).is_some()
@@ -164,29 +147,22 @@ fn on_path_in(command: &str, paths: Option<&OsStr>) -> bool {
 
 pub struct Options<'a> {
     pub home: &'a Path,
-    /// Agents to set up; empty means every agent found.
     pub agents: Vec<Agent>,
-    /// The command the agents run; the current executable by default.
     pub command: PathBuf,
     pub remove: bool,
     pub dry_run: bool,
-    /// Save `<file>.rattle-anything.bak` before changing an existing file.
     pub backup: bool,
 }
 
-/// One change: which agent, which file, and what happened.
 #[derive(Debug, Serialize)]
 pub struct Change {
     pub agent: Agent,
     pub file: PathBuf,
-    /// `added`, `updated`, `unchanged`, `removed` or `absent`.
     pub action: &'static str,
-    /// The copy of the file as it was, when an existing file was changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<PathBuf>,
 }
 
-/// An agent `setup` could not change, and why: the others are still set up.
 #[derive(Debug, Serialize)]
 pub struct Failure {
     pub agent: Agent,
@@ -200,7 +176,6 @@ pub struct Report {
     pub args: Vec<String>,
     pub agents: Vec<Agent>,
     pub changes: Vec<Change>,
-    /// Agents whose settings or skill could not be written; `setup` exits non-zero when any did.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub failed: Vec<Failure>,
     pub remove: bool,
@@ -239,10 +214,6 @@ pub fn launcher(exe: &Path) -> Launcher {
     }
 }
 
-/// The command `setup` writes for the MCP server: the `rattle-anything` on `PATH` when it runs this
-/// same executable (a Homebrew, Scoop or npm link, which an upgrade keeps), else `exe` resolved.
-/// The resolved path of a versioned install (`Cellar/rattle-anything/5.3.2/bin`) breaks at the
-/// next upgrade. An npx run keeps its cache path, which [`launcher`] turns into an `npx` command.
 pub fn command_path(exe: &Path) -> PathBuf {
     command_path_in(exe, std::env::var_os("PATH").as_deref())
 }
@@ -259,9 +230,6 @@ fn command_path_in(exe: &Path, paths: Option<&OsStr>) -> PathBuf {
         .unwrap_or(real)
 }
 
-/// Whether the program at `command` runs the executable `exe` (resolved): the same file through
-/// links, npm's `rattle-anything.js` launcher for a binary installed from npm, or a Scoop shim whose
-/// `.shim` file names it.
 pub(crate) fn runs_this(command: &Path, exe: &Path) -> bool {
     use crate::walk::Canonical as _;
     let Ok(target) = command.canonical() else {
@@ -284,7 +252,6 @@ pub(crate) fn runs_this(command: &Path, exe: &Path) -> bool {
     npm_launcher || scoop_shim
 }
 
-/// The home directory: `HOME`, or `USERPROFILE` on Windows.
 pub fn home() -> Result<PathBuf> {
     std::env::var_os("HOME")
         .filter(|v| !v.is_empty())
@@ -302,8 +269,6 @@ pub fn setup(opts: &Options) -> Result<Report> {
     } else {
         opts.agents.clone()
     };
-    // `--agent` is repeatable, and naming an agent twice is not setting it up twice: keep each at
-    // the place where it first appears.
     let mut seen = Vec::new();
     agents.retain(|agent| {
         let first = !seen.contains(agent);
@@ -351,8 +316,6 @@ pub fn setup(opts: &Options) -> Result<Report> {
     })
 }
 
-/// Copies an existing settings file to `<file>.rattle-anything.bak` before it is changed. A copy
-/// already there is the file as it was before the first change, and is kept.
 fn backup(path: &Path) -> Result<Option<PathBuf>> {
     if !path.is_file() {
         return Ok(None);
@@ -366,20 +329,14 @@ fn backup(path: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(copy))
 }
 
-/// Writes `text` to `path` through a temporary file, so a failed write never leaves half a file.
-/// A symlinked file (a dotfiles repo) is written at its target, and an existing file keeps its
-/// permissions (a settings file holding tokens stays private).
 pub(crate) fn write(path: &Path, text: &str) -> Result<()> {
     write_bytes(path, text.as_bytes())
 }
 
-/// [`write`] for bytes that need not be text.
 pub(crate) fn write_bytes(path: &Path, text: &[u8]) -> Result<()> {
     replace_bytes(&write_target(path)?, text)
 }
 
-/// Resolve symlinks at `path`, including links whose target does not exist yet, so a dotfiles
-/// link stays a link when setup creates its target.
 fn write_target(path: &Path) -> Result<PathBuf> {
     let mut current = path.to_path_buf();
     for _ in 0..40 {
@@ -415,7 +372,6 @@ fn write_target(path: &Path) -> Result<PathBuf> {
     Ok(std::fs::canonicalize(&current).unwrap_or(current))
 }
 
-/// Atomically replace the directory entry without resolving a symlink at `path`.
 pub(crate) fn replace_bytes(path: &Path, text: &[u8]) -> Result<()> {
     static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(dir) = path.parent() {
@@ -456,8 +412,6 @@ pub(crate) fn replace_bytes(path: &Path, text: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// A settings file read as JSON with comments and trailing commas (JSONC), as Gemini CLI and
-/// OpenCode accept it. The error is the parser's, with its line and column.
 pub(crate) fn parse_jsonc(text: &str) -> Result<Value, String> {
     serde_json::from_str(text).or_else(|strict| {
         json5::from_str::<Value>(text).map_err(|loose| {
@@ -470,8 +424,6 @@ pub(crate) fn parse_jsonc(text: &str) -> Result<Value, String> {
     })
 }
 
-/// Whether JSONC text holds a `//` or `/* */` comment outside its strings: writing the file back
-/// as JSON would drop it.
 pub(crate) fn has_comments(text: &str) -> bool {
     let mut chars = text.chars().peekable();
     let mut quote = None;
@@ -492,7 +444,6 @@ pub(crate) fn has_comments(text: &str) -> bool {
     false
 }
 
-/// A settings file as `setup` reads it: its document, and whether it holds comments.
 fn read_settings(path: &Path) -> Result<(Value, bool)> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -511,8 +462,6 @@ fn read_settings(path: &Path) -> Result<(Value, bool)> {
     Ok((doc, has_comments(&text)))
 }
 
-/// The refusal for a settings file with comments that `setup` would have to rewrite: rewriting
-/// it as JSON drops them, so it is left alone and the entry is given to paste by hand.
 fn by_hand(path: &Path, servers: &str, entry: Option<&Value>) -> anyhow::Error {
     let head = format!(
         "{} has comments, which rewriting it would drop, so it was left as it is",
@@ -534,7 +483,6 @@ fn by_hand(path: &Path, servers: &str, entry: Option<&Value>) -> anyhow::Error {
     }
 }
 
-/// The `mcpServers` entry of a JSON settings file (Claude Code, Cursor, Gemini CLI).
 fn json_server(
     agent: Agent,
     path: &Path,
@@ -608,9 +556,6 @@ fn json_server(
     })
 }
 
-/// The map of servers in OpenCode's `mcp` object. Current OpenCode keeps them under
-/// `mcp.servers`; a `mcp` object that already lists servers by name (the shape older files
-/// use) is kept as it is, so the two shapes never end up mixed in one file.
 fn opencode_servers<'a>(
     mcp: &'a mut Map<String, Value>,
     path: &Path,
@@ -627,8 +572,6 @@ fn opencode_servers<'a>(
     Ok(mcp)
 }
 
-/// `mcp.servers.rattle-anything` in OpenCode's `opencode.json`: a local server whose `command`
-/// is the whole argv, so the executable and `mcp` go in one array.
 fn opencode_server(agent: Agent, path: &Path, run: &Launcher, opts: &Options) -> Result<Change> {
     let (mut doc, commented) = read_settings(path)?;
     let Some(root) = doc.as_object_mut() else {
@@ -661,8 +604,6 @@ fn opencode_server(agent: Agent, path: &Path, run: &Launcher, opts: &Options) ->
         let mut argv = vec![run.command.clone()];
         argv.extend(run.args.iter().cloned());
         entry.insert("command".into(), json!(argv));
-        // OpenCode keeps a server out of the way with `disabled`, and older files wrote the
-        // opposite `enabled`: setting one up means neither key.
         entry.shift_remove("disabled");
         entry.shift_remove("enabled");
         entry.shift_remove("url");
@@ -701,7 +642,6 @@ fn opencode_server(agent: Agent, path: &Path, run: &Launcher, opts: &Options) ->
     })
 }
 
-/// `[mcp_servers.rattle-anything]` in Codex's `config.toml`, keeping the rest of the file as is.
 fn codex_server(agent: Agent, path: &Path, run: &Launcher, opts: &Options) -> Result<Change> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -748,7 +688,6 @@ fn codex_server(agent: Agent, path: &Path, run: &Launcher, opts: &Options) -> Re
         "unchanged"
     } else {
         let had = servers.contains_key(NAME);
-        // An entry written inline (`rattle-anything = { ... }`) keeps its other keys too.
         let mut entry = match servers.get(NAME) {
             Some(toml_edit::Item::Table(t)) => t.clone(),
             Some(toml_edit::Item::Value(toml_edit::Value::InlineTable(t))) => {
@@ -781,7 +720,6 @@ fn codex_server(agent: Agent, path: &Path, run: &Launcher, opts: &Options) -> Re
     })
 }
 
-/// The workflow skill in an agent's skills folder.
 fn skill(agent: Agent, dir: &Path, opts: &Options) -> Result<Change> {
     let current: Vec<Option<String>> = SKILL_FILES
         .iter()
@@ -817,7 +755,6 @@ fn skill(agent: Agent, dir: &Path, opts: &Options) -> Result<Change> {
             }
         }
         if action == "removed" {
-            // The folder is ours; leave it only if someone put other files in it.
             let _ = std::fs::remove_dir(dir.join("languages"));
             let _ = std::fs::remove_dir(dir);
         }
@@ -830,7 +767,6 @@ fn skill(agent: Agent, dir: &Path, opts: &Options) -> Result<Change> {
     })
 }
 
-/// The report for people.
 pub fn text(r: &Report) -> String {
     let mut out = String::new();
     let (verb, prep) = match (r.remove, r.dry_run) {
@@ -847,8 +783,6 @@ pub fn text(r: &Report) -> String {
         .map(|a| a.name())
         .collect();
     let done: Vec<&Change> = r.changes.iter().filter(|c| !failed(&c.agent)).collect();
-    // Nothing to change: it was already set up, or there was nothing to remove, and the
-    // usual header would say it had just been done.
     let already = !r.remove && !done.is_empty() && done.iter().all(|c| c.action == "unchanged");
     let not_setup = r.remove && !done.is_empty() && done.iter().all(|c| c.action == "absent");
     let header = if already {
@@ -871,7 +805,6 @@ pub fn text(r: &Report) -> String {
         .chain(r.changes.iter().map(|c| c.agent.name().len()))
         .max()
         .unwrap_or(0);
-    // A dry run writes nothing, so its rows say what would happen.
     let action = |c: &Change| match (r.dry_run, c.action) {
         (true, "added") => "would add",
         (true, "updated") => "would update",
@@ -922,7 +855,6 @@ pub fn text(r: &Report) -> String {
             ));
         }
     }
-    // Only a file that was written needs the agents restarted to pick it up.
     if !r.dry_run
         && done
             .iter()
@@ -962,12 +894,10 @@ mod tests {
 
         let path = std::env::join_paths([&bin]).unwrap();
         assert_eq!(command_path_in(&exe, Some(&path)), bin.join(NAME));
-        // The link resolved by the shell (macOS reports the path as run) gives the same answer.
         assert_eq!(
             command_path_in(&bin.join(NAME), Some(&path)),
             bin.join(NAME)
         );
-        // Another rattle-anything first on PATH is not this one: the resolved path is kept.
         let path = std::env::join_paths([&other, &bin]).unwrap();
         assert_eq!(command_path_in(&exe, Some(&path)), real);
         assert_eq!(command_path_in(&exe, None), real);
@@ -1032,7 +962,6 @@ mod tests {
         options.dry_run = true;
         let r = setup(&options).unwrap();
         assert_eq!(r.agents, [Agent::Cursor, Agent::Claude]);
-        // One server change for each agent, and one skill for each agent that has a skill folder.
         let once = setup(&Options {
             agents: vec![Agent::Cursor, Agent::Claude],
             dry_run: true,
@@ -1096,7 +1025,6 @@ mod tests {
     #[test]
     fn adds_keeps_and_removes_entries() {
         let home = temp_home("all");
-        // Existing settings that must survive, in their own order.
         std::fs::write(
             home.join(".claude.json"),
             r#"{"zeta": 1, "mcpServers": {"other": {"command": "x"}}, "alpha": true}"#,
@@ -1125,7 +1053,6 @@ mod tests {
             json!(["mcp"])
         );
         assert_eq!(claude["mcpServers"]["other"]["command"], "x");
-        // The existing file was copied before the change; new files need no copy.
         let saved = r.changes[0]
             .backup
             .clone()
@@ -1180,7 +1107,6 @@ mod tests {
         );
         assert!(home.join(".gemini/settings.json").exists());
 
-        // Running again changes nothing.
         let again = setup(&opts(&home, all.clone())).unwrap();
         assert!(
             again.changes.iter().all(|c| c.action == "unchanged"),
@@ -1188,13 +1114,11 @@ mod tests {
             again.changes
         );
 
-        // A moved binary updates the entries.
         let mut moved = opts(&home, vec![Agent::Codex]);
         moved.command = PathBuf::from("/usr/local/bin/rattle-anything");
         let r = setup(&moved).unwrap();
         assert_eq!(r.changes[0].action, "updated");
 
-        // Remove takes out only our entries.
         let mut remove = opts(&home, all);
         remove.remove = true;
         setup(&remove).unwrap();
@@ -1301,7 +1225,6 @@ mod tests {
         let home = temp_home("opencode");
         let config = home.join(".config/opencode/opencode.json");
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        // Other settings, another server and key order that must all survive.
         std::fs::write(
             &config,
             r#"{"$schema":"https://opencode.ai/config.json","mcp":{"servers":{"other":{"type":"local","command":["x"]}}},"model":"a/b"}"#,
@@ -1325,7 +1248,6 @@ mod tests {
             SKILL
         );
 
-        // Running again changes nothing.
         let again = setup(&options).unwrap();
         assert!(
             again.changes.iter().all(|c| c.action == "unchanged"),
@@ -1333,7 +1255,6 @@ mod tests {
             again.changes
         );
 
-        // A disabled server is turned back on.
         let mut doc: Value =
             serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         doc["mcp"]["servers"][NAME]["disabled"] = json!(true);
@@ -1343,12 +1264,10 @@ mod tests {
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
         assert!(doc["mcp"]["servers"][NAME].get("disabled").is_none());
 
-        // A moved binary updates the entry.
         options.command = PathBuf::from("/usr/local/bin/rattle-anything");
         let r = setup(&options).unwrap();
         assert_eq!(r.changes[0].action, "updated");
 
-        // Remove takes out only ours.
         options.remove = true;
         setup(&options).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
@@ -1360,7 +1279,6 @@ mod tests {
                 .exists()
         );
 
-        // A file that lists servers in `mcp` by name (the older shape) keeps that shape.
         let flat = temp_home("opencode-flat");
         let flat_config = flat.join(".config/opencode/opencode.json");
         std::fs::create_dir_all(flat_config.parent().unwrap()).unwrap();
@@ -1383,7 +1301,6 @@ mod tests {
         assert_eq!(doc["mcp"]["other"]["command"], json!(["x"]));
         std::fs::remove_dir_all(&flat).unwrap();
 
-        // A file that does not parse is left alone with an error.
         std::fs::write(&config, "{ not json").unwrap();
         let r = setup(&opts(&home, vec![Agent::OpenCode])).unwrap();
         let err = &r.failed[0].error;
@@ -1418,7 +1335,6 @@ mod tests {
         ))
         .unwrap();
 
-        // Gemini's file has a comment: it is left as it is, with the entry to paste.
         assert_eq!(std::fs::read_to_string(&gemini).unwrap(), commented);
         assert_eq!(r.failed.len(), 1, "{:?}", r.failed);
         let failure = &r.failed[0];
@@ -1435,8 +1351,6 @@ mod tests {
             "{}",
             failure.error
         );
-        // A trailing comma alone is read and written back as JSON; the agents after the one that
-        // failed are still set up.
         let doc: Value =
             serde_json::from_str(&std::fs::read_to_string(&opencode).unwrap()).unwrap();
         assert_eq!(doc["theme"], "x");
@@ -1455,7 +1369,6 @@ mod tests {
             "{printed}"
         );
 
-        // An entry already in a commented file needs no write, so nothing fails.
         std::fs::write(
             &gemini,
             "{\n  // mine\n  \"mcpServers\": {\"rattle-anything\": {\"command\": \"/opt/bin/rattle-anything\", \"args\": [\"mcp\"]}}\n}\n",
@@ -1465,8 +1378,6 @@ mod tests {
         assert!(r.failed.is_empty(), "{:?}", r.failed);
         assert_eq!(r.changes[0].action, "unchanged");
 
-        // Codex can install its independent skill file even when its MCP config is invalid.
-        // That skill must not be reported as a successful setup or trigger a restart.
         let codex_home = temp_home("invalid-codex");
         std::fs::create_dir_all(codex_home.join(".codex")).unwrap();
         std::fs::write(
@@ -1577,7 +1488,6 @@ mod tests {
         let home = temp_home("detect");
         std::fs::create_dir_all(home.join(".cursor")).unwrap();
         std::fs::write(home.join(".cursor/mcp.json"), "{ not json").unwrap();
-        // Only Cursor's folder exists (the commands may be on PATH on a developer machine).
         let found: Vec<Agent> = Agent::ALL
             .into_iter()
             .filter(|a| a.present(&home))
@@ -1595,7 +1505,6 @@ mod tests {
             "{ not json"
         );
 
-        // A dry run writes nothing.
         let mut dry = opts(&home, vec![Agent::Gemini]);
         dry.dry_run = true;
         let r = setup(&dry).unwrap();
@@ -1604,8 +1513,6 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
-    // A file wearing another platform's executable suffix is not the command: `spawn` does not
-    // resolve it, so detecting it would report an agent that cannot start.
     #[cfg(unix)]
     #[test]
     fn a_windows_suffixed_file_on_path_is_not_the_command() {
@@ -1618,7 +1525,6 @@ mod tests {
             !on_path_in(&command, Some(&paths)),
             "`{command}.exe` on PATH is not `{command}`"
         );
-        // The same `PATH` for `spawn`: no such file, which is what `on_path` must report.
         let err = match std::process::Command::new(&command)
             .env("PATH", &paths)
             .output()
@@ -1628,7 +1534,6 @@ mod tests {
         };
         assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
 
-        // The command itself is on PATH once it is the file the lookup looks for.
         std::fs::write(dir.join(&command), "#!/bin/sh\nexit 0\n").unwrap();
         assert!(on_path_in(&command, Some(&paths)));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1717,14 +1622,12 @@ mod tests {
             remove,
             dry_run,
         };
-        // A second run: every file already says what it should.
         let again = text(&report(&["unchanged", "unchanged"], false, false));
         assert!(
             again.starts_with("rattle-anything is already set up for Cursor\n"),
             "{again}"
         );
         assert!(!again.contains("Restart them"), "{again}");
-        // A file that was written needs the agents restarted, alone or next to unchanged ones.
         for actions in [&["added"][..], &["updated"], &["unchanged", "added"]] {
             let first = text(&report(actions, false, false));
             assert!(
@@ -1733,7 +1636,6 @@ mod tests {
             );
             assert!(first.contains("Restart them"), "{first}");
         }
-        // A dry run writes nothing, so it asks for no restart; a removal is not a setup.
         assert!(!text(&report(&["added"], false, true)).contains("Restart them"));
         let removal = text(&report(&["removed"], true, false));
         assert!(
@@ -1805,8 +1707,6 @@ mod tests {
             text(&report(false, true))
         );
 
-        // "Claude Code" is the longest name, so the file column starts at the
-        // same place in every row, backup rows included.
         let printed = text(&report(true, false));
         let rows: Vec<&str> = printed.lines().skip(1).collect();
         assert_eq!(rows.len(), 3, "{printed}");
@@ -1818,8 +1718,6 @@ mod tests {
         );
         assert_eq!(&rows[2][24..], "mcp.json", "{printed}");
 
-        // A dry run writes nothing, so its rows say what would happen, and the
-        // file column moves over to fit "would remove".
         let printed = text(&report(true, true));
         let rows: Vec<&str> = printed.lines().skip(1).collect();
         assert_eq!(rows.len(), 3, "{printed}");

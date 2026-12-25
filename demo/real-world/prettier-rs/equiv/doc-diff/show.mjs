@@ -1,9 +1,3 @@
-// Prints both canonical docs of one input, and both final strings, for inspecting a mismatch.
-//   node show.mjs <file> [--width N] [--strict] -- <prettier CLI flags incl. --stdin-filepath>
-//   node show.mjs --case <name> [--inputs inputs.jsonl] [--width N] [--strict] [--rebind]
-// --inputs defaults to $DOC_DIFF_INPUTS.
-// Writes /dev/stdout: first difference, then `prettier.json` / `port.json` next to --out (default
-// ./out/show-*).
 import fs from "node:fs";
 import path from "node:path";
 import { requireEnv, prettier, flagsToOptions, prettierDoc, fromWire, wireString, Canon, firstDiff, short, Port } from "./lib.mjs";

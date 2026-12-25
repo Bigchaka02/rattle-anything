@@ -1,4 +1,3 @@
-//! Exercise the CLI over real loopback sockets. No previous recording or second app.
 mod common;
 
 use std::io::{BufRead, BufReader, Read, Write};

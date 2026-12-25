@@ -1,9 +1,3 @@
-//! Comment attachment and printing: `src/main/comments/attach.js`, `print.js`, `utils.js`,
-//! `src/language-js/comments/handle-comments.js` (the handlers that apply to JavaScript),
-//! `printer-methods.js`, `print/comment.js` and
-//! `parse/postprocess/merge-nestled-jsdoc-comments.js`. Attached comments live in a side table
-//! keyed by node, so the AST itself is never mutated.
-
 use std::cell::RefCell;
 
 use crate::value::Value;
@@ -84,7 +78,6 @@ pub struct Attached {
 
 #[derive(Default)]
 pub struct Comments {
-    /// Attached for a JavaScript file, as Prettier's Babel parser shapes it (see `attach`).
     pub babel: bool,
     pub list: Vec<Comment>,
     by_node: doc_printer_rs::port::fx::FxHashMap<*const Value, Vec<Attached>>,
@@ -94,7 +87,6 @@ pub struct Comments {
     unignore: doc_printer_rs::port::fx::FxHashSet<usize>,
 }
 
-/// Which comments of a node `hasComment` and `getComments` look at.
 #[derive(Clone, Copy, Default)]
 pub struct Flags {
     pub leading: bool,
@@ -172,7 +164,6 @@ impl Comments {
         &self.list[i]
     }
 
-    /// `getComments(node, flags, fn)`.
     pub fn get_comments(
         &self,
         node: &Value,
@@ -200,7 +191,6 @@ impl Comments {
             .collect()
     }
 
-    /// `hasComment(node, flags, fn)`.
     pub fn has(&self, node: &Value, flags: Flags) -> bool {
         !self.of(node).is_empty() && !self.get_comments(node, flags, None).is_empty()
     }
@@ -241,7 +231,6 @@ impl Comments {
     }
 }
 
-/// Reads oxc's comments, merging nestled JSDoc comments as Prettier's postprocess does.
 pub fn from_oxc(program: &oxc_ast::ast::Program<'_>, text: &str) -> Vec<Comment> {
     let mut list: Vec<Comment> = program
         .comments
@@ -302,8 +291,6 @@ fn can_attach_comment(n: &Value) -> bool {
     )
 }
 
-/// The node holding the comments that attach to `node`. Babel has no `ChainExpression`: its
-/// outermost optional node, which oxc nests inside one, takes that place in the tree.
 fn comment_holder(node: &Value, babel: bool) -> &Value {
     let mut node = node;
     while babel
@@ -315,9 +302,6 @@ fn comment_holder(node: &Value, babel: bool) -> &Value {
     node
 }
 
-/// The type Babel gives a method that oxc's ESTree output splits into a `MethodDefinition` or
-/// `Property` and its `FunctionExpression` value: Babel has one `ClassMethod`,
-/// `ClassPrivateMethod` or `ObjectMethod` node holding the key, parameters and body.
 fn babel_method_type(n: &Value) -> Option<&'static str> {
     if !n.field("value").is_some_and(|v| v.is("FunctionExpression")) {
         return None;
@@ -333,8 +317,6 @@ fn babel_method_type(n: &Value) -> Option<&'static str> {
     (n.is("Property") && crate::estree::is_method(n)).then_some("ObjectMethod")
 }
 
-/// `getSortedChildNodes`' child list. With `babel` (JavaScript files, which Prettier parses with
-/// Babel), a method's `FunctionExpression` value is transparent, as Babel has no such node.
 fn children(n: &Value, babel: bool) -> Vec<&Value> {
     if babel && babel_method_type(n).is_some() {
         let mut out = Vec::new();
@@ -347,9 +329,6 @@ fn children(n: &Value, babel: bool) -> Vec<&Value> {
         }
         return out;
     }
-    // `getCommentChildNodes` for the ESTree parsers. `isNonEmptyArray(node.value.typeParameters)`
-    // is always false for typescript-estree's `TSTypeParameterDeclaration`, so type parameters do
-    // not stop this.
     if !babel
         && n.is("MethodDefinition")
         && let Some(value) = n.field("value")
@@ -404,9 +383,6 @@ impl<'a> Attacher<'a> {
         }
         let mut out = Vec::new();
         for c in children(n, self.babel) {
-            // Babel's outermost optional node stands where oxc's `ChainExpression` does, and
-            // handlers compare it with the parent's fields; comments added to it go to its
-            // expression (see `add`).
             if can_attach_comment(c) || (self.babel && c.is("ChainExpression")) {
                 out.push(c);
             } else {
@@ -466,7 +442,6 @@ impl<'a> Attacher<'a> {
         })
     }
 
-    /// The node's type as Babel would report it (see `babel_method_type`).
     fn ty<'v>(&self, n: &'v Value) -> &'v str {
         if self.babel
             && let Some(t) = babel_method_type(n)
@@ -476,7 +451,6 @@ impl<'a> Attacher<'a> {
         n.ty()
     }
 
-    /// The node holding the function parts (`params`, `body`) of what Babel sees as `n`.
     fn function_node<'v>(&self, n: &'v Value) -> &'v Value {
         if self.babel
             && babel_method_type(n).is_some()
@@ -488,8 +462,6 @@ impl<'a> Attacher<'a> {
     }
 
     fn add(&mut self, node: &Value, index: usize, kind: Kind, marker: Option<&'static str>) {
-        // With typescript-estree the `ChainExpression` keeps its comments (a handler naming a
-        // field can reach it).
         let node = comment_holder(node, self.babel);
         self.by_node
             .entry(node as *const Value)
@@ -526,10 +498,6 @@ fn is_all_empty_and_no_line_break(text: &str) -> bool {
         .any(|c| !is_js_whitespace(c) || matches!(c, '\n' | '\u{2028}' | '\u{2029}'))
 }
 
-/// `attachComments`, returning the side table.
-///
-/// `babel` makes attachment follow the tree shape Babel gives JavaScript files (Prettier's
-/// default parser for them) rather than typescript-estree's, which oxc's output follows.
 pub fn attach(
     ast: &Value,
     list: Vec<Comment>,
@@ -703,7 +671,6 @@ fn add_block_statement_first(a: &mut Attacher<'_>, node: &Value, i: usize) {
     } else {
         node.list("properties")
     };
-    // Babel keeps directives out of `body`.
     let is_directive = |n: &Value| {
         a.babel && n.is("ExpressionStatement") && n.get("directive").is_some_and(Value::is_string)
     };
@@ -1398,7 +1365,6 @@ fn comment_in_empty_parens(
     if (is_real_function_like(a.ty(e)) && function_parameters(a.function_node(e)).is_empty())
         || (is_call_like_expression(e) && call_arguments(e).is_empty())
     {
-        // Prettier prints a Babel method's dangling comments where the port prints its value's.
         let target = a.function_node(e);
         a.add(target, ctx.index, Kind::Dangling, None);
         return true;
@@ -1800,7 +1766,6 @@ fn print_trailing_comment(
     }
 }
 
-/// `printCommentsSeparately`: `None` when the node has no comments.
 pub fn print_comments_separately(
     comments: &Comments,
     node: &Value,
@@ -1832,7 +1797,6 @@ pub fn print_comments_separately(
     Some((leading, trailing))
 }
 
-/// `printComments`.
 pub fn print_comments(comments: &Comments, node: &Value, doc: Doc, text: &str) -> Doc {
     match print_comments_separately(comments, node, text) {
         None => doc,
@@ -1842,7 +1806,6 @@ pub fn print_comments(comments: &Comments, node: &Value, doc: Doc, text: &str) -
     }
 }
 
-/// `printDanglingComments(path, options, { indent, marker, filter })`.
 pub fn print_dangling_comments(
     comments: &Comments,
     node: &Value,

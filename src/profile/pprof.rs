@@ -1,6 +1,3 @@
-//! Offline CPU profiles exported by Pyroscope or another pprof producer.
-//! Wire numbers follow https://github.com/google/pprof/blob/main/proto/profile.proto.
-//! Decode only the tables needed for symbolized stacks. No remote symbol lookup.
 use super::{Acc, Key, Lang, Report, go_name, report, sampled_callers};
 use crate::walk::Canonical;
 use anyhow::{Context, Result, bail, ensure};
@@ -80,8 +77,6 @@ fn delimited<'a>(buf: &mut &'a [u8]) -> Result<&'a [u8]> {
     buf.split_off(..len).context("truncated pprof field")
 }
 
-// A repeated empty message costs two wire bytes, and a packed integer
-// can cost just one. Bound both before prost allocates any repeated fields.
 fn preflight(mut buf: &[u8]) -> Result<()> {
     use prost::encoding::{WireType, decode_key, decode_varint, skip_field};
     let (mut rows, mut lines, mut numbers) = (0, 0, 0);
@@ -99,8 +94,6 @@ fn preflight(mut buf: &[u8]) -> Result<()> {
             let (tag, wire) = decode_key(&mut row)?;
             match (table, tag) {
                 (2, 1 | 2) => {
-                    // Sample.location_id and Sample.value can mix packed
-                    // and unpacked runs, including several runs of one field.
                     let count = match wire {
                         WireType::Varint => {
                             decode_varint(&mut row)?;
@@ -123,7 +116,6 @@ fn preflight(mut buf: &[u8]) -> Result<()> {
                         depth += count;
                     } else {
                         values += count;
-                        // Each value must have its own top-level ValueType.
                         ensure!(values <= MAX_ROWS, "too many pprof sample values");
                     }
                 }
@@ -164,23 +156,15 @@ fn safe_label(label: &str) -> bool {
     !label.contains(['`', '|']) && !label.chars().any(char::is_control)
 }
 
-// Do not guess by basename. Mapping /app/src/a.go to a checkout requires an
-// explicit /app prefix. Unmatched frames still contribute to total sample time.
 fn local(root: &Path, file: &str, prefix: Option<&Path>, lang: Lang) -> Option<String> {
-    // Accept only local file URLs. A remote authority must not become a
-    // relative directory, or trigger an outbound network filesystem lookup.
     if crate::walk::is_file_url(file) && !crate::walk::is_local_file_url(file) {
         return None;
     }
     let decoded = crate::walk::file_url_path(file, prefix.unwrap_or(root));
     let raw = decoded.as_deref().unwrap_or(file);
-    // A drive prefix identifies Windows separators even on a Unix checkout.
-    // Without one, a backslash may be a literal byte in a Unix filename.
     if raw.starts_with("//") || raw.starts_with(r"\\") || !safe_label(raw) {
         return None;
     }
-    // Reject other URL schemes before the filesystem can collapse "://"
-    // into ":/". A colon elsewhere is a valid Unix filename character.
     if raw
         .split_once("://")
         .is_some_and(|(scheme, _)| !scheme.contains('/'))
@@ -209,8 +193,6 @@ fn local(root: &Path, file: &str, prefix: Option<&Path>, lang: Lang) -> Option<S
     {
         return None;
     }
-    // Canonicalize before testing containment, including absolute paths
-    // through an alias of the checkout (e.g. /tmp vs /private/tmp).
     let target = root.join(relative).canonical().ok()?;
     if !target.starts_with(root)
         || !target.is_file()
@@ -263,8 +245,6 @@ fn imported(root: &Path, p: Profile, lang: Lang, prefix: Option<&Path>) -> Resul
         }
     }
     let cpu = cpu.context("expected a pprof CPU profile with cpu/nanoseconds samples")?;
-    // One sampled PC is not a function definition. If the producer omits
-    // start_line, group the function's PCs at its earliest known line.
     let mut first = HashMap::<u64, u32>::new();
     let mut locations = HashMap::new();
     for location in &p.locations {
@@ -283,8 +263,6 @@ fn imported(root: &Path, p: Profile, lang: Lang, prefix: Option<&Path>) -> Resul
             "invalid or duplicate pprof location id"
         );
     }
-    // Distinct function IDs can name the same source location. Intern that
-    // key once, so even a long name costs one integer per frame in a stack.
     let mut remaining = 128 * 1024 * 1024usize;
     let mut symbols = HashMap::new();
     let mut files = HashMap::new();
@@ -306,7 +284,6 @@ fn imported(root: &Path, p: Profile, lang: Lang, prefix: Option<&Path>) -> Resul
         let file = files
             .entry(func.filename)
             .or_insert_with(|| local(root, filename, prefix, lang));
-        // A short symlink may resolve to a much longer repository key.
         let path_len = filename.len().max(file.as_ref().map_or(0, String::len));
         remaining = remaining
             .checked_sub(name.len() + path_len + 64)
@@ -344,8 +321,6 @@ fn imported(root: &Path, p: Profile, lang: Lang, prefix: Option<&Path>) -> Resul
         let ns = sample.values[cpu];
         ensure!(ns >= 0, "negative CPU samples cannot be ranked");
         stack.clear();
-        // pprof puts the leaf and the innermost inlined frame first. Keep
-        // unresolved leaves so callers don't inherit time spent in libraries.
         for id in sample.locations {
             let lines = locations.get(&id).context("unknown pprof location")?;
             let depth = lines.len().max(1);
@@ -376,8 +351,6 @@ fn imported(root: &Path, p: Profile, lang: Lang, prefix: Option<&Path>) -> Resul
         for (id, caller) in sampled_callers(frames, |id| keys[id].1.starts_with("(anonymous)")) {
             functions.entry(id).or_default().total_ms += ms;
             if let Some(caller) = caller {
-                // Charge for the retained edge only once, even when millions
-                // of samples have exactly the same pair of functions.
                 let edge = callers.entry((id, caller));
                 if matches!(edge, std::collections::hash_map::Entry::Vacant(_)) {
                     let (file, name, _) = &keys[caller];
@@ -427,7 +400,6 @@ fn imported(root: &Path, p: Profile, lang: Lang, prefix: Option<&Path>) -> Resul
     Ok(result)
 }
 
-/// Read a local CPU profile without executing a workload or contacting the producer.
 pub fn import(
     root: &Path,
     path: &Path,
@@ -617,8 +589,6 @@ mod tests {
                 Some(file)
             );
         }
-        // Canonicalization collapses duplicate slashes. Even if a matching
-        // directory exists, a foreign URL or drive must not count as local.
         for other in [
             "https://host/a.py",
             "C:/a.py",
@@ -696,7 +666,6 @@ mod tests {
                 values: vec![1, id as i64 * 100_000],
             });
         }
-        // Keep 0.4 ms outside the repo so clamping to 100% cannot hide a rounding error.
         p.locations.push(Location {
             id: 4,
             lines: Vec::new(),
@@ -754,7 +723,6 @@ mod tests {
     #[test]
     fn repeated_recursive_stacks_charge_each_retained_caller_once() {
         let mut p = fixture();
-        // Charging the full symbol on every visit used to exhaust 128 MiB.
         p.strings[5] = "f".repeat(16_384);
         p.samples = (0..5_000)
             .map(|_| Sample {
@@ -839,8 +807,6 @@ mod tests {
         assert!(preflight(&field(2, &field(1, &[0x80]))).is_err());
         assert!(preflight(&[0x12, 0x7f]).is_err());
 
-        // Each location fits, but the combined inlined stack does not.
-        // A partial import would silently change both time and attribution.
         let mut p = fixture();
         p.samples[1].locations = vec![1; MAX_STACK / 2 + 1];
         assert!(

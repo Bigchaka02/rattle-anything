@@ -1,9 +1,3 @@
-//! Runtime checks shared by the integration tests.
-//!
-//! A test whose runtime is missing is skipped with a note, unless `RATTLE_ANYTHING_REQUIRE` names
-//! that runtime (comma-separated: `node,python3,go,ruby,java`): then the test fails, so CI notices
-//! when a language suite stops running. `java` covers `javac` too.
-
 #![allow(dead_code)]
 
 use std::process::Command;
@@ -40,8 +34,6 @@ fn missing(runtime: &str, why: &str) -> bool {
     false
 }
 
-/// Whether `program` runs; skips (or, when required, fails) the test when it does not.
-/// A recording without the `from` that `--inputs` lines carry, so lines compare by what they hold.
 pub fn without_sources(cases: &str) -> String {
     regex::Regex::new(r#","from":\{[^{}]*\}"#)
         .unwrap()
@@ -53,13 +45,10 @@ pub fn have(program: &str) -> bool {
     runs(program, version_args(program)) || missing(program, "was not found")
 }
 
-/// Whether `program args` succeeds, for runtimes that need more than to exist (a minimum version).
 pub fn have_with(program: &str, args: &[&str], need: &str) -> bool {
     runs(program, args) || missing(program, need)
 }
 
-/// Ruby 3 or newer, which a test that builds a magnus/rb-sys extension needs: macOS's system
-/// Ruby is 2.6, and rb-sys does not build on it.
 pub fn have_ruby_3() -> bool {
     have_with(
         "ruby",
@@ -68,7 +57,6 @@ pub fn have_ruby_3() -> bool {
     )
 }
 
-/// `python3`, else `python` (Windows installs only the latter); required as `python3` or `python`.
 pub fn python() -> Option<&'static str> {
     if let Some(found) = ["python3", "python"]
         .into_iter()
@@ -83,10 +71,6 @@ pub fn python() -> Option<&'static str> {
     None
 }
 
-/// Marks a bridged crate as built for tests that swap the compiled module for a stand-in.
-///
-/// `diff`, `bench` and `fuzz` stop before starting node or python when the crate has no built
-/// library; the stand-in replaces it, so an empty file sits where that check looks.
 pub fn mark_built(crate_dir: &std::path::Path) {
     use rattle_anything::bridge::{Kind, Manifest};
     let manifest = Manifest::load(crate_dir).unwrap();
@@ -107,10 +91,6 @@ pub fn mark_built(crate_dir: &std::path::Path) {
             };
             std::fs::write(package.join(native), "").unwrap();
         }
-        // Ruby and every other `Kind::Ffi` port puts its extension at `ruby/<lib>_native.<ext>`,
-        // and the spelling lives in one place: the same `native_file` `build` writes to. A test
-        // that means "this crate is built" has to write that path, or the refusal in
-        // `harness_ruby::need_built` fires before the driver it wanted to exercise (#2020).
         Kind::Ffi if manifest.language == rattle_anything::lang::Lang::Ruby => {
             let file = rattle_anything::harness_ruby::native_file(crate_dir, &manifest);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -124,8 +104,6 @@ pub fn mark_built(crate_dir: &std::path::Path) {
 pub struct Scratch(pub std::path::PathBuf);
 
 impl Scratch {
-    /// Claim a new directory before registering it for cleanup. Another
-    /// test or an earlier process with this PID may already own a candidate.
     pub fn unique(tag: &str) -> Self {
         for id in 0.. {
             let dir = std::env::temp_dir().join(format!("{tag}-{}-{id}", std::process::id()));
@@ -165,13 +143,6 @@ impl Drop for Scratch {
     }
 }
 
-/// A loopback port for a test that fixes the port itself, taken from 20000 to 29999. Every
-/// common ephemeral range starts higher (Linux 32768, macOS and Windows 49152), so a listener
-/// that binds port 0 elsewhere in the run is never handed one of these, which `free_port()`
-/// cannot promise: its port is free again the moment it returns (#963). Each call gives a port
-/// no earlier call in this process gave and no other test process holds (a lock file per port,
-/// kept until the process ends), and checks it is free on both loopbacks: nothing answers there,
-/// including a wildcard listener that macOS lets a loopback bind share.
 #[allow(dead_code)]
 pub fn fixed_port() -> u16 {
     use std::net::{Ipv6Addr, SocketAddr, TcpStream};
@@ -231,10 +202,6 @@ pub fn cli() -> Command {
     cmd
 }
 
-/// What `app lift` asks of a person before it lifts: the obligations of the original that no
-/// recorded case exercises are waived, and every family the ledger cannot prove complete is
-/// attested, through the public API (each one writes its ADR). The reasons are the fixture's own.
-/// Panics when something still blocks afterwards.
 pub fn decide_obligations(repo: &std::path::Path) {
     use rattle_anything::obligations::standing::{attest, standing, waive};
     let before = standing(repo).unwrap();

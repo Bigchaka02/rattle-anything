@@ -1,10 +1,5 @@
-// Loads the native module built by `rattle-anything build`.
 const native = require('./index_rs.node')
 
-// Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
-// or bytes, and Rust strings no lone surrogates: those travel as one-key marker objects
-// (`{"$undefined": true}`, `{"$num": "NaN"}`, `{"$map": [[k, v]]}`, `{"$bytes": [...]}`, ...),
-// the same markers recordings use.
 const replacer = function (k, v) {
   const raw = this[k]
   if (raw instanceof Date) return { $date: Number.isNaN(raw.getTime()) ? 'Invalid' : raw.toISOString() }
@@ -33,7 +28,6 @@ const revive = v => Array.isArray(v) ? v.map(revive)
       : single(v, '$set') ? new Set(v.$set.map(revive))
       : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])))
     : v
-// Most results carry no marker: skip the walk unless the text has one.
 const decode = text => {
   const value = JSON.parse(text)
   return text.includes('"$') ? revive(value) : value
@@ -55,9 +49,7 @@ const classes = {
 
 }
 const convert = result => result === 'json' ? decode : result === 'units' ? fromUnits : x => x
-// An omitted structured argument is `undefined`, not a missing value.
 const prepare = (a, structured) => Array.from({ length: Math.max(a.length, structured.length) }, (_, i) => structured[i] ? encode(a[i]) : a[i])
-// Functions: [structured arguments, result kind, async].
 for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
   const call = native[name]
   const out = convert(result)
@@ -65,7 +57,6 @@ for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
     ? async (...a) => out(await call(...prepare(a, structured)))
     : (...a) => out(call(...prepare(a, structured)))
 }
-// Classes: a JS class around the native one, converting arguments and results.
 const INNER = Symbol('native')
 for (const [name, [ctor, methods]] of Object.entries(classes)) {
   const Native = native[name]
@@ -77,14 +68,11 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
   module.exports[name] = Wrapped
 }
 
-// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
-// from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 const wLen = new Uint32Array(1)
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
 native.rattleAnythingWireInit(wIn, wOut, wLen)
 const regrow = () => native.rattleAnythingWireInit(wIn, wOut, wLen)
-// Runs a wire function; a result larger than `wOut` is fetched once `wOut` has grown.
 const wireCall = fn => {
   wLen[0] = at
   const n = fn()
@@ -147,7 +135,6 @@ const wDyn = v => {
 const rU8 = () => ov.getUint8(p++)
 const rU32 = () => { const v = ov.getUint32(p, true); p += 4; return v }
 const rF64 = () => { const v = ov.getFloat64(p, true); p += 8; return v }
-// ignoreBOM: a leading U+FEFF is part of the string, not a byte-order mark.
 const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true })
 const rUnits = (wellFormed) => {
   const n = rU32()
@@ -160,7 +147,6 @@ const rUnits = (wellFormed) => {
   p += 2 * n
   return s
 }
-// Tag 1: a string from Rust (well-formed); 4: raw code units, lone surrogates included.
 const rStr = () => rUnits(rU8() === 1)
 const rDyn = () => {
   switch (rU8()) {
@@ -175,7 +161,6 @@ const rDyn = () => {
   }
 }
 
-// `ms`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.ms
 const call = native.msWire
@@ -200,7 +185,6 @@ module.exports.ms = function ms (a0, a1) {
 }
 }
 
-// `parse`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parse
 const call = native.parseWire
@@ -226,7 +210,6 @@ module.exports.parse = function parse (a0) {
 }
 }
 
-// `parseStrict`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parseStrict
 const call = native.parseStrictWire
@@ -250,7 +233,6 @@ module.exports.parseStrict = function parseStrict (a0) {
 }
 }
 
-// `format`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.format
 const call = native.formatWire
@@ -276,9 +258,6 @@ module.exports.format = function format (a0, a1) {
 }
 }
 
-// Batches: strings cross as one joined string and the UTF-16 end offset of each, numbers as one
-// Float64Array, which costs far less than one JS value per item. `new Batch(items)` and
-// `batch.run()` keep their shape.
 const joinItems = name => {
   const Native = native[name]
   const Batch = { [name]: function (items) {

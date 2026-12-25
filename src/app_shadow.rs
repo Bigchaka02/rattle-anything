@@ -1,6 +1,3 @@
-//! A shadow proxy always returns the original answer. It compares selected requests
-//! with the build and logs differences as shapes. Use disposable state for both sides.
-
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -18,27 +15,18 @@ pub const SHADOW_DIR: &str = "shadow";
 pub const MISMATCHES_FILE: &str = "mismatches.jsonl";
 pub const INPUTS_FILE: &str = "inputs.jsonl";
 
-/// What a running shadow reports as it goes.
 pub enum Event<'a> {
-    /// The proxy accepts requests at this address.
     Listening(SocketAddr),
-    /// The build answered a request differently.
     Mismatch(&'a Failure),
 }
 
 pub struct ShadowOptions<'a> {
     pub repo: &'a Path,
-    /// Command line of the build to compare.
     pub build: &'a str,
-    /// The port the proxy listens on; a free one when `None`.
     pub listen: Option<u16>,
-    /// `HOST:PORT` of an original that is already running; the saved command starts one when
-    /// `None`.
     pub upstream: Option<&'a str>,
-    /// Stop after this many requests; run until stopped when `None`.
     pub requests: Option<usize>,
     pub timeout_secs: Option<u64>,
-    /// Append each mismatching request to `shadow/inputs.jsonl`.
     pub keep: bool,
     pub progress: Option<&'a dyn Fn(Event)>,
 }
@@ -46,27 +34,20 @@ pub struct ShadowOptions<'a> {
 #[derive(Debug, Serialize)]
 pub struct ShadowOutcome {
     pub requests: usize,
-    /// In the selected route and method scope, before sampling.
     pub eligible: usize,
-    /// Eligible requests selected, including failures before either side answered.
     pub selected: usize,
-    /// Pairs of responses actually compared.
     pub compared: usize,
     pub matched: usize,
     pub original_errors: usize,
     pub build_errors: usize,
-    /// One per mismatching request, as shapes: the path is hashed and no value is kept.
     pub mismatches: Vec<Failure>,
-    /// The distinct differences among the mismatches, most requests first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<Group>,
     pub log: PathBuf,
-    /// The kept requests (`--keep`), in `app record --inputs` format.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inputs: Option<PathBuf>,
 }
 
-/// FNV-1a, 64 bits, as hex.
 fn hash(text: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.bytes() {
@@ -76,8 +57,6 @@ fn hash(text: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// The effects the build runs with: the saved ones, with both sinks on and no database
-/// commands, which would reach the original's database.
 fn sinks_for(saved: Option<&EffectsConfig>) -> EffectsConfig {
     let mut config = saved.cloned().unwrap_or_default();
     if !config.smtp {
@@ -90,7 +69,6 @@ fn sinks_for(saved: Option<&EffectsConfig>) -> EffectsConfig {
     config
 }
 
-/// A problem as its shape: where the answers part, with no value kept.
 fn shape(field: impl Into<String>, mut at: At) -> Problem {
     at.context = None;
     at.path = at.path.as_deref().map(redact_path);
@@ -103,8 +81,6 @@ fn shape(field: impl Into<String>, mut at: At) -> Problem {
     problem
 }
 
-/// What differs between the original's answer and the build's, as shapes: status codes, header
-/// names, where the body first differs and its size.
 fn compare(
     norm: &Normalizers,
     rules: &http::ShadowHeaders,
@@ -148,7 +124,6 @@ fn compare(
             problems.push(shape(format!("header {k}"), At::new("extra key")));
         }
     }
-    // A live response has no generated wildcards. Compare normalized values literally.
     if app::compare_with(norm, &original.body, &build.body, false, false, false).is_some() {
         let at = app::locate_with(norm, &original.body, &build.body, false, false, false);
         problems.push(shape("body", at));
@@ -176,8 +151,6 @@ pub fn shadow(opts: &ShadowOptions) -> Result<ShadowOutcome> {
     shadow_slice(opts, None, None)
 }
 
-/// Sampling applies to read methods only. Match whole path segments on the raw
-/// request target so /v1 does not select /v10 or a query containing /v1.
 fn eligible(req: &Req, prefix: Option<&str>, sampling: bool) -> bool {
     if !sampling {
         return true;
@@ -375,7 +348,6 @@ pub fn shadow_slice(
     Ok(outcome)
 }
 
-/// The shadow's own folder, removed when the shadow ends.
 struct Scratch(PathBuf);
 
 impl Drop for Scratch {
@@ -384,7 +356,6 @@ impl Drop for Scratch {
     }
 }
 
-/// A request the original did not answer, so the build was not sent it either.
 fn unsent() -> Problem {
     let mut problem = shape("original", At::new("no response"));
     problem.detail =
@@ -402,8 +373,6 @@ fn mismatch(req: &Req, problems: Vec<Problem>) -> Failure {
     }
 }
 
-/// A header the kept inputs leave out: the host (the replay sets its own) and everything that
-/// names who made the request. The inputs file is meant to be committed or handed to an agent.
 fn is_credential(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     matches!(
@@ -416,7 +385,6 @@ fn is_credential(name: &str) -> bool {
     .any(|word| name.contains(word))
 }
 
-/// Appends the mismatch's shape to the log and, with `--keep`, the request to the inputs.
 fn record(outcome: &ShadowOutcome, failure: &Failure, req: &Req) -> Result<()> {
     append(&outcome.log, &serde_json::to_string(failure)?)?;
     if let Some(inputs) = &outcome.inputs {
@@ -616,8 +584,6 @@ mod tests {
 
     #[test]
     fn kept_inputs_carry_no_credentials() {
-        // `--keep` wrote every header but `host`, `Authorization` and cookies included, into a
-        // file the workflow says to commit.
         let dir = crate::app::temp_dir("shadow-keep").unwrap();
         let inputs = dir.join(INPUTS_FILE);
         let headers: BTreeMap<String, String> = [

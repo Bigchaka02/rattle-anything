@@ -1,7 +1,3 @@
-//! PowerShell: script modules (`.psm1`) and scripts (`.ps1`), their `Import-Module`, `using
-//! module` and dot-sourced imports, risks, and the functions a module exports with their
-//! `param()` types mapped into the TS-like type dialect.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -21,8 +17,6 @@ fn language() -> tree_sitter::Language {
 
 pub(crate) const SKIP_DIRS: &[&str] = &["node_modules", "target", "bin", "obj", "out", "Output"];
 
-/// Windows PowerShell ISE saves UTF-16 with a BOM. A lossy decode is unsafe
-/// for generated bindings and especially for editing the original in place.
 pub(crate) fn decode_source(bytes: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
     let (encoding, skip) = encoding_rs::Encoding::for_bom(bytes).unwrap_or((encoding_rs::UTF_8, 0));
     encoding
@@ -30,7 +24,6 @@ pub(crate) fn decode_source(bytes: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
         .ok_or_else(|| anyhow::anyhow!("invalid {} PowerShell source", encoding.name()))
 }
 
-/// Preserve the original BOM and byte order, including UTF-8 with or without a BOM.
 pub(crate) fn encode_source(original: &[u8], text: &str) -> Vec<u8> {
     let (encoding, skip) =
         encoding_rs::Encoding::for_bom(original).unwrap_or((encoding_rs::UTF_8, 0));
@@ -45,10 +38,6 @@ pub(crate) fn encode_source(original: &[u8], text: &str) -> Vec<u8> {
     out
 }
 
-// ---- discovery -------------------------------------------------------------------------------
-
-/// PowerShell doubles a delimiter to embed it. Only double quotes
-/// interpret the backtick escape. Preserve typographic apostrophes.
 fn module_name(content: &str, single: bool) -> String {
     let delimiter = |c| {
         if single {
@@ -86,23 +75,17 @@ fn module_name(content: &str, single: bool) -> String {
     result
 }
 
-/// Read only the manifest's RequiredModules entry. Using the parser keeps comments,
-/// here-strings, and even a sample assignment in Description out of the result.
 fn required_modules(source: &str) -> Vec<String> {
     manifest_values(source, "RequiredModules").unwrap_or_default()
 }
 
 fn manifest_values(source: &str, key: &str) -> Option<Vec<String>> {
-    // The grammar expects ASCII delimiters and LF/CRLF. PowerShell also accepts
-    // typographic quotation marks and old manifests with CR-only line endings.
     let mut original = super::without_bom(source)
         .replace("\r\n", "\n")
         .replace('\r', "\n");
     if !original.contains("@{") {
         original = format!("@{{\n{original}\n}}");
     }
-    // Parse ASCII delimiters, then read names from the original spans. A
-    // typographic apostrophe inside a double-quoted name is part of its value.
     let mut replacements = Vec::new();
     let mut source = String::with_capacity(original.len());
     for ch in original.chars() {
@@ -116,7 +99,6 @@ fn manifest_values(source: &str, key: &str) -> Option<Vec<String>> {
         }
         source.push(normalized);
     }
-    // Each quote above takes three UTF-8 bytes in the original.
     let original_offset = |byte: usize| byte + 2 * replacements.partition_point(|&at| at < byte);
     let tree = syntax::parse(&language(), &source)?;
     let mut body = None;
@@ -139,8 +121,6 @@ fn manifest_values(source: &str, key: &str) -> Option<Vec<String>> {
     if key != "RequiredModules" && required.has_error() {
         return None;
     }
-    // An entry can be a quoted name or a module specification. In the latter
-    // case only ModuleName is a dependency, never a version or a GUID.
     let mut names = Vec::new();
     let mut stack = vec![required];
     while let Some(n) = stack.pop() {
@@ -337,16 +317,11 @@ fn join(dir: &str, rest: &str) -> String {
     }
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
-/// The command a `command` node runs, lower-cased (`import-module`), or `None` for `& $x` and
-/// `. path`.
 fn command_name(node: Node, source: &str) -> Option<String> {
     let name = node.child_by_field_name("command_name")?;
     (name.kind() == "command_name").then(|| text(name, source).to_ascii_lowercase())
 }
 
-/// The arguments of a command that are not `-Parameter` names, in order.
 fn command_words<'s>(node: Node, source: &'s str) -> Vec<&'s str> {
     let Some(elements) = node.child_by_field_name("command_elements") else {
         return Vec::new();
@@ -372,8 +347,6 @@ fn command_words<'s>(node: Node, source: &'s str) -> Vec<&'s str> {
     words
 }
 
-/// A path as written after `.` or `Import-Module`, relative to the file: `$PSScriptRoot/x.ps1`
-/// and `.\x.ps1` become `./x.ps1`.
 fn local_path(spec: &str) -> Option<String> {
     let spec = spec.trim().trim_matches(['\'', '"']).replace('\\', "/");
     let rest = ["$PSScriptRoot/", "${PSScriptRoot}/", "./"]
@@ -414,8 +387,6 @@ const COMPARISONS: &[&str] = &[
     "-split",
 ];
 
-/// Whether a statement of a function body sends a value to the pipeline without `return`,
-/// `Write-Output` or an assignment: PowerShell's implicit output.
 fn implicit_output(node: Node, source: &str) -> bool {
     if node.kind() != "pipeline" {
         return false;
@@ -638,7 +609,6 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// Modules that ship with PowerShell: no crate needed to replace an import of them.
 fn builtin(module: &str) -> bool {
     let m = module.to_ascii_lowercase();
     m.starts_with("microsoft.powershell.")
@@ -701,14 +671,10 @@ fn normalize(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Rust counterparts of common PowerShell Gallery modules.
 pub fn lookup(module: &str) -> Option<CrateMatch> {
     crate::crates::find("powershell", module)
 }
 
-// ---- exports ---------------------------------------------------------------------------------
-
-/// The `T` of `Nullable[T]`, `System.Nullable[T]` or `Nullable[[T]]`, if `t` is one.
 fn nullable_inner(t: &str) -> Option<&str> {
     let t = t.trim();
     let lower = t.to_ascii_lowercase();
@@ -729,8 +695,6 @@ fn nullable_inner(t: &str) -> Option<&str> {
     )
 }
 
-/// A PowerShell type as written inside `[...]` (`string`, `int[]`, `System.Int64`), in the
-/// dialect; `None` for a .NET object that does not cross as JSON.
 pub fn ps_to_ts(t: &str) -> Option<String> {
     let t = t.trim();
     if let Some(inner) = t.strip_suffix("[]") {
@@ -776,7 +740,6 @@ pub fn ps_to_ts(t: &str) -> Option<String> {
     )
 }
 
-/// The type a `[...]` constraint names, without brackets (`[string[]]` gives `string[]`).
 fn type_of(attribute: Node, source: &str) -> Option<String> {
     let literal = named_children(attribute)
         .into_iter()
@@ -791,7 +754,6 @@ fn type_of(attribute: Node, source: &str) -> Option<String> {
     )
 }
 
-/// The name of a `[Name(...)]` attribute, lower-cased.
 fn attribute_name(attribute: Node, source: &str) -> Option<String> {
     let name = named_children(attribute)
         .into_iter()
@@ -809,7 +771,6 @@ fn attributes<'t>(list: Option<Node<'t>>) -> Vec<Node<'t>> {
     .unwrap_or_default()
 }
 
-/// The param block of a function: `param(...)` in its body, or `function f(...)`.
 fn param_block<'t>(function: Node<'t>) -> Option<Node<'t>> {
     let children = named_children(function);
     if let Some(declared) = children
@@ -830,7 +791,6 @@ fn param_block<'t>(function: Node<'t>) -> Option<Node<'t>> {
     None
 }
 
-/// The statically listed names, or `None` when every function must remain a candidate.
 fn exported_names(root: Node, source: &str) -> Option<Vec<String>> {
     let mut names: Option<Vec<String>> = None;
     let mut dynamic = false;
@@ -859,17 +819,9 @@ fn exported_names(root: Node, source: &str) -> Option<Vec<String>> {
             dynamic |= is_dynamic;
         }
     }
-    if dynamic {
-        // A dynamic list cannot be narrowed statically. Keep every function as a
-        // conservative candidate; scan() reports the unresolved export expression.
-        None
-    } else {
-        names
-    }
+    if dynamic { None } else { names }
 }
 
-/// `text` with up to `column` leading spaces taken off every line after the first, which starts
-/// at that column in the source.
 fn dedent(text: &str, column: usize) -> String {
     let mut lines = text.lines();
     let mut out = lines.next().unwrap_or("").to_string();
@@ -881,9 +833,6 @@ fn dedent(text: &str, column: usize) -> String {
     out
 }
 
-/// The names after `-Function` (or in the first position) of `Export-ModuleMember`'s arguments:
-/// a word that starts with `-` outside an array is the next parameter (supporting `-Function:Val`
-/// colon syntax), unless a comma comes before it.
 #[cfg(test)]
 fn function_list(arguments: &str) -> Vec<String> {
     function_list_details(arguments).0
@@ -894,7 +843,6 @@ fn function_list_details(arguments: &str) -> (Vec<String>, bool) {
     let mut list = Vec::new();
     let mut dynamic = false;
     let (bytes, mut i, mut depth, mut after_comma) = (arguments.as_bytes(), 0, 0usize, false);
-    // Look through the same trivia when deciding whether a comma extends this parameter.
     let skip_trivia = |mut k: usize| {
         while let Some(&ch) = bytes.get(k) {
             match ch {
@@ -1023,7 +971,6 @@ fn wildcard(pattern: &str, name: &str) -> bool {
         .is_ok_and(|re| re.is_match(&name.to_ascii_lowercase()))
 }
 
-/// What keeps a parameter of type `t` in PowerShell, if anything.
 fn parameter_blocker(name: &str, t: &str) -> String {
     let without_array = t.trim().trim_end_matches("[]");
     let lower = nullable_inner(without_array)
@@ -1031,7 +978,6 @@ fn parameter_blocker(name: &str, t: &str) -> String {
         .to_ascii_lowercase();
     let element = lower.as_str();
     let element = element.strip_prefix("system.").unwrap_or(element);
-    // The reasons C# gives for the same .NET types.
     if matches!(element, "uint64" | "ulong") {
         format!("takes `${name}` (`[{t}]`), wider than a JSON-safe integer")
     } else if element == "decimal" {
@@ -1310,8 +1256,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     out
 }
 
-/// The byte offset just past the line where the last top-level function ends: where `enable`
-/// puts its block, after every function it redefines and before the script's own code runs.
 pub fn after_functions(source: &str) -> Option<usize> {
     let tree = syntax::parse(&language(), source)?;
     let end = named_children(tree.root_node())
@@ -1328,7 +1272,6 @@ pub fn after_functions(source: &str) -> Option<usize> {
     )
 }
 
-/// The parameter block a generated wrapper declares, as the original wrote it.
 pub fn param_text(f: &ExportedFn) -> &str {
     f.prototype.as_deref().unwrap_or("param()")
 }

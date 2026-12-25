@@ -1,5 +1,3 @@
-//! `src/language-js/print/call-expression.js`, `call-arguments.js` and `member-chain.js`.
-
 use crate::value::Value;
 
 use crate::comments::{Comments, Flags};

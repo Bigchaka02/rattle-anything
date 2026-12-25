@@ -1,7 +1,3 @@
-//! `src/language-markdown/`: print-preprocess.js, printer-markdown.js, print-paragraph.js,
-//! print-sentence.js, print-whitespace.js, print/table.js, utils.js and embed.js, on the tree
-//! `remark.rs` builds. Offsets count characters.
-
 mod constants;
 mod entities;
 mod languages;
@@ -75,7 +71,6 @@ fn is_cj(n: &Node) -> bool {
     n.ty == "word" && n.has_pos
 }
 
-/// `splitText`: words and whitespace of a text value.
 fn split_text(text: &str) -> R<Vec<Node>> {
     let Some(r) = res() else {
         return bail("markdown regex");
@@ -234,7 +229,6 @@ impl Pre<'_> {
         found || any
     }
 
-    /// `getOrderedListItemInfo`: `Number(numberText)` is a double.
     fn ordered_info(&self, item: &Node) -> (f64, usize) {
         let t = chars_slice(self.text, item.start.offset, item.end.offset);
         let t = t.trim_start_matches(is_js_whitespace);
@@ -1637,7 +1631,6 @@ fn nth_sibling(node: &Node, parent: &Node) -> i64 {
     index
 }
 
-/// Prettier's `markdown` parser and printer: the doc for `text`.
 pub fn print(text: &str, opts: &Options) -> R {
     let lower = opts.filepath.to_ascii_lowercase();
     if lower.ends_with(".mdx") {

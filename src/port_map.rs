@@ -15,23 +15,17 @@ pub const MAP_FILE: &str = "rust/PORT_MAP.md";
 
 #[derive(Debug, Serialize)]
 pub struct PortMap {
-    /// Version of this JSON ([`crate::state::schema`]).
     pub schema: String,
     pub root: PathBuf,
     pub ports: Vec<Port>,
     pub not_ported: Vec<Unported>,
     pub glue: Vec<Glue>,
-    /// Crate folders under `rust/` whose manifest could not be read. `map` has to skip them, and a
-    /// skipped port is not a missing port: the file says so instead of listing the unit as unported.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub crate_errors: Vec<String>,
-    /// Units a broken manifest still names: they are covered, so they belong in the total even
-    /// though no `Port` could be built for them.
     #[serde(skip_serializing_if = "is_zero")]
     pub covered_by_broken: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub analyze_error: Option<String>,
-    /// `analyze`'s warning when the folder has no source file of a supported language.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_source: Option<String>,
 }
@@ -40,8 +34,6 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-/// `Kind`'s own serde name (`"c-abi"` for `Kind::CAbi`), matching the manifest and `bridge
-/// --kind`, rather than `Debug`'s `"cabi"`.
 fn kind_str(kind: crate::bridge::Kind) -> String {
     serde_json::to_value(kind)
         .ok()
@@ -54,14 +46,10 @@ pub struct Port {
     pub unit: String,
     #[serde(rename = "crate")]
     pub crate_dir: String,
-    /// The language id (`ts`, `python`, ...); `language_name` is how people write it.
     pub language: String,
     pub language_name: String,
     pub kind: String,
-    /// The port version now ([`crate::state::port_version`]); a saved gate or diff with another
-    /// `port` was made before the port last changed.
     pub port: String,
-    /// The original calls Rust now (`enable` added its block).
     pub enabled: bool,
     pub in_rust: Vec<String>,
     pub kept_in_original: Vec<String>,
@@ -72,10 +60,8 @@ pub struct Port {
     pub files: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_diff: Option<(usize, usize)>,
-    /// When that diff ran and on which port version, from `.rattle-anything/last-diff.json`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_diff_at: Option<Saved>,
-    /// The last `gate`, from `.rattle-anything/last-gate.json`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_gate: Option<LastGate>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -92,12 +78,8 @@ pub struct Port {
     pub last_bench: Option<LastBench>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changed_upstream: Option<String>,
-    /// Why the recording cannot be trusted besides a changed original: its fingerprint file is
-    /// missing, recorded cases were edited or removed, a case was dropped. `map --check` fails on
-    /// any, as it does on a changed original.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub recording_problems: Vec<String>,
-    /// The last `enable`, `disable`, `app wire` or `app lift` of this crate in the audit log.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_change: Option<crate::audit::Entry>,
 }
@@ -132,9 +114,7 @@ pub struct Unported {
     pub loc: usize,
     pub readiness: u32,
     pub exports: usize,
-    /// `analyze`'s verdict: ready, caution, blocked or keep.
     pub status: Status,
-    /// Why `analyze` calls it blocked or keep, when it says.
     pub reasons: Vec<String>,
 }
 
@@ -145,8 +125,6 @@ pub struct Glue {
 }
 
 impl PortMap {
-    /// Units with at least one port. `ports` has a row per crate, and one unit can have several
-    /// (napi and wasm, or a second `bridge --out`).
     pub fn ported_units(&self) -> usize {
         let mut units: Vec<&str> = self.ports.iter().map(|p| p.unit.as_str()).collect();
         units.sort_unstable();
@@ -161,8 +139,6 @@ impl PortMap {
             .count()
     }
 
-    /// Ports whose recording cannot be trusted for another reason than a changed original
-    /// (`recording::verify`): `map --check` fails on these too.
     pub fn untrusted(&self) -> usize {
         self.ports
             .iter()
@@ -170,8 +146,6 @@ impl PortMap {
             .count()
     }
 
-    /// `analyze` found no source of a supported language, and nothing else would go in the map:
-    /// no port, no unit, no whole-app glue and no crate folder that could not be read.
     fn nothing_to_map(&self) -> bool {
         self.no_source.is_some()
             && self.ports.is_empty()
@@ -184,22 +158,15 @@ impl PortMap {
 }
 
 pub fn map(root: &Path, extra: &[PathBuf]) -> Result<PortMap> {
-    // `no folder <root>` for a missing folder, as `analyze` says it. The paths in the map keep
-    // `std::fs::canonicalize`'s form, as the `--crates` folders below do.
     crate::walk::resolve_root(root)?;
     let root =
         std::fs::canonicalize(root).with_context(|| format!("mapping {}", root.display()))?;
-    // A file is not a repository: `analyze` says so, and a map over a file used to come out empty
-    // and exit 0, or fail on the first directory read without naming what it read.
     if !root.is_dir() {
         bail!(
             "{} is a file; `map` takes the folder of a project's source code",
             root.display()
         );
     }
-    // A crate folder made by `bridge` stands for its original's repository, as it does for
-    // `log` and `rules`: mapping the crate itself would analyze its generated code and list
-    // its wrapper as a unit not ported yet. Any other folder stands for itself.
     let root = crate::rules::repo_of(&root);
     let root =
         std::fs::canonicalize(&root).with_context(|| format!("mapping {}", root.display()))?;
@@ -246,8 +213,6 @@ pub fn map(root: &Path, extra: &[PathBuf]) -> Result<PortMap> {
                 .iter()
                 .filter(|u| !ports.iter().any(|p| covers(&p.unit, &u.id, &u.files)))
                 .collect();
-            // A unit a broken manifest still names is covered, but it is still a unit of this
-            // repository: the report counts it, or the summary reads as if it did not exist.
             let (covered, mut units): (Vec<_>, Vec<_>) = unported.into_iter().partition(|u| {
                 covered_by_broken
                     .iter()
@@ -342,14 +307,9 @@ fn collect(root: &Path, crate_dirs: Vec<PathBuf>) -> Collected {
         let m = match Manifest::load(&dir) {
             Ok(m) => m,
             Err(e) => {
-                // The manifest did not load, but its JSON can still say what it covers and where:
-                // a folder that belongs to another repository stays skipped without a word, and a
-                // local one still covers its unit, so the unit is not reported as unported.
                 let raw: Option<serde_json::Value> = std::fs::read_to_string(dir.join(MANIFEST))
                     .ok()
                     .and_then(|t| serde_json::from_str(&t).ok());
-                // Foreign only when the root actually resolves somewhere else: a `root` that does
-                // not exist says nothing about ownership, and its unit still belongs here.
                 let foreign = raw
                     .as_ref()
                     .and_then(|v| v["root"].as_str())
@@ -365,7 +325,6 @@ fn collect(root: &Path, crate_dirs: Vec<PathBuf>) -> Collected {
                 if let Some(unit) = raw.as_ref().and_then(|v| v["unit"].as_str()) {
                     covered_by_broken.push(unit.to_string());
                 }
-                // With `/` on every OS, as a readable port's `crate_dir` is.
                 let shown = dir
                     .strip_prefix(root)
                     .unwrap_or(&dir)
@@ -566,7 +525,6 @@ fn glue(root: &Path) -> Vec<Glue> {
     glue
 }
 
-/// The status word `analyze` uses, for the table and the list under it.
 fn status_name(status: Status) -> &'static str {
     match status {
         Status::Ready => "ready",
@@ -586,10 +544,6 @@ pub fn markdown_with(map: &PortMap, repo: &Path, written: bool) -> String {
     out
 }
 
-/// Write the map to `rust/PORT_MAP.md` under the mapped repository and return its path.
-/// A folder with nothing to map is refused before anything is created: the map would hold one
-/// line, and a `rust/` folder in a docs folder or a mistyped path looks like the start of a port.
-/// A map written before is left as it was, and the refusal says so.
 pub fn write(map: &PortMap, repo: &Path) -> Result<PathBuf> {
     let path = map.root.join(MAP_FILE);
     if map.nothing_to_map() {
@@ -617,11 +571,8 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
         |n| n.to_string_lossy().into(),
     );
     writeln!(out, "# Port map: {name}\n")?;
-    // "0 of 0 units have a Rust port" reads like a finished, empty port, where the path is most
-    // likely wrong or `analyze` skipped every file (ignore rules, compiled files only).
     let cli_repo = crate::app::cli_path(repo);
     if map.nothing_to_map() {
-        // No offer to write the map either: there is nothing to put in it.
         return writeln!(
             out,
             "Nothing to map under `{cli_repo}`: {}.",
@@ -646,7 +597,6 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
             } else {
                 total.to_string()
             },
-            // One unit reads "1 of 1 unit has", not "units have".
             if total == 1 && map.analyze_error.is_none() {
                 "unit has"
             } else {
@@ -766,8 +716,6 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
             )?;
         }
         writeln!(out)?;
-        // A unit that stays in the original is not work to do: say so in its own short list,
-        // with the reason `analyze` gave, or the table above reads as remaining work.
         let left: Vec<&Unported> = map
             .not_ported
             .iter()
@@ -783,8 +731,6 @@ fn render(out: &mut String, map: &PortMap, repo: &Path, written: bool) -> std::f
                 out,
                 "{} of these {} no port on purpose ({} blocked, {} kept in the original), so {} {} left to port:\n",
                 stays.len(),
-                // "of these units" keeps its plural noun however many stayed, so only the verb
-                // agrees with the count: "1 of these units has", "2 of these units have".
                 if stays.len() == 1 {
                     "units has"
                 } else {
@@ -1046,9 +992,6 @@ fn logged(p: &Port) -> Option<String> {
     })
 }
 
-/// `229/229 cases match`, `1/1 case matches`: the noun comes from `report::count` and only the
-/// verb is left to agree with the same `total`, as `diff` prints its verdict, so a port recorded
-/// with one case does not read `1/1 cases match` on the `- **Last diff:**` line.
 fn matched_cases(matched: usize, total: usize) -> String {
     format!(
         "{matched}/{} {}",
@@ -1423,8 +1366,6 @@ mod tests {
 
     #[test]
     fn a_unit_that_stays_in_the_original_is_not_counted_as_work_to_do() {
-        // `analyze` says why a unit is blocked or kept; without that column and the list under the
-        // table, `map` reads as if every unported unit were remaining work.
         let mut map = empty_map();
         map.not_ported = vec![
             Unported {
@@ -1460,7 +1401,6 @@ mod tests {
         assert!(text.contains("| `src/util.ts` | ready |"), "{text}");
         assert!(text.contains("| `src/view/` | keep |"), "{text}");
         assert!(text.contains("| `src/svelte.ts` | blocked |"), "{text}");
-        // The two that stay are named with their reason, and only the ready one counts as work.
         assert!(
             text.contains("2 of these units have no port on purpose (1 blocked, 1 kept in the original), so 1 unit is left to port:"),
             "{text}"
@@ -1477,9 +1417,6 @@ mod tests {
 
     #[test]
     fn one_unit_that_stays_reads_as_english() {
-        // Issue #1836: a single unit printed "1 of these unit has", mixing the plural noun after
-        // "these" with a singular verb. Only the verb agrees with the count, and both numbers on
-        // the line are checked: one stays, none is left to port.
         let mut map = empty_map();
         map.not_ported = vec![Unported {
             unit: "src/view/".into(),
@@ -1620,7 +1557,6 @@ mod tests {
 
     #[test]
     fn an_empty_map_says_no_unit_was_found() {
-        // Issue #1444: no "0 of 0" count; `analyze` is the one that says why.
         let text = markdown(&empty_map());
         assert!(
             text.contains(
@@ -1686,8 +1622,6 @@ mod tests {
 
     #[test]
     fn a_folder_whose_source_is_all_ignored_is_not_called_empty() {
-        // `analyze` warns that ignore rules hid the source, not that there is none: the map must
-        // not say there is nothing to map.
         let dir = std::env::temp_dir().join(format!("ra-map-ignored-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -1707,7 +1641,6 @@ mod tests {
 
     #[test]
     fn whatever_else_is_in_the_map_keeps_it_from_reading_as_empty() {
-        // Each of these makes a map with no source still worth reading.
         let glue = PortMap {
             glue: vec![Glue {
                 file: "rust/app/src/units/foo.rs".into(),
@@ -1731,7 +1664,6 @@ mod tests {
             not_ported: vec![unit("src/util.ts")],
             ..no_source_map()
         };
-        // A port whose original is gone: its crate still says what it ports.
         let ported = PortMap {
             ports: vec![Port {
                 unit: "src/util.ts".into(),
@@ -1792,7 +1724,6 @@ mod tests {
         );
 
         let written_footer = markdown_with(&map, Path::new("my repo"), true);
-        // Single quotes for POSIX shells, double quotes on Windows, where cmd takes no others.
         let quoted = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
             "\"my repo\""
         } else {
@@ -2009,8 +1940,6 @@ mod tests {
 
     #[test]
     fn one_case_reads_one_case_matches_on_the_last_diff_line() {
-        // The whole line, so the noun and the verb are both pinned: `report::count` gives the
-        // noun and one case is the only singular, which is a closed set.
         for (last_diff, last_diff_at, line) in [
             (None, None, "- **Last diff:** not run"),
             (Some((1, 1)), None, "- **Last diff:** 1/1 case matches"),
@@ -2040,8 +1969,6 @@ mod tests {
 
     #[test]
     fn one_case_reads_one_case_matches_on_the_last_gate_line_too() {
-        // Issue #2143 fixed the Last diff line. The Last gate line prints the same count, so a
-        // one-case recording still read `1/1 cases match` there.
         let mut map = empty_map();
         map.ports = vec![Port {
             cases: 1,

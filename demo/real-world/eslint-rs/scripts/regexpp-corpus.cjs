@@ -1,6 +1,3 @@
-// node regexpp-corpus.cjs <eslint clone> <app-cases dir> <out.jsonl>: every regex literal and RegExp string in the recorded
-// inputs plus generated patterns, with regexpp's validatePattern result and parse tree for each; read by
-// `REGEXPP_CORPUS=<out.jsonl> cargo test --lib regexpp::tests::corpus`.
 const fs = require("fs");
 const path = require("path");
 const E = process.argv[2];

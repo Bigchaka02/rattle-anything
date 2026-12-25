@@ -1,6 +1,3 @@
-//! `typer`: applications, commands, callbacks and sub-applications, resolved at the end of the
-//! file.
-
 use std::collections::{BTreeMap, HashSet};
 
 use tree_sitter::Node;
@@ -10,7 +7,6 @@ use super::{Ctx, FlagDecl, Value, Var, flag_names, positional_name, shown};
 use crate::lang::syntax::{line, named_children, text, walk};
 use crate::obligations::Family;
 
-/// A Typer command: its name and its options.
 struct Command {
     name: String,
     line: u32,
@@ -19,20 +15,14 @@ struct Command {
 
 #[derive(Default)]
 struct App {
-    /// The name given to `typer.Typer(name=...)`.
     name: Option<String>,
-    /// The application comes from another file: not all of its commands are visible.
     external: bool,
     commands: Vec<Command>,
-    /// The options of the callbacks (`@app.callback()`).
     callbacks: Vec<FlagDecl>,
     has_callback: bool,
-    /// The line where the application is created, or its first command when it comes from
-    /// elsewhere.
     line: u32,
 }
 
-/// `parent.add_typer(sub, name=...)`.
 struct Link {
     parent: String,
     sub: Option<String>,
@@ -44,18 +34,15 @@ struct Link {
 pub(super) struct State {
     apps: BTreeMap<String, App>,
     links: Vec<Link>,
-    /// The applications run when the module loads (`app()`).
     run: HashSet<String>,
 }
 
-/// What a function parameter is for Typer.
 enum Spec<'t> {
     Option(Option<Node<'t>>),
     Argument(Option<Node<'t>>),
 }
 
 impl<'t> Ctx<'t> {
-    /// `key = typer.Typer(...)`.
     pub(super) fn typer_app(&mut self, key: &str, call: Node<'t>) {
         let args = Args::read(call, self.source);
         let name = args
@@ -75,7 +62,6 @@ impl<'t> Ctx<'t> {
         app.line = line(call);
     }
 
-    /// A function decorated by `@app.command(...)` or `@app.callback(...)`.
     pub(super) fn typer_decorated(&mut self, definition: Node<'t>, decorators: &[Node<'t>]) {
         if definition.kind() != "function_definition" {
             return;
@@ -91,8 +77,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// Registers `function` as a command or callback if `call` is `app.command(...)` or
-    /// `app.callback(...)` on a Typer application.
     fn typer_register(&mut self, call: Node<'t>, function: Node<'t>) {
         let Some((receiver, method)) = method_call(call, self.source) else {
             return;
@@ -130,8 +114,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The name of a command: the literal argument, otherwise the function's; `None` (and an
-    /// unenumerated site) when the argument is not a literal.
     fn command_name(&mut self, call: Node<'t>, function: Node<'t>) -> Option<String> {
         let args = Args::read(call, self.source);
         match args.get(0, "name") {
@@ -150,7 +132,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The key of the application that `receiver` names, if it is a Typer application.
     fn typer_receiver(&self, receiver: Node<'t>) -> Option<String> {
         match self.value_of(receiver) {
             Value::Known(Var::Typer(app)) if !app.is_empty() => Some(app),
@@ -190,7 +171,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `typer.run(main)`: the program is the function.
     fn typer_run(&mut self, call: Node<'t>) {
         let args = Args::read(call, self.source);
         let function = args
@@ -211,7 +191,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// `app.command("name")(function)`: the decorator applied by hand.
     fn typer_applied(&mut self, call: Node<'t>, decorator: Node<'t>) {
         if method_call(decorator, self.source)
             .is_none_or(|(_, m)| !matches!(m.as_str(), "command" | "callback"))
@@ -251,7 +230,6 @@ impl<'t> Ctx<'t> {
         });
     }
 
-    /// The options of a Typer function, in order; the `envvar`s are noted on the way.
     fn typer_flags(&mut self, function: Node<'t>) -> Vec<FlagDecl> {
         let Some(parameters) = function.child_by_field_name("parameters") else {
             return Vec::new();
@@ -312,8 +290,6 @@ impl<'t> Ctx<'t> {
         flags
     }
 
-    /// The parameter has a default value: the parameter's own, or the one `typer.Argument(...)`
-    /// gives (`...` means required).
     fn argument_is_optional(&self, default: Option<Node<'t>>, call: Option<Node<'t>>) -> bool {
         let has_default = |c: Node<'t>| {
             let args = Args::read(c, self.source);
@@ -329,7 +305,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The annotation is a list, a set or a tuple: the argument takes several values.
     fn is_collection(&self, annotation: Node<'t>) -> bool {
         let mut found = false;
         walk(annotation, |n| {
@@ -345,7 +320,6 @@ impl<'t> Ctx<'t> {
         found
     }
 
-    /// The annotation is the context Typer injects (`typer.Context`), not an argument.
     fn is_context(&self, annotation: Option<Node<'t>>) -> bool {
         let mut found = false;
         if let Some(annotation) = annotation {
@@ -362,8 +336,6 @@ impl<'t> Ctx<'t> {
         found
     }
 
-    /// `typer.Option(...)` or `typer.Argument(...)` in the default value or in `Annotated[...]`.
-    /// Without them, a default value makes an option and its absence an argument.
     fn parameter_spec(&self, annotation: Option<Node<'t>>, default: Option<Node<'t>>) -> Spec<'t> {
         let mut candidates: Vec<Node<'t>> = default.into_iter().collect();
         if let Some(annotation) = annotation {
@@ -429,7 +401,6 @@ impl<'t> Ctx<'t> {
         })
     }
 
-    /// The parameter is a boolean: annotation `bool`, `True`/`False` as default.
     fn is_boolean(
         &self,
         annotation: Option<Node<'t>>,
@@ -442,7 +413,6 @@ impl<'t> Ctx<'t> {
             || annotation.is_some_and(|a| self.mentions_bool(a))
     }
 
-    /// `bool` appears in the type, outside calls (`Annotated[str, typer.Option(help="bool")]`).
     fn mentions_bool(&self, node: Node) -> bool {
         self.mentions_bool_at(node, 0)
     }
@@ -458,11 +428,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// Files the commands and the options. A root application (that nothing in this file
-    /// mounts) is the program only if the module runs it; otherwise it is mounted or started
-    /// elsewhere, its names are relative and a site says so. An application with a single
-    /// command and no callback runs that command as the program: no Command, options without
-    /// a scope; when not run here, its options carry the command's name.
     pub(super) fn typer_finish(&mut self) {
         let state = std::mem::take(&mut self.typer);
         for link in &state.links {
@@ -531,7 +496,6 @@ impl<'t> Ctx<'t> {
         }
     }
 
-    /// The name of a sub-application, its command and the note when its content is elsewhere.
     fn typer_link_found(&mut self, state: &State, link: &Link) {
         let sub = link.sub.as_deref().and_then(|k| state.apps.get(k));
         let Some(name) = link
@@ -558,7 +522,6 @@ impl<'t> Ctx<'t> {
     }
 }
 
-/// The names of the commands that lead to the application `key`, from the root down to it.
 fn path_of(state: &State, key: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut current = key;
@@ -588,7 +551,6 @@ fn function_name(function: Node, source: &str) -> Option<String> {
         .map(|n| text(n, source).to_string())
 }
 
-/// The name Typer derives from a function name: lowercase, `_` becomes `-`.
 fn derived(function: &str) -> String {
     function.to_lowercase().replace('_', "-")
 }

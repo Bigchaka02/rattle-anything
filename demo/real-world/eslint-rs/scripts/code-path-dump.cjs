@@ -1,5 +1,3 @@
-// ESLINT_CLONE=<clone> node code-path-dump.cjs <names.txt> <app-cases dir> <out dir>: every enter/leave step and code path
-// event (with each code path's segment graph) of ESLint's CodePathAnalyzer, as linter-rs/examples/cpa_events.rs prints them.
 "use strict";
 const clone = process.env.ESLINT_CLONE;
 const fs = require("fs");

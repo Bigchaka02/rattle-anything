@@ -8,7 +8,6 @@ const MAINTAINER = 'erkamyaman'
 
 const COMPANIES = [
   { file: 'company', login: 'coderabbitai', name: 'CodeRabbit', url: 'coderabbit.ai' },
-  // Official emblem from https://www.hydralabs.ai/assets/hydralabs-emblem-white-smooth.svg
   { file: 'hydralabs', logo: 'hydralabs.png', name: 'HydraLabs', url: 'hydralabs.ai' },
 ]
 

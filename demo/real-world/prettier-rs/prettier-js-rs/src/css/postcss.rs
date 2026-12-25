@@ -41,7 +41,6 @@ fn c(css: &[u8], i: usize) -> u8 {
     css.get(i).copied().unwrap_or(0)
 }
 
-/// The last byte of the character at `i`: postcss steps one UTF-16 unit, the port one character.
 pub fn last_byte(css: &[u8], i: usize) -> usize {
     let mut j = i;
     while j + 1 < css.len() && (css[j + 1] & 0xc0) == 0x80 {
@@ -1108,9 +1107,6 @@ impl<'a> Parser<'a> {
             }
         }
         if let Some(b) = bang {
-            // postcss-less joins the tokens' texts. After the paren merge above overshot (it
-            // slices to `lastParenIndex + firstParenIndex`), tokens after the last `)` appear
-            // twice and the joined text is longer than its span, which a port token can't hold.
             let joined: usize = tokens[b..=bang_end].iter().map(|t| t.end - t.start).sum();
             if joined != tokens[bang_end].end - tokens[b].start {
                 return None;
@@ -1160,7 +1156,6 @@ impl<'a> Parser<'a> {
             return self.less_inline_comment(token);
         }
         if text == "/" {
-            // postcss-less issue #135: `/` then `/*...` is `//` then the word `*...`.
             let next = self.t.next_token()??;
             if next.ty == Ty::Comment && self.text(&next).starts_with("/*") {
                 let word = Tok {
@@ -1168,8 +1163,6 @@ impl<'a> Parser<'a> {
                     start: next.start + 1,
                     ..next
                 };
-                // The word keeps the comment's start offset in postcss-less; a port token's
-                // text is its span, so one that would be handed back to the parser is refused.
                 if self.text(&word).contains('\n') {
                     return None;
                 }

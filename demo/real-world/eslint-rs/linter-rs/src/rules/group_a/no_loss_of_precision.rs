@@ -1,5 +1,3 @@
-//! lib/rules/no-loss-of-precision.js
-
 use crate::ast::{NodeId, Prop};
 use crate::linter::Cx;
 use crate::rule::Report;
@@ -28,7 +26,6 @@ fn create(options: &[Value]) -> Result<Box<dyn Rule>, String> {
     Ok(Box::new(R { unsupported: None }))
 }
 
-/// `(mantissa, exponent)` with `value == mantissa * 2^exponent`, for a finite positive double.
 fn decompose(v: f64) -> (u64, i32) {
     let bits = v.to_bits();
     let exp = ((bits >> 52) & 0x7ff) as i32;
@@ -40,7 +37,6 @@ fn decompose(v: f64) -> (u64, i32) {
     }
 }
 
-/// The exact decimal digits of a finite positive double and the power of ten of its last digit.
 fn exact_decimal(v: f64) -> (String, i64) {
     const BASE: u64 = 1_000_000_000;
     let (m, e) = decompose(v);
@@ -75,7 +71,6 @@ fn exact_decimal(v: f64) -> (String, i64) {
     (s, scale)
 }
 
-/// `Number.prototype.toPrecision(p)` for a finite positive double, 1 <= p <= 100.
 pub fn to_precision(v: f64, p: usize) -> String {
     let (digits, scale) = exact_decimal(v);
     let mut e = digits.len() as i64 - 1 + scale;
@@ -129,7 +124,6 @@ pub fn to_precision(v: f64, p: usize) -> String {
     }
 }
 
-/// `value.toString(radix)` for a non-negative integral double and a radix of 2, 8 or 16.
 fn to_radix_string(v: f64, radix: u32) -> String {
     if v == 0.0 {
         return "0".into();
@@ -212,7 +206,6 @@ fn normalize_float(s: &str) -> Scientific {
     }
 }
 
-/// `parseInt(s, 10)` for the exponent part of a number literal or of `toPrecision` output.
 fn parse_int(s: &str) -> Option<i64> {
     let (neg, digits) = match s.as_bytes().first() {
         Some(b'-') => (true, &s[1..]),

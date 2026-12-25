@@ -1,5 +1,3 @@
-//! lib/rules/no-new-native-nonconstructor.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

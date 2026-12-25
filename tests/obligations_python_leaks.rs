@@ -1,12 +1,7 @@
-//! The Python forms that a third review found lost in silence: each tracked object (environment,
-//! parser, click group, typer application, settings class) that leaves the file or enters it
-//! without being consumed by a recognised form leaves a site.
-
 use std::path::PathBuf;
 
 use rattle_anything::obligations::{self, Completeness, Family, Ledger};
 
-/// A throwaway repository containing `files`, removed at the end of the test.
 struct Repo(PathBuf);
 
 impl Repo {
@@ -224,7 +219,6 @@ if __name__ == \"__main__\":
         completeness(&ledger, Family::Flag),
         Completeness::Enumerated
     );
-    // A parser that only serves as the parent of a subcommand gives nothing at the root.
     let only_sub = "\
 import argparse
 PARENT = argparse.ArgumentParser(add_help=False)
@@ -237,7 +231,6 @@ p.parse_args()
     let repo = package("a8-only-sub", &[("app/cli.py", only_sub)]);
     let ledger = repo.ledger();
     assert_eq!(ids(&ledger, Family::Flag), ["flag:app/cli.py#run/--shared"]);
-    // Parents that come from elsewhere: a site.
     let foreign = "\
 import argparse
 from .common import COMMON
@@ -248,8 +241,6 @@ p.parse_args()
     let repo = package("a8-foreign", &[("app/cli.py", foreign)]);
     let ledger = repo.ledger();
     assert_eq!(completeness(&ledger, Family::Flag), Completeness::Partial);
-    // `app/common.py` does not exist: the relative import without a file is a site on its own (a
-    // compiled or generated module may hide there), in addition to the one for the parents.
     assert_eq!(
         sites(&ledger, Family::Flag),
         [

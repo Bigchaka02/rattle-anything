@@ -1,6 +1,3 @@
-//! `bench` loads the port in the process that times it, so the port must not learn there where the
-//! timings go, nor get timings accepted that the driver did not write.
-
 mod common;
 
 use std::path::{Path, PathBuf};

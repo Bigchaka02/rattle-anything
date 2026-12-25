@@ -1,5 +1,3 @@
-//! lib/rules/no-unneeded-ternary.js
-
 use crate::ast::{NodeId, Prop};
 use crate::linter::Cx;
 use crate::rule::{Report, fixer};

@@ -1,5 +1,3 @@
-//! Time the public batch constructor and run method over the same cases as JS.
-//! This is an experiment, never a row in the scalar bench used by go or gate.
 use super::{BenchOptions, CASES, Kind, Manifest};
 use crate::{bench, codegen, codegen_batch, contract, recording};
 use anyhow::{Context, Result, ensure};
@@ -123,10 +121,6 @@ fn sizes(list: Option<&str>) -> Result<Vec<usize>> {
     Ok(sizes)
 }
 
-/// Reject a size above the selected function's recorded calls, which the driver
-/// counts the same way: calls to that function, never a class method. Doing it
-/// here keeps Node from loading the original or the addon for a sweep that
-/// cannot start.
 fn check_sizes(recording: Option<&str>, function: &str, sizes: &[usize]) -> Result<()> {
     let Some(text) = recording else {
         return Ok(());
@@ -183,8 +177,6 @@ pub fn run(
     );
     let addon = format!("{}.node", manifest.lib_name());
     let snapshot = || {
-        // Node resolves symlinks before selecting a loader. A .node symlink
-        // can lead to a .cjs file that implements the whole batch in JS.
         for name in ["index.cjs", addon.as_str()] {
             ensure!(
                 dir.join(name).symlink_metadata().is_ok_and(|m| m.is_file()),
@@ -196,8 +188,6 @@ pub fn run(
         contract::fingerprint(&dir, &files)
     };
     let before = snapshot()?;
-    // A JS stand-in can reproduce every answer without loading the built addon.
-    // Check the generated loader before timing and keep it in the input snapshot.
     let mut api = codegen::parse_port(&std::fs::read_to_string(dir.join("src/port.rs"))?);
     crate::bridge::match_export_names(&manifest, &mut api);
     let spec = codegen_batch::spec_with(batch, &api, false).map_err(anyhow::Error::msg)?;

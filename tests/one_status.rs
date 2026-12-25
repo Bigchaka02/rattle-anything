@@ -1,7 +1,3 @@
-//! `map`, `next`, `confidence` and `report` say the same about one port: what the audit log holds
-//! is never a check made here, a suggested command changes the answer it is given for, and the
-//! committed page has no claim from another version of the port.
-
 mod common;
 
 use std::path::{Path, PathBuf};

@@ -1,5 +1,3 @@
-//! lib/rules/no-const-assign.js
-
 use super::common::{modifying_references, no_options};
 use crate::ast::NodeId;
 use crate::linter::Cx;

@@ -1,11 +1,3 @@
-//! Swift: SwiftPM packages, imports, risks, the package-to-crate table, and the top-level
-//! functions a Swift file declares.
-//!
-//! Units are top-level functions (not methods, not functions in an `extension`). Each export
-//! keeps its declaration as written in `prototype` (`func add(_ a: Int, to b: Int) throws -> Int`),
-//! so the generated wrapper can redeclare it with the same argument labels and defaults;
-//! [`signature`] reads it back.
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -34,7 +26,6 @@ pub(crate) const SKIP_DIRS: &[&str] = &[
     "build",
 ];
 
-/// Modules that come with the toolchain or the OS, not from a package.
 const SYSTEM_MODULES: &[&str] = &[
     "Swift",
     "Foundation",
@@ -62,13 +53,8 @@ const SYSTEM_MODULES: &[&str] = &[
     "_Concurrency",
 ];
 
-/// UI frameworks: a file that imports one is UI, flagged and not ported.
 const UI_MODULES: &[&str] = &["SwiftUI", "UIKit", "AppKit", "WatchKit"];
 
-// ---- discovery -------------------------------------------------------------------------------
-
-/// Package names from `.package(url: ...)`, `.package(name: ...)` and `.package(id: ...)` in a
-/// `Package.swift`.
 pub fn package_dependencies(manifest: &str) -> Vec<String> {
     let manifest = super::without_bom(manifest);
     let tree = syntax::parse(&language(), manifest).expect("Swift grammar must load");
@@ -165,7 +151,6 @@ fn package_name(call: &str) -> Option<String> {
             names.last()?.to_str().map(str::to_owned)
         })
         .or_else(|| {
-            // A registry identity is `scope.name`, and a scope has no dot.
             let id = quoted("id")?;
             Some(id.split_once('.')?.1.to_string())
         })
@@ -305,9 +290,6 @@ fn join(dir: &str, rest: &str) -> String {
     }
 }
 
-// ---- risks and imports -----------------------------------------------------------------------
-
-/// String members that count, index or slice by grapheme cluster.
 const GRAPHEME_MEMBERS: &[&str] = &[
     "count",
     "index",
@@ -324,21 +306,16 @@ const GRAPHEME_MEMBERS: &[&str] = &[
     "utf16",
 ];
 
-/// The two sides of an arithmetic expression.
 fn operands(node: Node) -> impl Iterator<Item = Node> {
     ["lhs", "rhs"]
         .into_iter()
         .filter_map(move |side| node.child_by_field_name(side))
 }
 
-/// `x / 2.0`: a `Double` result is infinity or NaN where an `Int` would trap.
 fn has_float_operand(node: Node) -> bool {
     operands(node).any(|side| side.kind() == "real_literal")
 }
 
-/// `"a" + s`, and `s + "/" + t`, whose left side is such a join: strings cannot overflow.
-/// Walked with a list, not recursion, and each node is answered once in `joins`: generated code
-/// can chain thousands of additions.
 fn is_string_join(node: Node, source: &str, joins: &mut HashMap<usize, bool>) -> bool {
     let mut pending = vec![(node, false)];
     while let Some((side, sides_read)) = pending.pop() {
@@ -353,7 +330,6 @@ fn is_string_join(node: Node, source: &str, joins: &mut HashMap<usize, bool>) ->
                     .is_some_and(|op| text(op, source) == "+") =>
             {
                 if !sides_read {
-                    // Back after both sides have their answer.
                     pending.push((side, true));
                     pending.extend(operands(side).map(|s| (s, false)));
                     continue;
@@ -509,8 +485,6 @@ pub fn scan(source: &str) -> FileFacts {
     facts
 }
 
-/// Whether the file holds a regex literal, wherever it sits: a bare `/…/` or extended `#/…/#`.
-/// A literal is its own syntax, so this asks the grammar instead of reading the text for it.
 pub fn uses_regex(source: &str) -> bool {
     let Some(tree) = syntax::parse(&language(), source) else {
         return false;
@@ -544,9 +518,6 @@ pub fn lookup(name: &str) -> Option<CrateMatch> {
     crate::crates::find("swift", name)
 }
 
-// ---- types -----------------------------------------------------------------------------------
-
-/// Split at top-level commas (outside `<>`, `[]` and `()`).
 fn split_top(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -570,7 +541,6 @@ fn split_top(text: &str) -> Vec<String> {
     out
 }
 
-/// The position of the top-level `:` of a dictionary type's inside, `K: V`.
 fn top_colon(text: &str) -> Option<usize> {
     let mut depth = 0i32;
     for (i, c) in text.char_indices() {
@@ -601,7 +571,6 @@ fn dictionary(key: &str, value: &str, whole: &str) -> Result<String, String> {
     Ok(format!("Record<string, {}>", swift_to_ts(value)?))
 }
 
-/// A Swift type in the TS-like dialect, or why the bridge cannot carry it.
 pub fn swift_to_ts(t: &str) -> Result<String, String> {
     let t = t.trim();
     let t = super::strip_outer_parens(t)
@@ -646,8 +615,6 @@ pub fn swift_to_ts(t: &str) -> Result<String, String> {
         "Int" | "Int64" | "Int32" | "Int16" | "Int8" | "UInt32" | "UInt16" | "UInt8" => {
             "int".into()
         }
-        // Unsigned integers cross as JSON numbers like every other integer; `codegen_swift` gives the
-        // port `u64` so the upper half of the range survives (issue #1045, as Go's `uint64` does).
         "UInt" | "UInt64" => "int".into(),
         "Double" | "Float" | "Float64" | "Float32" => "number".into(),
         "Bool" => "boolean".into(),
@@ -672,21 +639,15 @@ pub fn swift_to_ts(t: &str) -> Result<String, String> {
     })
 }
 
-// ---- signatures ------------------------------------------------------------------------------
-
-/// One parameter of a Swift function as declared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwiftParam {
-    /// The argument label callers write; `None` for `_`.
     pub label: Option<String>,
-    /// The name inside the function.
     pub name: String,
     pub ty: String,
     pub default: Option<String>,
     pub variadic: bool,
 }
 
-/// A Swift function declaration, read from its text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SwiftSig {
     pub name: String,
@@ -696,7 +657,6 @@ pub struct SwiftSig {
     pub thrown_type: Option<String>,
     pub is_async: bool,
     pub generic: bool,
-    /// The result type, with implicitly unwrapped optionals normalized to `?`; `()` when absent.
     pub ret: String,
 }
 
@@ -900,7 +860,6 @@ fn read_signature(function: Node, source: &str) -> Option<(SwiftSig, Vec<SwiftPa
     ))
 }
 
-/// Reads a declaration back from an export's `prototype` (`func f(_ a: Int) throws -> Int`).
 pub fn signature(prototype: &str) -> Option<SwiftSig> {
     signature_with_spans(prototype).map(|(signature, _)| signature)
 }
@@ -913,8 +872,6 @@ pub(crate) fn signature_with_spans(prototype: &str) -> Option<(SwiftSig, Vec<Swi
         .find(|n| n.kind() == "function_declaration")?;
     read_signature(function, &source)
 }
-
-// ---- exports ---------------------------------------------------------------------------------
 
 fn visibility(function: Node, source: &str) -> Option<String> {
     let modifiers = named_children(function)
@@ -933,7 +890,6 @@ fn has_attribute(function: Node, source: &str, name: &str) -> bool {
         .any(|m| text(m, source).contains(name))
 }
 
-/// The functions a declaration's body calls, by the name written at the call.
 fn calls(function: Node, source: &str) -> Vec<String> {
     let mut out = Vec::new();
     let Some(body) = function.child_by_field_name("body") else {
@@ -969,8 +925,6 @@ fn literal_default(d: &str) -> bool {
     numeric || string_literal(d) || matches!(d, "true" | "false" | "nil" | "[]" | "[:]")
 }
 
-/// A single Swift string, with no interpolation or expression after its first closing quote.
-/// Escapes consume their next byte, so an escaped backslash cannot start an interpolation.
 fn string_literal(d: &str) -> bool {
     if d.contains(['\n', '\r']) {
         return false;
@@ -1026,9 +980,6 @@ fn type_aliases(root: Node<'_>, source: &str) -> Vec<super::TypeAlias> {
         .collect()
 }
 
-// These names are declared or referenced as Swift types or modules by the generated wrapper,
-// codec, or driver. Copying a selected alias with one of these names into the wrapper can either
-// redeclare a generated type or change which standard type or module a generated helper refers to.
 const GENERATED_TYPE_NAMES: &[&str] = &[
     "Array",
     "Bool",
@@ -1095,8 +1046,6 @@ fn contains_unqualified_type_name(ty: &str, name: &str) -> bool {
     })
 }
 
-/// Top-level aliases used by bridged signatures, as written, for the wrapper that replaces the
-/// source file. Dependencies of an alias chain are retained too.
 pub(crate) fn type_alias_declarations(
     source: &str,
     signature_types: &[&str],
@@ -1187,9 +1136,6 @@ fn function_export(
     if has_attribute(function, source, "@objc") {
         blocker.get_or_insert_with(|| "is `@objc`: Objective-C callers bind it by selector".into());
     }
-    // The driver that records a unit calls every function from a plain `fileprivate func`, which is
-    // nonisolated and synchronous: `swiftc` refuses to call a main-actor function from there, and the
-    // whole driver stops compiling, taking the unit's other functions with it.
     if has_attribute(function, source, "@MainActor") {
         blocker.get_or_insert_with(|| {
             "is `@MainActor`: the driver calls a function from a synchronous, nonisolated context".into()
@@ -1272,7 +1218,6 @@ fn function_export(
     let end = function
         .child_by_field_name("body")
         .map_or(function.end_byte(), |b| b.start_byte());
-    // Flatten the declaration without rewriting spaces or tabs inside a default string.
     let declared: String = strip_comments(function, source, start..end)
         .lines()
         .map(str::trim)
@@ -1303,8 +1248,6 @@ fn function_export(
     })
 }
 
-/// The top-level functions of a Swift file that the rest of its module can call (not `private`
-/// or `fileprivate`).
 pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     if !path.ends_with(".swift") || path.ends_with("Package.swift") {
         return Vec::new();
@@ -1330,9 +1273,6 @@ pub fn exports(path: &str, source: &str) -> Vec<ExportedFn> {
     out
 }
 
-/// Whether a type or the callee of a call names `Set` or `Dictionary`, with or without their
-/// generic arguments and the `Swift.` module: Swift seeds their hash per process, so their order
-/// changes from one run to the next.
 fn hashed(name: &str) -> bool {
     let name = name.trim();
     let name = name.strip_prefix("Swift.").unwrap_or(name);
@@ -1738,10 +1678,6 @@ func rawGreet(_ name: String, note: String = #"hi \#(defaultWidth)"#) -> String 
 
     #[test]
     fn a_main_actor_function_stays_in_swift() {
-        // The driver that records a unit calls each function from a `fileprivate func` of its own,
-        // which is nonisolated and synchronous. `swiftc` refuses to call a main-actor function from
-        // there, so a unit holding one did not record at all: the driver failed to compile and took
-        // the unit's other functions with it.
         let src = "@MainActor\npublic func bump() -> Int { 1 }\n\n\
                    @MainActor public func reset(_ to: Int) -> Int { to }\n\n\
                    public func plain(_ x: Int) -> Int { x }\n";
@@ -1768,8 +1704,6 @@ func rawGreet(_ name: String, note: String = #"hi \#(defaultWidth)"#) -> String 
                 ("plain", None),
             ]
         );
-        // The attribute is on its own line above one function and on the same line as the other, as
-        // both are written in the wild.
         assert_eq!(
             out[2].prototype.as_deref(),
             Some("public func plain(_ x: Int) -> Int")
@@ -1824,7 +1758,6 @@ func rawGreet(_ name: String, note: String = #"hi \#(defaultWidth)"#) -> String 
         let started = std::time::Instant::now();
         let facts = scan(&source);
         assert_eq!(facts.risks[&Risk::SwiftTraps].len(), terms);
-        // Reading the chain once takes well under a second; once per `+` takes minutes.
         let took = started.elapsed();
         assert!(took < std::time::Duration::from_secs(20), "{took:?}");
     }

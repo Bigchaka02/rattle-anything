@@ -1,5 +1,3 @@
-//! regexpp index.js: `RegExpValidator`.
-
 use super::data;
 
 pub const LATEST_ECMA_VERSION: u32 = 2025;

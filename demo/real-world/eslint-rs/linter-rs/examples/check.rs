@@ -1,7 +1,3 @@
-//! Runs every recorded CLI case through the port in process: cases it claims must match the
-//! recording byte for byte. `check <app-cases dir> [name prefix]`; `MISMATCHES=<file>` writes
-//! the differing cases, `CLAIMED=<file>` the names of matching ones.
-
 use std::collections::BTreeMap;
 
 fn toml_args(toml: &str) -> Option<(Vec<String>, i64)> {

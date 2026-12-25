@@ -1,16 +1,3 @@
-//! MCP server over stdio: every step as a tool, for any agent.
-//!
-//! Newline-delimited JSON-RPC 2.0, as the MCP stdio transport specifies. The protocol surface
-//! is small (initialize, server/discover, tools/list, tools/call, prompts/list, prompts/get, ping,
-//! progress and cancellation), so it is implemented directly on serde_json instead of pulling in
-//! an SDK. Clients of 2026-07-28 send no `initialize`: each request carries its version in
-//! `_meta`, and its result says `resultType` and names the server.
-//!
-//! Each tools/call runs on its own thread, so ping and notifications/cancelled are answered
-//! while a long call runs; one writer thread owns stdout and writes whole lines. A cancelled
-//! call has the processes it started killed, and the end of input waits a little for cancelled
-//! calls to stop.
-
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -27,7 +14,6 @@ use crate::{analyze, app, bridge, delivery, front_door, gate, harness, lift, obl
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[PROTOCOL_VERSION, "2025-03-26", "2024-11-05"];
-/// The revision without `initialize`, whose requests carry the version in `_meta`.
 const STATELESS_PROTOCOL_VERSION: &str = "2026-07-28";
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
@@ -42,15 +28,10 @@ pub fn serve(allow_loosening: bool) -> Result<()> {
     serve_io(std::io::stdin().lock(), std::io::stdout(), allow_loosening)
 }
 
-/// In-flight tools/call requests by id, each with its cancellation.
 type Running = Arc<Mutex<HashMap<String, Arc<Cancel>>>>;
 
-/// How long the server, at the end of its input, waits for cancelled calls to stop before it
-/// exits.
 const CANCELLED_GRACE: Duration = Duration::from_secs(5);
 
-/// One tools/call's cancellation: the flag `notifications/cancelled` sets, and the process
-/// groups the call started, which a cancellation kills.
 #[derive(Default)]
 struct Cancel {
     flag: AtomicBool,
@@ -78,7 +59,6 @@ fn current() -> Option<Arc<Cancel>> {
     CURRENT.with(|c| c.borrow().clone())
 }
 
-/// The tools/call this thread runs, to hand to the threads it starts.
 #[derive(Clone)]
 pub(crate) struct Call(Option<Arc<Cancel>>);
 
@@ -87,7 +67,6 @@ pub(crate) fn this_call() -> Call {
 }
 
 impl Call {
-    /// Runs `f` on this thread as part of the call: [`cancelled`] and [`track`] see it.
     pub(crate) fn enter<R>(&self, f: impl FnOnce() -> R) -> R {
         let before = CURRENT.with(|c| c.replace(self.0.clone()));
         let out = f();
@@ -96,14 +75,10 @@ impl Call {
     }
 }
 
-/// Whether the tools/call this thread runs was cancelled: long work checks it and stops.
 pub fn cancelled() -> bool {
     current().is_some_and(|c| c.is_cancelled())
 }
 
-/// Kills the process group `pid` leads (a child started with `process_group(0)`) when the
-/// tools/call this thread runs is cancelled, at once when it already is, until the guard drops
-/// (after the child was waited for).
 pub fn track(pid: u32) -> Tracked {
     let Some(cancel) = current() else {
         return Tracked(None);
@@ -115,7 +90,6 @@ pub fn track(pid: u32) -> Tracked {
     Tracked(Some((cancel, pid)))
 }
 
-/// See [`track`].
 pub struct Tracked(Option<(Arc<Cancel>, u32)>);
 
 impl Drop for Tracked {
@@ -151,11 +125,8 @@ impl Drop for TestCall {
     }
 }
 
-/// The longest request line the server reads. A line is held in memory whole before it is
-/// parsed, so a client (or a prompt that drives one) must not be able to make it unbounded.
 const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 
-/// How many tool calls run at once, one thread each. The next one is refused until one finishes.
 const MAX_RUNNING_CALLS: usize = 32;
 
 enum RequestLine {
@@ -165,14 +136,9 @@ enum RequestLine {
     NotUtf8,
 }
 
-/// A scratch buffer that grew past this is handed to the request instead of being kept.
 const KEEP_SCRATCH_BYTES: usize = 64 * 1024;
 
-/// One line of input without its line ending (`\n` or `\r\n`), reading at most
-/// `MAX_REQUEST_BYTES` of it: the ending does not count against the limit. The rest of a longer
-/// line is read and dropped without being kept.
 fn read_request_line(input: &mut impl BufRead, raw: &mut Vec<u8>) -> std::io::Result<RequestLine> {
-    // Room for the longest line ending, so the limit applies to the payload alone.
     const KEPT: usize = MAX_REQUEST_BYTES + 2;
     raw.clear();
     let mut seen = 0usize;
@@ -210,13 +176,10 @@ fn read_request_line(input: &mut impl BufRead, raw: &mut Vec<u8>) -> std::io::Re
         }
     }
     if too_long {
-        // The line is refused, so do not keep the buffer that grew to the limit for it.
         raw.shrink_to(KEEP_SCRATCH_BYTES);
         return Ok(RequestLine::TooLong);
     }
     if saw_lf {
-        // Remove exactly the LF that ended the line and a CR just before it. At EOF without an
-        // LF there is no ending to remove, so every byte counts against the limit.
         raw.pop();
         if matches!(raw.last(), Some(b'\r')) {
             raw.pop();
@@ -228,7 +191,6 @@ fn read_request_line(input: &mut impl BufRead, raw: &mut Vec<u8>) -> std::io::Re
         return Ok(RequestLine::TooLong);
     }
     if raw.capacity() > KEEP_SCRATCH_BYTES {
-        // Move the bytes into the request instead of copying them and keeping a large buffer.
         return Ok(match String::from_utf8(std::mem::take(raw)) {
             Ok(text) => RequestLine::Text(text),
             Err(_) => RequestLine::NotUtf8,
@@ -356,9 +318,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs one tools/call on its own thread. A cancelled request gets no response and no further
-/// progress; the check and the send happen under the `running` lock, so a cancellation lands
-/// either before the response (nothing is sent) or after it (the request is already gone).
 fn spawn_call(
     request: Value,
     tx: Sender<Value>,
@@ -410,9 +369,6 @@ fn spawn_call(
     (cancelled, worker)
 }
 
-/// The result of a tool that ran. A verdict that says no is a failed call, not a successful one
-/// with `passed: false` inside: clients that read `isError` see it, and `verdict` and `ok` say it
-/// in the structured result for the tools that have one.
 fn tool_result(name: &str, mut value: Value) -> Value {
     let failed = verdict_failed(name, &value);
     if let (Some(failed), Some(object)) = (failed, value.as_object_mut()) {
@@ -423,7 +379,6 @@ fn tool_result(name: &str, mut value: Value) -> Value {
             } else if name == "go"
                 && object.get("stage").and_then(Value::as_str) == Some("waiting_for_port")
             {
-                // Nothing was checked yet: the port is still to be written.
                 "pending"
             } else {
                 "pass"
@@ -431,7 +386,6 @@ fn tool_result(name: &str, mut value: Value) -> Value {
         );
         object.insert("ok".into(), json!(!failed));
     }
-    // A tool held to the delivery budget sends the text the budget measured: compact JSON.
     let text = if delivery::has_summary(name) || name == "result" {
         serde_json::to_string(&value)
     } else {
@@ -444,10 +398,6 @@ fn tool_result(name: &str, mut value: Value) -> Value {
     })
 }
 
-/// Whether a tool that gives a verdict said no: `Some(true)` for a failed gate, a diff with
-/// failing cases or an untrustworthy recording, failing fuzz, selftest, or spec_check results, a
-/// replay (or front-door/wire check) with failures, a refused lift, drift, or a `go` that stopped
-/// short of switching on; `None` for a tool with no verdict.
 fn verdict_failed(name: &str, value: &Value) -> Option<bool> {
     Some(match name {
         "gate" | "mutate" => return value["passed"].as_bool().map(|passed| !passed),
@@ -482,7 +432,6 @@ fn verdict_failed(name: &str, value: &Value) -> Option<bool> {
     })
 }
 
-/// `params._meta.progressToken` when it is a string or an integer, as the spec requires.
 fn progress_token(request: &Value) -> Option<Value> {
     let token = &request["params"]["_meta"]["progressToken"];
     (token.is_string() || token.is_i64() || token.is_u64()).then(|| token.clone())
@@ -496,7 +445,6 @@ fn progress(token: &Value, done: u64, message: &str) -> Value {
     })
 }
 
-/// The response to one JSON-RPC message; `None` for notifications.
 pub fn handle(request: &Value) -> Option<Value> {
     handle_as(request, false)
 }
@@ -610,15 +558,12 @@ fn server_info() -> Value {
     json!({ "name": "rattle-anything", "version": env!("CARGO_PKG_VERSION") })
 }
 
-/// Every version this server speaks, the stateless one first.
 fn supported_versions() -> Vec<&'static str> {
     std::iter::once(STATELESS_PROTOCOL_VERSION)
         .chain(SUPPORTED_PROTOCOL_VERSIONS.iter().copied())
         .collect()
 }
 
-/// The error for a stateless request whose `_meta` lacks a field 2026-07-28 requires (`-32602`)
-/// or names a version this server does not speak (`-32022`, with the versions it does).
 fn stateless_refusal(id: &Value, meta: &Value) -> Option<Value> {
     let Some(version) = meta[VERSION_KEY].as_str() else {
         return Some(error(
@@ -649,8 +594,6 @@ fn stateless_refusal(id: &Value, meta: &Value) -> Option<Value> {
     }))
 }
 
-/// A stateless request's result: `resultType`, the server's name in `_meta`, and the cache
-/// fields on the results 2026-07-28 lets a client cache.
 fn stateless_result(method: &str, mut result: Value) -> Value {
     if matches!(
         method,
@@ -663,10 +606,8 @@ fn stateless_result(method: &str, mut result: Value) -> Value {
     result
 }
 
-/// Where the workflow skill's files live for the MCP skills extension.
 const SKILL_ROOT: &str = "skill://rattle-anything/";
 
-/// A result with the cache fields the skills extension and 2026-07-28 require.
 fn fresh(mut result: Value) -> Value {
     result["resultType"] = json!("complete");
     result["ttlMs"] = json!(300_000);
@@ -681,7 +622,6 @@ fn skill_digest(text: &str) -> String {
     format!("sha256:{hex}")
 }
 
-/// The skill's `skills/list` entry: its frontmatter and every file with digest and size.
 fn skill_entry() -> Value {
     let mut frontmatter = serde_json::Map::new();
     let header = crate::setup::SKILL
@@ -766,20 +706,14 @@ fn refuse_loosening(tool: &str, args: &Value) -> Result<()> {
     )
 }
 
-/// One kind of tool failure: a stable code, whether the same call may succeed when retried,
-/// and the next step, where `{path}` is the call's crate, repo or root and `{app}` the
-/// `rust/app` folder inside a `repo`.
 struct FailureKind {
     code: &'static str,
     retryable: bool,
     matches: fn(&str) -> bool,
     next: Option<&'static str>,
-    /// The next step when the path came from `repo`: the app tools build `{app}`, which
-    /// `rattle-anything build {path}` cannot build.
     next_for_repo: Option<&'static str>,
 }
 
-/// Checked in order; the first match wins, `failed` otherwise.
 const FAILURES: &[FailureKind] = &[
     FailureKind {
         code: "owner_decision_required",
@@ -788,24 +722,16 @@ const FAILURES: &[FailureKind] = &[
         next: Some("ask the user, and wait for their answer"),
         next_for_repo: None,
     },
-    // An argument of the wrong type (`opt_string`, `req_string`, `opt_u64`): checked first, since the
-    // value it quotes may contain text another rule matches, such as "still running after".
     FailureKind {
         code: "invalid_arguments",
         retryable: false,
-        // A combination the server refuses itself (`partial` with `force`, `device` without
-        // `profile`) is the same kind of mistake as a value of the wrong type: the call needs its
-        // arguments fixed, not a retry (issue #1471).
         matches: |t| {
-            // A timeout is its own kind even when the command it quotes holds these words
-            // (review of #1516).
             t.starts_with('`')
                 && !t.contains('\n')
-                // Only after the quoted command, so a value that merely reads like a timeout
-                // inside the arguments still classifies as what it is (review of #1516).
-                && !t.split('`').nth(2).is_some_and(|rest| {
-                    rest.trim_start().starts_with("is still running after")
-                })
+                && !t
+                    .split('`')
+                    .nth(2)
+                    .is_some_and(|rest| rest.trim_start().starts_with("is still running after"))
                 && (t.contains("` must be ")
                     || t.contains("` needs `")
                     || t.contains("cannot be combined with")
@@ -819,10 +745,6 @@ const FAILURES: &[FailureKind] = &[
         next: None,
         next_for_repo: None,
     },
-    // A folder with crates under `rust/` (the repository root): `Manifest::missing` names them
-    // and the command to rerun, so `next` is not `bridge`, which would make a second crate
-    // (issue #1590). Ahead of the rules that match free text, since the crate names it lists
-    // could contain their words ("no recorded cases", "still running after").
     FailureKind {
         code: "not_bridged",
         retryable: false,
@@ -833,10 +755,6 @@ const FAILURES: &[FailureKind] = &[
         next: None,
         next_for_repo: None,
     },
-    // Before the other substantive rules: a refusal of `app_lift` also lists other blockers
-    // (replay, gate) whose text could look like another entry; this one is recognised by the very
-    // sentences `lift` writes for the registry, not by a copy. It comes after `invalid_arguments`,
-    // which reads a single line and quotes the refused value as is.
     FailureKind {
         code: "obligations_open",
         retryable: false,
@@ -844,9 +762,6 @@ const FAILURES: &[FailureKind] = &[
         next: Some("rattle-anything obligations {path} --check"),
         next_for_repo: None,
     },
-    // `diff`'s watchdog stopped the port on one case: the same call loops on it again, and the
-    // limit is the case's, not the command's (review of the Maskito port). Ahead of `timed_out`,
-    // whose words the message also holds.
     FailureKind {
         code: "case_timed_out",
         retryable: false,
@@ -879,15 +794,7 @@ const FAILURES: &[FailureKind] = &[
     FailureKind {
         code: "no_recording",
         retryable: false,
-        // The sentence in front of the hint differs per site and the hint does not: `bench`, `diff`
-        // and `enable --partial` say "no cases.jsonl in ... (run `rattle-anything record` first)"
-        // while the rest say "no recorded cases", and this rule listed only the second, so MCP
-        // `diff` on a crate that has a manifest and no recording answered `failed` with no next
-        // step where the CLI has said `not_recorded` all along. Matching the hint covers every site
-        // that writes it, the three above included.
         matches: |t| {
-            // The hint ends the message, so a crate path that happens to read like it is not
-            // mistaken for it (reviews of #1645 and #1766).
             t.contains("no recorded cases")
                 || t.trim_end()
                     .ends_with("(run `rattle-anything record` first)")
@@ -957,34 +864,22 @@ const FAILURES: &[FailureKind] = &[
     FailureKind {
         code: "cases_mismatch",
         retryable: false,
-        // `enable` inserts ` (custom batch index differs)` before the `;`, so the two halves are
-        // matched separately (review of #1513).
         matches: |t| {
             t.contains("recorded cases match") && t.contains("switch it on once they all do")
         },
         next: Some("rattle-anything diff {path}"),
         next_for_repo: None,
     },
-    // `Manifest::missing` ends both of its sentences with this hint, and `error_code` names them
-    // `not_bridged` before it looks at `not_found`; `bench`, `report` and `refresh` reach them with
-    // a crate that was never bridged, so `not_found` below must not take them first.
     FailureKind {
         code: "not_bridged",
         retryable: false,
-        // `Manifest::load` appends the same hint to a read error, which is a different problem
-        // (the manifest is there and cannot be parsed), so only the two "missing" sentences count
-        // (review of #1561).
         matches: |t| {
             t.contains("run `rattle-anything bridge` first")
                 && (t.contains("no rattle-anything.json in") || t.contains("no folder "))
         },
-        // `bridge` takes the repository and a unit id; the hint names both (review of #1561).
         next: Some("rattle-anything bridge <root> <unit>"),
         next_for_repo: None,
     },
-    // Last: "no folder" and "No such file or directory" are what is left when nothing more
-    // specific recognised the message, so this entry goes after all of them (issue #1470).
-    // A kept result that expired, was removed or changed: the tool that gave it runs again.
     FailureKind {
         code: "result_not_kept",
         retryable: false,
@@ -1003,10 +898,8 @@ const FAILURES: &[FailureKind] = &[
     },
 ];
 
-/// The structuredContent of a failed tool call.
 fn failure(text: &str, args: &Value) -> Value {
     let kind = FAILURES.iter().find(|k| (k.matches)(text));
-    // The call's path, from the first of the arguments that carry one.
     let source = ["crate", "repo", "root"]
         .iter()
         .find_map(|key| args[*key].as_str().map(|value| (*key, value)));
@@ -1014,8 +907,6 @@ fn failure(text: &str, args: &Value) -> Value {
         || "<crate>".to_string(),
         |(_, value)| crate::app::cli_path(value),
     );
-    // The app tools build the front door in `rust/app` of the repository they were given, so a
-    // hint that names `{app}` fits them where one naming the unit crate does not.
     let app_dir = source
         .filter(|(key, _)| *key == "repo")
         .map_or_else(String::new, |(_, repo)| {
@@ -1030,9 +921,6 @@ fn failure(text: &str, args: &Value) -> Value {
         "message": text,
         "retryable": kind.is_some_and(|k| k.retryable),
         "next": next.map(|hint| {
-            // `{app}` only appears in the app tools' hint, so its replacement stays inside the
-            // `repo` branch: a crate path that happens to contain `{app}` keeps its text (review
-            // of #1552).
             let hint = hint.replace("{path}", &path);
             let hint = if app_dir.is_empty() { hint } else { hint.replace("{app}", &app_dir) };
             if kind.is_some_and(|k| k.code == "build_failed")
@@ -1044,7 +932,6 @@ fn failure(text: &str, args: &Value) -> Value {
     })
 }
 
-/// How a tool behaves, for the MCP tool annotations.
 struct ToolMeta {
     name: &'static str,
     title: &'static str,
@@ -1078,16 +965,6 @@ impl ToolMeta {
     }
 }
 
-/// `[readOnly, destructive, idempotent, openWorld]` per tool. Tools that run the original's
-/// code, test commands, cargo, the built port or formatters are open-world; app_lift, enable,
-/// disable and go rewrite files the user wrote (enable puts a block in the original sources,
-/// go enables), so a client that approves non-destructive tools by itself still asks.
-///
-/// "Runs cargo, the built port or formatters" is the test, not the tool's kind: `bridge` and
-/// `refresh` format what they write with `rustfmt`, and with `gofmt` when the crate has a Go
-/// module, and `enable` builds with cargo and loads the built module before it edits a source
-/// file (the `shadow` gofmt, `build`'s cargo and `diff`'s port are open-world for the same
-/// reasons), so a client that approves non-destructive tools by itself asks for these three too.
 const TOOL_META: &[ToolMeta] = &[
     meta("analyze", "Analyze repository", [true, false, true, false]),
     meta("bridge", "Scaffold unit crate", [false, false, false, true])
@@ -1188,7 +1065,6 @@ const TOOL_META: &[ToolMeta] = &[
         [false, false, false, true],
     ),
     meta("app_wire", "Wire unit into app", [false, false, true, true]),
-    // Reads the kept result (and renews its age in the user cache); never the user's files.
     meta("result", "Read a kept result", [true, false, true, false]),
     meta(
         "obligations",
@@ -1200,8 +1076,6 @@ const TOOL_META: &[ToolMeta] = &[
         "Check what blocks the lift",
         [true, false, true, false],
     ),
-    // Writes only with `write` or `inputs` (a file is created, never overwritten): not read-only,
-    // nor idempotent (the second call with `inputs` refuses the file that is already there).
     meta(
         "obligations_fallbacks",
         "Sort the front door's fallbacks",
@@ -1732,8 +1606,6 @@ fn tool_schemas() -> Value {
     ])
 }
 
-/// `lang`: `None` when omitted or null, an error naming the argument for a value that is not a
-/// language (so it is an `invalid_arguments` failure like the other wrong-type arguments).
 fn lang_arg(args: &Value) -> Result<Option<crate::lang::Lang>> {
     match args.get("lang") {
         None | Some(Value::Null) => Ok(None),
@@ -1743,8 +1615,6 @@ fn lang_arg(args: &Value) -> Result<Option<crate::lang::Lang>> {
     }
 }
 
-/// `bridge`'s `kind`: `None` (the plan's choice) when omitted or null, an error for any other
-/// value than `"napi"` or `"wasm"`, so a mistyped argument never bridges with a different kind.
 fn kind_arg(args: &Value) -> Result<Option<bridge::Kind>> {
     Ok(match args.get("kind") {
         None | Some(Value::Null) => None,
@@ -1760,8 +1630,6 @@ enum Profile {
     Android,
 }
 
-/// `record`/`build`/`diff`'s `profile`: `Host` when omitted or null, an error for any other
-/// value than `"host"` or `"android"`.
 fn profile_arg(args: &Value) -> Result<Profile> {
     Ok(match args.get("profile") {
         None | Some(Value::Null) => Profile::Host,
@@ -1771,8 +1639,6 @@ fn profile_arg(args: &Value) -> Result<Profile> {
     })
 }
 
-/// `fuzz`'s `keep`: `None` when omitted or null, an error for any other value than `"mismatches"`
-/// or `"all"`.
 fn keep_arg(args: &Value) -> Result<Option<crate::fuzz::Keep>> {
     Ok(match args.get("keep") {
         None | Some(Value::Null) => None,
@@ -1782,8 +1648,6 @@ fn keep_arg(args: &Value) -> Result<Option<crate::fuzz::Keep>> {
     })
 }
 
-/// `bridge`'s `allocator`: the default when omitted (or null), an error for any other value
-/// than the two names, so a mistyped argument never bridges with an allocator nobody chose.
 fn allocator_arg(args: &Value) -> Result<bridge::Allocator> {
     Ok(match args.get("allocator") {
         None | Some(Value::Null) => bridge::Allocator::default(),
@@ -1795,8 +1659,6 @@ fn allocator_arg(args: &Value) -> Result<bridge::Allocator> {
     })
 }
 
-/// `bridge`'s `end_state`: none when omitted (or null), an error for any other value than the
-/// three names.
 fn end_state_arg(args: &Value) -> Result<Option<bridge::EndState>> {
     Ok(match args.get("end_state") {
         None | Some(Value::Null) => None,
@@ -1827,8 +1689,6 @@ fn opt_string_list(args: &Value, key: &str) -> Result<Option<Vec<String>>> {
     }
 }
 
-/// A string argument, refused when it is there and not a string: `as_str()` alone drops a number or
-/// an object without a word, so the tool runs with the argument silently missing.
 fn opt_string(args: &Value, key: &str) -> Result<Option<String>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -1837,8 +1697,6 @@ fn opt_string(args: &Value, key: &str) -> Result<Option<String>> {
     }
 }
 
-/// A string argument the tool cannot run without: absent or `null` is "missing", any other type is
-/// refused by name, so `"unit": 5` is not reported as if `unit` had not been sent.
 fn req_string(args: &Value, key: &str) -> Result<String> {
     opt_string(args, key)?.with_context(|| format!("missing `{key}`"))
 }
@@ -1853,7 +1711,6 @@ fn opt_u64(args: &Value, key: &str) -> Result<Option<u64>> {
     }
 }
 
-/// `detail`: how much of a result with a summary view to give; `auto` when absent.
 fn detail_arg(args: &Value) -> Result<delivery::Detail> {
     opt_string(args, "detail")?.map_or(Ok(delivery::Detail::Auto), |d| delivery::Detail::parse(&d))
 }
@@ -1919,10 +1776,6 @@ fn opt_bool(args: &Value, key: &str) -> Result<Option<bool>> {
     }
 }
 
-/// The result of `app_lift`. A refusal (`lifted: false`) stays a result, except when a sentence
-/// of the obligation registry is part of it: it is then an error, so that the agent receives the
-/// code `obligations_open` and the command that says what to do, instead of a `lifted: false`
-/// that it can read as one more step. All the blockers stay in the text of the error.
 fn lift_result(outcome: lift::LiftOutcome) -> Result<Value> {
     if !outcome.lifted
         && outcome
@@ -1938,15 +1791,10 @@ fn lift_result(outcome: lift::LiftOutcome) -> Result<Value> {
     Ok(serde_json::to_value(outcome)?)
 }
 
-/// The only place that decides `clear`: true only when the standing blocks nothing AND
-/// `lift_blockers` writes no line. Either one is enough to refuse.
 fn is_clear(standing: &obligations::standing::Standing, lines: &[String]) -> bool {
     !standing.blocks() && lines.is_empty()
 }
 
-/// `obligations_check`: the standing (`rattle-anything/standing@1`) with `clear` and
-/// `lift_blockers`. A standing that cannot be computed is an error, never a `clear`; an open
-/// registry is not an error.
 fn check_standing(repo: &Path, shown: &str) -> Result<Value> {
     let (standing, closed_by_binding) = obligations::standing::check_and_bound(repo)?;
     let lines = obligations::standing::lift_blockers(&standing, shown);
@@ -1969,8 +1817,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
     };
     let opt_path =
         |key: &str| -> Result<Option<PathBuf>> { Ok(opt_string(args, key)?.map(PathBuf::from)) };
-    // A list argument, empty when absent, refused when it is not an array of strings: a plain
-    // string or a number among the items used to be dropped, so the tool ran without it.
     let strings =
         |key: &str| -> Result<Vec<String>> { Ok(opt_string_list(args, key)?.unwrap_or_default()) };
     let intervals = || {
@@ -1985,23 +1831,17 @@ fn call(name: &str, args: &Value) -> Result<Value> {
     let opt_timeout = || -> Result<Option<u64>> {
         match args.get("timeout") {
             None | Some(Value::Null) => Ok(None),
-            Some(v) => {
-                // A whole number of at least 1; a string or a fraction is the wrong type, not
-                // "too small".
-                match v.as_u64() {
-                    Some(secs) if secs > 0 => Ok(Some(secs)),
-                    _ if v.as_i64().is_some() => {
-                        anyhow::bail!("`timeout` must be at least 1 second, not {v}")
-                    }
-                    _ => anyhow::bail!("`timeout` must be a whole number of seconds, not {v}"),
+            Some(v) => match v.as_u64() {
+                Some(secs) if secs > 0 => Ok(Some(secs)),
+                _ if v.as_i64().is_some() => {
+                    anyhow::bail!("`timeout` must be at least 1 second, not {v}")
                 }
-            }
+                _ => anyhow::bail!("`timeout` must be a whole number of seconds, not {v}"),
+            },
         }
     };
     Ok(match name {
         "analyze" => {
-            // The folder `analyze` plans: a crate folder stands for its repository, as it does
-            // for the plan itself, the CLI title and `map` (#1743).
             let root = crate::rules::repo_of(&path("root")?);
             let lang = lang_arg(args)?;
             let whole_app = opt_bool(args, "whole_app")?.unwrap_or(false);
@@ -2069,7 +1909,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             };
             let count = opt_usize(args, "count")?.unwrap_or(200);
             let mut inputs = opt_path("inputs")?;
-            // Read before the test capture below, which runs the test command and writes files.
             let module = opt_path("module")?;
             let resolve_from = opt_path("resolve_from")?;
             let node_args = strings("node_args")?;
@@ -2207,7 +2046,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                         command.is_none(),
                         "`pprof` cannot be combined with `command`. Give one or the other."
                     );
-                    // serve() owns the stdin lock for the whole JSON-RPC session.
                     anyhow::ensure!(
                         file != Path::new("-"),
                         "`pprof` must be a file path. MCP uses stdin for JSON-RPC. Use the CLI to import from stdin."
@@ -2299,23 +2137,17 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                 module: module.as_deref(),
                 ignore_key_order: opt_bool(args, "ignore_key_order")?.unwrap_or(false),
                 node_args: &strings("node_args")?,
-                // Refused here, as `record` and the CLI do, not after the build check and the replay.
                 float_tolerance: opt_f64(args, "float_tolerance")?
                     .map(|t| crate::tolerance::check_bounded(t, allow_large))
                     .transpose()?,
             };
             let redact = opt_bool(args, "redact")?.unwrap_or(false);
             let profile = profile_arg(args)?;
-            // The profile's arguments before the folder is read: a value of the wrong type is an
-            // argument error whatever the folder holds.
             let device = opt_string(args, "device")?;
             let jni_libs = opt_string(args, "jni_libs")?;
             if profile == Profile::Host && (device.is_some() || jni_libs.is_some()) {
                 anyhow::bail!("`device` and `jni_libs` need profile `android`");
             }
-            // Before the harness, which would otherwise say "run record first" for a crate that is
-            // not there: the CLI's `diff` loads the manifest first for exactly this reason, and
-            // `bench`, `report` and `refresh` reach the same decision through their own load.
             let update = match (
                 opt_bool(args, "write_known_failures")?.unwrap_or(false),
                 opt_bool(args, "prune_known_failures")?.unwrap_or(false),
@@ -2376,7 +2208,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
                     p.redact();
                 }
             }
-            // What the CLI's `diff` says: the recording can be trusted, and what was loosened.
             let verified = bridge::Manifest::load(&crate_dir)
                 .ok()
                 .map(|m| {
@@ -2662,7 +2493,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
             crate::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = crate::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            // The recording and the cheat guard first, as `gate` reads them.
             let mut notes = crate::enable::guard_as(
                 &crate_dir,
                 &manifest,
@@ -2946,8 +2776,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
         }
         "obligations_fallbacks" => {
             let repo = path("repo")?;
-            // `strings` refuses anything that is not an array of strings: an element that is not
-            // a file name does not vanish in silence.
             let journals: Vec<PathBuf> = strings("journals")?
                 .into_iter()
                 .map(PathBuf::from)
@@ -3022,7 +2850,6 @@ fn call(name: &str, args: &Value) -> Result<Value> {
 mod tests {
     use super::*;
 
-    // A change here needs a review of skill examples even if the CLI flags did not change.
     fn input_contract(list: &Value) -> std::collections::BTreeMap<String, Value> {
         let mut rows = std::collections::BTreeMap::new();
         for tool in list.as_array().unwrap() {
@@ -3110,7 +2937,6 @@ mod tests {
         let gate_pass = tool_result("gate", json!({ "passed": true, "checks": [] }));
         assert_eq!(gate_pass["isError"], false);
         assert_eq!(gate_pass["structuredContent"]["verdict"], "pass");
-        // A diff with failing cases, or with a recording that cannot be trusted, fails.
         let failing = json!({ "total": 3, "passed": 2, "failed": 1 });
         assert_eq!(tool_result("diff", failing)["isError"], true);
         let stale = tool_result(
@@ -3203,11 +3029,9 @@ mod tests {
             assert_eq!(res["structuredContent"]["verdict"], "pass", "{tool}: {res}");
             assert_eq!(res["structuredContent"]["ok"], true, "{tool}: {res}");
         }
-        // Nothing was checked while the port is still to be written: not a pass.
         let waiting = tool_result("go", json!({ "stage": "waiting_for_port" }));
         assert_eq!(waiting["isError"], false);
         assert_eq!(waiting["structuredContent"]["verdict"], "pending");
-        // A tool with no verdict adds none.
         let log = tool_result("log", json!({ "entries": [] }));
         assert_eq!(log["isError"], false);
         assert!(log["structuredContent"].get("verdict").is_none());
@@ -3246,8 +3070,6 @@ mod tests {
 
     #[test]
     fn a_string_argument_is_none_when_it_is_absent_or_null() {
-        // Issue #671: an absent or `null` argument means "not given", so the tool keeps the saved value
-        // instead of failing; only a value of another type is refused.
         assert_eq!(opt_string(&json!({}), "ready").unwrap(), None);
         assert_eq!(
             opt_string(&json!({ "ready": null }), "ready").unwrap(),
@@ -3265,8 +3087,6 @@ mod tests {
 
     #[test]
     fn an_optional_path_that_is_not_a_string_is_refused_not_dropped() {
-        // Issue #686: `"out": 5` was dropped, so `package` wrote to the default `package/` directory
-        // and the caller never learned `out` had been ignored.
         let err = call(
             "package",
             &json!({ "crate": "rust/math-rs", "dry_run": true, "out": 5 }),
@@ -3274,7 +3094,6 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert_eq!(err, "`out` must be a string, not 5");
-        // `record` refuses a bad `module` before its test command runs: this one could never start.
         let err = call(
             "record",
             &json!({ "crate": "rust/math-rs", "test_command": ["/nonexistent/test-runner"], "module": 5 }),
@@ -3286,8 +3105,6 @@ mod tests {
 
     #[test]
     fn a_required_path_that_is_not_a_string_is_named_not_reported_missing() {
-        // Issue #685: `"root": 5` was reported as `missing `root``, which sends the caller looking
-        // for a typo in the key instead of the value.
         let err = |args: Value| call("analyze", &args).unwrap_err().to_string();
         assert_eq!(err(json!({ "root": 5 })), "`root` must be a string, not 5");
         assert_eq!(err(json!({})), "missing `root`");
@@ -3305,8 +3122,6 @@ mod tests {
 
     #[test]
     fn a_wrong_type_argument_is_classified_as_invalid_arguments_through_handle() {
-        // The type error keeps the machine-readable code a missing argument has, and a quoted value that
-        // reads like a timeout is not reported as retryable.
         for arguments in [
             json!({ "root": ".", "unit": 5, "kind": "napi" }),
             json!({ "root": ".", "unit": { "x": "still running after 5s" }, "kind": "napi" }),
@@ -3480,8 +3295,6 @@ mod tests {
 
     #[test]
     fn a_combination_the_server_refuses_is_classified_as_invalid_arguments() {
-        // Issue #1471: `partial` with `force`, and `device` without `profile`, are the caller's
-        // mistake, not a failure — a client that retries `failed` would loop on them.
         for (tool, arguments) in [
             (
                 "enable",
@@ -3559,8 +3372,6 @@ mod tests {
 
     #[test]
     fn diff_stopped_on_one_case_is_not_a_retryable_timeout() {
-        // Review of the Maskito port: the watchdog's message holds "still running after", and a
-        // retry runs the same port on the same case.
         let shown = r#"{"fn":"transform","args":["x"]}"#;
         let message =
             crate::harness::case_stopped(4210, "transform", shown, Duration::from_secs(10));
@@ -3573,7 +3384,6 @@ mod tests {
             !next.contains("RATTLE_ANYTHING_COMMAND_TIMEOUT"),
             "{stopped}"
         );
-        // A command that ran out of time is still a timeout.
         let slow = failure(
             "`cargo test -p rust/slug` is still running after 300s",
             &json!({ "crate": "rust/slug" }),
@@ -3583,15 +3393,12 @@ mod tests {
 
     #[test]
     fn a_timeout_that_quotes_those_words_stays_a_timeout() {
-        // Review of #1516: the command a timeout quotes may hold `need profile`; the kind is the
-        // timeout, not an argument mistake.
         let timed_out = failure(
             "`cargo test -p rust/slug` is still running after 300s; it needs profile `android`",
             &json!({ "crate": "rust/slug" }),
         );
         assert_eq!(timed_out["code"], "timed_out", "{timed_out}");
         assert_eq!(timed_out["retryable"], true, "{timed_out}");
-        // A quoted value inside the arguments is not a timeout sentence.
         let value = failure(
             "`unit` must be a string, and \"still running after 5s\" is not one",
             &json!({ "crate": "rust/slug" }),
@@ -3635,7 +3442,6 @@ mod tests {
                 "params": { "name": tool, "arguments": arguments } }))
             .unwrap();
             let s = &response["result"]["structuredContent"];
-            // A string or a fraction is the wrong type, not "at least 1 second".
             let message = s["message"].as_str().unwrap_or_default();
             if s["code"] != "invalid_arguments"
                 || s["retryable"] != false
@@ -3701,8 +3507,6 @@ mod tests {
 
     #[test]
     fn record_reads_node_args_before_it_runs_the_test_command() {
-        // A bad `node_args` is refused while the arguments are read, before the test capture,
-        // which runs the test command and writes files, and before the manifest is saved.
         let dir = std::env::temp_dir().join(format!("ra-mcp-node-args-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -3720,8 +3524,6 @@ mod tests {
 
     #[test]
     fn bridge_and_app_wire_refuse_a_unit_or_name_that_is_not_a_string() {
-        // Issue #684: `"unit": 5` used to read as a missing unit, and `"name": 7` was dropped, so the
-        // bridge was written under the default name. Both are refused before anything is written.
         let dir =
             std::env::temp_dir().join(format!("rattle-anything-mcp-684-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -3757,8 +3559,6 @@ mod tests {
 
     #[test]
     fn package_refuses_a_string_argument_that_is_not_a_string() {
-        // Issue #683: `"version": 2` was dropped, so the package was built with the crate's own
-        // version and the caller never learned `version` had been ignored.
         let err = |key: &str| {
             let mut args = json!({ "crate": "rust/math-rs", "dry_run": true });
             args[key] = json!(2);
@@ -3771,8 +3571,6 @@ mod tests {
 
     #[test]
     fn app_replay_and_app_drift_refuse_a_build_or_case_that_is_not_a_string() {
-        // Issue #682: `"case": 5` was dropped, so every case was replayed, and `"build": 5` replayed
-        // the original instead of a build. Both are refused before anything runs.
         let err = |tool: &str, args: Value| call(tool, &args).unwrap_err().to_string();
         assert_eq!(
             err("app_replay", json!({ "repo": ".", "case": 5 })),
@@ -3790,7 +3588,6 @@ mod tests {
 
     #[test]
     fn a_fuzz_time_too_large_for_a_duration_is_an_error_not_a_panic() {
-        // The conversion used to be `Duration::from_secs_f64`, which panics above ~1.8e19 s.
         let err = call("fuzz", &json!({ "crate": ".", "time": 1e30 }))
             .unwrap_err()
             .to_string();
@@ -3913,7 +3710,6 @@ mod tests {
         let dir = PathBuf::from(bridged["crate_dir"].as_str().unwrap());
         assert_eq!(bridge::Manifest::load(&dir).unwrap().batches.len(), 1);
 
-        // No `batch` is a plain refresh: the batch stays.
         call("refresh", &json!({ "crate": dir })).unwrap();
         assert_eq!(bridge::Manifest::load(&dir).unwrap().batches.len(), 1);
 
@@ -4230,12 +4026,6 @@ mod tests {
         }
     }
 
-    /// The three tools that start a program without `build`, `diff` or `shadow` in their name:
-    /// `bridge` and `refresh` format what they write (`format_rust` and `format_wrapper` in
-    /// `bridge.rs`, which is the `gofmt` the `shadow` note already declares), and `enable` builds
-    /// with cargo and loads the built module before it touches a source file (`harness::build` and
-    /// `enable::probe`). A client that approves non-destructive tools by itself reads the hint, so
-    /// the hint has to say it.
     #[test]
     fn the_tools_that_run_a_program_say_they_do() {
         let list = tools();
@@ -4274,7 +4064,6 @@ mod tests {
             "Runs cargo and the built module",
             "enable"
         );
-        // The one that runs nothing keeps saying so.
         assert_eq!(by_name("disable")["openWorldHint"], false, "disable");
     }
 
@@ -4321,13 +4110,10 @@ mod tests {
             assert_eq!(by_name(n)["openWorldHint"], true, "{n}");
         }
         assert_eq!(by_name("app_lift")["destructiveHint"], true);
-        // Each tool that edits the user's own source files says so.
         for n in ["enable", "disable", "go"] {
             assert_eq!(by_name(n)["destructiveHint"], true, "{n}");
         }
         assert_eq!(by_name("bridge")["destructiveHint"], false);
-        // The registry is read without writing or running anything; only the sorting of the
-        // fallbacks can write (`write`, `inputs`), a created file and never a decision.
         for n in ["obligations", "obligations_check"] {
             assert_eq!(by_name(n)["readOnlyHint"], true, "{n}");
             assert_eq!(by_name(n)["destructiveHint"], false, "{n}");
@@ -4350,7 +4136,6 @@ mod tests {
             .join(name)
     }
 
-    /// A minimal Python repository in a separate folder, to put decision files in.
     fn scratch_repo(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ra-mcp-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -4398,7 +4183,6 @@ mod tests {
             notes: Vec::new(),
         };
         assert!(is_clear(&standing(Blocking::default()), &[]));
-        // A blocker in the standing is enough, with no line; a line is enough, with no blocker.
         let mut blocked = Blocking::default();
         blocked
             .uncovered
@@ -4425,7 +4209,6 @@ mod tests {
         assert_eq!(s["clear"], false, "{s}");
         let lines = s["lift_blockers"].as_array().unwrap();
         assert!(!lines.is_empty(), "{s}");
-        // The lines are those of `lift_blockers`, not a copy.
         assert!(
             lines
                 .iter()
@@ -4509,9 +4292,6 @@ mod tests {
             "obligations_fallbacks",
             json!({ "repo": repo, "journals": [journal] }),
         );
-        // The sorting, `write` and `inputs` through the tool are in tests/obligations_fallbacks.rs
-        // (`the_mcp_tool_...`); here the call reaches `run_fallbacks`: it asks for the state of
-        // the front door, which this repository does not have.
         assert_eq!(ok["isError"], true, "{ok}");
         assert!(
             ok["structuredContent"]["message"]
@@ -4555,7 +4335,6 @@ mod tests {
         assert_eq!(f["code"], "obligations_open");
         assert_eq!(f["retryable"], false);
         assert_eq!(f["next"], "rattle-anything obligations repo --check");
-        // Without a sentence of the registry, a refusal stays a result.
         let plain = lift_result(refused(vec!["replay: 2 of 9 cases failed".into()])).unwrap();
         assert_eq!(plain["lifted"], false);
         assert_eq!(plain["blockers"][0], "replay: 2 of 9 cases failed");
@@ -4592,7 +4371,6 @@ mod tests {
 
         let args = json!({ "crate": "rust/slug" });
         let cases = [
-            // Issue #1470: an agent reading `code` could not tell a missing folder from a crash.
             ("no folder repo/nope", "not_found", false, None),
             (
                 "13/22 recorded cases match; switch it on once they all do, or pass partial, only, or force",
@@ -4600,7 +4378,6 @@ mod tests {
                 false,
                 Some("rattle-anything diff rust/slug"),
             ),
-            // `enable` says the batch index differs in between, which is still a mismatch.
             (
                 "13/22 recorded cases match (custom batch index differs); switch it on once they all do, or pass partial, only, or force",
                 "cases_mismatch",
@@ -4613,8 +4390,6 @@ mod tests {
                 false,
                 Some("rattle-anything record rust/slug"),
             ),
-            // `bench`, `diff` and `enable --partial` name `cases.jsonl` instead of saying "no
-            // recorded cases", which is the same condition and the same next step.
             (
                 "no cases.jsonl in rust/slug (run `rattle-anything record` first)",
                 "no_recording",
@@ -4726,13 +4501,9 @@ mod tests {
         }
         assert!(failure("something else broke", &args)["next"].is_null());
 
-        // A call whose path is a repository builds the app in `rust/app`, which
-        // `rattle-anything build` cannot build: the hint names the folder and the call instead.
         let repo = json!({ "repo": "repo" });
         let app = failure("cargo build in repo/rust/app failed:\nerror[E0308]", &repo);
         assert_eq!(app["code"], "build_failed");
-        // The folder is spelled the way `cli_path` spells it, separators and quotes included, so
-        // the assertion holds on every platform (review of #1552).
         let spelled = crate::app::cli_path(Path::new("repo").join("rust").join("app"));
         assert_eq!(
             app["next"],
@@ -4744,7 +4515,6 @@ mod tests {
                 .unwrap()
                 .contains("rattle-anything build")
         );
-        // The folder is quoted with the repository it sits in, so a spaced path stays one word.
         let spaced = failure(
             "cargo build in /tmp/my app/rust/app failed:\nerror[E0308]",
             &json!({ "repo": "/tmp/my app" }),
@@ -4759,8 +4529,6 @@ mod tests {
             "the folder stays one argument: {spaced_dir}"
         );
 
-        // The open registry: recognised by the texts `lift` writes (the read that fails, a
-        // sentence of `lift_blockers`), not by copies; any other blocker stays `failed`.
         let unchecked = format!(
             "{}invalid rust/obligations-decisions.toml",
             lift::OBLIGATIONS_UNCHECKED
@@ -4829,15 +4597,11 @@ mod tests {
 
     #[test]
     fn a_crate_path_that_reads_like_a_hint_is_not_one() {
-        // Review of #1645: `Manifest::missing` puts the path in the message, so a path holding the
-        // hint would otherwise classify as a missing recording.
         let odd = failure(
             "no folder /tmp/run `rattle-anything record` first (run `rattle-anything bridge` first)",
             &json!({ "crate": "rust/slug" }),
         );
         assert_ne!(odd["code"], "no_recording", "{odd}");
-        // A path that reads like the hint inside its own parentheses is the harder shape: the
-        // message ends with the bridge hint there (review of #1766).
         let harder = failure(
             "no folder /tmp/(run `rattle-anything record` first (run `rattle-anything bridge` first)",
             &json!({ "crate": "rust/slug" }),
@@ -4852,8 +4616,6 @@ mod tests {
 
     #[test]
     fn a_manifest_that_cannot_be_read_is_not_reported_as_unbridged() {
-        // Review of #1561: `Manifest::load` adds the bridge hint to read errors too, and those are
-        // not a missing manifest.
         let unreadable = failure(
             "reading rust/slug/rattle-anything.json (run `rattle-anything bridge` first)",
             &json!({ "crate": "rust/slug" }),
@@ -4863,9 +4625,6 @@ mod tests {
 
     #[test]
     fn a_crate_that_was_never_bridged_is_not_bridged_here_too() {
-        // `error_code` in main.rs names these two sentences `not_bridged`, before it looks at
-        // `not_found`; `bench`, `report` and `refresh` reach them through MCP as well, so an agent
-        // that reads `code` and `next` is told the same thing by both front ends.
         let dir = std::env::temp_dir().join(format!("ra-mcp-unbridged-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -4894,7 +4653,6 @@ mod tests {
             "{gone}"
         );
 
-        // A folder that is there but holds no manifest takes the same decision, not `failed`.
         let empty = call("report", &dir);
         assert_eq!(
             empty["message"],
@@ -4907,8 +4665,6 @@ mod tests {
         assert_eq!(empty["code"], "not_bridged", "{empty}");
         assert_eq!(empty["retryable"], false, "{empty}");
 
-        // With a crate under `rust/` (issue #1590) it is still `not_bridged`, but `next` is not
-        // `bridge`, which would make a second crate: the message names the crate to pass.
         let tally = dir.join("rust").join("tally-rs");
         std::fs::create_dir_all(&tally).unwrap();
         std::fs::write(tally.join(bridge::MANIFEST), "{}").unwrap();
@@ -4918,7 +4674,6 @@ mod tests {
         assert!(message.contains("tally-rs"), "{root}");
         assert_eq!(root["code"], "not_bridged", "{root}");
         assert!(root["next"].is_null(), "{root}");
-        // A crate name that reads like another rule's text does not change the decision.
         let odd = dir.join("rust").join("no recorded cases");
         std::fs::create_dir_all(&odd).unwrap();
         std::fs::write(odd.join(bridge::MANIFEST), "{}").unwrap();
@@ -4930,10 +4685,6 @@ mod tests {
 
     #[test]
     fn a_crate_with_nothing_recorded_is_told_to_record_through_mcp_too() {
-        // `error_code` in main.rs names "no cases.jsonl in <crate> (run `rattle-anything record`
-        // first)" `not_recorded`, and the MCP classifier knew only the "no recorded cases" wording
-        // of the same condition, so `diff` answered `failed` with no next step. A crate the bridge
-        // never made keeps saying `not_bridged`: `diff` loads the manifest first, as the CLI does.
         let dir = std::env::temp_dir().join(format!("ra-mcp-unrecorded-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -5136,15 +4887,12 @@ mod tests {
 
     #[test]
     fn an_enable_refused_for_a_failing_check_names_force_not_the_flag() {
-        // `enable::guard` is the CLI's too and said "`--force` switches it on anyway"; the tool's
-        // argument is `force`, as in the other `enable` refusal here.
         let dir = std::env::temp_dir().join(format!("ra-mcp-force-name-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let manifest = r#"{"schema": "rattle-anything/bridge@1", "root": ".", "unit": "src/x.ts", "kind": "napi", "crate_name": "x-rs", "exports": []}"#;
         std::fs::write(dir.join(bridge::MANIFEST), manifest).unwrap();
         std::fs::write(dir.join("cases.jsonl"), "{\"a\":1}\n").unwrap();
-        // The recording had two lines; one was removed.
         std::fs::write(
             dir.join(crate::recording::RECORDED_FROM),
             r#"{"fingerprint": "0", "cases": 2, "cases_hash": "0"}"#,
@@ -5290,8 +5038,6 @@ mod tests {
             .as_str()
             .unwrap();
         assert!(text.contains("/repo") && text.contains("# Whole app to a pure Rust app"));
-        // The opening instruction: the port is done only with an empty registry and a passed
-        // lift.
         let opening = text.split("Follow this guide").next().unwrap();
         assert!(
             opening.contains("rattle-anything obligations /repo --check")
@@ -5321,7 +5067,6 @@ mod tests {
         }
     }
 
-    /// Input lines, each sent once the file it waits for (if any) exists.
     #[cfg(unix)]
     struct Gated(std::collections::VecDeque<(Option<PathBuf>, Vec<u8>)>);
 
@@ -5465,8 +5210,6 @@ mod tests {
 
     #[test]
     fn an_over_long_line_is_drained_across_many_small_reads() {
-        // The newline must arrive more than one reader buffer after the provisional limit, so a
-        // regression that stopped draining as soon as the limit was crossed would be caught.
         const CHUNK_BYTES: usize = 4096;
         let mut data = vec![b'x'; MAX_REQUEST_BYTES + CHUNK_BYTES + 100];
         data.push(b'\n');
@@ -5490,7 +5233,6 @@ mod tests {
 
     #[test]
     fn a_carriage_return_at_the_end_of_the_input_counts_against_the_limit() {
-        // Without a final LF there is no line ending to remove, so a trailing CR is payload.
         let mut raw = Vec::new();
         let mut line = vec![b' '; MAX_REQUEST_BYTES];
         line.push(b'\r');
@@ -5502,7 +5244,6 @@ mod tests {
             ),
             "a trailing CR past the limit was read as a request"
         );
-        // The same bytes followed by LF are a CRLF ending, which does not count.
         let mut line = vec![b' '; MAX_REQUEST_BYTES];
         line.extend_from_slice(b"\r\n");
         let mut input = std::io::Cursor::new(line);
@@ -5724,8 +5465,6 @@ mod tests {
 
     #[test]
     fn app_record_reads_stderr_and_error_bodies_before_it_records() {
-        // Refused while the arguments are read, before `app::record` runs the command or
-        // creates the recording folder.
         let base = crate::app::temp_dir("mcp-app-record-stderr").unwrap();
         let repo = base.join("missing");
         std::fs::remove_dir_all(&base).unwrap();
@@ -5769,8 +5508,6 @@ mod tests {
 
     #[test]
     fn record_reads_device_before_it_runs_the_test_command() {
-        // Refused while the arguments are read, before the test capture, which runs the test
-        // command and writes files, and before the manifest is saved.
         let dir = std::env::temp_dir().join(format!("ra-mcp-device-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -5792,8 +5529,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("app.py"), "print(1)\n").unwrap();
-        // `go` used to run without an `agent` or `function` it was given as a number, and
-        // write a crate under `rust/`.
         for (key, value) in [("agent", json!(5)), ("function", json!(7))] {
             let args = json!({ "root": dir, "command": ["python3", "app.py"], key: value });
             let err = call("go", &args).unwrap_err();
@@ -5803,7 +5538,6 @@ mod tests {
             );
         }
         assert!(!dir.join("rust").exists());
-        // `record` and `diff` read `device` (and `diff` `jni_libs`) on the android profile.
         for (tool, key) in [
             ("record", "device"),
             ("diff", "device"),
@@ -5823,7 +5557,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ra-mcp-lists-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        // `keep: "add"` used to bridge with nothing kept, and `["add", 5]` with `add` only.
         for (tool, key, value) in [
             ("bridge", "keep", json!("add")),
             ("bridge", "keep", json!(["add", 5])),
@@ -5838,7 +5571,6 @@ mod tests {
                 "{tool} with {key}={value}: {err:#}"
             );
         }
-        // Nothing was written before the refusal.
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5897,14 +5629,12 @@ mod tests {
         assert!(call("fuzz", &json!({ "crate": ".", "time": "10" })).is_err());
         assert!(call("fuzz", &json!({ "crate": ".", "seed": "42" })).is_err());
         assert!(call("fuzz", &json!({ "crate": ".", "cases": -1 })).is_err());
-        // `selftest` checks its arguments before it builds anything.
         let refused = |args: Value| call("selftest", &args).unwrap_err().to_string();
         assert!(refused(json!({ "only": ["nope"] })).contains("no planted bug named `nope`"));
         assert!(refused(json!({ "only": "no-op-port" })).contains("only"));
         assert!(refused(json!({ "keep": "yes" })).contains("keep"));
         assert!(refused(json!({ "strict": 1 })).contains("strict"));
         assert!(refused(json!({ "lang": ["klingon"] })).contains("`lang` must be language names"));
-        // The wording depends on whether `go` is on PATH; both say Go has no built-in original.
         let go = refused(json!({ "lang": ["go"] }));
         assert!(
             go.contains("Go") && go.contains("no built-in original"),
@@ -5923,8 +5653,6 @@ mod tests {
             format!("{bad_tol:#}").contains("--float-tolerance"),
             "{bad_tol:#}"
         );
-        // `diff` refuses it before it builds or replays anything, with the words the CLI uses; the
-        // crate folder does not exist, so a late check would fail on that instead.
         for bad in [json!(-1), json!(1), json!(2.5)] {
             let err = call(
                 "diff",
@@ -5943,8 +5671,6 @@ mod tests {
 
     #[test]
     fn profile_refuses_transport_stdin_before_importing() {
-        // An ordinary file as root makes the importer fail before taking the
-        // stdin lock even if the MCP guard regresses. Check the specific error.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let result = tool_call(
             "profile",
@@ -5994,7 +5720,6 @@ mod tests {
                 .any(|h| h["name"] == "run"),
             "{content}"
         );
-        // `pprof` imports instead of running a command, so the two together are refused.
         let both = tool_call(
             "profile",
             json!({ "root": dir, "pprof": file, "command": ["python3", "calc.py"] }),

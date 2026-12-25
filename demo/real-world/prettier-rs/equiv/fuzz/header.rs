@@ -1,6 +1,3 @@
-//! Byte layout shared by the libFuzzer target and the driver's `decode`/`encode` commands:
-//! byte 0 picks the file type, bytes 1-2 pick options, the rest is the UTF-8 input text.
-
 pub const PATHS: [&str; 12] = [
     "fuzz.js", "fuzz.jsx", "fuzz.ts", "fuzz.tsx", "fuzz.json", "fuzz.json5", "fuzz.graphql",
     "fuzz.yaml", "fuzz.md", "fuzz.css", "fuzz.scss", "fuzz.less",
@@ -81,7 +78,6 @@ pub fn decode(data: &[u8]) -> Option<(Vec<String>, &str)> {
     Some((args, text))
 }
 
-/// Header byte 0 for a seed file path, if it is one of the fuzzed types.
 pub fn type_byte(path: &str) -> Option<u8> {
     let lower = path.to_ascii_lowercase();
     let ext = lower.rsplit_once('.')?.1;

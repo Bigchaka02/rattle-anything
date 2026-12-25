@@ -1,6 +1,3 @@
-//! Minimal RFC 5322 / MIME parser for recording SMTP messages in a stable,
-//! mailer-independent form (envelope + decoded headers + decoded parts).
-
 use std::collections::BTreeMap;
 
 use encoding_rs::Encoding;
@@ -8,17 +5,11 @@ use percent_encoding::percent_decode_str;
 
 const MAX_DEPTH: usize = 16;
 
-/// Parse a raw SMTP DATA payload into a stable, mailer-independent view:
-/// canonical decoded headers (`From`, `To`, `Cc`, `Subject`) followed by each
-/// leaf MIME part (`part <type>` + decoded body, or `attachment <name> (<type>, <size>, sha256:<hex>)`, with the size
-/// counted like every other count: `1 byte`, `8 bytes`).
 pub fn format_email(raw: &str) -> String {
     let normalized = raw.replace("\r\n", "\n");
     let (headers, body) = split_headers_body(&normalized);
     let mut out = String::new();
 
-    // What a reader sees or a reply goes by. `Date`, `Message-ID` and the mailer's own
-    // `X-Mailer` differ on every send, so they are left out.
     for (key, label) in [
         ("from", "From"),
         ("sender", "Sender"),
@@ -157,8 +148,6 @@ fn collect_parts(headers: &[(String, String)], body: &str, depth: usize, out: &m
     }
 }
 
-/// Split an RFC 5322 message/part (already LF-normalized) into unfolded
-/// `(lowercase_name, value)` headers and the body slice.
 fn split_headers_body(input: &str) -> (Vec<(String, String)>, &str) {
     let (header_block, body) = if let Some(rest) = input.strip_prefix('\n') {
         ("", rest)
@@ -196,7 +185,6 @@ fn find_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a st
         .map(|(_, v)| v.as_str())
 }
 
-/// Split a multipart body by `--boundary` / `--boundary--` lines (RFC 2046 §5.1.1).
 fn split_multipart<'a>(body: &'a str, boundary: &str) -> Option<Vec<&'a str>> {
     let delim = format!("--{boundary}");
     let close = format!("--{boundary}--");
@@ -213,7 +201,6 @@ fn split_multipart<'a>(body: &'a str, boundary: &str) -> Option<Vec<&'a str>> {
         let trimmed = line.trim_end_matches([' ', '\t']);
         if trimmed == delim || trimmed == close {
             if let Some(start) = part_start {
-                // The LF immediately preceding the delimiter belongs to the delimiter.
                 let end = pos.saturating_sub(1).max(start);
                 parts.push(&body[start..end]);
             }
@@ -233,7 +220,6 @@ fn split_multipart<'a>(body: &'a str, boundary: &str) -> Option<Vec<&'a str>> {
     part_start.map(|_| parts)
 }
 
-/// Parse a structured MIME header like `text/plain; charset="utf-8"; name*=UTF-8''a%20b.txt`.
 fn parse_header_params(raw: &str) -> (String, BTreeMap<String, String>) {
     let segments = split_semicolons(raw);
     let main = segments
@@ -285,7 +271,6 @@ fn parse_header_params(raw: &str) -> (String, BTreeMap<String, String>) {
 
     let mut params = plain;
     for (name, pieces) in cont {
-        // Unique, ordered indices must cover exactly 0..len. Keep a plain fallback otherwise.
         if invalid.contains(&name) || pieces.keys().copied().ne(0..pieces.len()) {
             continue;
         }
@@ -373,7 +358,6 @@ fn unquote_param(s: &str) -> String {
     out
 }
 
-/// Decode an RFC 2231 `charset'lang'percent-encoded` value.
 fn decode_rfc2231(s: &str) -> String {
     if let Some((charset, rest)) = s.split_once('\'')
         && let Some((_, encoded)) = rest.split_once('\'')
@@ -385,8 +369,6 @@ fn decode_rfc2231(s: &str) -> String {
     decode_charset(&bytes, "utf-8")
 }
 
-/// Decode RFC 2047 encoded-words (`=?charset?Q?...?=` / `=?charset?B?...?=`)
-/// inside a header value, ignoring linear whitespace between adjacent encoded-words.
 pub(crate) fn decode_header_value(input: &str) -> String {
     let trimmed = input.trim();
     let mut out = String::with_capacity(trimmed.len());
@@ -407,9 +389,6 @@ pub(crate) fn decode_header_value(input: &str) -> String {
 
     while !rest.is_empty() {
         if let Some((charset, bytes, after)) = delims.word(trimmed, at(rest)) {
-            // RFC 2047 encoded words are independent. ISO-2022-JP is stateful: joining two of
-            // its words puts their escape sequences back to back, which `encoding_rs` rejects
-            // as malformed. UTF-8 stays joined so a character split across two words decodes.
             if Encoding::for_label_no_replacement(charset.as_bytes())
                 == Some(encoding_rs::ISO_2022_JP)
             {
@@ -426,7 +405,6 @@ pub(crate) fn decode_header_value(input: &str) -> String {
                 pending_bytes.extend_from_slice(&bytes);
             }
             rest = &trimmed[after..];
-            // RFC 2047 §6.2: linear whitespace between two adjacent encoded-words is ignored.
             let ws_len = rest
                 .bytes()
                 .take_while(|b| matches!(b, b' ' | b'\t'))
@@ -438,8 +416,6 @@ pub(crate) fn decode_header_value(input: &str) -> String {
         }
 
         flush(&mut out, &mut pending_charset, &mut pending_bytes);
-        // Advance past the whole first character: slicing at byte 1 would split a
-        // multibyte one (`é` and the like) and panic.
         let first = rest.chars().next().map_or(0, char::len_utf8);
         if let Some(pos) = rest[first..].find("=?") {
             out.push_str(&rest[..pos + first]);
@@ -454,12 +430,6 @@ pub(crate) fn decode_header_value(input: &str) -> String {
     out
 }
 
-/// Where the next encoded word's delimiters lie. A word that does not parse is tried again at
-/// the next `=?`, and the searches from there run over the same bytes: from each start the first
-/// `?`, `?=` or whitespace is the one found from the last start, unless that start had passed
-/// it. Each search is kept with the place it was made from, so each byte of the value is looked
-/// at a bounded number of times instead of once per `=?` before it (quadratic in a header of many
-/// `=?` and no `?=`).
 struct Delims<'a> {
     bytes: &'a [u8],
     charset_end: Next,
@@ -469,14 +439,11 @@ struct Delims<'a> {
     payload_space: Next,
 }
 
-// Bytes the cached searches examined on this thread, so a test can bound the work done instead
-// of timing it.
 #[cfg(test)]
 thread_local! {
     static SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The first match at or after a position, kept for the next search from a later position.
 #[derive(Default)]
 struct Next {
     from: Option<usize>,
@@ -498,7 +465,6 @@ impl Next {
                 #[cfg(test)]
                 SCANNED.with(|n| {
                     n.set(n.get() + 1);
-                    // A rescanning search would run for minutes before the test could say so.
                     assert!(
                         n.get() < 50_000_000,
                         "the delimiter searches rescan the value"
@@ -536,8 +502,6 @@ impl<'a> Delims<'a> {
         }
     }
 
-    /// The encoded word at `start` of `value` (the string `Delims::new` was given): its charset,
-    /// decoded bytes and the offset just past its `?=`.
     fn word<'v>(&mut self, value: &'v str, start: usize) -> Option<(&'v str, Vec<u8>, usize)> {
         let bytes = self.bytes;
         if !value[start..].starts_with("=?") {
@@ -608,7 +572,6 @@ fn decode_quoted_printable(input: &[u8]) -> Vec<u8> {
     let mut i = 0;
     while i < input.len() {
         if input[i] == b'=' {
-            // Soft line break: `=` followed by optional spaces/tabs and LF/CRLF.
             let mut j = i + 1;
             while j < input.len() && matches!(input[j], b' ' | b'\t') {
                 j += 1;
@@ -672,8 +635,6 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-/// What windows-1252 puts in 0x80..=0x9F, where Latin-1 has the C1 controls. The five
-/// undefined bytes (0x81, 0x8D, 0x8F, 0x90, 0x9D) stay as they are.
 const WINDOWS_1252_HIGH: [char; 32] = [
     '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
     '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
@@ -700,10 +661,6 @@ fn decode_charset(bytes: &[u8], charset: &str) -> String {
             Err(_) => undecoded(bytes, "utf-8"),
         }
     } else if let Some(encoding) = Encoding::for_label_no_replacement(cs.as_bytes()) {
-        // `for_label_no_replacement` leaves out WHATWG's replacement encoding, which would turn
-        // every byte into U+FFFD and make two different texts compare equal again.
-        // A `utf-16` label takes its byte order from the BOM (RFC 2781). Read only the UTF-16
-        // BOMs: `Encoding::decode` would also take a UTF-8 BOM and decode the rest as UTF-8.
         let utf16 = encoding == encoding_rs::UTF_16LE || encoding == encoding_rs::UTF_16BE;
         let (text, had_errors) = if utf16 {
             let (order, rest) = if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
@@ -723,19 +680,15 @@ fn decode_charset(bytes: &[u8], charset: &str) -> String {
             text.into_owned()
         }
     } else {
-        // A charset this parser does not know: the bytes themselves, so two different texts
-        // never read as the same one.
         undecoded(bytes, &cs)
     }
 }
 
-/// Bytes that could not be turned into text, as hex with the charset they were declared in.
 fn undecoded(bytes: &[u8], charset: &str) -> String {
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     format!("[{charset} bytes: {hex}]")
 }
 
-/// FIPS 180-4 SHA-256 hex digest (zero dependencies, safe Rust).
 fn sha256_hex(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -811,8 +764,6 @@ fn sha256_hex(data: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    /// The decoder as it was before it kept its searches: every `=?` searched the rest of the
-    /// value again. Kept here as the reference the faster one must agree with.
     fn decode_header_value_rescanning(input: &str) -> String {
         let trimmed = input.trim();
         let mut out = String::with_capacity(trimmed.len());
@@ -831,9 +782,6 @@ mod tests {
 
         while !rest.is_empty() {
             if let Some((charset, bytes, after)) = parse_encoded_word(rest) {
-                // RFC 2047 encoded words are independent. ISO-2022-JP is stateful: joining two of
-                // its words puts their escape sequences back to back, which `encoding_rs` rejects
-                // as malformed. UTF-8 stays joined so a character split across two words decodes.
                 if Encoding::for_label_no_replacement(charset.as_bytes())
                     == Some(encoding_rs::ISO_2022_JP)
                 {
@@ -850,7 +798,6 @@ mod tests {
                     pending_bytes.extend_from_slice(&bytes);
                 }
                 rest = after;
-                // RFC 2047 §6.2: linear whitespace between two adjacent encoded-words is ignored.
                 let ws_len = rest
                     .bytes()
                     .take_while(|b| matches!(b, b' ' | b'\t'))
@@ -862,8 +809,6 @@ mod tests {
             }
 
             flush(&mut out, &mut pending_charset, &mut pending_bytes);
-            // Advance past the whole first character: slicing at byte 1 would split a
-            // multibyte one (`é` and the like) and panic.
             let first = rest.chars().next().map_or(0, char::len_utf8);
             if let Some(pos) = rest[first..].find("=?") {
                 out.push_str(&rest[..pos + first]);
@@ -906,8 +851,6 @@ mod tests {
 
     #[test]
     fn decoding_agrees_with_the_rescanning_decoder() {
-        // Short values over the bytes that matter to the word grammar, enumerated with a fixed
-        // generator so a failure reproduces.
         let alphabet = [
             "=",
             "?",
@@ -947,9 +890,6 @@ mod tests {
 
     #[test]
     fn many_unclosed_encoded_words_decode_in_linear_time() {
-        // `=?` after `=?` with no `?=` after them: each start used to search to the end of the
-        // value, so 400 KB took on the order of 10^10 byte comparisons. Each byte is now read a
-        // bounded number of times. The last value closes once, at the end, after whitespace.
         let values = [
             "=?a".repeat(130_000),
             "=?utf-8?Q?x".repeat(36_000),
@@ -972,8 +912,6 @@ mod tests {
                     value.len()
                 );
             }
-            // Each byte is examined a bounded number of times; the rescanning decoder examined
-            // them on the order of `len^2 / 2` times.
             assert!(
                 scanned <= 8 * value.len(),
                 "{}: {scanned} bytes examined for {} bytes",
@@ -985,7 +923,6 @@ mod tests {
 
     #[test]
     fn an_attachment_of_one_byte_reads_one_byte() {
-        // A single-byte attachment used to read "1 bytes" in the recorded mail.
         let mail = "From: a@b.test\r\n\
              To: c@d.test\r\n\
              Subject: one\r\n\
@@ -1041,8 +978,6 @@ mod tests {
 
     #[test]
     fn lettre_and_python_mime_produce_identical_output() {
-        // Simulates Python email.message: quoted-printable, different header order,
-        // MIME-Version at top, boundary "===py_bound===", folded Subject.
         let python_mail = "\
 MIME-Version: 1.0\r\n\
 Content-Type: multipart/mixed; boundary=\"===py_bound===\"\r\n\
@@ -1075,8 +1010,6 @@ Content-Transfer-Encoding: base64\r\n\
 JVBERi0xLjQ=\r\n\
 --===py_bound===--\r\n";
 
-        // Simulates Rust lettre: different header order, base64 text/plain,
-        // different boundary strings, Message-ID, MIME-Version at bottom.
         let lettre_mail = "\
 From: =?UTF-8?B?Q2Fmw6k=?= <app@example.test>\r\n\
 To: Alice <alice@example.test>\r\n\
@@ -1128,9 +1061,7 @@ JVBERi0xLjQ=\r\n\
 
     #[test]
     fn rfc2047_split_multibyte_and_latin1_decode() {
-        // UTF-8 é (0xC3 0xA9) split across two encoded words:
         assert_eq!(decode_header_value("=?utf-8?q?=C3?= =?utf-8?q?=A9?="), "é");
-        // ISO-8859-1:
         assert_eq!(
             decode_header_value("=?ISO-8859-1?Q?Caf=E9?= bar"),
             "Café bar"
@@ -1201,13 +1132,10 @@ JVBERi0xLjQ=\r\n\
 
     #[test]
     fn iso_2022_jp_encoded_words_keep_their_boundaries() {
-        // Each word encodes あ and returns to ASCII; joining their bytes would put two
-        // escape sequences back to back, which the decoder rejects as malformed.
         assert_eq!(
             decode_header_value("=?iso-2022-jp?Q?=1B$B$\"=1B(B?= =?iso-2022-jp?Q?=1B$B$\"=1B(B?="),
             "ああ"
         );
-        // UTF-8 is still joined so a character split across two words decodes.
         assert_eq!(decode_header_value("=?utf-8?q?=C3?= =?utf-8?q?=A9?="), "é");
     }
 
@@ -1223,8 +1151,6 @@ JVBERi0xLjQ=\r\n\
                     =93hi=94 costs =805\r\n";
         let out = format_email(mail);
         assert!(out.contains("part text/plain\n“hi” costs €5\n"), "{out}");
-        // `cp1252` is the same encoding, undefined bytes stay as they are, and
-        // Latin-1 keeps decoding byte for byte.
         assert_eq!(decode_charset(&[0x80, 0x81, 0x93], "cp1252"), "€\u{81}“");
         assert_eq!(
             decode_charset(&[0x80, 0x93, 0x94], "iso-8859-1"),
@@ -1235,13 +1161,11 @@ JVBERi0xLjQ=\r\n\
 
     #[test]
     fn other_charsets_decode_and_keep_unknown_bytes_readable() {
-        // ISO-8859-2 0xA1 is Ą, and KOI8-R "привет".
         assert_eq!(decode_charset(&[0xa1], "iso-8859-2"), "Ą");
         assert_eq!(
             decode_charset(&[0xd0, 0xd2, 0xc9, 0xd7, 0xc5, 0xd4], "koi8-r"),
             "привет"
         );
-        // Shift_JIS "こんにちは".
         assert_eq!(
             decode_charset(
                 &[0x82, 0xb1, 0x82, 0xf1, 0x82, 0xc9, 0x82, 0xbf, 0x82, 0xcd],
@@ -1249,7 +1173,6 @@ JVBERi0xLjQ=\r\n\
             ),
             "こんにちは"
         );
-        // An unknown label keeps the bytes as hex, as does a known label with malformed input.
         assert_eq!(
             decode_charset(b"hi", "x-no-such-charset"),
             "[x-no-such-charset bytes: 6869]"
@@ -1262,12 +1185,9 @@ JVBERi0xLjQ=\r\n\
 
     #[test]
     fn generic_utf_16_reads_the_bom() {
-        // RFC 2781: the generic label takes its byte order from the BOM.
         assert_eq!(decode_charset(&[0xfe, 0xff, 0x00, 0x41], "utf-16"), "A");
         assert_eq!(decode_charset(&[0xff, 0xfe, 0x41, 0x00], "utf-16"), "A");
-        // A malformed unit still falls back to the bytes rather than a replacement character.
         assert_eq!(decode_charset(&[0xfe], "utf-16"), "[utf-16 bytes: fe]");
-        // A UTF-8 BOM is data under a UTF-16 label; the odd byte count is malformed.
         assert_eq!(
             decode_charset(&[0xef, 0xbb, 0xbf, 0x41, 0x42], "utf-16"),
             "[utf-16 bytes: efbbbf4142]"

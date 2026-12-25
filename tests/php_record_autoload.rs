@@ -1,7 +1,3 @@
-//! `record` resolves a class of the project the unit calls, as `diff` does: PHP finds a class
-//! through an autoloader only, so without one every case records "Class not found" as if it were
-//! the original's behavior.
-
 mod common;
 
 use rattle_anything::bridge;
@@ -61,8 +57,6 @@ fn a_recorded_unit_resolves_a_sibling_class_without_composers_autoloader() {
     .unwrap();
     let cases = std::fs::read_to_string(crate_dir.join("cases.jsonl")).unwrap();
     let _ = std::fs::remove_dir_all(&root);
-    // The original calls `Helpers::shout`, a class of another file: the recording holds its
-    // answer, not the failure to load it.
     assert!(
         cases.contains(r#""ok":"HI!""#),
         "the recording holds no answer of the original:\n{cases}"

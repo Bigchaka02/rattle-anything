@@ -1,5 +1,3 @@
-//! `src/language-js/print/class.js`, without decorators, comments and TypeScript heritage.
-
 use crate::value::Value;
 
 use crate::doc::*;

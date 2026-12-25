@@ -1,10 +1,5 @@
-// Prints `prettier-js-rs/src/id_chars.rs`: the non-ASCII code points Prettier's parsers take as
-// identifier characters, from the `@babel/parser` and `typescript` in a Prettier clone.
-//   node scripts/gen-id-chars.mjs <prettier clone> > prettier-js-rs/src/id_chars.rs
 import fs from "node:fs"; import path from "node:path"; import { createRequire } from "node:module";
 const root = process.argv[2];
-// @babel/parser bundles `isIdentifierStart`/`isIdentifierChar` without exporting them: evaluate
-// the bundle's copy (its tables through the two functions).
 const src = fs.readFileSync(path.join(root, "node_modules/@babel/parser/lib/index.js"), "utf8");
 const body = src.slice(src.indexOf("let nonASCIIidentifierStartChars"), src.indexOf("const reservedWords = {"));
 const babel = new Function(`${body}; return { isIdentifierStart, isIdentifierChar };`)();

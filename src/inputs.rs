@@ -1,6 +1,3 @@
-//! The inputs `record`, `fuzz` and held-out add to the generated ones: calls around the constants
-//! of the source, and every call of a small declared domain. Both come from [`crate::boundaries`].
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
@@ -208,11 +205,6 @@ fn bases(f: &ExportedFn, cases: &[Value], language: Lang) -> Vec<Value> {
         .collect()
 }
 
-/// A case's arguments as one positional list, the shape the boundaries work on: a Python call
-/// names its arguments from a point on (the keyword-only ones, and every one after a positional
-/// parameter it left out, as `harness::split_named` writes them), and each parameter from there
-/// takes its named argument or `undefined`. A call that names a positional-only parameter is one
-/// Python refuses, so it is no base.
 pub(crate) fn joined(params: &[Param], case: &Value, language: Lang) -> Option<Value> {
     let mut args = case["args"].as_array()?.clone();
     let Some(kwargs) = case["kwargs"].as_object().filter(|k| !k.is_empty()) else {
@@ -358,7 +350,6 @@ mod tests {
             positional_only: Some(false),
             ..Default::default()
         };
-        // `pformat(object, indent=1, width=80, depth=None, *, compact=False)`.
         let params = [
             param("object", false, false),
             param("indent", true, false),
@@ -367,7 +358,6 @@ mod tests {
             param("compact", true, true),
         ];
         let u = boundaries::undefined();
-        // Arguments left out at the end are the same call as none.
         let trimmed = |v: Value| {
             let mut v = v.as_array().cloned().unwrap();
             while v.last() == Some(&u) {
@@ -389,7 +379,6 @@ mod tests {
         }
         let named = json!({ "args": ["x"], "kwargs": { "nope": 1 } });
         assert_eq!(joined(&params, &named, Lang::Python), None);
-        // `def f(a, *, b=1, c=2)`: Python refuses `f(0, 5, c=7)`, since `b` is keyword-only.
         let keyword_only = [
             param("a", false, false),
             param("b", true, true),
@@ -397,7 +386,6 @@ mod tests {
         ];
         let reaching = json!({ "args": [0, 5], "kwargs": { "c": 7 } });
         assert_eq!(joined(&keyword_only, &reaching, Lang::Python), None);
-        // `def f(a, /)`: Python refuses `f(a=7)`, so that is no base; `f(7)` is.
         let only = [Param {
             positional_only: Some(true),
             ..param("a", false, false)

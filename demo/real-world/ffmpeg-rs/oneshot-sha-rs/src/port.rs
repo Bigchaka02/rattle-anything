@@ -2,14 +2,10 @@
 // Copyright (C) 2007 Michael Niedermayer
 // Copyright (C) 2009 Konstantin Shishkov
 // based on public domain SHA-1 code by Steve Reid and on BSD-licensed SHA-2 code by Aaron D. Gifford
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `sha.c` (SHA-1, SHA-224, SHA-256), exported as `oneshot_sha`: the one-shot
-//! wrapper around `av_sha_init`, `av_sha_update` and `av_sha_final` that the recordings call.
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +13,6 @@ use std::ffi::c_int;
 
 const EINVAL: c_int = -22;
 
-/// `K256` of `sha.c`.
 const K256: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -166,10 +161,8 @@ fn sha256_transform(state: &mut [u32; 8], buffer: &[u8; 64]) {
     }
 }
 
-/// A block transform: `sha1_transform` or `sha256_transform`.
 type Transform = fn(&mut [u32; 8], &[u8; 64]);
 
-/// `AVSHA`: digest length in words, byte count, pending block, state and transform.
 struct Sha {
     digest_len: usize,
     count: u64,
@@ -268,8 +261,6 @@ impl Sha {
     }
 }
 
-/// Port of `int oneshot_sha(uint8_t *dst, int dst_size, int bits, const uint8_t *src, size_t len, int chunk)` (`oneshot_sha.c:11`):
-/// the SHA-`bits` digest of `src` (160, 224 or 256), fed `chunk` bytes at a time.
 pub fn oneshot_sha(dst: &mut [u8], bits: c_int, src: &[u8], chunk: c_int) -> c_int {
     if dst.len() < 32 {
         return -1;

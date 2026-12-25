@@ -1,5 +1,3 @@
-//! lib/rules/no-dupe-else-if.js
-
 use crate::ast::{Ast, NodeId};
 use crate::linter::Cx;
 use crate::rule::Report;

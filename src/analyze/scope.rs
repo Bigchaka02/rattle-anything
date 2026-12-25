@@ -166,13 +166,10 @@ fn manifest(root: &Path, dir: &str) -> Manifest {
             && json["private"].as_bool() != Some(true),
         ..Manifest::default()
     };
-    // Keep exact package subpaths separate. Multiple runtime conditions are
-    // unambiguous only when they all resolve to the same source file.
     if let Some(map) = json["exports"]
         .as_object()
         .filter(|m| m.keys().any(|k| k.starts_with('.')))
     {
-        // Node rejects an exports object mixing conditions and subpaths.
         let valid = map.keys().all(|k| k == "." || k.starts_with("./"));
         for (key, value) in map {
             if valid
@@ -235,16 +232,12 @@ fn manifest(root: &Path, dir: &str) -> Manifest {
     m
 }
 
-/// Validate before source remapping can strip an invalid segment. Decode each
-/// URL segment separately so an escaped slash cannot smuggle in a new boundary.
 fn export_path(target: &str) -> Option<String> {
     fn reserved(part: &str) -> bool {
         matches!(part, "." | "..") || part.eq_ignore_ascii_case("node_modules")
     }
     let target = target.strip_prefix("./")?;
     let path = if let Some((path, suffix)) = target.split_once(['?', '#']) {
-        // Node checks reserved segments across the full target. The first
-        // suffix fragment continues the preceding segment until a separator.
         for part in suffix.split(['/', '\\']).skip(1) {
             if reserved(&percent_encoding::percent_decode_str(part).decode_utf8_lossy()) {
                 return None;
@@ -275,21 +268,16 @@ fn export_path(target: &str) -> Option<String> {
     Some(format!("./{}", parts.join("/")))
 }
 
-/// An unavailable runtime condition (including null) must not disappear when
-/// checking whether all branches agree. Type resolution has no runtime load.
 fn runtime_targets(value: &serde_json::Value) -> Option<Vec<String>> {
     use serde_json::Value;
     fn collect(value: &Value, out: &mut Vec<String>) -> Option<()> {
         match value {
-            // Without a standard Node ESM branch an import can fail even if
-            // every custom condition and require point to the same file.
             Value::Object(map)
                 if ["import", "node", "default"]
                     .iter()
                     .any(|key| map.contains_key(*key)) =>
             {
                 for (key, target) in map {
-                    // Node rejects array-index keys anywhere in a condition map.
                     if key
                         .parse::<u32>()
                         .is_ok_and(|i| i != u32::MAX && i.to_string() == *key)
@@ -429,8 +417,6 @@ pub(super) fn plan(
                 && targets.iter().skip(1).all(|t| resolve(t) == Some(i))
             {
                 let spec = format!("{}{suffix}", p.name);
-                // The recorder probes workspace sources before Node resolves exports.
-                // A disagreement needs review even for a single declared destination.
                 if !p.dir.is_empty() {
                     let package = [(p.name.clone(), root.join(&p.src_root))];
                     let hook = crate::gate::workspace_targets(&package, &spec)

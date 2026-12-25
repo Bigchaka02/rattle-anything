@@ -1,6 +1,3 @@
-//! Port rules: `rules --add` appends to rust/RULES.md once per rule, a crate folder stands for its
-//! original's repository, and the agent prompt `go` writes carries them.
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -19,7 +16,6 @@ fn temp(name: &str) -> PathBuf {
     dir
 }
 
-/// A crate folder under `repo/rust/` whose manifest points back at `repo`.
 fn crate_in(repo: &Path) -> PathBuf {
     let dir = repo.join("rust/util-rs");
     std::fs::create_dir_all(&dir).unwrap();

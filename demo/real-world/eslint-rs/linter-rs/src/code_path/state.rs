@@ -1,5 +1,3 @@
-//! lib/linter/code-path-analysis/code-path-state.js, fork-context.js and code-path-segment.js
-
 use super::{CpId, EventKind, Graph, Raw, SegId, Segment};
 use crate::ast::NodeId;
 

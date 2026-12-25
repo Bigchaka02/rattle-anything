@@ -1,10 +1,3 @@
-// Attributes MISMATCH findings to known causes by re-running controlled variants, so that
-// minimization can be spent on the ones no known cause explains. For each finding it builds:
-//   es5     --trailing-comma es5 -> all          (TS type-parameter trailing comma)
-//   nocomm  every comment blanked to spaces      (comment attachment / printing)
-//   asts    a .js/.jsx file renamed to .ts/.tsx  (Babel-vs-ESTree tree shape; only if it parses as TS)
-// A finding is explained by the first variant that makes both sides agree.
-// Usage: node triage.mjs FINDINGS.jsonl OUT_DIR   (needs $B = equiv-fuzz binary)
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";

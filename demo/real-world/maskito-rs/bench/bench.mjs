@@ -1,7 +1,3 @@
-// Times Maskito (the adapter bundled with esbuild) against the port, per call and in batches.
-// Every row first checks that both give the same results on its inputs.
-//
-//   node rust/maskito-rs/bench/bench.mjs <maskito checkout>   (after scripts/prepare.sh, TZ=UTC)
 import { createRequire } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -15,7 +11,6 @@ const port = require(path.join(root, 'rust/maskito-rs/index.cjs'))
 const orig = await import(pathToFileURL(path.join(root, 'projects/rust-adapter/dist/maskito.mjs')).href)
 
 const median = xs => [...xs].sort((a, b) => a - b)[xs.length >> 1]
-// ns per call: the median of 7 rounds, each long enough to take about 200 ms.
 const time = (f, perRound) => {
   for (let i = 0; i < perRound / 10 + 1; i++) f()
   const rounds = []
@@ -70,8 +65,6 @@ row('stringifyDate', () => orig.stringifyDate(d1, masks.date.params), () => port
 row('parseTime', () => orig.parseTime('12:34:56', masks.time.params), () => port.parseTime('12:34:56', masks.time.params))
 row('stringifyTime', () => orig.stringifyTime(45296000, masks.time.params), () => port.stringifyTime(45296000, masks.time.params))
 
-// Many values at once: Maskito in a loop against the port's batch class (all cores) and
-// `transformEach` (one call, one core).
 for (const count of [1000, 10000]) {
   const values = Array.from({ length: count }, (_, i) => String((i * 7919.13) % 1e7).replace('.', ','))
   const batch = new port.TransformBatch(values)
@@ -82,8 +75,6 @@ for (const count of [1000, 10000]) {
     () => orig.transformEach(masks.number, values),
     () => port.transformEach(masks.number, values))
 }
-// The date and phone masks in batches: their specs cost more to cross than a number mask's, and
-// a batch sends the spec once.
 const pad = n => String(n).padStart(2, '0')
 const many = {
   dates: ['date', Array.from({ length: 1000 }, (_, i) => `${pad(1 + i % 28)}${pad(1 + i % 12)}${1950 + i % 80}`)],

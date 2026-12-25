@@ -357,9 +357,6 @@ fn generated_go_java_python_templates_include_safety_guards() {
         },
     )
     .unwrap();
-    // Match each guard with its own import, regardless of whitespace and
-    // whether the match arm uses a block. Counting the two independently
-    // would allow an inverted guard or a swapped fallback arm to pass.
     let compact: String = py_lib.split_whitespace().collect();
     assert_eq!(compact.matches("getattr(\"modules\")").count(), 2);
     let lookup = "py.import(module).ok()?.into_any()";

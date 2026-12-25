@@ -1,17 +1,3 @@
-//! `package` for a CLI front door of a Node CLI (`rust/app`, run as `node node_modules/<pkg>/...`):
-//! the way esbuild and Biome ship, a main npm package whose command starts this platform's
-//! binary from `<name>-<platform>` (an optional dependency), with the original pinned to the exact
-//! recorded version as a dependency, so every case the front door hands back runs the same code
-//! that was recorded.
-//!
-//! - `bin/<binary>`: a Node launcher. It runs the binary with `RATTLE_ANYTHING_ORIGINAL_BASE` set to
-//!   the folder the original resolved from, or the original itself where no binary fits (or with
-//!   `RATTLE_ANYTHING_MODE=old`).
-//! - `lib/install.cjs` (postinstall): outside Windows, copies the binary over the launcher, so the
-//!   command starts no Node process for a case the port covers. The binary then finds the
-//!   original in the nearest `node_modules` above itself. Without install scripts the launcher
-//!   stays and only adds Node's start-up.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -34,11 +20,9 @@ pub(super) fn is_front_door(dir: &Path) -> bool {
         .is_some_and(|v| v["schema"] == FRONT_DOOR_SCHEMA)
 }
 
-/// The npm package the front door falls back to.
 struct Original {
     name: String,
     version: String,
-    /// The file the front door runs with `node`, inside the package (`bin/prettier.cjs`).
     bin: String,
     license: Option<String>,
 }
@@ -293,7 +277,6 @@ pub(super) fn package(app: &Path, opts: &Options) -> Result<Outcome> {
     })
 }
 
-/// The folder the front door's repository is in.
 fn repo_of(app: &Path) -> PathBuf {
     match std::env::var_os(crate::front_door::REPO_ENV) {
         Some(repo) => PathBuf::from(repo),
@@ -301,8 +284,6 @@ fn repo_of(app: &Path) -> PathBuf {
     }
 }
 
-/// The front door's sources, the wired unit crates' and what they depend on by path, and the
-/// lockfile, that are newer than `built`: the release binary does not hold what they say now.
 fn stale_sources(app: &Path, state: &crate::front_door::State, built: &Path) -> Vec<String> {
     let units = state
         .units
@@ -327,8 +308,6 @@ fn stale_sources(app: &Path, state: &crate::front_door::State, built: &Path) -> 
     stale
 }
 
-/// Replays the recorded cases through `built`, the very file the package ships. Refuses when a
-/// case differs. Returns the note to print (also when there is no recording to replay).
 fn replay_shipped(repo: &Path, built: &Path) -> Result<String> {
     if !crate::app::cases_dir(repo)
         .join(crate::app::CONFIG_FILE)
@@ -362,7 +341,6 @@ fn replay_shipped(repo: &Path, built: &Path) -> Result<String> {
     ))
 }
 
-/// The version of the original the recording was made against must be the one this package pins.
 fn check_recorded_original(
     repo: &Path,
     original: &Original,
@@ -391,7 +369,6 @@ fn exe_name(binary: &str, os: &str) -> String {
     }
 }
 
-/// The `[[bin]]` the front door builds.
 fn binary_name(app: &Path) -> Result<String> {
     let text = std::fs::read_to_string(app.join("Cargo.toml")).context("reading Cargo.toml")?;
     let doc: toml_edit::DocumentMut = text.parse().context("parsing Cargo.toml")?;
@@ -411,8 +388,6 @@ fn cargo_license(app: &Path) -> Option<String> {
     Some(doc.get("package")?.get("license")?.as_str()?.to_string())
 }
 
-/// `LICENSE*` files beside the front door and in the folder above it (where a port keeps the
-/// original's notices), shipped in every package because the binary holds the ported code.
 fn license_files(app: &Path) -> Result<Vec<(String, PathBuf)>> {
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     for dir in [Some(app), app.parent()].into_iter().flatten() {
@@ -432,8 +407,6 @@ fn license_files(app: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(found)
 }
 
-/// The words the front door runs the original with, from the `RUN` its `original.rs` was
-/// generated with.
 fn run_words(app: &Path) -> Result<Vec<String>> {
     const HEAD: &str = "const RUN: &[&str] = &[";
     let path = app.join("src/original.rs");
@@ -443,8 +416,6 @@ fn run_words(app: &Path) -> Result<Vec<String>> {
         .find(HEAD)
         .with_context(|| format!("no `const RUN` in {}", path.display()))?
         + HEAD.len();
-    // `gate` formats generated code, and rustfmt wraps an array longer than the line width, so the
-    // list can span lines: take everything up to the `]` that is not inside a string literal.
     let rest = &text[start..];
     let mut end = None;
     let mut in_string = false;
@@ -476,7 +447,6 @@ fn run_words(app: &Path) -> Result<Vec<String>> {
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    // The slice stops at the `]`, so a trailing comma from the last element is still there.
     let list = list.trim_end_matches(',').trim_end();
     serde_json::from_str(&format!("[{list}]"))
         .with_context(|| format!("reading `const RUN` in {}", path.display()))
@@ -903,8 +873,6 @@ mod tests {
 
     #[test]
     fn reads_the_original_from_a_run_list_rustfmt_wrapped() {
-        // `gate` runs `cargo fmt` on generated code, and rustfmt wraps an array longer than the
-        // line width: the front door then holds `const RUN` over several lines.
         let dir = std::env::temp_dir().join(format!("ra-pkg-cli-fmt-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(

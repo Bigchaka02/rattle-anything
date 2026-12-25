@@ -1,9 +1,4 @@
 #!/bin/sh
-# Runs the integration suites of one area of rattle-anything, in one cargo invocation.
-#   scripts/test-area.sh                 lists the areas
-#   scripts/test-area.sh gate            runs built_from, confidence, held_out, selftest, end_state and known_failures
-#   scripts/test-area.sh bridge python   passes what follows the area to cargo test as a filter
-# Every file in tests/ belongs to at least one area (tests/skill.rs checks it).
 set -eu
 
 cd "$(dirname "$0")/.."

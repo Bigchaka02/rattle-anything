@@ -1,13 +1,9 @@
-//! Renders a [`Report`] as a Markdown migration plan for people.
-
 use std::fmt::Write;
 
 use crate::analyze::{Action, Report, Status, UnitReport};
 
 const DETAILED_CANDIDATES: usize = 5;
 
-/// Only none or all of the cases print as `0.0%` or `100.0%`; a share that rounds to either
-/// reads `<0.1%` or `>99.9%`.
 pub(crate) fn fallback_percent(fallbacks: usize, total: usize) -> String {
     let share = format!("{:.1}", 100.0 * (fallbacks as f64 / total.max(1) as f64));
     if fallbacks > 0 && share == "0.0" {
@@ -21,7 +17,6 @@ pub(crate) fn fallback_percent(fallbacks: usize, total: usize) -> String {
 
 pub fn markdown(report: &Report, title: &str) -> String {
     let mut out = String::new();
-    // Writing to a String cannot fail.
     let _ = render(&mut out, report, title);
     if let Some(w) = &report.whole_app {
         let _ = whole_app(&mut out, w);
@@ -161,9 +156,6 @@ fn render(out: &mut String, r: &Report, title: &str) -> std::fmt::Result {
         "| {} | {} | {} | {} |\n",
         s.ready, s.caution, s.blocked, s.keep
     )?;
-    // `analyze` decides keep and blocked before a parse error, and a test file belongs to no
-    // unit: saying every unit with a parse error is caution contradicts the table above it
-    // (0 caution, 1 keep), so the note says what holds for any unit that has one.
     if s.parse_errors > 0 {
         writeln!(
             out,
@@ -175,9 +167,6 @@ fn render(out: &mut String, r: &Report, title: &str) -> std::fmt::Result {
 
     writeln!(out, "## Start here\n")?;
     if r.start_here.is_empty() {
-        // The units that export functions `bridge` keeps (#1402): the reason is the first note, and
-        // the per-unit details are only rendered for `start_here`, so the reason is said here. One
-        // list, from the same filter the sentence counts.
         let kept: Vec<&UnitReport> = r
             .units
             .iter()
@@ -207,8 +196,6 @@ fn render(out: &mut String, r: &Report, title: &str) -> std::fmt::Result {
             writeln!(
                 out,
                 "No unit can be bridged as it is: {} that stay in the source language.\n",
-                // The count decides the whole phrase, not only the verb: one unit is "this unit
-                // exports functions", not "these units export functions".
                 if kept.len() == 1 {
                     "this unit exports functions"
                 } else {
@@ -752,11 +739,8 @@ mod tests {
         assert!(!output.contains("`a`b.ts`"), "{output}");
     }
 
-    /// `## Start here` when nothing can be bridged: one kept unit is named in the singular, two in
-    /// the plural, as `map`'s "1 of these units has" already is (#1839).
     #[test]
     fn start_here_names_a_single_kept_unit_in_the_singular() {
-        // A function that takes a function is the reason `bridge` keeps every export of a unit.
         let each = "export function each(items, fn) {\n  for (const item of items) fn(item);\n}\n";
         let walk = "export function walk(items, fn) {\n  for (const item of items) fn(item);\n}\n";
         let start = |files: &[(&str, &str)]| -> String {

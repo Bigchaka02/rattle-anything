@@ -1,5 +1,3 @@
-//! lib/rules/no-constant-condition.js
-
 use crate::ast::{NodeId, Prop};
 use crate::linter::Cx;
 use crate::rule::Report;

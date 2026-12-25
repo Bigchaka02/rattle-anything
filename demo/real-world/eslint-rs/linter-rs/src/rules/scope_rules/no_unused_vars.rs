@@ -1,5 +1,3 @@
-//! lib/rules/no-unused-vars.js
-
 use super::common::{simple_pattern, Pat};
 use crate::ast::{Ast, NodeId};
 use crate::eslint_utils::is_in_loop;

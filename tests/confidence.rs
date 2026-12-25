@@ -1,5 +1,3 @@
-//! Exercise the user-facing diagnosis loop. A JS stand-in lets us replace the
-//! loaded implementation independently of the recording and the Rust sources.
 mod common;
 
 use rattle_anything::{bridge, state};
@@ -234,8 +232,6 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
             .contains("older than the crate's sources")
     );
     common::mark_built(&unit);
-    // With the artifact marked fresh, the content fingerprint alone must
-    // still invalidate both receipts.
     std::fs::File::options()
         .write(true)
         .open(&data)
@@ -249,8 +245,6 @@ fn a_replay_is_bound_to_the_inputs_build_and_local_dependency() {
     std::fs::write(&data, "0").unwrap();
     common::mark_built(&unit);
     assert_eq!(inspect()["gate"]["status"], "current");
-    // The compiler chooses an include path at a macro's call site. A failed
-    // scan must never silently fall back to the .rs files alone.
     let port = unit.join("src/port.rs");
     let saved_port = std::fs::read_to_string(&port).unwrap();
     rattle_anything::rattle::write_port(

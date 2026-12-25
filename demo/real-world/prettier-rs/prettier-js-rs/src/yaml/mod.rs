@@ -1,5 +1,3 @@
-//! `src/language-yaml/`: printer-yaml.js, print/*.js and utils.js, on the tree `ast.rs` builds.
-
 mod ast;
 mod cst;
 
@@ -970,7 +968,6 @@ fn embedded_json_name(filepath: &str) -> bool {
     matches!(base, ".prettierrc" | ".stylelintrc" | ".lintstagedrc")
 }
 
-/// Prettier's `yaml` parser and printer: the doc for `text`, or why this port cannot print it.
 pub fn print(text: &str, opts: &Options) -> R {
     if embedded_json_name(&opts.filepath) {
         return bail("yaml config file printed as json");

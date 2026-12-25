@@ -1,11 +1,7 @@
-//! JS bindings for `packages/core/src/fuzzy.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod port;
 
-/// Batches allocate on all cores at once; mimalloc keeps that from serializing.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -30,7 +26,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
     }
 }
 
-/// `fuzzyScore`.
 #[napi(js_name = "fuzzyScore")]
 pub fn fuzzy_score(query: String, text: String) -> napi::Result<f64> {
     run(move || {
@@ -39,8 +34,6 @@ pub fn fuzzy_score(query: String, text: String) -> napi::Result<f64> {
     })
 }
 
-/// `fuzzyScore` over many `text` values kept in Rust: `run` maps them all in one call, on all cores;
-/// `rank` returns the indexes of results >= `min`, best first.
 #[napi(js_name = "FuzzyScoreBatch")]
 pub struct FuzzyScoreBatch {
     inner: port::FuzzyScoreIndex,
@@ -55,14 +48,12 @@ impl FuzzyScoreBatch {
         }
     }
 
-    /// The result for every item, in order.
     #[napi]
     pub fn run(&self, query: String) -> napi::Result<napi::bindgen_prelude::Float64Array> {
         let out = run(|| self.inner.run(query))?;
         Ok(napi::bindgen_prelude::Float64Array::new(out))
     }
 
-    /// Indexes of the items whose result is at least `min`, highest result first.
     #[napi]
     pub fn rank(
         &self,

@@ -1,8 +1,3 @@
-//! `drift` and `gate` when the original no longer gives the recorded answers: every recorded input
-//! is asked again, the original is named and not the port, an original that varies is unstable,
-//! and nothing about the recording changes. The ports are real, so these need `node` or `python3`
-//! and cargo.
-
 mod common;
 
 use std::path::{Path, PathBuf};

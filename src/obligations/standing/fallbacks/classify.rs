@@ -1,9 +1,3 @@
-//! What each journal entry becomes: refused by the original, already recorded, explained by the
-//! registry, or outside the registry. Refusal comes first: an entry is "recorded" or
-//! "explained" only if the rule that links the cases (`Lens`, so `read_case` and `place`) says
-//! so, and when in doubt (a rule that refuses, an unread site, an `unknown` registry) it is
-//! outside.
-
 use std::collections::BTreeSet;
 
 use serde::Serialize;
@@ -15,19 +9,12 @@ use crate::obligations::evidence::{CliProbe, HttpProbe, Lens};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "class", rename_all = "kebab-case")]
 pub(crate) enum Class {
-    /// The original refused it (non-zero exit, response outside 2xx or absent): it says nothing
-    /// about what the program must do.
     Refused,
-    /// A recorded case has the same entry.
     Recorded,
-    /// The registry reads it: a command or a route the original declares. `gains` are the
-    /// obligations without a case that a case of this entry would move to `matched`.
     Explained { by: String, gains: Vec<String> },
-    /// Neither recorded nor explained: served by the original, and nothing that was read covers it.
     Outside { why: String },
 }
 
-/// A journal entry and what was concluded about it.
 #[derive(Clone, Debug)]
 pub(crate) struct Judged {
     pub id: String,
@@ -36,22 +23,15 @@ pub(crate) struct Judged {
 }
 
 impl Judged {
-    /// Does it block, as long as no waiver covers it? Only an entry outside the registry blocks.
     pub fn blocks(&self) -> bool {
         matches!(self.class, Class::Outside { .. })
     }
 
-    /// The name of the case that `--inputs` gives it.
     pub fn case_name(&self) -> String {
         format!("fallback-{}", self.entry.digest())
     }
 }
 
-/// Judges each entry. `journal` says where they come from: those of a journal that the original
-/// refused are counted without blocking; those of the stored file (`stored`) do not go through
-/// this refusal, because a hand may have written any status there and nothing is waived in the
-/// person's place. `uncovered` are the obligations without a case, to compute what a case would
-/// gain.
 pub(crate) fn judge(
     lens: &Lens,
     ledger: &Ledger,
@@ -84,7 +64,6 @@ pub(crate) fn judge(
                 method: method.clone(),
                 target: path.clone(),
             }),
-            // Never explained (see `class_of`): nothing to probe.
             Identity::Skipped { .. } | Identity::Truncated { .. } => {}
         }
     }
@@ -107,8 +86,6 @@ pub(crate) fn judge(
 }
 
 fn class_of(lens: &Lens, entry: &Entry, journal: bool) -> Class {
-    // What is known only by its size is neither refused by the original (what it answered is
-    // unknown), nor recorded, nor explained: outside, and only a waiver covers it.
     match &entry.identity {
         Identity::Skipped { bytes, .. } => {
             return Class::Outside {

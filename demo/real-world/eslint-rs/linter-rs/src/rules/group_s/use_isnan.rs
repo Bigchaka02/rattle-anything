@@ -1,5 +1,3 @@
-//! lib/rules/use-isnan.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::report::SugVal;

@@ -1,12 +1,3 @@
-//! `gate-settings.json` in a crate: function and class performance budgets checked against the last
-//! `bench` of the same port version, whether hand-written copies of standard-library routines
-//! (`stdlib_copies`) fail `gate`, and whether an Anneal result (`anneal`) can fail it.
-//!
-//! ```json
-//! { "budgets": { "slugify": { "max_times_original": 1.0, "max_ms": 0.05 }, "*": { "max_times_original": 2 } },
-//!   "block_stdlib_copies": true, "anneal": "require" }
-//! ```
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -20,22 +11,16 @@ use crate::harness::BenchRow;
 use crate::state::Stamp;
 
 pub const FILE: &str = "gate-settings.json";
-/// The rows the last `bench` printed, stamped with the port version it timed.
 pub const LAST_BENCH: &str = ".rattle-anything/last-bench.json";
-/// The budget key that covers every function or class without its own budget.
 pub const EVERY: &str = "*";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
-    /// How slow each function or class may be, with `*` covering exports without their own budget.
     #[serde(default)]
     pub budgets: BTreeMap<String, Budget>,
-    /// Hand-written copies of standard-library routines the original calls fail `gate` instead
-    /// of being listed as notes.
     #[serde(default)]
     pub block_stdlib_copies: bool,
-    /// `off`, `report` (the default: a warning) or `require` (a failure fails `gate`).
     #[serde(default)]
     pub anneal: crate::anneal::Mode,
 }
@@ -43,16 +28,11 @@ pub struct Settings {
 #[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Budget {
-    /// The port may take at most this many times the original's time per call, bridge included.
     pub max_times_original: Option<f64>,
-    /// The port may take at most this many milliseconds per call, bridge included.
     pub max_ms: Option<f64>,
 }
 
 impl Settings {
-    /// The crate's settings, `None` without a file. A field it does not know is an error, so a
-    /// misspelled budget is never skipped, and neither is a file that cannot be read (UTF-16 as
-    /// PowerShell's `>` writes it): reading that as absent let a gate that should fail pass.
     pub fn load(crate_dir: &Path) -> Result<Option<Settings>> {
         let path = crate_dir.join(FILE);
         let text = match std::fs::read_to_string(&path) {
@@ -93,8 +73,6 @@ pub struct SavedBench {
     pub rows: Vec<BenchRow>,
 }
 
-/// Keeps what `bench` measured for `gate`'s budgets, stamped with the port version taken before
-/// the run.
 pub fn save_bench(crate_dir: &Path, stamp: Stamp, rows: &[BenchRow]) {
     crate::state::save(
         crate_dir,
@@ -103,8 +81,6 @@ pub fn save_bench(crate_dir: &Path, stamp: Stamp, rows: &[BenchRow]) {
     );
 }
 
-/// The last bench, `None` without the file. A file that cannot be read or parsed is an error:
-/// reading it as absent let a gate that should fail its budgets pass as "no bench results yet".
 fn load_bench(crate_dir: &Path) -> Result<Option<SavedBench>> {
     let path = crate_dir.join(LAST_BENCH);
     let text = match std::fs::read_to_string(&path) {
@@ -124,8 +100,6 @@ fn check(passed: bool, detail: String, fix: Option<String>) -> Option<Check> {
     Some(Check::new("budgets", passed, detail).with_fix(fix))
 }
 
-/// The `budgets` check: `None` without budgets. It reads the last `bench` of this port version
-/// and never runs one; without such a run it passes and says so.
 pub fn budgets_check(crate_dir: &Path, manifest: &Manifest) -> Option<Check> {
     let settings = match Settings::load(crate_dir) {
         Ok(Some(settings)) if !settings.budgets.is_empty() => settings,
@@ -455,8 +429,6 @@ mod tests {
         assert!(!not_utf8.passed, "{}", not_utf8.detail);
         assert!(not_utf8.detail.contains("not UTF-8"), "{}", not_utf8.detail);
 
-        // A UTF-8 BOM is what Windows PowerShell writes with -Encoding UTF8; the JSON after it is
-        // the same bench, so the budgets are evaluated rather than read as a parse error.
         let mut bom = vec![0xEF, 0xBB, 0xBF];
         bom.extend_from_slice(&good);
         std::fs::write(&last, bom).unwrap();

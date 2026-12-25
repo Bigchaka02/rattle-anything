@@ -1,5 +1,3 @@
-//! lib/rules/no-use-before-define.js
-
 use crate::ast::{Ast, NodeId};
 use crate::linter::Cx;
 use crate::rule::Report;

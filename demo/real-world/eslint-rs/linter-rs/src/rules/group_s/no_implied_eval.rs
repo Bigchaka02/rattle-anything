@@ -1,5 +1,3 @@
-//! lib/rules/no-implied-eval.js
-
 use crate::ast::{NodeId, Prop};
 use crate::eslint_utils::is_specific_member_access;
 use crate::linter::Cx;

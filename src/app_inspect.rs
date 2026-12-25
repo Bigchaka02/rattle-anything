@@ -1,5 +1,3 @@
-//! Read an offline capture without contacting either server. Never echo arbitrary trace
-//! fields, open paths named by trace data, or read a payload without explicit opt-in.
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -71,7 +69,6 @@ fn payload(root: &Path, row: &Row) -> Result<Payload> {
     let read = |suffix| -> Result<String> {
         let path = dir.join(format!("capture-{:010}.{suffix}", row.index));
         let file = open(root, &path)?;
-        // TOML escapes can expand an input byte into six characters.
         ensure!(
             file.metadata()?.len() <= 100 * 1024 * 1024,
             "capture file too large"
@@ -115,8 +112,6 @@ pub fn inspect(root: &Path, filter: &Filter<'_>) -> Result<Report> {
         method.as_deref().is_none_or(valid_method),
         "unknown method category"
     );
-    // The wire reader stores any parsed u16, including custom status codes.
-    // Preserve those observations even when filtering for a different status.
     let mut trace = BufReader::new(open(root, Path::new("trace.jsonl"))?);
     let mut report = Report::default();
     let mut buf = Vec::new();

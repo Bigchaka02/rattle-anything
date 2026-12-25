@@ -1,5 +1,3 @@
-//! lib/rules/no-unexpected-multiline.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

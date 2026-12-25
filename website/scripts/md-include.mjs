@@ -197,8 +197,6 @@ export function markCodeFilenames(markdown) {
   )
 }
 
-// A translated heading may have a different slug. Preserve the English
-// deep link when the translation has no corresponding anchor.
 export function localizeDocs(markdown, locale) {
   if (!locale || locale === 'en') return markdown
   return markdown.replace(/(\]\(|href=")\/docs\/([^)"\s]*)/g, (match, prefix, rest) => {

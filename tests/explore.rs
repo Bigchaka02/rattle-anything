@@ -496,12 +496,7 @@ class Counter:
         b"# coding: latin-1\n# Caf\xe9\nfrom dataclasses import dataclass\n@dataclass\nclass Limits:\n    low: int\n",
     )
     .unwrap();
-    // The lexically first sibling is imported first and has the wrong shape. Exercise both the
-    // random recorder and the bounded state explorer against real Python.
     record(&p, 0);
-    // args_for deliberately supplies unrelated JSON for 15% of structured
-    // arguments. Those must reach AttributeError. A wrongly resolved Limits
-    // object is never a negative probe, even if the constructor rejected it.
     let valid = |arg: &serde_json::Value| {
         if arg.get("$object").is_none() {
             assert!(arg.get("attrs").is_none(), "{arg}");

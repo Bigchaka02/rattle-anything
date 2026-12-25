@@ -1,12 +1,3 @@
-//! The audit log: what runs in production, and every change to it.
-//!
-//! One JSON line per change in `<repo>/rust/audit.jsonl`, next to the port rules and the map.
-//! `enable`, `disable`, `app wire`, `app lift` and `go` (when it switches a unit on) append an
-//! entry, and so does every `gate`, passed or failed. The file is only ever appended to: nothing
-//! rattle-anything does rewrites or trims it. An entry holds the time in UTC, the command, the unit
-//! and crate, what changed, the rattle-anything version and the repository's git commit; never a
-//! user name, an email or an absolute path, so it can be committed with the port.
-
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -25,45 +16,31 @@ pub const FILE: &str = "rust/audit.jsonl";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
-    /// UTC, to the second: `2026-11-28T10:15:03Z`.
     pub time: String,
-    /// The rattle-anything command that made the change: `enable`, `disable`, `gate`, `app wire`,
-    /// `app lift` or `go`.
     pub command: String,
-    /// `on`, `off`, `gate`, `wire` or `lift`.
     pub change: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
     #[serde(rename = "crate", default, skip_serializing_if = "Option::is_none")]
     pub crate_name: Option<String>,
-    /// The crate folder, relative to the repository.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crate_dir: Option<String>,
-    /// `on`: the functions that run in Rust now. `off`: the ones back in the original.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub functions: Vec<String>,
-    /// Source files the switch edited, relative to the repository.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
-    /// Switched on with `--force`: the recorded cases were not checked first.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forced: bool,
-    /// `only` or `partial` when `enable` switched on a subset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<String>,
-    /// Wired with `--skip-gate`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub skipped_gate: bool,
-    /// Recorded cases matched: the last diff (`on`), gate's behavior check (`gate`), or the
-    /// replay (`wire`, `lift`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cases: Option<Count>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<GateResult>,
-    /// `wire`: the commands or routes the unit answers now.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<String>,
-    /// `lift`: the unit crates that became plain libraries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<String>,
     pub version: String,
@@ -79,9 +56,6 @@ pub struct Entry {
     pub replay: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_out: Option<HeldOutCounts>,
-    /// What the verdict leaned on besides its checks: a loosened comparison, an `--accept-*` flag,
-    /// the `// recorded-literal:` and `// INFALLIBLE:` marks, a legacy recording, a forced switch
-    /// with the checks it skipped.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
@@ -97,7 +71,6 @@ pub struct GateResult {
     pub passed: bool,
     pub checks_passed: usize,
     pub checks: usize,
-    /// The names of the checks that failed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -107,14 +80,10 @@ pub struct GateResult {
 #[derive(Debug, Serialize)]
 pub struct Log {
     pub file: PathBuf,
-    /// Oldest first, as appended.
     pub entries: Vec<Entry>,
-    /// Lines that are not an entry (a torn write, a hand edit, bytes that are not UTF-8); skipped.
     pub unreadable: usize,
 }
 
-/// The repository's log; empty, and nothing written, when it has none. A crate folder made by
-/// `bridge` reads its original's repository.
 pub fn read(root: &Path) -> Result<Log> {
     if !root.exists() {
         bail!("no folder {}", root.display());
@@ -129,8 +98,6 @@ pub fn read(root: &Path) -> Result<Log> {
     };
     let mut entries = Vec::new();
     let mut unreadable = 0;
-    // A line is read on its own: a write cut short inside a character leaves bytes that are not
-    // UTF-8, and that line is a torn entry like any other, not a log that cannot be read.
     for line in bytes
         .strip_prefix(b"\xef\xbb\xbf")
         .unwrap_or(&bytes)
@@ -153,9 +120,6 @@ pub fn read(root: &Path) -> Result<Log> {
     })
 }
 
-/// Appends one line. A file whose last line was torn gets a newline first, so the new entry
-/// stays readable; nothing already in the file changes. The file is locked from that check to the
-/// write, so another process's line cannot come between them.
 pub fn append(repo: &Path, entry: &Entry) -> Result<()> {
     let path = repo.join(FILE);
     if let Some(dir) = path.parent() {
@@ -183,8 +147,6 @@ pub fn append(repo: &Path, entry: &Entry) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
-/// Stamps the entry with the time, the version and the commit, and appends it. The change it
-/// records has already happened, so a log that cannot be written is a warning, not an error.
 fn record(repo: &Path, mut entry: Entry) -> bool {
     let repo = repo.canonical().unwrap_or_else(|_| repo.to_path_buf());
     entry.time = utc(std::time::SystemTime::now()
@@ -237,11 +199,9 @@ fn dirty(repo: &Path, paths: &[&str]) -> Option<bool> {
     Some(!out.stdout.is_empty())
 }
 
-/// `secs` since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`.
 pub(crate) fn utc(secs: u64) -> String {
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
-    // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
@@ -259,7 +219,6 @@ pub(crate) fn utc(secs: u64) -> String {
     )
 }
 
-/// `path` relative to the repository, with `/` on every OS; `../` where it is outside.
 fn relative(repo: &Path, path: &Path) -> String {
     let path = path.canonical().unwrap_or_else(|_| path.to_path_buf());
     match path.strip_prefix(repo) {
@@ -268,7 +227,6 @@ fn relative(repo: &Path, path: &Path) -> String {
     }
 }
 
-/// The repository, unit, crate and crate folder of a crate made by `bridge`.
 fn unit_entry(crate_dir: &Path) -> Option<(PathBuf, Entry)> {
     let crate_dir = crate_dir.canonical().ok()?;
     let manifest = Manifest::load(&crate_dir).ok()?;
@@ -282,7 +240,6 @@ fn unit_entry(crate_dir: &Path) -> Option<(PathBuf, Entry)> {
     Some((repo, entry))
 }
 
-/// `enable` or `disable` switched a unit. `selection` is `only` or `partial` for a subset.
 pub fn switched(
     crate_dir: &Path,
     command: &str,
@@ -317,7 +274,6 @@ pub fn switched(
     record(&repo, entry);
 }
 
-/// A `gate` run, wherever it ran from (`gate`, `go`, `app wire`).
 pub fn gate(crate_dir: &Path, outcome: &GateOutcome) {
     let Some((repo, base)) = unit_entry(crate_dir) else {
         return;
@@ -359,7 +315,6 @@ pub fn gate(crate_dir: &Path, outcome: &GateOutcome) {
     record(&repo, entry);
 }
 
-/// `app wire` routed commands, routes or a library's API to a unit.
 pub fn wired(repo: &Path, outcome: &WireOutcome, skipped_gate: bool) {
     let repo = repo.canonical().unwrap_or_else(|_| repo.to_path_buf());
     let base = unit_entry(&outcome.crate_dir).map_or_else(Entry::default, |(_, e)| e);
@@ -386,8 +341,6 @@ pub fn wired(repo: &Path, outcome: &WireOutcome, skipped_gate: bool) {
     record(&repo, entry);
 }
 
-/// `app lift` made `rust/app` pure Rust. A refused lift changed nothing and is not logged.
-/// Whether the lift was logged.
 pub fn lifted(repo: &Path, outcome: &LiftOutcome) -> bool {
     if !outcome.lifted {
         return false;
@@ -409,8 +362,6 @@ fn count(c: Option<Count>) -> String {
     c.map_or_else(String::new, |c| format!("{}/{}", c.matched, c.total))
 }
 
-/// `12/14 checks`, or `1/1 check`: the word is the one `report::count` gives the total, so a
-/// count of one is never written `1 checks`. Only the number in front of it changes.
 fn ratio(matched: usize, total: usize, word: &str) -> String {
     let counted = crate::report::count(total, word);
     match counted.split_once(' ') {
@@ -419,10 +370,8 @@ fn ratio(matched: usize, total: usize, word: &str) -> String {
     }
 }
 
-/// One line on what the entry changed, for `log` and the map.
 pub fn summary(e: &Entry) -> String {
     let mut out = match e.change.as_str() {
-        // No file was written: the unit was on already, as `off` says for one that was not on.
         "on" if e.files.is_empty() => "switched on (it was already on)".to_string(),
         "on" => {
             let mut s = "switched on".to_string();
@@ -488,7 +437,6 @@ pub fn summary(e: &Entry) -> String {
     out
 }
 
-/// `log`'s text: a line per entry, then what it switched and where it ran.
 pub fn text(log: &Log) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
@@ -561,8 +509,6 @@ pub fn text(log: &Log) -> String {
     out
 }
 
-/// The last switch of a port (`enable`, `disable`, `app wire`, `app lift`, `go`), for the map.
-/// Gate results stay in the log: a failed gate does not switch anything off.
 pub fn last_switch<'a>(
     entries: &'a [Entry],
     crate_dir: &str,
@@ -694,7 +640,6 @@ mod tests {
         append(&dir, &entry).unwrap();
         let path = dir.join(FILE);
         let mut bytes = std::fs::read(&path).unwrap();
-        // What a write cut short by a crash leaves: the last line stops inside `é` (`\xc3\xa9`).
         bytes.extend_from_slice(
             "{\"time\":\"2026-12-06T10:00:01Z\",\"command\":\"enable\",\"change\":\"on\",\"crate_dir\":\"rust/caf"
                 .as_bytes(),
@@ -702,7 +647,6 @@ mod tests {
         bytes.push(0xc3);
         std::fs::write(&path, &bytes).unwrap();
         let log = read(&dir).unwrap();
-        // The writer still closes the cut line, and the entry after it reads back.
         append(&dir, &entry).unwrap();
         let after = read(&dir).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
@@ -849,7 +793,6 @@ mod tests {
             ..Entry::default()
         };
         assert_eq!(summary(&passed), "gate passed, 1/1 check, 1/1 case");
-        // What `log` prints for it, in full.
         let log = Log {
             file: PathBuf::from(FILE),
             entries: vec![passed.clone()],
@@ -875,7 +818,6 @@ mod tests {
             "gate FAILED (behavior), 0/1 check, 1/1 case"
         );
 
-        // The verb agrees with the cases too: one matches, two match.
         let on = Entry {
             change: "on".into(),
             files: vec!["a.py".into()],
@@ -912,7 +854,6 @@ mod tests {
         let on = Entry {
             change: "on".into(),
             crate_dir: Some("rust/a-rs".into()),
-            // A switch that wrote nothing is "already on"; this one wrote the unit's file.
             files: vec!["a.py".into()],
             forced: true,
             cases: Some(Count {

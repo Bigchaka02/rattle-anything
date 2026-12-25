@@ -1,8 +1,3 @@
-//! The database file as `bin.ts` keeps it: lowdb's `JSONFile` (`JSON.stringify(data, null, 2)`,
-//! written to a temporary file and renamed), `NormalizedAdapter` (drops `$schema` on read, makes
-//! every item id a string, gives items without one a random id, and writes `$schema` back), and
-//! the reload when the file changes on disk.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +8,6 @@ use serde_json::{Map, Value};
 
 pub const SCHEMA_PATH: &str = "./node_modules/json-server/schema.json";
 
-/// `NormalizedAdapter.read`'s changes, on the parsed file. `Err` where JS throws.
 pub fn normalize(data: &mut Map<String, Value>) -> Result<(), String> {
     data.shift_remove("$schema");
     for value in data.values_mut() {
@@ -50,7 +44,6 @@ pub fn normalize(data: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-/// The file's text: `JSON.stringify({ ...data, $schema }, null, 2)`.
 pub fn serialize(data: &Map<String, Value>) -> String {
     if data.contains_key("$schema") {
         let mut out = data.clone();
@@ -68,7 +61,6 @@ pub fn serialize(data: &Map<String, Value>) -> String {
     text
 }
 
-/// Parses the file's text into the database's data (`None` for `null`).
 pub fn parse(text: &str) -> Result<Option<Map<String, Value>>, String> {
     match json::parse(text)? {
         Value::Object(mut map) => {
@@ -88,22 +80,17 @@ fn stamp(path: &Path) -> Stamp {
 }
 
 struct Shared {
-    /// The file as last read or written by us.
     seen: Mutex<Stamp>,
-    /// Writes taken from the data and not finished yet.
     pending: AtomicUsize,
     next: AtomicU64,
-    /// The newest write on disk; its lock also keeps writes one at a time.
     written: Mutex<u64>,
 }
 
-/// The file behind the database.
 pub struct Store {
     pub path: PathBuf,
     shared: Arc<Shared>,
 }
 
-/// One write of the data, taken under the data's lock and done outside it.
 pub struct Write {
     path: PathBuf,
     text: String,
@@ -112,7 +99,6 @@ pub struct Write {
 }
 
 impl Store {
-    /// Reads the file (a missing file is an empty database).
     pub fn open(path: &Path) -> Result<(Store, Map<String, Value>), String> {
         let seen = stamp(path);
         let data = match std::fs::read_to_string(path) {
@@ -135,8 +121,6 @@ impl Store {
         ))
     }
 
-    /// The new data when someone else changed the file since we last read or wrote it. A file
-    /// that does not parse is reported and the data kept, as json-server does.
     pub fn changed(&mut self) -> Option<Map<String, Value>> {
         if self.shared.pending.load(Ordering::SeqCst) > 0 {
             return None;
@@ -159,8 +143,6 @@ impl Store {
         }
     }
 
-    /// Takes the data to write. Call [`Write::finish`] without holding the data's lock: writes
-    /// that queue up are coalesced, as lowdb's writer does, and only the newest reaches the disk.
     pub fn write(&self, data: &Map<String, Value>) -> Write {
         self.shared.pending.fetch_add(1, Ordering::SeqCst);
         Write {
@@ -180,8 +162,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Write {
-    /// Writes the data as lowdb does (to `.<name>.tmp` beside the file, then renamed over it),
-    /// unless a newer write already did.
     pub fn finish(self) -> Result<(), String> {
         let result = (|| {
             let mut written = lock(&self.shared.written);

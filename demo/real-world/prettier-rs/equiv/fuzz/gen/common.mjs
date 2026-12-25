@@ -1,4 +1,3 @@
-// Shared helpers for the generators: seeded RNG, seed loading, output.
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -13,7 +12,6 @@ export function requireEnv(name, what) {
 }
 export const EQUIV = requireEnv("PRETTIER_EQUIV", "the directory holding prettier/ (Prettier 3.6.2, built) and corpus/inputs.jsonl");
 export const SEEDS = path.join(EQUIV, "corpus/inputs.jsonl");
-// Parsers come from the Prettier checkout's node_modules (the versions Prettier 3.6.2 uses).
 export const requireP = createRequire(path.join(EQUIV, "prettier/package.json"));
 
 export function rng(seed) {
@@ -48,7 +46,6 @@ export function argValue(argv, name, dflt) {
   return i >= 0 ? argv[i + 1] : dflt;
 }
 
-// Writes JSON lines to stdout, waiting for the pipe to drain.
 export async function emit(obj) {
   if (!process.stdout.write(JSON.stringify(obj) + "\n")) {
     await new Promise((r) => process.stdout.once("drain", r));
@@ -56,7 +53,6 @@ export async function emit(obj) {
 }
 process.stdout.on("error", (e) => { if (e.code === "EPIPE") process.exit(0); });
 
-// Lines of stdin split on "\n" only (readline also splits on U+2028/U+2029, which JSON leaves raw).
 export async function* stdinLines() {
   let buf = "";
   process.stdin.setEncoding("utf8");

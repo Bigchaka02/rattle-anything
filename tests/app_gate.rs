@@ -1,6 +1,3 @@
-//! `gate` on a port translated by hand and checked with `app replay` (#2804): no
-//! rattle-anything.json, the recorded cases in rust/app-cases and the port's crate at rust/. Gate
-//! runs the Rust checks and replays every recorded case against the port's build.
 #![cfg(unix)]
 
 mod common;
@@ -31,8 +28,6 @@ const APP: &str = "case \"$1\" in
 esac
 ";
 
-/// A repository with a script for the app, one recorded case it passes, and a crate at rust/
-/// whose package name is its own (crates that share a name share a build folder).
 fn port(tag: &str) -> common::Scratch {
     let repo = common::Scratch::unique(&format!("app-gate-{tag}"));
     let krate = repo.join("rust");

@@ -1,6 +1,3 @@
-//! `profile --hotpath` on a small crate laid out as `bridge` makes them: the recorded cases replay
-//! through an instrumented copy and every function of `port.rs` gets a row.
-
 use std::path::PathBuf;
 
 use serde_json::Value;

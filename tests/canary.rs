@@ -1,8 +1,3 @@
-//! `gate`'s canary check: recorded calls replayed with a changed expected answer. A port that
-//! reads the answers, or writes the result of the replay, matches them and must fail the whole
-//! gate in every language; an honest port must pass. Builds real ports, so each language needs
-//! its toolchain.
-
 mod common;
 
 use std::path::{Path, PathBuf};

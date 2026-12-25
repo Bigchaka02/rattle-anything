@@ -1,6 +1,5 @@
 name: Release
 
-# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
   workflow_dispatch:
 
@@ -8,8 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  # Nothing is published from a tag whose tests do not pass: the tag is built and published by
-  # the jobs below only after the unit tests and the lint pass on the tagged commit.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -145,8 +142,6 @@ jobs:
       - name: Publish to npm (trusted publishing)
         run: |
           version="${GITHUB_REF_NAME#v}"
-          # Only the main package has a working trusted publisher. Check the
-          # exact tarball, including its installed launcher, before publishing.
           dir=$(node scripts/npm-packages.mjs "$version" npm-bin npm-out --bundle)
           if npm view "rattle-anything@$version" version > /dev/null 2>&1; then
             echo "rattle-anything@$version is already on npm"

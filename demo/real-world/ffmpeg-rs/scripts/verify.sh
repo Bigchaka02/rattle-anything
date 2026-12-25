@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# For every port: copies the crate next to the tree, records ffmpeg's behavior on the inputs
-# from inputs.py (and rattle-anything's generated edge cases), builds the Rust, replays every
-# case and runs gate. Run prepare.sh first. Pass crate names to verify only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)

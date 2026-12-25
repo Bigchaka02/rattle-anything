@@ -1,7 +1,3 @@
-//! Error paths: where the original fails (`throw`, `raise`, an `error` result), whether a
-//! recorded case reaches each of them, and whether the port panics where the original failed
-//! politely.
-
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::Path;
@@ -14,7 +10,6 @@ use crate::bridge::{Manifest, snake_case};
 use crate::gate::Check;
 use crate::lang::Lang;
 
-/// The marker that allows a panic in `port.rs`: the original treats that state as impossible too.
 pub const INFALLIBLE: &str = "INFALLIBLE:";
 const PANICS: [&str; 5] = [
     ".unwrap()",
@@ -23,17 +18,14 @@ const PANICS: [&str; 5] = [
     "unreachable!(",
     "todo!(",
 ];
-/// How many functions the `error cases` detail names before "and N more".
 const ERROR_CASES_LISTED: usize = 3;
 
-/// An export whose original fails on some input, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Raise {
     pub export: String,
     pub site: String,
 }
 
-/// A panic in `port.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panic {
     pub function: String,
@@ -50,13 +42,9 @@ fn is_comment(lang: Lang, line: &str) -> bool {
     let comments = comments(lang);
     comments.line.iter().any(|prefix| t.starts_with(prefix))
         || comments.block.is_some_and(|(open, _)| t.starts_with(open))
-        // The middle line of a block comment, which starts with `*` in every language that has one.
         || t.starts_with('*')
 }
 
-/// Whether the block comment of `lang` opens at the start of `line`: such a line is a comment of
-/// its own, but it also decides what the lines below it are, so [`body`] reads it rather than
-/// skipping it.
 fn opens_block(lang: Lang, line: &str) -> bool {
     let t = line.trim_start();
     comments(lang)
@@ -64,8 +52,6 @@ fn opens_block(lang: Lang, line: &str) -> bool {
         .is_some_and(|(open, _)| t.starts_with(open))
 }
 
-/// How many more brackets a Python line opens than it closes, outside strings and comments.
-/// `open` is the triple-quoted string the line starts in, and the one it leaves open.
 fn brackets(line: &str, open: &mut Option<&'static str>) -> i32 {
     let chars: Vec<char> = line.chars().collect();
     let at = |k: usize, quote: &str| {
@@ -108,7 +94,6 @@ fn brackets(line: &str, open: &mut Option<&'static str>) -> i32 {
     depth
 }
 
-/// The lines of the definition that starts at `start`.
 fn body(lang: Lang, lines: &[&str], start: usize) -> Range<usize> {
     let Some(first) = lines.get(start) else {
         return start..start;
@@ -140,10 +125,6 @@ fn body(lang: Lang, lines: &[&str], start: usize) -> Range<usize> {
             let mut opened = false;
             let mut scan = Scanner::new(lang);
             for (i, line) in lines.iter().enumerate().skip(start) {
-                // A comment line hides its braces, and `Scanner` blanks them anyway: skip it so a
-                // body that starts inside a block comment does not read a `*` line as code. The
-                // line that *opens* the block is read, because it is what tells the scanner the
-                // lines below it are comment too.
                 if !scan.inside() && is_comment(lang, line) && !opens_block(lang, line) {
                     continue;
                 }
@@ -167,34 +148,24 @@ fn body(lang: Lang, lines: &[&str], start: usize) -> Range<usize> {
     }
 }
 
-/// How a language comments code out: the prefixes that comment out the rest of their line, and the
-/// opener and closer of a block comment, when it has one. One closed set, so a language added to
-/// [`Lang`] has to say which it is, and [`is_comment`] and [`Scanner`] read the same answer.
 struct Comments {
-    /// Prefixes that comment out the rest of their line; PHP takes both `#` and `//`.
     line: &'static [&'static str],
-    /// Whether one of `line` comments its line out from wherever it sits. Ruby's `%w[...]` and
-    /// `/.../` hold a `#` that [`Scanner`] cannot see, so Ruby reads `#` at the start of a line
-    /// only, which is where the language writes it and where `is_comment` already read it.
     line_anywhere: bool,
     block: Option<(&'static str, &'static str)>,
 }
 
 fn comments(lang: Lang) -> Comments {
     match lang {
-        // Python has no block comment: a docstring is a string.
         Lang::Python => Comments {
             line: &["#"],
             line_anywhere: true,
             block: None,
         },
-        // `=begin` ... `=end`, which Ruby writes alone on their line.
         Lang::Ruby => Comments {
             line: &["#"],
             line_anywhere: false,
             block: Some(("=begin", "=end")),
         },
-        // `<#` ... `#>`, which can sit anywhere on the line.
         Lang::Powershell => Comments {
             line: &["#"],
             line_anywhere: true,
@@ -218,7 +189,6 @@ fn comments(lang: Lang) -> Comments {
 struct Scanner {
     in_comment: bool,
     in_string: Option<char>,
-    /// How the file being read comments its code, so a marker inside a line comment opens nothing.
     comments: Comments,
 }
 
@@ -243,8 +213,6 @@ impl Scanner {
                 .enumerate()
                 .all(|(i, t)| chars.get(k + i) == Some(&t))
         };
-        // Where the code starts: the only place a language whose quoting this scanner cannot see
-        // (Ruby) is trusted to have a line comment.
         let start = chars
             .iter()
             .position(|c| !c.is_whitespace())
@@ -258,7 +226,6 @@ impl Scanner {
                     Some((_, close)) if at(k, close) => {
                         self.in_comment = false;
                         k += close.chars().count();
-                        // A comment reads as a space, so the code around it does not join up.
                         out.push(' ');
                     }
                     _ => k += 1,
@@ -273,8 +240,6 @@ impl Scanner {
                     k += open.chars().count();
                     continue;
                 }
-                // A line comment takes the rest of its line, so a `/*` after the `#` PHP comments
-                // with opens no block comment that would swallow the rest of the file.
                 let trusted = self.comments.line_anywhere || k == start;
                 if trusted && self.comments.line.iter().any(|prefix| at(k, prefix)) {
                     break;
@@ -301,10 +266,6 @@ impl Scanner {
     }
 }
 
-/// `lines` without their comments (strings kept), for the languages that have a block comment of
-/// their own: a `throw` or `raise` inside one is not a line where the function fails. A language
-/// with none keeps its lines as they are: [`Scanner`] reads the C family's quoting, which a
-/// language it does not scan would lose (Python's triple quotes) for no block comment to find.
 fn outside_block_comments(lang: Lang, lines: &[&str]) -> Vec<String> {
     if comments(lang).block.is_none() {
         return lines.iter().map(|l| (*l).to_string()).collect();
@@ -313,24 +274,18 @@ fn outside_block_comments(lang: Lang, lines: &[&str]) -> Vec<String> {
     lines.iter().map(|line| scan.line(line, false)).collect()
 }
 
-/// Keyword that raises an error (`throw`, `raise`), compiled once.
 static THROW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bthrow\b").expect("valid regex"));
 static RAISE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\braise\b").expect("valid regex"));
-/// A Go signature that ends with an `error` result.
 static GO_RETURNS_ERROR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\)\s*(?:\([^)]*\berror\s*\)|error)\s*$").expect("valid regex"));
 static GO_ERROR_SITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"errors\.New|fmt\.Errorf|return [^\n]*\berr\b").expect("valid regex")
 });
 
-/// Whether `lang` has a notion of raising an error that `raises` can read (C has none).
 pub fn reads_raises(lang: Lang) -> bool {
     lang != Lang::C
 }
 
-/// Every line, inside `range`, where the function fails on purpose, in source order. `code` is
-/// `outside_block_comments(lang, lines)`: it depends on the file alone, so a caller that asks about
-/// many functions of one file computes it once.
 fn raise_lines(lang: Lang, code: &[String], range: Range<usize>) -> Vec<usize> {
     if range.is_empty() {
         return Vec::new();
@@ -371,25 +326,18 @@ fn raise_lines(lang: Lang, code: &[String], range: Range<usize>) -> Vec<usize> {
     }
 }
 
-/// The first line, inside `range`, where the function fails on purpose.
 fn raise_line(lang: Lang, code: &[String], range: Range<usize>) -> Option<usize> {
     raise_lines(lang, code, range).into_iter().next()
 }
 
-/// A place where an export fails on purpose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaiseSite {
     pub export: String,
     pub file: String,
     pub line: u32,
-    /// The source line, without its indentation.
     pub text: String,
 }
 
-/// Resolve an export's 0-based start line in `lines` (stripped of `enable` blocks).
-/// Uses the real AST export declarations (`parsed`) so both original-coordinate manifests
-/// and legacy manifests created from an enabled file (`line == orig_line + shift`) resolve
-/// accurately without string-matching comments, recursive calls, or re-exports.
 fn resolve_export_start(parsed: &[(String, u32)], name: &str, line: u32, shift: usize) -> usize {
     let start = (line as usize).saturating_sub(1);
     let shift_u32 = u32::try_from(shift).unwrap_or(u32::MAX);
@@ -403,11 +351,7 @@ fn resolve_export_start(parsed: &[(String, u32)], name: &str, line: u32, shift: 
     start
 }
 
-/// Every place where each export fails on purpose (`raises` keeps only the first of each). The
-/// exports of one file come together, so the file is read and cleaned of its block comments once
-/// for all of them.
 pub fn raise_sites(lang: Lang, root: &Path, exports: &[(String, String, u32)]) -> Vec<RaiseSite> {
-    // A language with no error paths to read has nothing to find: do not open its files.
     if !reads_raises(lang) {
         return Vec::new();
     }
@@ -443,9 +387,7 @@ pub fn raise_sites(lang: Lang, root: &Path, exports: &[(String, String, u32)]) -
     out
 }
 
-/// Exports whose original fails on purpose somewhere, with the place.
 pub fn raises(lang: Lang, root: &Path, exports: &[(String, String, u32)]) -> Vec<Raise> {
-    // A language with no error paths to read has nothing to find: do not open its files.
     if !reads_raises(lang) {
         return Vec::new();
     }
@@ -479,7 +421,6 @@ pub fn raises(lang: Lang, root: &Path, exports: &[(String, String, u32)]) -> Vec
     out
 }
 
-/// Names of the functions with at least one recorded case that failed.
 pub fn recorded_errors(cases: &str) -> BTreeSet<String> {
     cases
         .lines()
@@ -554,8 +495,6 @@ fn char_literal_end(chars: &[char], k: usize) -> Option<usize> {
 }
 
 impl RustScanner {
-    /// Returns the line with Rust comments omitted and string/char literal bodies blanked out,
-    /// preserving multiline raw/normal strings and nested `/* ... */` block comments across lines.
     fn line(&mut self, line: &str) -> String {
         let chars: Vec<char> = line.chars().collect();
         let mut out = String::with_capacity(line.len());
@@ -638,8 +577,6 @@ impl RustScanner {
     }
 }
 
-/// `unwrap`, `expect` and panicking macros in `port.rs`, by function, outside tests and not
-/// marked `// INFALLIBLE:` on the line or in the comment just above.
 pub fn panics(port: &str) -> Vec<Panic> {
     let lines: Vec<&str> = port.lines().collect();
     let fn_name =
@@ -691,7 +628,6 @@ pub fn panics(port: &str) -> Vec<Panic> {
     out
 }
 
-/// The `error cases` and `panics` checks of `gate`.
 pub fn checks(crate_dir: &Path, manifest: &Manifest) -> Vec<Check> {
     let exports: Vec<(String, String, u32)> = manifest
         .exports
@@ -928,9 +864,6 @@ mod tests {
 
     #[test]
     fn a_raise_inside_the_block_comment_of_its_language_is_not_a_failure() {
-        // `<# ... #>` and `=begin ... =end` were read as code, so a commented-out `throw` or
-        // `raise` counted as a place the function fails: `gate` then said "no recorded case
-        // reaches these error paths" for a function that never fails, and no case can.
         assert!(
             check(
                 Lang::Powershell,
@@ -949,7 +882,6 @@ mod tests {
             )
             .is_empty()
         );
-        // Code on the same line as the closer is code, as it is for `/* note */`.
         assert_eq!(
             check(
                 Lang::Powershell,
@@ -985,10 +917,6 @@ mod tests {
 
     #[test]
     fn a_block_comment_opener_inside_the_hash_comment_hides_nothing() {
-        // PHP comments a line out with `#` as well as `//`, and `Scanner` broke only on `//`: the
-        // `/*` after the `#` opened a block comment that never closes, so the rest of the file
-        // read as comment, the `throw` below it was no error path, and `gate` passed a port that
-        // unwraps. PowerShell has the same pair, `#` and `<#`.
         assert_eq!(
             check(
                 Lang::Php,
@@ -1007,7 +935,6 @@ mod tests {
             ),
             ["Get-Thing hash.ps1:4"]
         );
-        // Ruby's block comment is `=begin`, so the same line was a `#` comment that opened one.
         assert_eq!(
             check(
                 Lang::Ruby,
@@ -1017,8 +944,6 @@ mod tests {
             ),
             ["get_thing hash.rb:3"]
         );
-        // A `#` in Ruby's `%w[...]`, which this scanner cannot see, is not a comment: the `raise`
-        // after it on the same line stays an error path.
         assert_eq!(
             check(
                 Lang::Ruby,
@@ -1028,10 +953,6 @@ mod tests {
             ),
             ["get_thing percent.rb:2"]
         );
-        // A PHP attribute line starts with `#`, so the scanner now drops what follows it. Braces
-        // and `throw` in one sit inside its string, which `body` blanks and `raise_lines` never
-        // read (the line starts with `#`, so `is_comment` skips it): the real `throw` below is
-        // still found.
         assert_eq!(
             check(
                 Lang::Php,
@@ -1134,8 +1055,6 @@ mod tests {
         let b = "function k() {\n  throw new Error('k');\n}\n";
         std::fs::write(dir.join("a.ts"), a).unwrap();
         std::fs::write(dir.join("b.ts"), b).unwrap();
-        // `a.ts` twice, apart: a file is read again when its exports are not together, and the
-        // order of the exports is the order of the result either way.
         let exports = [
             ("f".to_string(), "a.ts".to_string(), 1),
             ("g".to_string(), "a.ts".to_string(), 6),
@@ -1271,7 +1190,6 @@ pub fn real_after_tests(v: Option<i64>) -> i64 {
             domain: Default::default(),
         };
 
-        // 1 function that fails: recorded
         std::fs::write(
             dir.join("cases.jsonl"),
             "{\"fn\":\"parse\",\"args\":[\"\"],\"error\":{\"name\":\"Error\"}}\n",
@@ -1286,7 +1204,6 @@ pub fn real_after_tests(v: Option<i64>) -> i64 {
             "the 1 function that raises an error on purpose (`parse`) has a recorded failing case"
         );
 
-        // 2 functions that fail: recorded
         manifest.exports.push(crate::ts::exports::ExportedFn {
             name: "second".into(),
             file: "test.ts".into(),
@@ -1307,7 +1224,6 @@ pub fn real_after_tests(v: Option<i64>) -> i64 {
             "each of the 2 functions that raise an error on purpose (`parse` and `second`) has a recorded failing case"
         );
 
-        // 4 functions that fail: the first 3 are named
         std::fs::write(
             root.join("test.ts"),
             "export function parse(s: string) {\n  if (!s) throw new Error('err');\n  return s;\n}\nexport function second(s: string) {\n  if (!s) throw new Error('err2');\n  return s;\n}\nexport function third(s: string) {\n  if (!s) throw new Error('err3');\n  return s;\n}\nexport function fourth(s: string) {\n  if (!s) throw new Error('err4');\n  return s;\n}\n",
@@ -1386,7 +1302,6 @@ pub fn real_after_tests(v: Option<i64>) -> i64 {
         let original = "export function div(a: number, b: number): number {\n  if (b === 0) throw new Error('zero');\n  return a / b;\n}\n";
         std::fs::write(dir.join("short.ts"), format!("{block}{original}")).unwrap();
 
-        // Legacy manifest created from the enabled file saved `div` at line 7 (past EOF once stripped).
         let legacy_exports = vec![("div".to_string(), "short.ts".to_string(), 7)];
         assert_eq!(
             raises(Lang::Ts, &dir, &legacy_exports),
@@ -1405,8 +1320,6 @@ pub fn real_after_tests(v: Option<i64>) -> i64 {
             }]
         );
 
-        // Non-ASCII identifier and re-export preceded by a comment mentioning the alias:
-        // must not panic on UTF-8 boundaries or mis-shift original coordinates onto the comment.
         let alias_src = "// exposed\nconst pad1 = 1;\nconst pad2 = 2;\nconst pad3 = 3;\nconst pad4 = 4;\nconst pad5 = 5;\nfunction inner(n: number): number {\n  if (n < 0) throw new Error('neg');\n  return n;\n}\nexport { inner as exposed };\nfunction xé(): number { return 1; }\nexport function é(n: number): number {\n  if (n === 0) throw new Error('zero');\n  return xé() + n;\n}\n";
         std::fs::write(dir.join("alias.ts"), format!("{block}{alias_src}")).unwrap();
         let orig_exports = vec![

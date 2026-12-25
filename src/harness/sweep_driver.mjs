@@ -1,4 +1,3 @@
-// Embedded after CODEC_JS, bench_input.mjs and batch_sweep.mjs by run_bench_js.
 const {name, item, class: className, arity, sizes, booleanBytes} = config.sweep
 const selected = cases.filter(row => row.fn === name && !Object.hasOwn(row, 'class'))
 if (selected.length === 0) throw new Error('No recorded calls for ' + name)

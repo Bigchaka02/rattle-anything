@@ -1,13 +1,9 @@
-//! The Rust port of `src/service.ts` (json-server, MIT), and of `src/rust/service-calls.ts`, the
-//! adapter that runs a list of Service calls so they can be recorded and compared.
-
 #![forbid(unsafe_code)]
 
 use serde_json::{Map, Value};
 
 use self::service::{FindOpts, Found, Service};
 
-/// The Service, as the app uses it.
 pub mod service {
     use std::borrow::Cow;
     use std::cell::RefCell;
@@ -17,8 +13,6 @@ pub mod service {
     use json_server_js::{collate, dotprop, inflection, json};
     use serde_json::{Map, Value};
 
-    /// The properties every JS object inherits from `Object.prototype`: `db.data[name]` finds
-    /// them on any database.
     const PROTOTYPE_METHODS: [&str; 11] = [
         "constructor",
         "__defineGetter__",
@@ -33,8 +27,6 @@ pub mod service {
         "toLocaleString",
     ];
 
-    /// A value as `===` tells values apart; objects and arrays equal nothing else, so they have
-    /// none.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     enum Key {
         Undefined,
@@ -75,30 +67,22 @@ pub mod service {
         },
     }
 
-    /// What `db.data[name]` gives.
     pub enum Lookup<'a> {
         Undefined,
         Value(&'a Value),
-        /// `__proto__`: `Object.prototype`, an object with no own keys.
         Prototype,
-        /// An inherited method.
         Function,
     }
 
-    /// What a read answers.
     #[derive(Debug, Clone, PartialEq)]
     pub enum Found {
         Undefined,
         Value(Value),
-        /// `Object.prototype`: printed as `{}`.
         Prototype,
-        /// A function: `res.json` sends no body.
         Function,
-        /// A list already printed as `JSON.stringify(list, null, 2)` prints it.
         Json(String),
     }
 
-    /// `randomBytes(8).toString('base64url')`.
     pub fn random_id() -> String {
         const ALPHABET: &[u8; 64] =
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -119,7 +103,6 @@ pub mod service {
             .collect()
     }
 
-    /// The options of `find`, as `app.ts` passes them.
     #[derive(Debug, Clone, Default)]
     pub struct FindOpts {
         pub r#where: Value,
@@ -129,11 +112,8 @@ pub mod service {
         pub embed: Vec<String>,
     }
 
-    /// `Service` over the database's data.
     pub struct Service {
         pub data: Map<String, Value>,
-        /// The object PUT or PATCH on `__proto__` made the prototype of the data, if any: JS
-        /// then finds its keys on every name the data does not have.
         pub prototype: Option<Value>,
     }
 
@@ -149,7 +129,6 @@ pub mod service {
             }
         }
 
-        /// `this.#db.data[name]`.
         pub fn get(&self, name: &str) -> Lookup<'_> {
             if let Some(v) = self.data.get(name) {
                 return Lookup::Value(v);
@@ -171,8 +150,6 @@ pub mod service {
             }
         }
 
-        /// What `embed(db, name, item, related)` looks up, worked out once for all the items:
-        /// the related list indexed by the key `===` compares.
         fn relation(&self, name: &str, related: &str) -> Relation<'_> {
             let singular = inflection::singularize(related) == related;
             let lookup = if singular {
@@ -254,7 +231,6 @@ pub mod service {
             Ok(Value::Object(out))
         }
 
-        /// `findById(name, id, { _embed })`.
         pub fn find_by_id(&self, name: &str, id: &str, embed: &[String]) -> Result<Found, String> {
             let Lookup::Value(Value::Array(items)) = self.get(name) else {
                 return Ok(Found::Undefined);
@@ -273,7 +249,6 @@ pub mod service {
             Ok(Found::Value(item))
         }
 
-        /// `find(name, opts)`.
         pub fn find(&self, name: &str, opts: &FindOpts) -> Result<Found, String> {
             let items = match self.get(name) {
                 Lookup::Undefined => return Ok(Found::Undefined),
@@ -327,7 +302,6 @@ pub mod service {
             Ok(Found::Json(out))
         }
 
-        /// `create(name, data)`: `None` when `name` is not a list.
         pub fn create(&mut self, name: &str, body: Map<String, Value>) -> Option<Value> {
             let id = match self.get(name) {
                 Lookup::Value(Value::Array(_)) => random_id(),
@@ -378,12 +352,10 @@ pub mod service {
             Some(next)
         }
 
-        /// `update(name, body)`.
         pub fn update(&mut self, name: &str, body: Map<String, Value>) -> Option<Value> {
             self.update_or_patch(name, body, false)
         }
 
-        /// `patch(name, body)`.
         pub fn patch(&mut self, name: &str, body: Map<String, Value>) -> Option<Value> {
             self.update_or_patch(name, body, true)
         }
@@ -413,7 +385,6 @@ pub mod service {
             Some(next)
         }
 
-        /// `updateById(name, id, body)`.
         pub fn update_by_id(
             &mut self,
             name: &str,
@@ -423,7 +394,6 @@ pub mod service {
             self.update_or_patch_by_id(name, id, body, false)
         }
 
-        /// `patchById(name, id, body)`.
         pub fn patch_by_id(
             &mut self,
             name: &str,
@@ -433,7 +403,6 @@ pub mod service {
             self.update_or_patch_by_id(name, id, body, true)
         }
 
-        /// `destroyById(name, id, dependent)`.
         pub fn destroy_by_id(
             &mut self,
             name: &str,
@@ -481,9 +450,6 @@ pub mod service {
         !truthy(v) && !matches!(v, Some(Value::Number(n)) if n.as_f64() == Some(0.0))
     }
 
-    /// sort-on 7.0.0 (MIT): `sortOn(items, fields)`, with `-field` for descending, compared as
-    /// JS compares (ICU collation for two strings). A path dot-prop rejects throws, but only once
-    /// the sort compares two items.
     pub fn sort_on<'a>(
         items: Vec<Cow<'a, Value>>,
         sort: &str,
@@ -643,8 +609,6 @@ fn is_known(op: Option<&Value>) -> bool {
     )
 }
 
-/// Port of `serviceCalls` (`src/rust/service-calls.ts:22`). `calls` is iterated as `for...of`
-/// does: an array's items, a string's code points, a TypeError for anything else.
 pub async fn service_calls(
     data: serde_json::Value,
     calls: serde_json::Value,

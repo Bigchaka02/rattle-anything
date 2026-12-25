@@ -1,6 +1,3 @@
-//! JS numbers and BigInts: `String(n)`, `Number(s)`, `BigInt(s)`, mixed comparisons and the one
-//! `toLocaleString` maskito calls.
-
 use std::cmp::Ordering;
 
 use num_bigint::BigInt;
@@ -9,19 +6,15 @@ use num_traits::{FromPrimitive, Zero};
 use super::err::{JsError, JsResult};
 use super::jstr::{self, S};
 
-/// `String(n)`.
 pub fn to_string(n: f64) -> String {
     crate::js::number_to_string(n)
 }
 
-/// `String(n)` as UTF-16.
 pub fn to_units(n: f64) -> S {
     jstr::u(&to_string(n))
 }
 
-/// `Number(s)` (`StringToNumber`).
 pub fn string_to_number(s: &[u16]) -> f64 {
-    // Date and time segments are a few ASCII digits: below 2^53 their value is exact.
     if !s.is_empty() && s.len() <= 15 && s.iter().all(|c| (0x30..=0x39).contains(c)) {
         return s.iter().fold(0u64, |n, &c| n * 10 + u64::from(c - 0x30)) as f64;
     }
@@ -60,7 +53,6 @@ pub fn string_to_number(s: &[u16]) -> f64 {
     rest.parse::<f64>().map_or(f64::NAN, |v| sign * v)
 }
 
-/// `StrUnsignedDecimalLiteral` without `Infinity`.
 fn is_decimal_literal(b: &[u8]) -> bool {
     let mut i = 0;
     let int_digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
@@ -95,14 +87,11 @@ fn non_decimal(digits: &str, radix: u32) -> f64 {
     BigInt::parse_bytes(digits.as_bytes(), radix).map_or(f64::NAN, |n| big_to_f64(&n))
 }
 
-/// The double nearest to `n` (ties to even), as `Number(bigint)` gives it.
 pub fn big_to_f64(n: &BigInt) -> f64 {
     let text = n.to_string();
     text.parse::<f64>().unwrap_or(f64::NAN)
 }
 
-/// `BigInt(s)` (`StringToBigInt`); a string that is not an integer literal throws V8's
-/// `SyntaxError`.
 pub fn string_to_bigint(s: &[u16]) -> JsResult<BigInt> {
     let fail = || JsError::syntax(format!("Cannot convert {} to a BigInt", jstr::lossy(s)));
     let t = jstr::trim(s);
@@ -141,7 +130,6 @@ pub fn string_to_bigint(s: &[u16]) -> JsResult<BigInt> {
     Ok(if negative { -n } else { n })
 }
 
-/// A JS number or BigInt, where maskito accepts either.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Numeric {
     Num(f64),
@@ -149,7 +137,6 @@ pub enum Numeric {
 }
 
 impl Numeric {
-    /// `String(x)`.
     pub fn to_js_string(&self) -> S {
         match self {
             Numeric::Num(n) => to_units(*n),
@@ -157,7 +144,6 @@ impl Numeric {
         }
     }
 
-    /// `Boolean(x)`.
     pub fn truthy(&self) -> bool {
         match self {
             Numeric::Num(n) => *n != 0.0 && !n.is_nan(),
@@ -165,7 +151,6 @@ impl Numeric {
         }
     }
 
-    /// `x === y`.
     pub fn strict_eq(&self, other: &Numeric) -> bool {
         match (self, other) {
             (Numeric::Num(a), Numeric::Num(b)) => a == b,
@@ -174,7 +159,6 @@ impl Numeric {
         }
     }
 
-    /// The order of `x` and `y` as `<` sees it; `None` where either is NaN.
     pub fn compare(&self, other: &Numeric) -> Option<Ordering> {
         match (self, other) {
             (Numeric::Num(a), Numeric::Num(b)) => a.partial_cmp(b),
@@ -184,18 +168,15 @@ impl Numeric {
         }
     }
 
-    /// `x < y`.
     pub fn lt(&self, other: &Numeric) -> bool {
         self.compare(other) == Some(Ordering::Less)
     }
 
-    /// `x > y`.
     pub fn gt(&self, other: &Numeric) -> bool {
         self.compare(other) == Some(Ordering::Greater)
     }
 }
 
-/// A BigInt against a number, exactly (the spec compares mathematical values).
 fn compare_big_num(a: &BigInt, b: f64) -> Option<Ordering> {
     if b.is_nan() {
         return None;
@@ -215,9 +196,6 @@ fn compare_big_num(a: &BigInt, b: f64) -> Option<Ordering> {
     }
 }
 
-/// `n.toLocaleString([], {useGrouping: false})` in Node's default `en-US` locale, for the numbers
-/// maskito sends there: finite ones whose `String(n)` has a positive exponent (`|n| >= 1e21`).
-/// ICU prints the shortest round-trip digits and fills the rest of the integer with zeros.
 pub fn to_locale_string_no_grouping(n: f64) -> S {
     let text = to_string(n);
     let (mantissa, exponent) = match text.split_once('e') {

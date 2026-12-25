@@ -78,8 +78,6 @@ impl Compare {
 
     fn answer(&self, answer: &Value) -> Value {
         let Some(error) = answer.get("error") else {
-            // Keep the integer/float distinction used by diff. Converting every
-            // integer to f64 would let tolerance merge two different counts.
             return if self.ignore_key_order {
                 sorted(answer)
             } else {
@@ -201,9 +199,6 @@ pub enum Bound {
     Runs,
 }
 
-/// The command a summary line is shown by, which decides the flags it names for a bound:
-/// `explore` takes `--states` and `--depth`, `record` and `fuzz` take `--explore-states` and
-/// `--explore-depth`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flags {
     Explore,
@@ -1411,9 +1406,6 @@ pub fn summary_line(s: &Summary, flags: Flags) -> String {
     text
 }
 
-// Python repeats the exact input in its recording. In particular, an int, a
-// float and two dicts with different insertion orders can drive different code.
-// JavaScript writes 1.0 back as 1, so it needs its usual number normalization.
 fn scenario_key(case: &Value, language: Lang) -> String {
     if language == Lang::Python {
         serde_json::to_string(&(&case["class"], &case["ctor"], &case["calls"]))
@@ -1424,8 +1416,6 @@ fn scenario_key(case: &Value, language: Lang) -> String {
 }
 
 fn complete_scenario(case: &Value) -> bool {
-    // A thrown constructor is valid evidence for a constructor-only scenario.
-    // Its scheduled method calls, if any, were never reached.
     case.get("class").is_some()
         && crate::recording::outcome_problem(case).is_none()
         && matches!((case["calls"].as_array(), case["results"].as_array()),
@@ -1682,8 +1672,6 @@ fn same_case(asked: &Value, recorded: &Value) -> bool {
 
 fn read_back(cases: &[Value], text: &str, exact: bool) -> Vec<Option<Value>> {
     let mut found: Vec<Option<Value>> = vec![None; cases.len()];
-    // Python echoes each input exactly. Index its positions once so a missing
-    // or unrelated report cannot force repeated serialization of every later case.
     let mut positions = exact.then(|| {
         let mut by_key = HashMap::<String, Vec<usize>>::new();
         for (index, case) in cases.iter().enumerate().rev() {
@@ -1703,7 +1691,6 @@ fn read_back(cases: &[Value], text: &str, exact: bool) -> Vec<Option<Value>> {
             let Some(indices) = positions.get_mut(&scenario_key(&recorded, Lang::Python)) else {
                 continue;
             };
-            // A late duplicate cannot fill a hole before the last matched line.
             let Some(index) = std::iter::from_fn(|| indices.pop()).find(|i| *i >= at) else {
                 continue;
             };
@@ -1769,21 +1756,8 @@ fn to_explore<'a>(
         .collect()
 }
 
-/// The source of the file a class is explored from, whose own interfaces and type aliases give
-/// its arguments: `type Mode = "fast" | "slow"` is called with `"fast"` and `"slow"`, not with
-/// the values a name that resolves to nothing gets.
-///
-/// An empty text is a file that declares no type and imports none, so it is only what a file that
-/// is not there reads as. A file that is there and cannot be read (a `chmod`, a mount that
-/// refuses it, a folder in its place) would otherwise explore that class from no type at all,
-/// recording calls whose arguments no state of the original can be reached from, and nothing
-/// would say the states it walked past were never tried.
 fn class_source(root: &Path, file: &str) -> Result<String> {
     let path = root.join(file);
-    // Read through the reader `analyze` and `bridge` use: UTF-8, UTF-16 by its byte-order
-    // mark, or lossy UTF-8, with enable blocks removed. A strict UTF-8 read refused a class
-    // file the original runs (Node reads its bytes with replacement characters). A file
-    // that cannot be read is still an error; one that is not there declares no types.
     match crate::recording::original_text(&path) {
         Some(text) => Ok(text),
         None => match std::fs::read(&path) {
@@ -3061,7 +3035,6 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::read_to_string(&file).is_ok() {
-            // Root reads through the permission: there is no unreadable file to test here.
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
             let _ = std::fs::remove_dir_all(&dir);
             eprintln!("skipped: a file set to 0o000 is still readable (the tests run as root)");
@@ -3093,7 +3066,6 @@ mod tests {
             text.contains(&format!("reading {}", named.display())),
             "the states of Stack were explored from no type at all: {text}"
         );
-        // A class file that is gone is what it was: no types, and the run goes on.
         let gone = class_source(&dir, "moved.ts").unwrap();
         assert!(gone.is_empty(), "{gone:?}");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -3259,8 +3231,6 @@ mod tests {
     fn a_class_file_in_another_encoding_reads_as_analyze_reads_it() {
         let dir = crate::app::temp_dir("explore-class-source-encoding").unwrap();
         let file = dir.join("s.ts");
-        // Node and analyze read these bytes as UTF-8 with replacement; a Latin-1 byte in a
-        // comment must not stop exploration from reading the class's types.
         let mut source = b"// caf".to_vec();
         source.push(0xe9);
         source.extend_from_slice(

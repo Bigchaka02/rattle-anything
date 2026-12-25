@@ -1,5 +1,3 @@
-//! lib/rules/no-invalid-regexp.js
-
 use super::util::{string_value, utf16};
 use crate::ast::NodeId;
 use crate::linter::Cx;

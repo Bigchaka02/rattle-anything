@@ -1,10 +1,3 @@
-//! Step 2: scaffold a Rust crate for one unit, with JS bindings and a manifest the later
-//! steps read.
-//!
-//! The crate splits bindings from logic: `src/lib.rs` holds thin `#[napi]` or
-//! `#[wasm_bindgen]` wrappers, `src/port.rs` holds the port in plain Rust with
-//! `#![forbid(unsafe_code)]`, so it can be tested without a JS runtime.
-
 use crate::walk::Canonical;
 use std::path::{Path, PathBuf};
 
@@ -22,12 +15,8 @@ use crate::ts::exports::{
 
 pub const MANIFEST: &str = "rattle-anything.json";
 pub const SCHEMA: &str = "rattle-anything/bridge@1";
-/// Ends the "no manifest" error that names the crates under `rust/`; the CLI's `--json` error code
-/// and the MCP classifier look for it to call that error `not_bridged` too.
 pub const PASS_THE_CRATE: &str = "pass the crate folder, as in";
 
-/// The crate folders under `<dir>/rust` (each with a manifest), sorted and shown relative to the
-/// current folder when they are inside it.
 fn crates_under_rust(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir.join("rust")) else {
         return Vec::new();
@@ -54,10 +43,8 @@ pub enum Kind {
     Napi,
     Wasm,
     Pyo3,
-    /// `extern "C"` functions with the original names: a drop-in replacement for C code.
     #[serde(rename = "c-abi")]
     CAbi,
-    /// A JSON dispatcher over the port, called from a generated Go, Ruby or Java wrapper.
     Ffi,
 }
 
@@ -72,7 +59,6 @@ impl Kind {
         }
     }
 
-    /// The label naming the language's bridge when it is more specific than the kind.
     pub fn label_for(self, lang: crate::lang::Lang) -> &'static str {
         match (self, Bridge::for_lang(lang)) {
             (Kind::Ffi, Bridge::Cgo) => "cgo, a JSON dispatcher",
@@ -124,7 +110,6 @@ impl EndState {
         }
     }
 
-    /// What is left to do once the port matches, for people reading a report.
     pub fn after_cut_over(self) -> &'static str {
         match self {
             Self::Replace => "delete the original once callers use the Rust",
@@ -134,16 +119,12 @@ impl EndState {
     }
 }
 
-/// Records the unit's end state in its manifest.
 pub fn set_end_state(crate_dir: &Path, end_state: EndState) -> Result<()> {
     let mut manifest = Manifest::load(crate_dir)?;
     manifest.end_state = Some(end_state);
     manifest.save(crate_dir)
 }
 
-/// How a crate folder inside `root` names the repository: `../..` for `<root>/rust/x-rs`.
-/// `None` when the crate is outside it, where only an absolute path says where the repository
-/// is (and ties the manifest to one machine).
 fn relative_root(crate_dir: &Path, root: &Path) -> Option<PathBuf> {
     let inside = crate_dir.strip_prefix(root).ok()?;
     if !inside
@@ -160,17 +141,11 @@ fn relative_root(crate_dir: &Path, root: &Path) -> Option<PathBuf> {
     })
 }
 
-/// What `bridge` generated; every later step starts from it. A field it does not know is refused,
-/// so a misspelled setting (`"mesages": true`) cannot leave a comparison looser than it reads.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub schema: String,
-    /// The repository root: absolute, or relative to the crate folder (so a crate kept inside
-    /// the repository it ports works in any clone). Resolved when the manifest is loaded.
     pub root: PathBuf,
-    /// `root` as written in the file, when it was relative; written back instead of the resolved
-    /// path.
     #[serde(skip)]
     pub root_written: Option<PathBuf>,
     pub unit: String,
@@ -178,37 +153,23 @@ pub struct Manifest {
     pub language: crate::lang::Lang,
     pub kind: Kind,
     pub crate_name: String,
-    /// Exports ported to Rust.
     pub exports: Vec<ExportedFn>,
-    /// Exported classes ported to Rust: a struct with `new` and methods.
     #[serde(default)]
     pub classes: Vec<ExportedClass>,
-    /// Exports that cannot cross the bridge as they are; they stay in TS and the shadow module
-    /// re-exports them from the original.
     #[serde(default)]
     pub js_only: Vec<JsOnly>,
-    /// Functions run over many items kept in Rust (`--batch function:param`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub batches: Vec<crate::codegen_batch::Batch>,
-    /// The global allocator of the crate (`bridge --allocator`).
     #[serde(default, skip_serializing_if = "Allocator::is_default")]
     pub allocator: Allocator,
-    /// Floats match within this relative tolerance (`record --float-tolerance`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub float_tolerance: Option<f64>,
-    /// Objects match regardless of key order (`record --ignore-key-order`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ignore_key_order: bool,
-    /// Errors match on their message as well as their class (`record --messages`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub messages: bool,
-    /// Error text is not compared, also for Go, C and Swift, which compare it by default
-    /// (`record --no-messages`): a Go or C error matches any error for the same case, a Swift
-    /// error matches on its type. An error against a return, a Swift trap against a thrown error
-    /// and a different Go sentinel still differ.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_messages: bool,
-    /// What the bindings are for once the port is done (`bridge --end-state`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_state: Option<EndState>,
     #[serde(default, skip_serializing_if = "Domain::is_empty")]
@@ -294,15 +255,10 @@ pub struct JsOnly {
     pub reason: String,
 }
 
-/// The local types by name, so that following a type's mentions is a lookup, not a scan of every
-/// type in scope (a file importing generated code can have thousands).
 struct TypesByName<'a> {
     by_name: std::collections::HashMap<&'a str, &'a LocalType>,
 }
 
-// How many `walk` steps this thread ran: the count a timing test cannot give (issue #1058).
-// Per thread, not per process: tests run in parallel, and other tests walk types of their own, so a
-// shared counter would mix their steps into this one's.
 #[cfg(test)]
 thread_local! {
     pub(crate) static WALK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -314,7 +270,6 @@ pub(crate) fn take_walk_steps() -> usize {
 }
 
 impl<'a> TypesByName<'a> {
-    /// The first type of each name, which is the one a linear search finds.
     fn new(types: &'a [LocalType]) -> Self {
         let mut by_name = std::collections::HashMap::new();
         for t in types {
@@ -323,9 +278,6 @@ impl<'a> TypesByName<'a> {
         Self { by_name }
     }
 
-    /// Why `word`, a name in a type, is not known to be data: a capitalized name that is neither
-    /// a built-in data type nor declared in the project (`Logger`, a class, a library's type), or a
-    /// project type that mentions one. `None` for anything else, lowercase words included.
     fn opaque(&self, word: &str) -> Option<String> {
         self.opaque_in(word, &mut std::collections::HashSet::new())
             .map(|name| {
@@ -353,7 +305,6 @@ impl<'a> TypesByName<'a> {
         if !seen.insert(word.to_string()) {
             return None;
         }
-        // The type's own type parameters (`interface Box<T>`) are not mentions.
         let header = t.text.lines().next().unwrap_or("");
         let params: Vec<&str> = header
             .split_once('<')
@@ -377,7 +328,6 @@ impl<'a> TypesByName<'a> {
                 .next_back()
                 .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '$' || c == '.'));
             let after = after.trim_start();
-            // A property called `Name:` or `Name?:` is a key, not a type.
             let key = after.starts_with(':') || after.starts_with("?:");
             rest = after_name(rest, end);
             if before_ok
@@ -393,8 +343,6 @@ impl<'a> TypesByName<'a> {
         None
     }
 
-    /// Whether values of the local type `name` can hold functions: the type has a function or
-    /// method member, or extends or mentions a type that does.
     fn has_functions(&self, name: &str) -> bool {
         self.walk(name, &mut std::collections::HashSet::new())
     }
@@ -457,31 +405,22 @@ impl<'a> TypesByName<'a> {
         if !seen.insert(name) {
             return false;
         }
-        // A type is visited once, whatever the graph: an unwinding walk visits it again per edge,
-        // which is the quadratic shape this counts (issue #1058).
         #[cfg(test)]
         WALK_STEPS.with(|steps| steps.set(steps.get() + 1));
         let Some(t) = self.by_name.get(name) else {
             return false;
         };
         let text = &t.text;
-        // Members are split by line and by `;`, the declaration's own head (`interface A {`) is
-        // dropped, so a one-line `interface Svc { run(x: number): number }` is read too.
         let body = text.split_once('{').map_or("", |(_, body)| body);
-        // A method or a call signature has a `(`: one scan rules out a type that has none, before
-        // the body is split into members.
         let method = body.contains('(')
             && body.split(['\n', ';']).any(|l| {
                 let l = l.trim().trim_start_matches("readonly ").trim();
                 let Some((head, _)) = l.split_once('(') else {
                     return false;
                 };
-                // A call or construct signature (`(x: number): number`, `new (x: number): T`), or a
-                // method (`run(x)`, `map<T>(x: T)`, `m?(x)`).
                 let head = head.trim();
                 let generic_end = head.find('<').unwrap_or(head.len());
                 let name = head[..generic_end].trim_end_matches('?');
-                // `"run"(x: number): number`: a quoted method name is a method too.
                 let quoted =
                     name.len() > 1 && name.starts_with(['"', '\'']) && name.ends_with(['"', '\'']);
                 head.is_empty()
@@ -501,10 +440,6 @@ impl<'a> TypesByName<'a> {
     }
 }
 
-/// The exported functions of a TS/JS `file` with the types `bridge` judges them by: a sibling
-/// `.d.ts` applied, aliases resolved and generic constraints substituted. `analyze` counts
-/// bridgeable exports from the same list.
-/// Original 1-based declaration line of every exported function and class method in `text`.
 pub(crate) fn export_lines(lang: crate::lang::Lang, file: &str, text: &str) -> Vec<(String, u32)> {
     let (functions, classes) = if lang == crate::lang::Lang::Ts {
         (exported_functions(file, text), exported_classes(file, text))
@@ -536,8 +471,6 @@ pub fn ts_functions(root: &Path, file: &str, text: &str, types: &[LocalType]) ->
     functions
 }
 
-/// Why a class has to stay in the source language: its blocker, else the first method (and, for
-/// TS/JS, the constructor) that cannot cross. `None` when it can be bridged.
 pub fn class_reason(class: &ExportedClass, types: &[LocalType], ts: bool) -> Option<String> {
     let constructor = ts.then(|| ExportedFn {
         name: format!("{} constructor", class.name),
@@ -555,25 +488,14 @@ pub fn class_reason(class: &ExportedClass, types: &[LocalType], ts: bool) -> Opt
     })
 }
 
-/// Why an export cannot cross a JS/Rust bridge unchanged, if it cannot.
-///
-/// Functions, iterators and objects with function members are JS values a Rust function can
-/// neither take nor return; porting them would change the public API. A TS/JS `RegExp` crosses
-/// as its source and flags (`crate::js::RegExp`).
 pub fn js_only_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<String> {
     signature_reason(f, local_types).or_else(|| unobserved_reason(f))
 }
 
-/// Why a top-level function cannot be checked by `record`, which compares return values only:
-/// it returns nothing. (Printing and changing an argument in place are found by the language
-/// plugins and arrive as the function's blocker.) C records its `out` and `buffer` arguments
-/// back after the call, and a Go function that returns only an `error` returns that error.
 fn unobserved_reason(f: &ExportedFn) -> Option<String> {
     if !crate::lang::effects::returns_nothing(&f.returns) {
         return None;
     }
-    // TS/JS and Python record the arguments after the call and what it printed: a function that
-    // returns nothing but changes an argument or prints is seen through those.
     if !f.mutates.is_empty() || f.prints {
         return None;
     }
@@ -586,8 +508,6 @@ fn unobserved_reason(f: &ExportedFn) -> Option<String> {
     (!observed_args && !go_error_only).then(|| crate::lang::effects::RETURNS_NOTHING.to_string())
 }
 
-/// The part of [`js_only_reason`] that judges the signature, which holds for a class's methods
-/// as well: a method that returns nothing is seen through the calls that follow it.
 fn signature_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<String> {
     if (f.file.ends_with(".py") || f.file.ends_with(".pyi"))
         && f.blocker
@@ -596,8 +516,6 @@ fn signature_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<String>
     {
         return f.blocker.clone();
     }
-    // A function type is the plainest reason, and the one a `.d.ts` or JSDoc gives an untyped
-    // function whose body only calls its parameter.
     if f.params
         .iter()
         .map(|p| p.ts_type.as_str())
@@ -631,10 +549,6 @@ fn signature_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<String>
             .map(str::to_string)
             .collect()
     };
-    // A TS/JS type the bridge cannot see through (a class, an external or a library type) would
-    // cross as a plain JSON object: the port could not call its methods and a recording of it
-    // holds the flattened object or only throws. Types read from other languages are in the
-    // dialect, which has no such names.
     let ts = crate::lang::Lang::Ts
         .extensions()
         .iter()
@@ -645,7 +559,6 @@ fn signature_reason(f: &ExportedFn, local_types: &[LocalType]) -> Option<String>
         let mut keys = property_key_counts(scan);
         let mut after_typeof = false;
         for word in words(scan) {
-            // A property key (`{ Name: string }`) names no type: use up one key occurrence.
             let is_key = keys.get_mut(&word).is_some_and(|n| {
                 let key = *n > 0;
                 *n = n.saturating_sub(1);
@@ -727,9 +640,6 @@ fn after_name(rest: &str, end: usize) -> &str {
     &rest[end..]
 }
 
-/// Strip the `interface Name` declaration header from an interface's `LocalType.text` so `Name`
-/// itself is not scanned while `extends ...` and `{ ... }` remain intact. Type-alias `LocalType`
-/// texts already store only the alias right-hand side and are returned unchanged.
 fn local_type_rhs(text: &str) -> &str {
     let mut rest = text.trim_start();
     for kw in ["export", "declare"] {
@@ -750,7 +660,6 @@ fn local_type_rhs(text: &str) -> &str {
         .trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
-/// Locally bound type parameter names declared on an interface (`interface Box<T, U = string>`).
 fn interface_type_params(text: &str) -> Vec<&str> {
     let rhs = local_type_rhs(text);
     if std::ptr::eq(rhs, text) {
@@ -806,8 +715,6 @@ fn interface_type_params(text: &str) -> Vec<&str> {
     params
 }
 
-/// Drop the parameter subject of a TS type predicate (`symbol is string` -> `string`,
-/// `asserts symbol is string` -> `string`) so the parameter name is not read as a type name.
 fn type_for_scan(t: &str) -> &str {
     let trimmed = t.trim();
     let is_ident = |s: &str| {
@@ -833,9 +740,6 @@ fn type_for_scan(t: &str) -> &str {
     t
 }
 
-/// Whether `prefix` ends in a position where a TS property key or labeled member can start
-/// (`{`, `;`, `,`, `(`, `[`, newline, or `readonly` after one of those) — never after `?`, `|`,
-/// or `&` in conditional/union/intersection types.
 fn is_property_key_prefix(prefix: &str) -> bool {
     let trimmed = prefix.trim_end_matches([' ', '\t', '\r']);
     if trimmed.is_empty() || trimmed.ends_with(['{', ';', ',', '(', '[', '\n']) {
@@ -851,8 +755,6 @@ fn is_property_key_prefix(prefix: &str) -> bool {
     false
 }
 
-/// How many times each name in `t` is a property key (`{ Name: string }`, `Name?: number`) and so
-/// names no type there.
 fn property_key_counts(t: &str) -> std::collections::HashMap<String, usize> {
     static KEY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let key =
@@ -869,8 +771,6 @@ fn property_key_counts(t: &str) -> std::collections::HashMap<String, usize> {
     counts
 }
 
-/// `t` with the insides of string literals and comments blanked (`'A' | 'B'` and `/* symbol */`
-/// name no types), preserving newlines.
 fn without_literals(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
     let mut quote = None;
@@ -916,10 +816,8 @@ fn without_literals(t: &str) -> String {
     out
 }
 
-/// Why every default export of a unit with several stays in TS.
 pub(crate) const MULTI_DEFAULT_REASON: &str = "the unit has more than one default export";
 
-/// Types a bridge carries as data though they are not declared in the project.
 const DATA_TYPES: &[&str] = &[
     "Array",
     "ReadonlyArray",
@@ -967,24 +865,13 @@ const DATA_TYPES: &[&str] = &[
     "Uncapitalize",
 ];
 
-/// For each of a unit's functions, why it reaches state the original owns: it takes or returns an
-/// object of a class, or calls a function of the unit that does, directly or through others
-/// ("calls `instance`, which uses the class `Config`"). A port in Rust has no such object to call
-/// it with, so a caller stays with it. A function kept for its signature alone (overloaded, takes
-/// a callback) can be ported along with its caller and keeps no one.
 pub fn state_through_calls(fns: &[ExportedFn]) -> Vec<Option<String>> {
     state_through_calls_with(fns, &[])
 }
 
-/// [`state_through_calls`], with functions of other units that this one calls: they carry the reason the
-/// chain continues with (`calls `X.y`, which reads app state (`Z.instance`)`).
 pub fn state_through_calls_with(fns: &[ExportedFn], outside: &[ExportedFn]) -> Vec<Option<String>> {
-    // The outside functions join the same loop: they carry the reason the chain continues with.
     let mut all: Vec<ExportedFn> = fns.to_vec();
     all.extend(outside.iter().cloned());
-    // The unit's own reasons are the plugin's, filtered the way every other caller filters them; a
-    // collector's outside reason is already a chain (`calls `X.y`, which reads app state (…)`), so it is
-    // taken as it is.
     let inside = fns.len();
     let mut state: Vec<Option<String>> = all
         .iter()
@@ -1007,8 +894,6 @@ pub fn state_through_calls_with(fns: &[ExportedFn], outside: &[ExportedFn]) -> V
                     .enumerate()
                     .find_map(|(j, (g, why))| {
                         let why = why.as_deref()?;
-                        // The call as the plugin wrote it: `PostDataHelper.createQueryTV` names the
-                        // helper the reader has to go and look at (issue #1042).
                         (j != i && (j < inside || call.contains('.')) && is_call_to(call, g))
                             .then(|| format!("calls `{call}`, which {why}"))
                     })
@@ -1021,10 +906,6 @@ pub fn state_through_calls_with(fns: &[ExportedFn], outside: &[ExportedFn]) -> V
     }
 }
 
-/// Every function of the repository's `lang` files that reaches state, with the reason as its
-/// blocker, after following each file's own calls (`createQueryTV` -> `PostDataHelper.language` ->
-/// `LocaleManager.instance`). The prototype the plugin wrote stays, so a call is matched against the
-/// declaring class and its package (issue #1042).
 pub fn outside_state(lang: crate::lang::Lang, root: &std::path::Path) -> Vec<ExportedFn> {
     let mut out = Vec::new();
     let walker = crate::walk::filtered(root, |_| true)
@@ -1063,9 +944,6 @@ pub fn outside_state(lang: crate::lang::Lang, root: &std::path::Path) -> Vec<Exp
     out
 }
 
-/// The functions of other units that `fns` call through an owner (`PostDataHelper.createQueryTV`),
-/// from [`outside_state`]. The repository is read once, on the first unit that needs it, and kept in
-/// `index` for the next.
 pub fn outside_state_calls(
     lang: crate::lang::Lang,
     root: &std::path::Path,
@@ -1088,8 +966,6 @@ pub fn outside_state_calls(
         .collect()
 }
 
-/// Whether `call`, as a plugin names it in [`ExportedFn::calls`], is a call to `f`: the bare
-/// name, or `Owner.name` matching the end of the qualified name in the prototype.
 fn is_call_to(call: &str, f: &ExportedFn) -> bool {
     if !call.contains('.') {
         return call == f.name;
@@ -1104,23 +980,17 @@ fn is_call_to(call: &str, f: &ExportedFn) -> bool {
     qualified == call || qualified.ends_with(&format!(".{call}"))
 }
 
-/// A Python function's name with the module its file is: `src/pkg/_constants.py` gives
-/// `src.pkg._constants.resolve_terminal`, which the call `_constants.resolve_terminal` ends.
 fn python_qualified(f: &ExportedFn) -> Option<String> {
     let module = f.file.strip_suffix(".py")?.replace(['/', '\\'], ".");
     let module = module.strip_suffix(".__init__").unwrap_or(&module);
     Some(format!("{module}.{}", f.name))
 }
 
-/// The class a PHP static method belongs to (`Acme\Text\Words::count` -> `Acme\Text\Words`).
 fn php_method_owner(f: &ExportedFn) -> Option<String> {
     let head = f.prototype.as_deref()?.split('(').next()?.trim();
     head.split_once("::").map(|(owner, _)| owner.to_string())
 }
 
-/// PHP wrappers replace a whole class, and PHP has no partial classes: when one method of a class
-/// stays in PHP (a `void` return or `--keep`), its other methods stay too. A class with no method
-/// that could bridge keeps each method's own reason.
 pub(crate) fn keep_php_classes_together(planned: &mut [(ExportedFn, Option<String>)]) {
     let mut class_stays: Vec<(String, String, String)> = Vec::new();
     let mut class_has_export: Vec<String> = Vec::new();
@@ -1181,8 +1051,6 @@ impl Manifest {
         if !crate_dir.is_dir() {
             return anyhow::anyhow!("no folder {dir} (run `rattle-anything bridge` first)");
         }
-        // Run in the repository root, where `bridge` ran, the crate is one folder down: name it
-        // rather than advise a second `bridge` (issue #1590).
         let crates = crates_under_rust(crate_dir);
         let Some(first) = crates.first() else {
             return anyhow::anyhow!("no {MANIFEST} in {dir} (run `rattle-anything bridge` first)");
@@ -1208,13 +1076,10 @@ impl Manifest {
         )
     }
 
-    /// The manifest written in `text`, as found in `crate_dir`: `load` without the reading, for a
-    /// caller that opens the file itself.
     pub fn parse(text: &str, crate_dir: &Path) -> Result<Self> {
         let path = crate_dir.join(MANIFEST);
         let mut raw: serde_json::Value = serde_json::from_str(crate::lang::without_bom(text))
             .with_context(|| format!("parsing {}", path.display()))?;
-        // Read by `recording::verify` straight from the file.
         if let Some(fields) = raw.as_object_mut() {
             fields.remove("legacy_recording");
         }
@@ -1226,9 +1091,6 @@ impl Manifest {
             };
             anyhow::anyhow!("parsing {}: {e}{hint}", path.display())
         })?;
-        // The crate name names files inside the crate (`include/<lib>.h`, and
-        // `python/<lib>/__init__.py`): `bridge` refuses a `--name` that would put one of them
-        // outside the folder, so a manifest read from a repository is judged by the same rule.
         validate_crate_name(&manifest.crate_name)
             .map(|_| ())
             .with_context(|| format!("parsing {}", path.display()))?;
@@ -1240,7 +1102,6 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// Writes the manifest back, keeping a relative root relative.
     pub fn save(&self, crate_dir: &Path) -> Result<()> {
         let mut m = self.clone();
         if let Some(written) = m.root_written.take() {
@@ -1251,7 +1112,6 @@ impl Manifest {
             .with_context(|| format!("writing {}", path.display()))
     }
 
-    /// Rust library name: the crate name with `-` replaced.
     pub fn lib_name(&self) -> String {
         self.crate_name.replace('-', "_")
     }
@@ -1263,18 +1123,11 @@ pub struct Options<'a> {
     pub kind: Option<Kind>,
     pub out: Option<PathBuf>,
     pub name: Option<String>,
-    /// Bridge a unit the plan marks blocked or keep.
     pub force: bool,
-    /// Exports to keep in TS, with an optional reason: `name` or `name: reason`.
     pub keep: Vec<String>,
-    /// Source language; detected from the repository when `None`.
     pub lang: Option<crate::lang::Lang>,
-    /// `function:param` pairs: batch classes running `function` over many `param` values.
     pub batch: Vec<String>,
-    /// Type parameters the app only fills with data: bridged as JSON values instead of keeping
-    /// the export in TS.
     pub as_json: Vec<String>,
-    /// The global allocator of the crate.
     pub allocator: Allocator,
 }
 
@@ -1285,38 +1138,30 @@ pub struct Outcome {
     pub language: crate::lang::Lang,
     pub files: Vec<String>,
     pub exports: Vec<String>,
-    /// The exports that stay in the original, each with where it is and why, as facts a caller
-    /// can read without parsing `notes` (which say the same in sentences).
     pub kept: Vec<JsOnly>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<crate::export_gaps::LeftOut>,
     pub notes: Vec<String>,
 }
 
-/// A Rust type as seen by the port, from a TS type annotation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RType {
     Str,
     F64,
-    /// A whole number (`int` in the type dialect: Python, Go, Java and C have one; JS does not).
     Int,
     Bool,
-    /// A byte buffer (`bytes` in the type dialect): `Vec<u8>` in the port.
     Bytes,
-    /// A `pathlib` path (`pypath` in the type dialect): `std::path::PathBuf` in the port.
     Path,
     Unit,
     Vec(Box<RType>),
     Opt(Box<RType>),
     RegExp,
-    /// Anything structured: crosses the bridge as JSON.
     Json,
 }
 
 impl RType {
     pub fn from_ts(ts: &str) -> Self {
         let ts = ts.trim().trim_start_matches("readonly ").trim();
-        // `(string | null)`: one parenthesized group around the whole type.
         if let Some(inner) = ts.strip_prefix('(').and_then(|t| t.strip_suffix(')'))
             && balanced(inner)
         {
@@ -1342,8 +1187,6 @@ impl RType {
             return Self::Json;
         }
         if let Some(inner) = ts.strip_suffix("[]") {
-            // Only from_ts can tell whether parentheses enclose the entire
-            // element. Trimming both ends independently breaks nested arrays.
             return Self::Vec(Box::new(Self::from_ts(inner)));
         }
         for wrapper in ["Array<", "ReadonlyArray<"] {
@@ -1351,7 +1194,6 @@ impl RType {
                 return Self::Vec(Box::new(Self::from_ts(inner)));
             }
         }
-        // `value is MessageLeaf`: a type predicate returns a boolean; `asserts x` returns nothing.
         if ts.starts_with("asserts ") {
             return Self::Unit;
         }
@@ -1431,7 +1273,6 @@ fn balanced(ts: &str) -> bool {
     depth == 0
 }
 
-/// Splits on `sep` outside brackets. The `>` of an arrow (`=>`) closes nothing.
 fn split_top(ts: &str, sep: char) -> Vec<&str> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -1456,7 +1297,6 @@ fn split_top(ts: &str, sep: char) -> Vec<&str> {
     out
 }
 
-/// A parameter's type for the port, rest and optional parameters included.
 pub fn param_type(p: &crate::ts::exports::Param) -> RType {
     let base = RType::from_ts(&p.ts_type);
     let base = if p.rest {
@@ -1503,9 +1343,6 @@ pub fn snake_case(name: &str) -> String {
     rust_ident(&out)
 }
 
-/// Two exports with different names that become the same Rust function (`fooBar` and `foo_bar`,
-/// `$id` and `_id`, `self` and `Self`): `port.rs` and the bindings would define it twice. The
-/// first pair in source order, or `None`. A repeated source name is refused before this.
 pub(crate) fn rust_name_clash(exports: &[ExportedFn]) -> Option<(&ExportedFn, &ExportedFn)> {
     let mut named: Vec<(String, &ExportedFn)> =
         exports.iter().map(|f| (snake_case(&f.name), f)).collect();
@@ -1516,9 +1353,6 @@ pub(crate) fn rust_name_clash(exports: &[ExportedFn]) -> Option<(&ExportedFn, &E
         .map(|w| (w[0].1, w[1].1))
 }
 
-/// Why the generated function would name two parameters the same: `fooBar` and `foo_bar`, or
-/// `crate` and `crate_`. Rust refuses that ("bound more than once in this parameter list"), so
-/// the crate would not build. The C ABI keeps the C names, apart from the few Rust reserves.
 fn param_name_clash(f: &ExportedFn) -> Option<String> {
     let c = crate::lang::Lang::C
         .extensions()
@@ -1560,13 +1394,10 @@ pub(crate) fn rust_ident(word: &str) -> String {
     }
 }
 
-/// Types declared in `file` and in the files it imports relatively (one level deep).
 pub fn types_in_scope(root: &Path, file: &str, text: &str) -> Vec<LocalType> {
     types_in_scope_cached(root, file, text, &mut TypeCache::default())
 }
 
-/// What `types_in_scope` needs of one file: its own types, and the files it imports or
-/// re-exports that exist, root-relative and in import order.
 struct ScopedFile {
     types: Vec<LocalType>,
     decoded: Vec<crate::ts::scan::Decoded>,
@@ -1575,19 +1406,13 @@ struct ScopedFile {
 
 #[cfg(test)]
 thread_local! {
-    // Files parsed on this thread, for the tests that check a cache was shared.
     pub(crate) static TYPES_PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The parsed files of one run of [`types_in_scope_cached`] calls. A file's import closure is
-/// the same for every file that reaches it, so a run over many files (`analyze` over a package
-/// that imports a barrel or another workspace package) parses each file once, not once per
-/// importer. Keep one cache per run: it never notices a file changing.
 #[derive(Default)]
 pub struct TypeCache {
     files: std::collections::HashMap<String, std::rc::Rc<ScopedFile>>,
     packages: Option<std::collections::HashMap<String, String>>,
-    /// Files parsed, hits not counted: what the tests check the sharing against.
     #[cfg(test)]
     parses: usize,
 }
@@ -1609,15 +1434,12 @@ impl TypeCache {
         }
     }
 
-    /// Decoder hints from the same parse that supplied this file's types.
     pub(crate) fn decoded(&self, file: &str) -> &[crate::ts::scan::Decoded] {
         self.files
             .get(file)
             .map_or(&[], |entry| entry.decoded.as_slice())
     }
 
-    /// The parsed `file`, from `text` when the caller already has it, else read from disk;
-    /// `None` when it cannot be read.
     fn file(
         &mut self,
         root: &Path,
@@ -1658,7 +1480,6 @@ impl TypeCache {
     }
 }
 
-/// [`types_in_scope`] sharing the parsed files of `cache` with every other call that uses it.
 pub fn types_in_scope_cached(
     root: &Path,
     file: &str,
@@ -1671,8 +1492,6 @@ pub fn types_in_scope_cached(
     types
 }
 
-/// Types of a file and of the files it imports or re-exports, a few levels deep
-/// (`./types` -> `types/index.ts` -> `export * from './host'`).
 fn collect_types(
     root: &Path,
     file: &str,
@@ -1694,7 +1513,6 @@ fn collect_types(
     }
 }
 
-/// The files `file` imports or re-exports that exist, root-relative and in import order.
 fn imported_files(
     root: &Path,
     file: &str,
@@ -1705,7 +1523,6 @@ fn imported_files(
     let mut found_files = Vec::new();
     for import in imports {
         let spec = import.specifier;
-        // Workspace packages (`@x18n/core`) are followed to their source entry.
         let base = if spec.starts_with('.') {
             let joined = if dir.is_empty() {
                 spec.clone()
@@ -1753,14 +1570,12 @@ fn imported_files(
     found_files
 }
 
-/// Workspace package names and their root-relative folders.
 fn workspace_packages(root: &Path) -> std::collections::HashMap<String, String> {
     crate::ts::discover::discover(root)
         .map(|ws| ws.packages.into_iter().map(|p| (p.name, p.dir)).collect())
         .unwrap_or_default()
 }
 
-/// Collapses `.` and `..` in a root-relative path.
 fn normalize_rel(path: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for part in path.split('/') {
@@ -1775,8 +1590,6 @@ fn normalize_rel(path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// `f<T extends string>(s: T)` takes a string: type parameters with a simple constraint are
-/// replaced by it. The rest stay listed, and keep the function in TS.
 pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
     let mut remaining = Vec::new();
     let mut by_name: Option<TypesByName> = None;
@@ -1786,8 +1599,6 @@ pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
             continue;
         };
         let constraint = resolve_aliases(constraint, types);
-        // Data constraints (`string`, `string | readonly string[]`) are substituted; anything that
-        // could hold a function keeps the type parameter, and the function stays in TS.
         let open_ended = constraint.contains("=>")
             || constraint
                 .split(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -1810,14 +1621,10 @@ pub fn substitute_constraints(f: &mut ExportedFn, types: &[LocalType]) {
     f.type_params = remaining;
 }
 
-/// The name of a declared type parameter (`T` in `T extends object`).
 fn type_param_name(tp: &str) -> &str {
     tp.split_once(" extends ").map_or(tp, |(n, _)| n).trim()
 }
 
-/// The type parameters `file`'s exports declare, read as `ts_functions` reads them but before
-/// `substitute_constraints` resolves a data-constrained one (`T extends string`) away, plus those
-/// of bodyless overload signatures, which `exported_functions` skips.
 fn declared_type_params(root: &Path, file: &str, text: &str) -> Vec<String> {
     let mut functions = exported_functions(file, text);
     crate::ts::jsdoc::apply_declarations(root, file, &mut functions);
@@ -1832,7 +1639,6 @@ fn declared_type_params(root: &Path, file: &str, text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Turns the type parameters named in `names` into `unknown` (a JSON value on the Rust side).
 pub fn substitute_json(f: &mut ExportedFn, names: &[String]) {
     let mut remaining = Vec::new();
     for tp in std::mem::take(&mut f.type_params) {
@@ -1853,7 +1659,6 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
-        // Keep string literal types (`"T"`, `'T'`, template literals) intact.
         if matches!(c, '\'' | '"' | '`') {
             out.push(c);
             while let Some(d) = chars.next() {
@@ -1868,7 +1673,6 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
             }
             continue;
         }
-        // Keep comments intact too.
         if c == '/' {
             match chars.peek().copied() {
                 Some('/') => {
@@ -1910,8 +1714,6 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
                 }
             }
             if current == word {
-                // A property key, method key, tuple label or parameter label
-                // (`T: string`, `T?: string`, `T(x): void`) is not a type reference.
                 let mut look = chars.clone();
                 let mut next_non_space = || look.by_ref().find(|&ch| !ch.is_whitespace());
                 let first = next_non_space();
@@ -1933,11 +1735,6 @@ fn replace_word(text: &str, word: &str, with: &str) -> String {
     out
 }
 
-/// The `type X = …` aliases of a file, by name, so resolving a word is a lookup instead of a scan
-/// of every type in scope (issue #1032: a closure with thousands of types paid that per word).
-///
-/// The first alias of a name wins, like the scan it replaces: a later duplicate never shadows it,
-/// and a type that is not an alias is never in the map.
 pub struct AliasIndex<'a> {
     by_name: std::collections::HashMap<&'a str, &'a LocalType>,
 }
@@ -1957,7 +1754,6 @@ impl<'a> AliasIndex<'a> {
         self.by_name.get(word).copied()
     }
 
-    /// How many names resolve; a test uses it to show that non-alias types are left out.
     pub fn len(&self) -> usize {
         self.by_name.len()
     }
@@ -1967,15 +1763,10 @@ impl<'a> AliasIndex<'a> {
     }
 }
 
-/// Replaces simple type aliases (`type KeyString = string`) by what they stand for.
-///
-/// Builds the index for one call; a caller that resolves many types against the same list (every
-/// function of a file) should build `AliasIndex::new(types)` once and call `resolve_aliases_with`.
 pub fn resolve_aliases(ts: &str, types: &[LocalType]) -> String {
     resolve_aliases_with(ts, &AliasIndex::new(types))
 }
 
-/// `resolve_aliases` against an index built once, for the hot path.
 pub fn resolve_aliases_with(ts: &str, index: &AliasIndex<'_>) -> String {
     let mut out = ts.to_string();
     for _ in 0..4 {
@@ -2019,8 +1810,6 @@ fn needs_js(api: &codegen::PortApi) -> bool {
     api.needs_json()
 }
 
-/// The name and the reason of a `--keep name` or `--keep "name: reason"` entry, trimmed.
-/// A `::` in a qualified name (e.g. `Str::length`) stays part of the name.
 fn keep_entry(k: &str) -> (&str, &str) {
     let bytes = k.as_bytes();
     let split = bytes
@@ -2038,8 +1827,6 @@ fn keep_entry(k: &str) -> (&str, &str) {
     }
 }
 
-/// Fails when a `--keep` entry names none of the unit's exports and classes (`names`), so a typo
-/// does not bridge the export it meant to keep.
 fn check_keep(keep: &[String], names: &[&str], unit: &str) -> Result<()> {
     if let Some((name, _)) = keep
         .iter()
@@ -2057,8 +1844,6 @@ fn check_keep(keep: &[String], names: &[&str], unit: &str) -> Result<()> {
     Ok(())
 }
 
-/// Refuses an `--as-json` name that no export declares as a type parameter, so a typo does not
-/// leave the generic export in TS without a word.
 fn check_as_json(as_json: &[String], type_params: &[String], unit: &str) -> Result<()> {
     if let Some(name) = as_json.iter().find(|n| !type_params.contains(n)) {
         let mut known = type_params.to_vec();
@@ -2075,7 +1860,6 @@ fn check_as_json(as_json: &[String], type_params: &[String], unit: &str) -> Resu
     Ok(())
 }
 
-/// The reason given with `--keep name` or `--keep "name: reason"`, if `name` is kept.
 fn keep_reason(keep: &[String], name: &str) -> Option<String> {
     keep.iter().find_map(|k| {
         let (kept, reason) = keep_entry(k);
@@ -2089,8 +1873,6 @@ fn keep_reason(keep: &[String], name: &str) -> Option<String> {
     })
 }
 
-/// Formats the generated Rust, best effort: the gate checks formatting. The copy of a `.rt` file
-/// keeps the lines of that file.
 fn format_rust(crate_dir: &Path) {
     let files: Vec<PathBuf> = std::fs::read_dir(crate_dir.join("src"))
         .into_iter()
@@ -2105,7 +1887,6 @@ fn format_rust(crate_dir: &Path) {
         .output();
 }
 
-/// Formats a generated Go wrapper with `gofmt`, best effort.
 fn format_wrapper(crate_dir: &Path) {
     if crate_dir.join("go").is_dir() {
         let _ = std::process::Command::new("gofmt")
@@ -2115,7 +1896,6 @@ fn format_wrapper(crate_dir: &Path) {
     }
 }
 
-/// `lib.rs` of a JS crate: the bindings, and the binary wire when functions use it.
 fn js_lib_rs(m: &Manifest, api: &codegen::PortApi, modules: &codegen::Modules) -> Result<String> {
     let once = codegen::compile_once(m, api);
     let api = &codegen::without_compile_once(m, api);
@@ -2148,8 +1928,6 @@ fn parse_batches(specs: &[String], flag: &str) -> Result<Vec<crate::codegen_batc
         .collect()
 }
 
-/// Fails when `lang` or `kind` has no batch generator yet, so `bridge` and `refresh --batch`
-/// refuse `--batch` in one place with the same message, naming it `flag`.
 fn ensure_batch_support(lang: crate::lang::Lang, kind: Kind, flag: &str) -> Result<()> {
     use crate::lang::Lang;
     let unsupported = match lang {
@@ -2163,13 +1941,10 @@ fn ensure_batch_support(lang: crate::lang::Lang, kind: Kind, flag: &str) -> Resu
     Ok(())
 }
 
-/// Adds batch classes to a bridged crate, then regenerates its bindings.
 pub fn add_batches(crate_dir: &Path, specs: &[String]) -> Result<Refreshed> {
     add_batches_as(crate_dir, specs, "--batch")
 }
 
-/// `add_batches`, naming the option as the caller spells it: `--batch` on the command line,
-/// `batch` for the MCP tool.
 pub fn add_batches_as(crate_dir: &Path, specs: &[String], flag: &str) -> Result<Refreshed> {
     let manifest = Manifest::load(crate_dir)?;
     if !specs.is_empty() {
@@ -2185,8 +1960,6 @@ pub fn add_batches_as(crate_dir: &Path, specs: &[String], flag: &str) -> Result<
     })
 }
 
-/// Applies `edit` to the manifest, then regenerates the bindings; if they cannot be generated
-/// the crate is left as it was.
 fn edit_manifest_and_refresh(
     crate_dir: &Path,
     edit: impl FnOnce(&mut Manifest),
@@ -2200,7 +1973,6 @@ fn edit_manifest_and_refresh(
     }
     let kept = Manifest::load(crate_dir)?.batches;
     write_atomic(&path, &(serde_json::to_string_pretty(&manifest)? + "\n"))?;
-    // A batch the port cannot serve leaves the crate as it was.
     refresh_crate(crate_dir)
         .inspect_err(|_| {
             let _ = write_atomic(&path, &before);
@@ -2208,8 +1980,6 @@ fn edit_manifest_and_refresh(
         .map_err(|e| with_drop_hint(e, crate_dir, &kept, "--no-batch"))
 }
 
-/// Drops batch classes of a bridged crate, `function` (all of its batches) or `function:param`,
-/// or every batch when `specs` is empty, then regenerates its bindings (`refresh --no-batch`).
 pub fn drop_batches(crate_dir: &Path, specs: &[String]) -> Result<Refreshed> {
     drop_batches_as(crate_dir, specs, "--no-batch")
 }
@@ -2301,8 +2071,6 @@ fn with_drop_hint(
     }
 }
 
-/// Cargo.toml with the dependencies and library types today's bindings need, for crates
-/// bridged by an older rattle-anything; versions and features already set are kept.
 fn with_template_deps(cargo: &str, template: &str) -> Result<String> {
     let mut doc: toml_edit::DocumentMut = cargo.parse().context("Cargo.toml")?;
     let template: toml_edit::DocumentMut = template.parse().context("Cargo.toml template")?;
@@ -2328,10 +2096,6 @@ fn with_template_deps(cargo: &str, template: &str) -> Result<String> {
     Ok(doc.to_string())
 }
 
-/// The global allocator of a crate, if it sets one: every crate of a language whose bridge takes
-/// batches, with or without them. mimalloc leaves wasm alone, which runs on one thread; rusty_alloc
-/// also replaces Rust's wasm allocator. Only Rust code uses this heap; every buffer that crosses
-/// the bridge is copied or freed by Rust.
 pub(crate) fn global_allocator(m: &Manifest) -> Option<Allocator> {
     use crate::lang::Lang;
     if m.kind == Kind::CAbi
@@ -2348,7 +2112,6 @@ pub(crate) fn global_allocator(m: &Manifest) -> Option<Allocator> {
     }
 }
 
-/// `lib.rs` with the [`global_allocator`].
 fn with_allocator(m: &Manifest, lib: String) -> String {
     let line = match global_allocator(m) {
         None => return lib,
@@ -2369,11 +2132,9 @@ fn with_allocator(m: &Manifest, lib: String) -> String {
     lib.replacen("pub mod port;", &format!("pub mod port;\n\n{line}"), 1)
 }
 
-/// Cargo.toml with rayon (and the global allocator) when batches run on all cores.
 fn with_rayon(m: &Manifest, cargo: String) -> Result<String> {
     let mut doc: toml_edit::DocumentMut = cargo.parse().context("Cargo.toml")?;
     let deps = doc["dependencies"].or_insert(toml_edit::table());
-    // Batch methods take their other parameters as napi values; structured ones need serde.
     if m.kind == Kind::Napi
         && !m.batches.is_empty()
         && let Some(napi) = deps.get_mut("napi")
@@ -2412,7 +2173,6 @@ fn with_rayon(m: &Manifest, cargo: String) -> Result<String> {
         if features.get(ALLOCATOR_FEATURE).is_none() {
             features[ALLOCATOR_FEATURE] = toml_edit::value(toml_edit::Array::new());
         }
-        // A Python extension owns its allocator, but multiple workspace rlibs must not each set one.
         let owner = if m.kind == Kind::Pyo3 {
             if let Some(default) = features.get_mut("default").and_then(|f| f.as_array_mut()) {
                 default.retain(|f| f.as_str() != Some(ALLOCATOR_FEATURE));
@@ -2465,31 +2225,14 @@ fn allocator_change(before: Option<&str>, after: Option<&str>) -> Option<String>
     })
 }
 
-/// The mimalloc feature a library loaded at run time needs. mimalloc's C code takes the
-/// initial-exec TLS model by default, which needs static TLS, and glibc keeps only a small reserve
-/// of it for the libraries `dlopen` loads: Node addons, Python and Ruby extensions, JNI and
-/// P/Invoke libraries. A process that loads several bridged crates with batches runs out of it: the
-/// second napi module failed with "cannot allocate memory in static TLS block". With this feature
-/// the crate needs none.
 pub const MIMALLOC_DLOPEN_FEATURE: &str = "local_dynamic_tls";
 
-/// The targets that build mimalloc v2 (its `v2` feature) instead of v3, the crate's default since
-/// 0.1.49. On Apple systems mimalloc v3 keeps a thread's heap in two fixed slots of the thread's
-/// data (108 and 109), the same slots in every library, so a second crate with batches found the
-/// first one's heap there: on macOS, a Node process with two such napi modules printed nothing,
-/// not even an error. v2 keeps the heap in a thread local of each library. mimalloc moved v3 to
-/// pthread keys on macOS in 3.4.4; the crate bundled 3.3.2 when this was written.
 pub const MIMALLOC_V2_TARGET: &str = r#"cfg(target_vendor = "apple")"#;
 
-/// The first mimalloc crate that offers its `v2` feature (0.1.48 and older build v2 alone).
 const MIMALLOC_V2_VERSION: &str = "0.1.49";
 
-/// Gives a crate mimalloc with [`MIMALLOC_DLOPEN_FEATURE`], and with `v2` on
-/// [`MIMALLOC_V2_TARGET`]. `refresh` reads the Cargo.toml of a crate bridged before, which says
-/// `mimalloc = "0.1"`: each entry keeps its version and features and gains the one it lacks.
 fn with_mimalloc(doc: &mut toml_edit::DocumentMut) {
     mimalloc_with_feature(&mut doc["dependencies"], "0.1", MIMALLOC_DLOPEN_FEATURE);
-    // Implicit, so that no empty `[target]` or `[target.'cfg(...)']` header is written.
     let implicit = || {
         let mut table = toml_edit::Table::new();
         table.set_implicit(true);
@@ -2501,8 +2244,6 @@ fn with_mimalloc(doc: &mut toml_edit::DocumentMut) {
     mimalloc_with_feature(deps, MIMALLOC_V2_VERSION, "v2");
 }
 
-/// Adds `mimalloc = { version, features = [feature] }` to `deps`, or the feature to the mimalloc
-/// that is there.
 fn mimalloc_with_feature(deps: &mut toml_edit::Item, version: &str, feature: &str) {
     let version = match deps.get("mimalloc") {
         None => Some(version.to_owned()),
@@ -2530,7 +2271,6 @@ fn mimalloc_with_feature(deps: &mut toml_edit::Item, version: &str, feature: &st
     }
 }
 
-/// The language-side loader: `index.cjs` for JS, the wrapper package for Python.
 pub(crate) fn loader_file(m: &Manifest, api: &codegen::PortApi) -> (String, String) {
     match m.kind {
         Kind::Pyo3 => (
@@ -2667,11 +2407,6 @@ pub(crate) fn guard_require(m: &Manifest, file: &str) -> String {
     }
 }
 
-/// A port function whose doc line does not name an export (`/// Port of \`Integer.toString\``)
-/// takes the name of the export it was generated for, matched by its Rust name. One that matches
-/// no export and has no doc name keeps its Rust name in Python and Ruby, whose callers write
-/// snake_case, instead of the camelCase default. Python's loader has `_names` of its own, so a
-/// helper named like one keeps the default there.
 pub fn match_export_names(m: &Manifest, api: &mut codegen::PortApi) {
     let python = m.language == crate::lang::Lang::Python;
     let snake = python || m.language == crate::lang::Lang::Ruby;
@@ -2695,7 +2430,6 @@ pub fn match_export_names(m: &Manifest, api: &mut codegen::PortApi) {
     }
 }
 
-/// The Rust names of the port functions that match no export of the original.
 fn not_exports(m: &Manifest, api: &codegen::PortApi) -> Vec<String> {
     let once = codegen::compile_once(m, api);
     api.functions
@@ -2706,13 +2440,10 @@ fn not_exports(m: &Manifest, api: &codegen::PortApi) -> Vec<String> {
         .collect()
 }
 
-/// What `refresh` rewrote.
 #[derive(Debug, Serialize)]
 pub struct Refreshed {
     pub functions: Vec<String>,
     pub files: Vec<String>,
-    /// Bound functions that match no export of the original, by Rust name: a `pub` helper in
-    /// `port.rs` that is now part of the bridged API.
     pub not_exports: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allocator: Option<String>,
@@ -2720,8 +2451,6 @@ pub struct Refreshed {
     pub notes: Vec<String>,
 }
 
-/// Regenerates the binding layer (`lib.rs`, `index.cjs`, `js.rs`) from the signatures in
-/// `port.rs`, and adds the dependencies they need to Cargo.toml. Never touches `port.rs`.
 pub fn refresh(crate_dir: &Path) -> Result<Refreshed> {
     let batches = Manifest::load(crate_dir)?.batches;
     let lib = |dir: &Path| std::fs::read_to_string(dir.join("src/lib.rs")).unwrap_or_default();
@@ -2837,8 +2566,6 @@ fn refresh_crate(crate_dir: &Path) -> Result<Refreshed> {
     })
 }
 
-/// `build.rs` for Python and Ruby extensions: on macOS the library (and its test binary) links
-/// against symbols the interpreter provides only at load time.
 pub(crate) const DYNAMIC_LOOKUP_BUILD_RS: &str = r#"fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
@@ -2854,8 +2581,6 @@ pub(crate) const OLD_DYNAMIC_LOOKUP_BUILD_RS: &str = r#"fn main() {
 }
 "#;
 
-/// Rejects Cargo package names that would produce invalid `Cargo.toml` / Rust library names or
-/// write outside `<root>/rust/` via path separators.
 fn validate_crate_name(name: &str) -> Result<&str> {
     const RUST_KEYWORDS: &[&str] = &[
         "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
@@ -2890,7 +2615,6 @@ fn validate_crate_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-/// The crate folder `bridge` creates for a unit when `--out` and `--name` are not given.
 pub(crate) fn default_crate_dir(root: &Path, unit_id: &str) -> PathBuf {
     root.join("rust").join(default_unit_crate_name(unit_id))
 }
@@ -2907,7 +2631,6 @@ fn default_unit_crate_name(unit_id: &str) -> String {
     default_crate_name(stem)
 }
 
-/// Derives a valid Cargo crate name from a unit's file/folder stem.
 fn default_crate_name(stem: &str) -> String {
     let clean: String = stem
         .chars()
@@ -2933,14 +2656,10 @@ pub fn bridge(opts: &Options) -> Result<Outcome> {
     bridge_as(opts, "--batch")
 }
 
-/// `bridge`, naming `batch` as the caller spells it: `--batch` on the command line, `batch` for
-/// the MCP tool.
 pub fn bridge_as(opts: &Options, batch_flag: &str) -> Result<Outcome> {
     bridge_selected(opts, batch_flag, None, None)
 }
 
-/// `go` profiles one function. For Go packages, retain all sibling declarations
-/// and effects for analysis, then apply the selection to the eligible exports.
 pub(crate) fn bridge_profiled(
     opts: &Options,
     function: &str,
@@ -2978,11 +2697,8 @@ fn bridge_selected(
             .map(|u| {
                 let mut one = u.clone();
                 one.id = wanted.to_string();
-                // A Go file is not buildable on its own: its package is the unit, so the whole
-                // unit's files stay, and a type in a sibling file is still visible.
                 if lang != crate::lang::Lang::Go {
                     one.files = vec![wanted.to_string()];
-                    // Only the selected file's own errors count when it is bridged on its own.
                     one.parse_errors = usize::from(u.parse_error_files.iter().any(|f| f == wanted));
                     one.parse_error_files.retain(|f| f == wanted);
                 }
@@ -3005,8 +2721,6 @@ fn bridge_selected(
             unit.notes.first().map_or("", String::as_str)
         );
     }
-    // A syntax error can hide the functions after it, or mangle one: the export list below would
-    // be shorter than the file's, and nothing else says so.
     if unit.parse_errors > 0 && !opts.force {
         bail!(
             "unit `{}` has {} (a syntax error, or a file that is not UTF-8): its export list may \
@@ -3027,7 +2741,6 @@ fn bridge_selected(
         );
     }
     let kind = opts.kind.unwrap_or(match unit.bridge {
-        // Rattle has no wasm target.
         Bridge::WasmBindgen if crate::rattle::is_wanted() => Kind::Napi,
         Bridge::WasmBindgen => Kind::Wasm,
         Bridge::Pyo3 => Kind::Pyo3,
@@ -3048,9 +2761,7 @@ fn bridge_selected(
     let mut exports = Vec::new();
     let mut classes = Vec::new();
     let mut js_only = Vec::new();
-    // Type parameters the exports declare, so an `--as-json` name none of them uses is refused.
     let mut type_params = Vec::new();
-    // Name and file of each overloaded function already kept, so its other overloads join it.
     let mut kept_overloads = std::collections::HashSet::new();
     if lang == crate::lang::Lang::C {
         crate::lang::c::use_typedefs(&root);
@@ -3065,7 +2776,6 @@ fn bridge_selected(
     } else {
         crate::lang::csharp::UnitAliasCollisions::default()
     };
-    // A Go package shares its types across files, so every file is read with its siblings.
     let mut go_package_texts = std::collections::BTreeMap::new();
     let mut skipped_go = Vec::new();
     if lang == crate::lang::Lang::Go {
@@ -3086,7 +2796,6 @@ fn bridge_selected(
             .iter()
             .map(|(path, text)| (path.as_str(), text.as_str(), true)),
     );
-    // The files of a unit share barrels and workspace packages: parse each once.
     let mut type_cache = TypeCache::default();
     for file in &unit.files {
         if file.ends_with(".vue") || file.ends_with(".svelte") || file.ends_with(".astro") {
@@ -3098,7 +2807,6 @@ fn bridge_selected(
             };
             text.clone()
         } else if lang == crate::lang::Lang::Powershell {
-            // PowerShell reads UTF-16 sources saved by the Windows ISE; Node and Python do not.
             let bytes =
                 std::fs::read(root.join(file)).with_context(|| format!("reading {file}"))?;
             crate::recording::strip_enable_blocks(
@@ -3187,15 +2895,10 @@ fn bridge_selected(
             }
         }
     }
-    // Java's nested methods can share a wire name with a top-level export in
-    // another file. Resolve all receivers before deciding which methods stay.
     if lang == crate::lang::Lang::Java {
         crate::lang::java::qualify_clashing_methods(&mut foreign);
     }
     for f in foreign.iter().cloned() {
-        // The overloads of one name (Java, Kotlin, C#) stay in the original together:
-        // one name in one file, not two exports that would replace each other, whether
-        // they stay for being overloaded or because `--keep` names them.
         let overload = f.blocker.as_deref() == Some(crate::lang::OVERLOADED);
         match keep_reason(&opts.keep, &f.name).or_else(|| js_only_reason(&f, &[])) {
             Some(_) if overload && !kept_overloads.insert((f.name.clone(), f.file.clone())) => {}
@@ -3212,8 +2915,6 @@ fn bridge_selected(
         crate::lang::php::resolve_unit_readers(&root, &mut php_functions);
         crate::lang::php::qualify_clashing_methods(&mut php_functions);
         foreign.extend(php_functions.iter().cloned());
-        // A PHP class lives in one file: its methods get their reasons together, so one method
-        // that stays keeps the whole class.
         let mut planned: Vec<(ExportedFn, Option<String>)> = php_functions
             .into_iter()
             .map(|f| {
@@ -3265,8 +2966,6 @@ fn bridge_selected(
             });
         }
     }
-    // A unit has one default export: when files bring more, they all stay in TS, since the port
-    // names every export by itself.
     if lang == crate::lang::Lang::Ts
         && exports
             .iter()
@@ -3381,7 +3080,6 @@ fn bridge_selected(
         !kept
     });
     js_only.extend(rows);
-    // The C ABI keeps the C names; every other kind names the port function `snake_case(name)`.
     if kind != Kind::CAbi
         && let Some((a, b)) = rust_name_clash(&exports)
     {
@@ -3445,7 +3143,6 @@ fn bridge_selected(
         );
     }
 
-    // UTF-16 helpers matter for JS strings only; Python indexes code points, like `chars()`.
     let utf16 =
         lang == crate::lang::Lang::Ts && unit.risks.iter().any(|r| r.risk == Risk::StringOffsets);
     let mut manifest = Manifest {
@@ -3468,8 +3165,6 @@ fn bridge_selected(
         end_state: None,
         domain: Default::default(),
     };
-    // A crate inside its repository names the root relatively, so the committed manifest is
-    // the same in every clone and holds no path of this machine.
     let mut on_disk = manifest.clone();
     let absolute_dir = std::path::absolute(&crate_dir).unwrap_or_else(|_| crate_dir.clone());
     let canonical_dir = absolute_dir
@@ -3555,7 +3250,6 @@ fn bridge_selected(
         notes.push("The unit works with string offsets: src/utf16.rs has UTF-16 helpers that match JS indexing. A substring that can cut a surrogate pair goes back to JS as a `serde_json::Value` built by `js::utf16_string(utf16::slice_units(..))`, not a `String` (run `refresh` after changing the signature).".into());
     }
     for j in &js_only {
-        // The shadow forwards a default only when one source file has it.
         let tail = if j.reason == MULTI_DEFAULT_REASON {
             "The shadow module cannot forward it: keep default imports on the original files, or bridge each file on its own (`rattle-anything bridge <root> <file>`)."
         } else {
@@ -3614,7 +3308,6 @@ fn bridge_selected(
 }
 
 fn write_files(crate_dir: &Path, files: &[(String, String)]) -> Result<()> {
-    // The port comes first, since `lib.rs` depends on whether there is one.
     let (port, others): (Vec<_>, Vec<_>) = files
         .iter()
         .partition(|(path, _)| path == crate::rattle::PORT);
@@ -3676,11 +3369,6 @@ pub(crate) fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
     write_atomic(path, text)
 }
 
-/// A generated crate's `Cargo.toml` with an empty `[workspace]` table, so the crate is a
-/// workspace of its own: cargo refuses to build a package that sits under another workspace (the
-/// repository's own `Cargo.toml` with `[workspace]`) without being one of its members. Left as it
-/// is when it has a `[workspace]` table already, or when the workspace above lists or globs it as
-/// a member.
 pub(crate) fn own_workspace(crate_dir: &Path, cargo: &str) -> String {
     let has_table = crate::lang::without_bom(cargo)
         .parse::<toml_edit::DocumentMut>()
@@ -3691,8 +3379,6 @@ pub(crate) fn own_workspace(crate_dir: &Path, cargo: &str) -> String {
     format!("{}\n\n[workspace]\n", cargo.trim_end())
 }
 
-/// Whether the nearest `Cargo.toml` with a `[workspace]` table above `crate_dir` lists it in
-/// `members` (a path or a glob such as `rust/*`) and not in `exclude`.
 fn member_of_workspace(crate_dir: &Path) -> bool {
     let dir = std::path::absolute(crate_dir).unwrap_or_else(|_| crate_dir.to_path_buf());
     for above in dir.ancestors().skip(1) {
@@ -3720,9 +3406,6 @@ pub(crate) enum WorkspaceMembership {
     Unlisted,
 }
 
-/// Reuse the bridge's member glob matching when inspecting Cargo inputs.
-/// A literal member prefix overrides exclusions. Descendants still need a
-/// matching member entry to be listed, or a dependency to join implicitly.
 pub(crate) fn workspace_membership(
     workspace: &dyn toml_edit::TableLike,
     relative: &Path,
@@ -3757,8 +3440,6 @@ pub(crate) fn workspace_membership(
     WorkspaceMembership::Unlisted
 }
 
-/// A workspace member pattern against a path, folder by folder: `*` and `?` within a name, `**`
-/// for any number of folders.
 fn path_glob(pattern: &[&str], path: &[String]) -> bool {
     match pattern.split_first() {
         None => path.is_empty(),
@@ -3778,8 +3459,6 @@ fn name_glob(pattern: &[u8], name: &[u8]) -> bool {
     }
 }
 
-/// Writes `text` to `path` through a temporary file and a rename, so a reader (cargo, the shared
-/// build cache) never sees a half-written file.
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3793,8 +3472,6 @@ fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
         })
 }
 
-/// The generated C-side files: the `extern "C"` layer and its header. C signatures are fixed
-/// by the original, so they come from the manifest, not from `port.rs`.
 fn c_bindings(m: &Manifest, port: &str) -> Vec<(String, String)> {
     vec![
         ("src/lib.rs".into(), crate::codegen_c::lib_rs(m, port)),
@@ -3805,7 +3482,6 @@ fn c_bindings(m: &Manifest, port: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// The generated layers of a JSON-dispatcher crate: `lib.rs` and the language-side wrapper.
 fn ffi_bindings(m: &Manifest, api: &codegen::PortApi) -> Result<Vec<(String, String)>> {
     let mut files = if m.language == crate::lang::Lang::Ruby {
         vec![
@@ -3861,8 +3537,6 @@ fn ffi_bindings(m: &Manifest, api: &codegen::PortApi) -> Result<Vec<(String, Str
     };
     match m.language {
         crate::lang::Lang::Go => {
-            // The wrapper package takes its name and types from the original sources: without
-            // them it would be written under a wrong name beside the old one.
             if crate::codegen_go::unit_sources(m).is_empty() {
                 bail!(
                     "cannot read the Go sources of `{}` under {}: is `root` in {MANIFEST} right?",
@@ -3996,7 +3670,6 @@ fn bridge_ffi(
     })
 }
 
-/// What a forced bridge of a unit with parse errors says: the export list may be short.
 fn parse_warning(parse_errors: usize) -> String {
     format!(
         "Warning: this unit has {}, so the exports above are only the ones that were read: \
@@ -4005,7 +3678,6 @@ fn parse_warning(parse_errors: usize) -> String {
     )
 }
 
-/// `outcome` with the warning about a unit's parse errors, when it has any.
 fn with_parse_warning(mut outcome: Outcome, parse_errors: usize) -> Outcome {
     if parse_errors > 0 {
         outcome.notes.push(parse_warning(parse_errors));
@@ -4013,11 +3685,6 @@ fn with_parse_warning(mut outcome: Outcome, parse_errors: usize) -> Outcome {
     outcome
 }
 
-/// Where a C crate's library and header are, under the crate folder (#1586). The file names are
-/// the ones `build` publishes on this platform (see `cache::publish`). Paths go on from the crate
-/// folder as it was given, with the separator it uses: `rust/add/target/...` after `rust/add`,
-/// and on Windows backslashes after `rust\add` or a `\\?\` path, which Windows does not read `/`
-/// in. Elsewhere a backslash is part of a folder name, so the paths go on with `/`.
 fn c_link_note(crate_dir: &Path, lib: &str) -> String {
     let c = crate_dir.display().to_string();
     let sep = if cfg!(windows) && c.contains('\\') && !c.contains('/') {
@@ -4089,8 +3756,6 @@ fn bridge_c(
     for j in kept {
         notes.push(format!("`{}` stays in C: {}.", j.name, j.reason));
     }
-    // Issue #1198: the library has the bridged functions only, and the C objects it replaces
-    // also hold what stays.
     if let Some(note) = kept_cut_over(kept, "C", Some("link the Rust library")) {
         notes.push(format!("{note}."));
     }
@@ -4106,7 +3771,6 @@ fn bridge_c(
     })
 }
 
-/// `a`, `b` and `c`: each item once, in backticks, in the order given.
 fn backticked(items: impl Iterator<Item = impl AsRef<str>>) -> (String, usize) {
     let mut seen: Vec<String> = Vec::new();
     for item in items {
@@ -4122,11 +3786,6 @@ fn backticked(items: impl Iterator<Item = impl AsRef<str>>) -> (String, usize) {
     (text, seen.len())
 }
 
-/// What to do about the functions that stay in the original language where the generated wrapper
-/// (PHP, Swift) or library (C) takes the place of the original file: it defines the bridged
-/// functions only, so what stays has to move out of that file first, or it is gone from the app
-/// (issue #1198). `step` is what the user does next ("require `php/x.php`"); without one the
-/// sentence ends in "first". Nothing kept gives `None`.
 pub fn kept_cut_over(kept: &[JsOnly], original: &str, step: Option<&str>) -> Option<String> {
     if kept.is_empty() {
         return None;
@@ -4152,8 +3811,6 @@ pub fn kept_cut_over(kept: &[JsOnly], original: &str, step: Option<&str>) -> Opt
     ))
 }
 
-/// The line a PHP or Swift wrapper's header gets for [`kept_cut_over`]: the names that stay in
-/// the original, so it is visible in the file that replaces it. Empty when nothing stays.
 pub fn kept_header(kept: &[JsOnly], original: &str) -> String {
     if kept.is_empty() {
         return String::new();
@@ -4215,7 +3872,6 @@ fn readme(m: &Manifest) -> String {
         Lang::Php | Lang::Csharp | Lang::Powershell | Lang::Swift => String::new(),
         _ => "rattle-anything shadow .   # run both in the app, log mismatches\n".into(),
     };
-    // Issue #1198: the wrapper replaces the original file, so what stays there has to move first.
     let kept_step = |step: &str| -> String {
         kept_cut_over(&m.js_only, original, Some(step))
             .map(|note| format!("{note}.\n"))
@@ -4270,33 +3926,24 @@ fn readme(m: &Manifest) -> String {
 }
 
 const UTF16_RS: &str = r#"//! JS string indexing in Rust.
-//!
-//! JS strings are indexed in UTF-16 code units; Rust `str` in UTF-8 bytes. A port that returns
-//! or consumes offsets must use these helpers, or non-ASCII text gets wrong results silently.
 
 #![forbid(unsafe_code)]
 
-/// The UTF-16 code units of `s`, as JS sees the string.
 pub fn units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-/// The string `units[start..end]` decodes to. Unlike JS `slice`, a cut surrogate pair becomes
-/// U+FFFD: to hand a substring back to JS exactly, keep `slice_units` and return it through
 /// `js::utf16_string` (a `serde_json::Value`), which carries a lone surrogate as JS has it.
 pub fn slice(units: &[u16], start: usize, end: usize) -> String {
     String::from_utf16_lossy(slice_units(units, start, end))
 }
 
-/// JS `slice` on code units, exactly: `units[start..end]`, clamped to the string, a lone
-/// surrogate kept.
 pub fn slice_units(units: &[u16], start: usize, end: usize) -> &[u16] {
     let end = end.min(units.len());
     let start = start.min(end);
     &units[start..end]
 }
 
-/// JS `haystack.indexOf(needle, from)`, in UTF-16 code units.
 pub fn index_of(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     let from = from.min(haystack.len());
     if needle.is_empty() {
@@ -4308,7 +3955,6 @@ pub fn index_of(haystack: &[u16], needle: &[u16], from: usize) -> Option<usize> 
         .map(|i| i + from)
 }
 
-/// JS `haystack.lastIndexOf(needle)`, in UTF-16 code units.
 pub fn last_index_of(haystack: &[u16], needle: &[u16]) -> Option<usize> {
     if needle.is_empty() {
         return Some(haystack.len());
@@ -4316,7 +3962,6 @@ pub fn last_index_of(haystack: &[u16], needle: &[u16]) -> Option<usize> {
     haystack.windows(needle.len()).rposition(|w| w == needle)
 }
 
-/// UTF-8 byte offset of a UTF-16 offset in `s`, for slicing a Rust `str`.
 pub fn byte_offset(s: &str, utf16_offset: usize) -> usize {
     let mut seen = 0;
     for (byte, c) in s.char_indices() {
@@ -4328,7 +3973,6 @@ pub fn byte_offset(s: &str, utf16_offset: usize) -> usize {
     s.len()
 }
 
-/// UTF-16 offset of a UTF-8 byte offset in `s`, for returning ranges to JS.
 pub fn utf16_offset(s: &str, byte_offset: usize) -> usize {
     s[..byte_offset.min(s.len())].encode_utf16().count()
 }
@@ -4344,7 +3988,6 @@ mod tests {
         assert_eq!(index_of(&s, &units("b"), 0), Some(3));
         assert_eq!(last_index_of(&s, &units("a")), Some(0));
         assert_eq!(slice(&s, 3, 4), "b");
-        // A cut surrogate pair: JS keeps the half, `slice_units` too, `slice` cannot.
         assert_eq!(slice_units(&units("😀"), 0, 1), &[0xD83D]);
         assert_eq!(slice(&units("😀"), 0, 1), "\u{FFFD}");
         assert_eq!(byte_offset("a👍b", 3), 5);
@@ -4428,8 +4071,6 @@ mod tests {
 
     #[test]
     fn a_folder_with_a_crate_under_rust_names_it_instead_of_advising_bridge() {
-        // Issue #1590: run in the repository root, the crate commands said "run `rattle-anything
-        // bridge` first" with the crate already under `rust/`.
         let root = std::env::temp_dir().join(format!("ra-crates-here-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("rust")).unwrap();
@@ -4521,8 +4162,6 @@ mod tests {
             )
             .unwrap();
         };
-        // `refresh` writes `include/<lib>.h` and `python/<lib>/__init__.py` from this name, so
-        // `include/../../escaped.h` is a file three folders above the crate.
         write("../../escaped");
         let path = dir.join(MANIFEST);
         let err = format!("{:#}", Manifest::load(&dir).unwrap_err());
@@ -4533,7 +4172,6 @@ mod tests {
             )),
             "{err}"
         );
-        // A name `bridge` writes for a C unit still loads, and its kind with it.
         write("add-rs");
         let m = Manifest::load(&dir).unwrap();
         assert_eq!((m.crate_name.as_str(), m.kind), ("add-rs", Kind::CAbi));
@@ -5024,8 +4662,6 @@ mod tests {
 
     #[test]
     fn bridge_accepts_as_json_for_a_type_parameter_its_constraint_resolved() {
-        // `T extends string` is resolved to `string` before the bridge sees the export, but the
-        // export still declares `T`, so naming it is not a typo.
         let dir = crate::app::temp_dir("bridge-as-json-constrained").unwrap();
         std::fs::write(
             dir.join("package.json"),
@@ -5106,8 +4742,6 @@ mod tests {
             outcome.kept[0]
         );
         assert_eq!(outcome.kept[1].reason, "callers compare it by identity");
-        // The JSON the MCP `bridge` tool answers with carries the same facts, and the notes still
-        // say it in sentences.
         let json = serde_json::to_value(&outcome).unwrap();
         assert_eq!(json["kept"][0]["name"], "apply");
         assert_eq!(json["kept"][1]["line"], 3);
@@ -5132,7 +4766,6 @@ mod tests {
             relative("/work/repo/a/b/c-rs"),
             Some(PathBuf::from("../../.."))
         );
-        // At the root itself, and outside it, there is nothing portable to write.
         assert_eq!(relative("/work/repo"), Some(PathBuf::from(".")));
         assert_eq!(relative("/elsewhere/x-rs"), None);
         assert_eq!(relative("/work/repo-two/x-rs"), None);
@@ -5189,7 +4822,6 @@ mod tests {
 
     #[test]
     fn a_c_crate_link_note_names_the_crate_folder_and_this_platform_library() {
-        // Issue #1586: the library and header are under the crate, not where `bridge` ran.
         let dir = crate::app::temp_dir("bridge-c-link-note").unwrap();
         std::fs::write(dir.join("add.h"), "int add(int a, int b);\n").unwrap();
         std::fs::write(
@@ -5225,8 +4857,6 @@ mod tests {
         } else {
             ("libadd_rs.a", "libadd_rs.so")
         };
-        // The temporary folder is written with this platform's separator, and the note goes on
-        // with the same one.
         let release = out.join("target").join("release");
         for path in [
             release.join(static_lib),
@@ -5240,7 +4870,6 @@ mod tests {
 
     #[test]
     fn a_c_link_note_goes_on_with_the_separator_of_the_crate_folder() {
-        // CodeRabbit on #1643: Windows does not read `/` inside a `\\?\` path.
         let windows = cfg!(windows);
         for (dir, header) in [
             ("rust/add", "rust/add/include/add_rs.h"),
@@ -5343,7 +4972,6 @@ mod tests {
         let m = Manifest::load(&crate_dir).unwrap();
         assert_eq!(m.root, base.join("repo").canonical().unwrap());
         assert_eq!(m.root_written.as_deref(), Some(Path::new("../..")));
-        // Written back, the file keeps the relative root.
         let mut back = m.clone();
         if let Some(w) = back.root_written.clone() {
             back.root = w;
@@ -5468,7 +5096,6 @@ mod tests {
             assert_eq!(reason(file, &["foo", "bar"]), None, "{file}");
             assert_eq!(reason(file, &["type", "type_"]), None, "{file}");
         }
-        // A C parameter keeps its spelling, apart from a name Rust reserves.
         assert_eq!(reason("m.c", &["fooBar", "foo_bar"]), None);
         assert!(clash("m.c", &["crate", "crate_"]));
         assert_eq!(
@@ -5568,7 +5195,6 @@ mod tests {
         );
     }
 
-    /// The scan `resolve_aliases` used to run: kept so a test can prove the index answers the same.
     fn resolve_aliases_by_scan(ts: &str, types: &[LocalType]) -> String {
         let mut out = ts.to_string();
         for _ in 0..4 {
@@ -5610,8 +5236,6 @@ mod tests {
 
     #[test]
     fn the_index_answers_exactly_like_the_scan_it_replaces() {
-        // Issue #1032: the lookup has to stay the first alias of a name, over the same four passes,
-        // and must never substitute a type that is not an alias.
         let types = local_types(
             "m.ts",
             "export type KeyString = string\n             export type Leaf = string | null\n             export type Wrapped = Leaf\n             export type Chain = Wrapped\n             export type Dup = number\n             export type Dup = string\n             export interface NotAlias { a: string }\n             export type Gen<T> = T\n",
@@ -5637,7 +5261,6 @@ mod tests {
                 "{ts}"
             );
         }
-        // The index holds the aliases only, and a duplicated name once (the first one wins).
         assert_eq!(index.len(), 5, "five alias names, `Dup` counted once");
         assert!(!index.is_empty(), "the index is not empty for aliases");
         assert!(AliasIndex::new(&[]).is_empty(), "and empty for none");
@@ -5778,7 +5401,6 @@ mod tests {
 
     #[test]
     fn the_cut_over_line_names_what_stays_in_the_original() {
-        // Issue #1198: the wrapper replaces the original file, so a function kept there goes with it.
         let manifest = |language: &str, unit: &str, kept: &[(&str, &str)]| -> Manifest {
             let js_only: Vec<String> = kept
                 .iter()
@@ -5823,13 +5445,11 @@ mod tests {
             ),
             "{swift}"
         );
-        // Nothing kept: the line is as it was.
         for (language, unit) in [("php", "src/text.php"), ("swift", "Sources/Text")] {
             let plain = readme(&manifest(language, unit, &[]));
             assert!(plain.contains("has no shadow module"), "{plain}");
             assert!(!plain.contains("move"), "{plain}");
         }
-        // A language with a shadow module re-exports what stays, so it gets no such line.
         let ts = readme(&manifest("ts", "src/text.ts", &[("total", "src/text.ts")]));
         assert!(ts.contains("## Kept in TS") && !ts.contains("move"), "{ts}");
     }
@@ -5854,7 +5474,6 @@ mod tests {
                 "WithArrow",
                 "interface WithArrow {\n  cb: (x: number) => void\n}",
             ),
-            // Mentions reach through other types, and a cycle ends.
             local_type("Outer", "interface Outer {\n  inner: Middle\n}"),
             local_type(
                 "Middle",
@@ -5862,7 +5481,6 @@ mod tests {
             ),
             local_type("LoopA", "interface LoopA {\n  b: LoopB\n}"),
             local_type("LoopB", "interface LoopB {\n  a: LoopA\n  self: LoopB\n}"),
-            // The first type of a name is the one that counts.
             local_type("Twice", "interface Twice {\n  id: number\n}"),
             local_type("Twice", "interface Twice {\n  run(): void\n}"),
         ];
@@ -5885,18 +5503,13 @@ mod tests {
 
     #[test]
     fn the_walk_counter_belongs_to_the_thread_that_walked() {
-        // Issue #1058's review: the count has to be per thread, and the test has to show it even when
-        // the storage is shared — so the main thread leaves its count pending while the child walks.
         let types = vec![local_type("T0", "interface T0 {\n  f: number\n}")];
         let by_name = TypesByName::new(&types);
-        // How many steps this fixture costs in the main thread.
         take_walk_steps();
         assert!(!by_name.has_functions("T0"));
         let mine = take_walk_steps();
         assert!(mine > 0, "the fixture walks something");
 
-        // Start again and leave the counter pending: a shared counter would then hold the child's
-        // steps as well, and the final read would be larger than `mine`.
         take_walk_steps();
         assert!(!by_name.has_functions("T0"));
         let child = std::thread::scope(|scope| {
@@ -5959,27 +5572,23 @@ mod tests {
                 .unwrap(),
             )
         };
-        // Exports only: what the README was.
         let fns = readme_of(export, "");
         assert!(
             fns.contains("## Functions\n\n- `add` (`a.ts:3`)\n\n## Loop"),
             "{fns}"
         );
         assert!(!fns.contains("## Classes"), "{fns}");
-        // A class-only unit used to get `## Functions` with nothing under it.
         let only = readme_of("", class);
         assert!(
             only.contains("## Classes\n\n- `Counter` (`counter.ts:1`)\n\n## Loop"),
             "{only}"
         );
         assert!(!only.contains("## Functions"), "{only}");
-        // Both are listed.
         let both = readme_of(export, class);
         assert!(
             both.contains("## Functions\n\n- `add` (`a.ts:3`)\n\n## Classes\n\n- `Counter`"),
             "{both}"
         );
-        // Neither: no heading with nothing under it.
         let none = readme_of("", "");
         assert!(
             !none.contains("## Functions") && !none.contains("## Classes"),
@@ -5994,7 +5603,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src/types")).unwrap();
         let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
-        // A barrel over two type files, and three files that import the barrel.
         write(
             "src/types/index.ts",
             "export * from './a'\nexport * from './b'\n",
@@ -6012,13 +5620,10 @@ mod tests {
         for file in importers {
             let text = std::fs::read_to_string(root.join(file)).unwrap();
             let cached = types_in_scope_cached(&root, file, &text, &mut cache);
-            // Same types, in the same order, as without sharing.
             assert_eq!(cached, types_in_scope(&root, file, &text), "{file}");
             let names: Vec<&str> = cached.iter().map(|t| t.name.as_str()).collect();
             assert_eq!(names, ["A", "B"], "{file}");
         }
-        // Three importers, the barrel and its two files: six files, each parsed once. Parsing
-        // the closure per importer would make it twelve.
         assert_eq!(cache.parses, 6);
         assert_eq!(cache.files.len(), 6);
         std::fs::remove_dir_all(&root).unwrap();
@@ -6121,16 +5726,13 @@ mod tests {
                 "`Words` has a method that stays in PHP (`reset`: returns nothing), so its static methods stay"
             )
         );
-        // The method that caused the class to stay keeps its own reason.
         assert_eq!(planned[1].1.as_deref(), Some("returns nothing"));
 
-        // A class whose methods all stay keeps each method's own reason.
         let mut planned = vec![count(Some("first")), reset(Some("second"))];
         keep_php_classes_together(&mut planned);
         assert_eq!(planned[0].1.as_deref(), Some("first"));
         assert_eq!(planned[1].1.as_deref(), Some("second"));
 
-        // `--keep` on one method keeps its class and keeps the user's reason there.
         let mut planned = vec![count(Some("kept by `--keep`")), reset(None)];
         keep_php_classes_together(&mut planned);
         assert_eq!(planned[0].1.as_deref(), Some("kept by `--keep`"));
@@ -6225,7 +5827,6 @@ mod tests {
         assert!(wrapper.contains("call('Arr::length', [$s])"), "{wrapper}");
         assert!(wrapper.contains("call('Str::length', [$s])"), "{wrapper}");
 
-        // `--keep Str::length` keeps Str in PHP while bridging Arr::length.
         let kept_dir =
             std::env::temp_dir().join(format!("ra-php-clash-keep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&kept_dir);
@@ -6250,7 +5851,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&kept_dir);
 
-        // A real Rust-name clash (`Str::length` vs top-level `str_length`) is still refused.
         let clash_root =
             std::env::temp_dir().join(format!("ra-php-rust-clash-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&clash_root);

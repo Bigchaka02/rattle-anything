@@ -1,6 +1,3 @@
-/// Compare what the Python binding actually raised, regardless of whether
-/// the port supplied plain text or a structured payload. The scalar driver's
-/// argument extraction allowance cannot apply to a custom Rust index.
 fn python_error_matches(
     actual: Option<&serde_json::Value>,
     wanted: &str,
@@ -15,7 +12,6 @@ fn python_error_matches(
         if sort_keys {
             a == b
         } else {
-            // Value equality ignores object key order even with preserve_order.
             matches!(
                 (serde_json::to_vec(a), serde_json::to_vec(b)),
                 (Ok(a), Ok(b)) if a == b
@@ -35,8 +31,6 @@ fn python_error_matches(
         && same(&got["$error"]["args"], &want["$error"]["args"])
 }
 
-/// Keep one interpreter per test thread. A stale binding must fail setup
-/// before the index runs, even if it unexpectedly returns successful values.
 #[allow(dead_code)]
 fn prepare_python_replay() {
     with_python_replay(|_, _| ());

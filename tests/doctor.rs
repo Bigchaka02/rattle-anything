@@ -1,5 +1,3 @@
-//! `doctor --json`: one entry per check, and the exit code follows the required checks.
-
 mod common;
 
 use serde_json::Value;
@@ -215,9 +213,7 @@ fn the_faq_covers_swift_in_its_runtime_and_error_tables() {
             .find(|l| l.starts_with(prefix))
             .unwrap_or_else(|| panic!("docs/faq.md has no `{prefix}` row"))
     };
-    // `doctor` checks `swiftc`, so the table of what to install says so.
     assert!(row("| Swift 5.9+").contains("`swiftc`"));
-    // The error table's example is what the wrapper really throws.
     let manifest: rattle_anything::bridge::Manifest = serde_json::from_value(serde_json::json!({
         "schema": rattle_anything::bridge::SCHEMA,
         "root": ".",
@@ -236,15 +232,12 @@ fn the_faq_covers_swift_in_its_runtime_and_error_tables() {
         errors.contains("`typeName`") && errors.contains("`message`"),
         "{errors}"
     );
-    // Swift is no longer "not supported yet".
     assert!(
         !faq.contains("Swift is not\nsupported yet"),
         "the FAQ calls Swift unsupported"
     );
 }
 
-/// A settings file with comments is read as JSONC, and one that does not parse says so with the
-/// parser's error instead of calling the entry foreign.
 #[test]
 fn agent_settings_with_comments_are_read_and_a_broken_file_is_named() {
     let home = std::env::temp_dir().join(format!(
@@ -319,8 +312,6 @@ fn agent_settings_with_comments_are_read_and_a_broken_file_is_named() {
     );
 }
 
-/// `mcpServers` that is there but not an object is named, with a fix that makes it one first:
-/// `setup` refuses to add the server to anything else. A file without the key is still `missing`.
 #[test]
 fn agent_settings_with_mcp_servers_not_an_object_are_named() {
     let home = std::env::temp_dir().join(format!(

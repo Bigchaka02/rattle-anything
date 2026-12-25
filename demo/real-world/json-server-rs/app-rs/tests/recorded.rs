@@ -1,7 +1,3 @@
-//! The cases recorded from the original (`cases.jsonl`), run on the port directly: what
-//! `rattle-anything diff` checked through the bindings before the lift. They ran in a folder whose
-//! `public/test.html` the app serves, so the test makes one.
-
 use json_server_js::json;
 use serde_json::Value;
 

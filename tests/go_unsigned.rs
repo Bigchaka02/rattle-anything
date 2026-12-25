@@ -38,7 +38,6 @@ pub fn widen(x: i64, by: i64) -> Result<i64, String> {
 }
 ";
 
-/// `Hash(1)`: above `i64::MAX`, so a port that returns `i64` cannot give it back.
 const HASH_OF_ONE: &str = "11400714819323198485";
 
 #[test]
@@ -71,7 +70,6 @@ fn unsigned_64_bit_go_integers_keep_their_range_in_the_port() {
         "pub fn hash(x: u64) -> Result<u64, String>",
         "pub fn scale(n: u64, by: usize) -> Result<usize, String>",
         "pub fn sum(xs: Vec<u64>) -> Result<u64, String>",
-        // Types that fit in `i64` keep it.
         "pub fn widen(x: i64, by: i64) -> Result<i64, String>",
     ] {
         assert!(port.contains(stub), "missing `{stub}` in:\n{port}");

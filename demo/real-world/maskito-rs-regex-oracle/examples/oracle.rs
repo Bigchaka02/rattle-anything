@@ -1,11 +1,3 @@
-//! The Rust side of the differential test against Node (see
-//! `oracle/diff.js`).
-//!
-//! `oracle cases` reads cases as JSON lines on stdin and writes one result
-//! line per case, in the format `oracle/diff.js` writes for Node.
-//! `oracle bmp` writes the case-insensitive match sets for every BMP code
-//! unit. `oracle bench` times a few patterns.
-
 use std::io::{self, BufRead, BufWriter, Write};
 use std::time::Instant;
 
@@ -34,7 +26,6 @@ fn err_json(e: &jsre::JsError) -> Value {
     json!({ "err": [kind_name(e.kind), e.message] })
 }
 
-/// A match with positions (the `d` flag's `indices`).
 fn pos_match(m: &Option<Match>) -> Value {
     let Some(m) = m else { return Value::Null };
     let caps: Vec<Value> = m
@@ -52,7 +43,6 @@ fn pos_match(m: &Option<Match>) -> Value {
     json!({ "i": m.index, "c": caps, "g": groups })
 }
 
-/// A match with texts (what `match`, `matchAll` and callbacks see).
 fn str_match(m: &Match, s: &[u16]) -> Value {
     let caps: Vec<Value> = (0..m.captures.len())
         .map(|i| m.group(s, i).map_or(Value::Null, jv))
@@ -72,8 +62,6 @@ fn str_match(m: &Match, s: &[u16]) -> Value {
     json!({ "i": m.index, "c": caps, "g": groups })
 }
 
-/// Every match of a global expression over all code units, and over the
-/// Latin-1 units only (`oracle/gen.js classes`).
 fn run_scan_case(case: &Value, id: Value) -> Value {
     let p = units(&case["p"]);
     let f = case["f"].as_str().unwrap_or("");
@@ -101,7 +89,6 @@ fn run_scan_case(case: &Value, id: Value) -> Value {
     json!({ "id": id, "scan": scan })
 }
 
-/// String patterns (`oracle/gen.js str`).
 fn run_str_case(case: &Value, id: Value) -> Value {
     let s = units(&case["s"]);
     let tpls: Vec<Vec<u16>> = case["tpl"]
@@ -304,10 +291,6 @@ fn full_ops(
     r.insert("split".into(), Value::Array(sp));
 }
 
-/// For every code unit `c`: the units matched by `/c/i`, by `/[c]/i`, the
-/// units not matched by `/[^c]/i`, and the units `u` for which
-/// `/(?-i:(c))\1/i` matches `c u`; each over all code units and over the
-/// Latin-1 units only (a one-byte string in V8).
 fn bmp() -> io::Result<()> {
     let all: Vec<u16> = (0..=0xFFFFu16).collect();
     let latin1: Vec<u16> = (0..=0xFFu16).collect();
@@ -372,7 +355,6 @@ fn bmp() -> io::Result<()> {
     Ok(())
 }
 
-/// The cases `oracle bench` and `oracle/bench.js` time.
 const NUMBER_MASK: &str = "^([\u{2212}\\-\\\u{2013}\\\u{2014}\\\u{30FC}]?\\$?|\\$?[\u{2212}\\-\\\u{2013}\\\u{2014}\\\u{30FC}]?)[\\d\\s]*([\\.,\u{431}\u{44E}]\\d{0,2})?$";
 
 fn bench() {

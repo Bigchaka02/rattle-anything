@@ -1,6 +1,3 @@
-//! JS bindings for `projects/rust-adapter/src/maskito.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod js;
@@ -10,7 +7,6 @@ pub mod wire;
 #[allow(unused_imports)]
 use serde_json::Value;
 
-/// Batches allocate on all cores at once; mimalloc keeps that from serializing.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -33,7 +29,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
     }
 }
 
-/// `transform`.
 #[napi(js_name = "transform")]
 pub fn transform(spec: String, value: String) -> napi::Result<napi::bindgen_prelude::Uint16Array> {
     run(move || {
@@ -43,7 +38,6 @@ pub fn transform(spec: String, value: String) -> napi::Result<napi::bindgen_prel
     })
 }
 
-/// `transformState`.
 #[napi(js_name = "transformState")]
 pub fn transform_state(spec: String, value: String, from: f64, to: f64) -> napi::Result<String> {
     run(move || {
@@ -53,7 +47,6 @@ pub fn transform_state(spec: String, value: String, from: f64, to: f64) -> napi:
     })
 }
 
-/// `transformEach`.
 #[napi(js_name = "transformEach")]
 pub fn transform_each(spec: String, values: Vec<String>) -> napi::Result<String> {
     run(move || {
@@ -63,7 +56,6 @@ pub fn transform_each(spec: String, values: Vec<String>) -> napi::Result<String>
     })
 }
 
-/// `parseNumber`.
 #[napi(js_name = "parseNumber")]
 pub fn parse_number(value: String, params: String) -> napi::Result<f64> {
     run(move || {
@@ -73,7 +65,6 @@ pub fn parse_number(value: String, params: String) -> napi::Result<f64> {
     })
 }
 
-/// `parseNumberBigint`.
 #[napi(js_name = "parseNumberBigint")]
 pub fn parse_number_bigint(value: String, params: String) -> napi::Result<String> {
     run(move || {
@@ -83,7 +74,6 @@ pub fn parse_number_bigint(value: String, params: String) -> napi::Result<String
     })
 }
 
-/// `stringifyNumber`.
 #[napi(js_name = "stringifyNumber")]
 pub fn stringify_number(
     value: String,
@@ -97,7 +87,6 @@ pub fn stringify_number(
     })
 }
 
-/// `parseDate`.
 #[napi(js_name = "parseDate")]
 pub fn parse_date(value: String, params: String) -> napi::Result<String> {
     run(move || {
@@ -107,7 +96,6 @@ pub fn parse_date(value: String, params: String) -> napi::Result<String> {
     })
 }
 
-/// `stringifyDate`.
 #[napi(js_name = "stringifyDate")]
 pub fn stringify_date(
     date: String,
@@ -121,7 +109,6 @@ pub fn stringify_date(
     })
 }
 
-/// `parseTime`.
 #[napi(js_name = "parseTime")]
 pub fn parse_time(value: String, params: String) -> napi::Result<f64> {
     run(move || {
@@ -131,7 +118,6 @@ pub fn parse_time(value: String, params: String) -> napi::Result<f64> {
     })
 }
 
-/// `stringifyTime`.
 #[napi(js_name = "stringifyTime")]
 pub fn stringify_time(
     milliseconds: f64,
@@ -144,7 +130,6 @@ pub fn stringify_time(
     })
 }
 
-/// `parseDateTime`.
 #[napi(js_name = "parseDateTime")]
 pub fn parse_date_time(value: String, params: String) -> napi::Result<String> {
     run(move || {
@@ -154,7 +139,6 @@ pub fn parse_date_time(value: String, params: String) -> napi::Result<String> {
     })
 }
 
-/// `stringifyDateTime`.
 #[napi(js_name = "stringifyDateTime")]
 pub fn stringify_date_time(
     date: String,
@@ -168,7 +152,6 @@ pub fn stringify_date_time(
     })
 }
 
-/// Code-unit strings joined into one JS string (lone surrogates kept), with the end offset of each.
 #[napi(object)]
 pub struct JoinedUnits {
     pub text: napi::bindgen_prelude::Utf16String,
@@ -188,7 +171,6 @@ fn joined_units(out: Vec<Vec<u16>>) -> JoinedUnits {
     }
 }
 
-/// Splits `text` at UTF-16 end offsets. A lone surrogate arrived as U+FFFD, one unit as before.
 fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     let ascii = text.is_ascii()
         && ends.last().is_none_or(|&e| e as usize == text.len())
@@ -216,7 +198,6 @@ fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     out
 }
 
-/// `transform` over many `value` values kept in Rust: `run` maps them all in one call, on all cores.
 #[napi(js_name = "TransformBatch")]
 pub struct TransformBatch {
     inner: port::TransformIndex,
@@ -231,7 +212,6 @@ impl TransformBatch {
         }
     }
 
-    /// `new` for items sent as one joined string and their UTF-16 end offsets.
     #[napi(factory, js_name = "fromJoined")]
     pub fn from_joined(text: String, ends: napi::bindgen_prelude::Uint32Array) -> Self {
         Self {
@@ -239,7 +219,6 @@ impl TransformBatch {
         }
     }
 
-    /// The result for every item, in order.
     #[napi]
     pub fn run(&self, spec: String) -> napi::Result<Vec<napi::bindgen_prelude::Utf16String>> {
         let out = run(|| {
@@ -252,7 +231,6 @@ impl TransformBatch {
             .collect())
     }
 
-    /// `run` with the results joined into one string of code units and their end offsets.
     #[napi(js_name = "runJoined")]
     pub fn run_joined(&self, spec: String) -> napi::Result<JoinedUnits> {
         let out = run(|| {
@@ -262,8 +240,6 @@ impl TransformBatch {
         Ok(joined_units(out))
     }
 }
-
-// ---- the binary wire ------------------------------------------------------------------------
 
 type WireBuffers = (
     napi::bindgen_prelude::Uint8Array,
@@ -277,7 +253,6 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
@@ -301,7 +276,6 @@ pub fn rattle_anything_wire_init(
     });
 }
 
-/// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
@@ -318,8 +292,6 @@ pub fn rattle_anything_wire_flush() -> f64 {
     })
 }
 
-/// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
 ) -> napi::Result<f64> {
@@ -336,7 +308,6 @@ fn wire_io(
         let result = run(|| f(&mut wire::Reader::new(&input[..len]), &mut w));
         let keep = |w: wire::Writer| SCRATCH.with(|s| *s.borrow_mut() = w.0);
         match result {
-            // A result of another shape than the TS type: JS runs the call through JSON.
             Err(e) if e.reason.starts_with(wire::MISMATCH) => {
                 keep(w);
                 return Ok(f64::NAN);
@@ -370,7 +341,6 @@ fn wire_io(
 
 static S_TRANSFORM_0: wire::Schema = wire::Schema::Dyn;
 
-/// `transform` over the binary wire.
 #[napi(js_name = "transformWire")]
 pub fn transform_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -388,7 +358,6 @@ static S_TRANSFORM_STATE_OUT: wire::Schema = wire::Schema::Obj(&[
     ("selection", wire::Schema::Dyn),
 ]);
 
-/// `transformState` over the binary wire.
 #[napi(js_name = "transformStateWire")]
 pub fn transform_state_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -405,7 +374,6 @@ pub fn transform_state_wire() -> napi::Result<f64> {
 static S_TRANSFORM_EACH_0: wire::Schema = wire::Schema::Dyn;
 static S_TRANSFORM_EACH_OUT: wire::Schema = wire::Schema::List(&wire::Schema::Str16);
 
-/// `transformEach` over the binary wire.
 #[napi(js_name = "transformEachWire")]
 pub fn transform_each_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -419,7 +387,6 @@ pub fn transform_each_wire() -> napi::Result<f64> {
 
 static S_PARSE_NUMBER_1: wire::Schema = wire::Schema::Dyn;
 
-/// `parseNumber` over the binary wire.
 #[napi(js_name = "parseNumberWire")]
 pub fn parse_number_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -433,7 +400,6 @@ pub fn parse_number_wire() -> napi::Result<f64> {
 
 static S_PARSE_NUMBER_BIGINT_1: wire::Schema = wire::Schema::Dyn;
 
-/// `parseNumberBigint` over the binary wire.
 #[napi(js_name = "parseNumberBigintWire")]
 pub fn parse_number_bigint_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -448,7 +414,6 @@ pub fn parse_number_bigint_wire() -> napi::Result<f64> {
 static S_STRINGIFY_NUMBER_0: wire::Schema = wire::Schema::Dyn;
 static S_STRINGIFY_NUMBER_1: wire::Schema = wire::Schema::Dyn;
 
-/// `stringifyNumber` over the binary wire.
 #[napi(js_name = "stringifyNumberWire")]
 pub fn stringify_number_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -462,7 +427,6 @@ pub fn stringify_number_wire() -> napi::Result<f64> {
 
 static S_PARSE_DATE_1: wire::Schema = wire::Schema::Dyn;
 
-/// `parseDate` over the binary wire.
 #[napi(js_name = "parseDateWire")]
 pub fn parse_date_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -477,7 +441,6 @@ pub fn parse_date_wire() -> napi::Result<f64> {
 static S_STRINGIFY_DATE_0: wire::Schema = wire::Schema::Dyn;
 static S_STRINGIFY_DATE_1: wire::Schema = wire::Schema::Dyn;
 
-/// `stringifyDate` over the binary wire.
 #[napi(js_name = "stringifyDateWire")]
 pub fn stringify_date_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -491,7 +454,6 @@ pub fn stringify_date_wire() -> napi::Result<f64> {
 
 static S_PARSE_TIME_1: wire::Schema = wire::Schema::Dyn;
 
-/// `parseTime` over the binary wire.
 #[napi(js_name = "parseTimeWire")]
 pub fn parse_time_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -505,7 +467,6 @@ pub fn parse_time_wire() -> napi::Result<f64> {
 
 static S_STRINGIFY_TIME_1: wire::Schema = wire::Schema::Dyn;
 
-/// `stringifyTime` over the binary wire.
 #[napi(js_name = "stringifyTimeWire")]
 pub fn stringify_time_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -519,7 +480,6 @@ pub fn stringify_time_wire() -> napi::Result<f64> {
 
 static S_PARSE_DATE_TIME_1: wire::Schema = wire::Schema::Dyn;
 
-/// `parseDateTime` over the binary wire.
 #[napi(js_name = "parseDateTimeWire")]
 pub fn parse_date_time_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
@@ -534,7 +494,6 @@ pub fn parse_date_time_wire() -> napi::Result<f64> {
 static S_STRINGIFY_DATE_TIME_0: wire::Schema = wire::Schema::Dyn;
 static S_STRINGIFY_DATE_TIME_1: wire::Schema = wire::Schema::Dyn;
 
-/// `stringifyDateTime` over the binary wire.
 #[napi(js_name = "stringifyDateTimeWire")]
 pub fn stringify_date_time_wire() -> napi::Result<f64> {
     wire_io(|r, w| {

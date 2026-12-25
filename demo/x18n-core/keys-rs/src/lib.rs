@@ -1,6 +1,3 @@
-//! JS bindings for `packages/core/src/keys.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use wasm_bindgen::prelude::*;
 
 pub mod js;
@@ -11,7 +8,6 @@ pub mod wire;
 use serde_json::Value;
 pub mod utf16;
 
-/// `joinKey`.
 fn join_key_inner(namespace: Option<String>, path: Vec<String>) -> Result<String, String> {
     let out = port::join_key(namespace, path);
     Ok(out)
@@ -22,7 +18,6 @@ pub fn join_key(namespace: Option<String>, path: Vec<String>) -> Result<String, 
     join_key_inner(namespace, path).map_err(|e| JsError::new(&e))
 }
 
-/// `splitKey`.
 fn split_key_inner(key: String, namespaced: Option<bool>) -> Result<String, String> {
     let out = port::split_key(key, namespaced);
     crate::js::to_json(&out)
@@ -33,7 +28,6 @@ pub fn split_key(key: String, namespaced: Option<bool>) -> Result<String, JsErro
     split_key_inner(key, namespaced).map_err(|e| JsError::new(&e))
 }
 
-/// `isKeyUnder`.
 fn is_key_under_inner(key: String, prefix: String) -> Result<bool, String> {
     let out = port::is_key_under(key, prefix);
     Ok(out)
@@ -44,7 +38,6 @@ pub fn is_key_under(key: String, prefix: String) -> Result<bool, JsError> {
     is_key_under_inner(key, prefix).map_err(|e| JsError::new(&e))
 }
 
-/// `replaceKeyPrefix`.
 fn replace_key_prefix_inner(key: String, from: String, to: String) -> Result<Vec<u16>, String> {
     let out = port::replace_key_prefix(key, from, to);
     Ok(out)
@@ -55,20 +48,16 @@ pub fn replace_key_prefix(key: String, from: String, to: String) -> Result<Vec<u
     replace_key_prefix_inner(key, from, to).map_err(|e| JsError::new(&e))
 }
 
-// ---- the binary wire ------------------------------------------------------------------------
-
 thread_local! {
     static WIRE_IN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     static WIRE_OUT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// This module's memory, where `index.cjs` reads and writes the wire buffers.
 #[wasm_bindgen(js_name = "rattleAnythingWireMemory")]
 pub fn rattle_anything_wire_memory() -> JsValue {
     wasm_bindgen::memory()
 }
 
-/// The address of an argument buffer of `len` bytes.
 #[wasm_bindgen(js_name = "rattleAnythingWireIn")]
 pub fn rattle_anything_wire_in(len: u32) -> u32 {
     WIRE_IN.with(|b| {
@@ -78,13 +67,11 @@ pub fn rattle_anything_wire_in(len: u32) -> u32 {
     })
 }
 
-/// The address of the last result.
 #[wasm_bindgen(js_name = "rattleAnythingWireOut")]
 pub fn rattle_anything_wire_out() -> u32 {
     WIRE_OUT.with(|b| b.borrow().as_ptr() as usize as u32)
 }
 
-/// Reads `len` argument bytes, runs `f`, and keeps its result for `rattleAnythingWireOut`.
 fn wire_io(
     len: u32,
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
@@ -97,7 +84,6 @@ fn wire_io(
     );
     WIRE_IN.with(|b| *b.borrow_mut() = input);
     match result {
-        // A result of another shape than the TS type: JS runs the call through JSON.
         Err(e) if e.starts_with(wire::MISMATCH) => return Ok(u32::MAX),
         other => other.map_err(|e| JsError::new(&e))?,
     }
@@ -111,7 +97,6 @@ static S_SPLIT_KEY_OUT: wire::Schema = wire::Schema::Obj(&[
     ("path", wire::Schema::List(&wire::Schema::Str16)),
 ]);
 
-/// `splitKey` over the binary wire.
 #[wasm_bindgen(js_name = "splitKeyWire")]
 pub fn split_key_wire(len: u32) -> Result<u32, JsError> {
     wire_io(len, |r, w| {

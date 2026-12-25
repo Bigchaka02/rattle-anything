@@ -1,6 +1,5 @@
 name: website
 
-# Inherited from rust-anything, whose packages and site it served. Runs only by hand here.
 on:
   workflow_dispatch:
 
@@ -57,8 +56,6 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
-  # Deploys only from main, and only when the CLOUDFLARE_API_TOKEN secret exists.
-  # Without the secret this job skips the deploy step and succeeds.
   deploy:
     needs: [build, agent]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

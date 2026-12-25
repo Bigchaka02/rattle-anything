@@ -1,16 +1,3 @@
-//! The entry points that Python manifests declare: `scripts=` and `entry_points=` of `setup.py`,
-//! `[options] scripts` and `[options.entry_points]` of `setup.cfg`,
-//! `[tool.setuptools] script-files`, `[project.entry-points.console_scripts]` and
-//! `[project.gui-scripts]` of `pyproject.toml`, and extensionless scripts whose first line runs
-//! Python.
-//!
-//! `[project.scripts]` (and `[tool.poetry.scripts]`) of the root `pyproject.toml` are not read
-//! again here: `whole_app` already reads them, and the registry receives its entry points.
-//!
-//! A Python script, or the module of a command, that exists in the repository is returned to be
-//! read for its surface; what cannot be read (a shell script, a missing module, a computed value)
-//! becomes a site on the commands, the flags and the environment.
-
 use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Component, Path};
@@ -24,44 +11,31 @@ use crate::obligations::gaps::Gap;
 use crate::ts::discover::{Package, Workspace};
 use crate::whole_app::EntryPoint;
 
-/// What an installed executable can read and its declaration does not say.
 const COMMAND: [Family; 3] = [Family::Command, Family::Flag, Family::Env];
 
-/// The entry point groups that install a command.
 const SCRIPT_GROUPS: [&str; 2] = ["console_scripts", "gui_scripts"];
 
-/// The folders that discovery treats as tests: a script that lives there is not the application.
 const TEST_DIRS: [&str; 3] = ["tests", "test", "testing"];
 
-/// What the manifests declare.
 #[derive(Default)]
 pub(in crate::obligations) struct Entries {
-    /// The Python files to read for their surface, sorted: scripts, command modules, files with a
-    /// Python shebang.
     pub files: Vec<String>,
-    /// What cannot be read.
     pub gaps: Vec<Gap>,
-    /// A manifest or a shebang declares at least one command.
     pub cli: bool,
 }
 
-/// A command declared by `name = module:attribute`.
 struct Spec {
-    /// The manifest field, for the message (`entry_points` `console_scripts`).
     field: String,
-    /// The manifest and the line of the declaration.
     site: String,
     text: String,
 }
 
-/// A script declared by its path, relative to the manifest.
 struct Script {
     field: String,
     site: String,
     path: String,
 }
 
-/// The reading of the manifests of one package.
 struct Collect<'a> {
     root: &'a Path,
     package: &'a Package,
@@ -70,8 +44,6 @@ struct Collect<'a> {
     gaps: Vec<Gap>,
 }
 
-/// The entry points declared by the manifests of `workspace`. `files` are all the files of the
-/// repository (`gaps::repo_files`), `declared` those that `whole_app` read.
 pub(in crate::obligations) fn entries(
     root: &Path,
     workspace: &Workspace,
@@ -92,8 +64,6 @@ pub(in crate::obligations) fn entries(
         collect.setup_cfg();
         collect.pyproject();
         if package.dir.is_empty() && crate::obligations::stays_inside(root, "pyproject.toml") {
-            // `[project.scripts]` of the root `pyproject.toml`, as `whole_app` read it. One that
-            // a link takes out of the repository is already a site (`pyproject`).
             for entry in declared
                 .iter()
                 .filter(|e| e.evidence == "pyproject.toml scripts")
@@ -147,8 +117,6 @@ impl Collect<'_> {
         });
     }
 
-    /// The text of the manifest `manifest`, if it exists. A manifest that a link takes out of the
-    /// repository is not opened: what it declares stays a site.
     fn source(&mut self, manifest: &str) -> Option<String> {
         if !crate::obligations::stays_inside(self.root, manifest) {
             self.gap(
@@ -162,7 +130,6 @@ impl Collect<'_> {
         std::fs::read_to_string(self.root.join(manifest)).ok()
     }
 
-    /// `setup(scripts=[...], entry_points={...})`.
     fn setup_py(&mut self) {
         let manifest = self.path("setup.py");
         let Some(source) = self.source(&manifest) else {
@@ -225,7 +192,6 @@ impl Collect<'_> {
         }
     }
 
-    /// `entry_points={"console_scripts": ["x = pkg.cli:main"]}`, or the same text in INI format.
     fn entry_points(&mut self, manifest: &str, value: Node, source: &str) {
         let at = |node: Node| format!("{manifest}:{}", line(node));
         const NOT_LITERAL: &str =
@@ -237,7 +203,6 @@ impl Collect<'_> {
                     for (spec, offset) in entry.values {
                         self.specs.push(Spec {
                             field: format!("setup() `entry_points` `{}`", entry.section),
-                            // The line of the value in the string, counted from the literal's.
                             site: format!(
                                 "{manifest}:{}",
                                 (base + entry.line + offset).saturating_sub(2)
@@ -288,13 +253,11 @@ impl Collect<'_> {
                         ),
                     }
                 }
-                // `**others`, or a form that the reading does not know.
                 _ => self.gap(at(pair), String::from(NOT_LITERAL)),
             }
         }
     }
 
-    /// `[options] scripts =` and `[options.entry_points]` of `setup.cfg`.
     fn setup_cfg(&mut self) {
         let manifest = self.path("setup.cfg");
         let Some(source) = self.source(&manifest) else {
@@ -343,8 +306,6 @@ impl Collect<'_> {
         }
     }
 
-    /// `[tool.setuptools] script-files`, `[project.entry-points.console_scripts]` and
-    /// `[project.gui-scripts]`.
     fn pyproject(&mut self) {
         let manifest = self.path("pyproject.toml");
         let Some(source) = self.source(&manifest) else {
@@ -431,7 +392,6 @@ impl Collect<'_> {
         }
     }
 
-    /// Returns the files to read, and a site for what cannot be read.
     fn resolve(&mut self, read: &mut BTreeSet<String>) {
         for script in std::mem::take(&mut self.scripts) {
             let Script {
@@ -439,9 +399,6 @@ impl Collect<'_> {
                 site,
                 path: written,
             } = script;
-            // Judged as written, before it is brought back to the root: behind the package
-            // folder, `/usr/bin/x` would look like a file of the repository. A manifest has no
-            // business making us read a file of the machine.
             let inside = repo_path(&self.package.dir, &written)
                 .filter(|path| crate::obligations::stays_inside(self.root, path));
             let Some(path) = inside else {
@@ -513,7 +470,6 @@ impl Collect<'_> {
         }
     }
 
-    /// The file of the module `module`, under the package's source root or its folder.
     fn module_file(&self, module: &str) -> Option<String> {
         let relative = module.replace('.', "/");
         let bases: BTreeSet<&str> = [self.package.src_root.as_str(), self.package.dir.as_str()]
@@ -527,8 +483,6 @@ impl Collect<'_> {
             };
             [format!("{base}.py"), format!("{base}/__init__.py")]
                 .into_iter()
-                // A module that a link takes out of the repository is not a module of the
-                // repository.
                 .find(|candidate| {
                     self.root.join(candidate).is_file()
                         && crate::obligations::stays_inside(self.root, candidate)
@@ -537,7 +491,6 @@ impl Collect<'_> {
     }
 }
 
-/// A key of an INI file, with its value lines (text, rank counted from 1 at the key).
 struct IniEntry {
     section: String,
     key: String,
@@ -545,13 +498,9 @@ struct IniEntry {
     values: Vec<(String, u32)>,
 }
 
-/// The keys of an INI text as `configparser` reads them: `key = value` or `key: value`, an
-/// indented line continues the value, `#` and `;` at the start of a line comment. Key names are
-/// lowercased, as `configparser` does.
 fn ini_entries(source: &str) -> Vec<IniEntry> {
     let mut out: Vec<IniEntry> = Vec::new();
     let mut section = String::new();
-    // The open key can receive continuation lines.
     let mut open = false;
     for (i, raw) in source.lines().enumerate() {
         let number = u32::try_from(i + 1).unwrap_or(u32::MAX);
@@ -593,8 +542,6 @@ fn ini_entries(source: &str) -> Vec<IniEntry> {
     out
 }
 
-/// The line of `source` that assigns the key `key` (`key =`, `"key" =`), else the first that
-/// contains it, 1 by default.
 fn key_line(source: &str, key: &str) -> usize {
     let assigns = |l: &str| {
         let l = l.trim_start().trim_start_matches(['"', '\'']);
@@ -611,14 +558,10 @@ fn key_line(source: &str, key: &str) -> usize {
         .map_or(1, |i| i + 1)
 }
 
-/// `key_line` in the file `file` of the repository.
 fn line_with(root: &Path, file: &str, key: &str) -> usize {
     crate::obligations::read_inside(root, file).map_or(1, |t| key_line(&t, key))
 }
 
-/// The path `written` of a manifest in the folder `dir`, brought back to the repository root
-/// (`/` separators, no `.` or `..`). `None` if it is absolute, has a drive prefix or climbs above
-/// the root.
 fn repo_path(dir: &str, written: &str) -> Option<String> {
     let mut parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
     for component in Path::new(written).components() {
@@ -634,7 +577,6 @@ fn repo_path(dir: &str, written: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// The first line of the file runs Python (`#!/usr/bin/env python3`, `#!/usr/bin/python`).
 fn python_shebang(root: &Path, path: &str) -> bool {
     let Ok(file) = std::fs::File::open(root.join(path)) else {
         return false;
@@ -651,8 +593,6 @@ fn python_shebang(root: &Path, path: &str) -> bool {
             .any(|word| word.trim().starts_with("python"))
 }
 
-/// The extensionless files, outside skipped folders and test folders, whose first line runs
-/// Python: an executable script that discovery, which takes only `.py` files, leaves out.
 fn shebang_scripts(root: &Path, files: &[String]) -> Vec<String> {
     let skip = crate::lang::python::SKIP_DIRS;
     files
@@ -679,7 +619,6 @@ mod tests {
         let entries = ini_entries(
             "[options]\nScripts = bin/a, bin/b\n\n[options.entry_points]\n# command\nconsole_scripts =\n    x = pkg.cli:main\n\ty = pkg.other:run\nother: z\n",
         );
-        // Section, key, line and values with their offset.
         type Shown<'a> = (&'a str, &'a str, u32, Vec<(&'a str, u32)>);
         let shown: Vec<Shown> = entries
             .iter()
@@ -723,10 +662,8 @@ mod tests {
             repo_path("sub", "../sibling/t.py").as_deref(),
             Some("sibling/t.py")
         );
-        // Absolute: never behind the package folder.
         assert_eq!(repo_path("sub", "/usr/bin/env"), None);
         assert_eq!(repo_path("", "/usr/bin/env"), None);
-        // Above the root.
         assert_eq!(repo_path("", "../x"), None);
         assert_eq!(repo_path("sub", "../../x"), None);
         assert_eq!(repo_path("sub", "bin/../../../x"), None);

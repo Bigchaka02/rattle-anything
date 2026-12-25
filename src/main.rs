@@ -8,7 +8,6 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// `println!` that stops quietly when stdout is closed (`rattle-anything ... | head`).
 macro_rules! say {
     ($($arg:tt)*) => {{
         let _ = writeln!(std::io::stdout().lock(), $($arg)*);
@@ -31,8 +30,6 @@ use rattle_anything::{
 #[derive(Parser)]
 #[command(
     name = "rattle-anything",
-    // clap would otherwise print argv[0]'s file name, `rattle-anything.exe` on Windows, in every
-    // usage line and error, and the saved website help would differ by platform.
     bin_name = "rattle-anything",
     version,
     about = "Rewrite TypeScript/JavaScript, Python, C, Go, Ruby, Java, Kotlin, PHP, C#, PowerShell or Swift apps in Rattle, one verified piece at a time",
@@ -1654,9 +1651,6 @@ enum AppCmd {
     },
 }
 
-/// `3 distinct differences in 41 cases:` and a line per difference, most cases first.
-/// `cases` is the number of distinct failing cases: one case can differ in two ways, so it
-/// cannot be summed from the groups.
 fn group_lines(groups: &[rattle_anything::mismatch::Group], cases: usize) -> Vec<String> {
     if groups.is_empty() {
         return Vec::new();
@@ -1715,7 +1709,6 @@ fn say_replay(replay: &app::ReplayOutcome) {
     say!("Report: {}", replay.report.display());
 }
 
-/// Summary lines printed below the `bench` table.
 fn bench_summary_lines(
     rows: &[harness::BenchRow],
     v: &harness::Verdict,
@@ -1743,7 +1736,6 @@ fn bench_summary_lines(
     lines
 }
 
-/// `n` and `word`, with an `s` unless `n` is one.
 fn counted(n: usize, word: &str) -> String {
     if n == 1 {
         format!("1 {word}")
@@ -1752,8 +1744,6 @@ fn counted(n: usize, word: &str) -> String {
     }
 }
 
-/// `fuzz`'s mismatch lines, ending with `- ... and N more` when it failed more cases than it kept,
-/// as `app replay` does.
 fn fuzz_mismatch_lines(f: &rattle_anything::fuzz::FuzzOutcome) -> Vec<String> {
     let mut lines: Vec<String> = f
         .mismatches
@@ -1781,8 +1771,6 @@ fn fuzz_mismatch_lines(f: &rattle_anything::fuzz::FuzzOutcome) -> Vec<String> {
     lines
 }
 
-/// What `app record` prints when it finishes: every count singular for one, so a one-trap
-/// recording does not say "1 traps".
 #[allow(clippy::too_many_arguments)]
 fn recorded_summary(
     cases: usize,
@@ -1816,8 +1804,6 @@ fn recorded_summary(
     }
 }
 
-/// The stack `run` gets: Linux's main-thread default. Windows gives the main thread 1 MB, which
-/// an unoptimized `run` overflows before it parses the arguments.
 const STACK_SIZE: usize = 8 << 20;
 
 fn record_again(command: Cmd) -> Result<(Cmd, Vec<String>)> {
@@ -1908,8 +1894,6 @@ fn shell_line(args: &[String]) -> String {
         .join(" ")
 }
 
-/// Under `--json`, or on a subcommand that always prints JSON (`result`), a failure is JSON on
-/// stdout too, so a tool reading the output never has to parse a sentence from stderr.
 fn wants_json() -> bool {
     let mut args = command_line().into_iter().take_while(|a| a != "--");
     let first = args.next();
@@ -1927,8 +1911,6 @@ fn error_code(e: &anyhow::Error) -> &'static str {
     {
         "not_bridged"
     } else if text.contains("run `rattle-anything record` first")
-        // `enable`'s preflight names the crate to record (#2234). It is one line of the
-        // "not switching ... on" error, so a path that holds the same words is not read as it.
         || (text.starts_with("not switching ")
             && text.lines().any(|l| {
                 l.starts_with("no cases.jsonl: nothing was recorded (run `rattle-anything record ")
@@ -1961,9 +1943,6 @@ fn version_json() -> String {
     .to_string()
 }
 
-/// The arguments after the program name. A byte that is not UTF-8 (legal in a Linux path) is
-/// replaced, where `std::env::args` would panic before clap sees the line: clap reads the
-/// arguments itself, as `OsString`s.
 fn command_line() -> Vec<String> {
     std::env::args_os()
         .skip(1)
@@ -1971,8 +1950,6 @@ fn command_line() -> Vec<String> {
         .collect()
 }
 
-/// Whether every argument is UTF-8 text, so that `command_line` gave it back unchanged. The
-/// program's own path is not an argument, as in `command_line`.
 fn command_line_is_text() -> bool {
     std::env::args_os()
         .skip(1)
@@ -2019,15 +1996,11 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<ExitCode> {
-    // Parse with `try_parse()` so a usage error under `--json` can be reported
-    // as error JSON on stdout, like every other failure (#1351). `Cli::parse()`
-    // exits the process before `main()` gets a chance to do that.
     let command = match Cli::try_parse() {
         Ok(cli) => cli.command,
         Err(e) => {
             use clap::error::ErrorKind::{DisplayHelp, DisplayVersion, MissingRequiredArgument};
             match e.kind() {
-                // Not errors: print exactly what `Cli::parse()` prints today.
                 DisplayHelp | DisplayVersion => {
                     let _ = e.print();
                     return Ok(ExitCode::SUCCESS);
@@ -2080,15 +2053,12 @@ fn run() -> Result<ExitCode> {
             include,
             exclude,
         } => {
-            // Said here, not under "analyzing X", so the path is named once (#267).
             if !root
                 .try_exists()
                 .with_context(|| format!("reading {}", root.display()))?
             {
                 anyhow::bail!("no folder {}", root.display());
             }
-            // A crate folder made by `bridge` stands for its repository, as `analyze` plans it:
-            // the title and `--whole-app` describe the folder the plan is about, not the crate.
             let root = rattle_anything::rules::repo_of(&root);
             let scope = analyze::Scope::for_plan(package, include, exclude, whole_app);
             let (mut report, workspace) = analyze::analyze_scoped_workspace(&root, lang, &scope)
@@ -2096,9 +2066,6 @@ fn run() -> Result<ExitCode> {
             let mut nothing_to_port = false;
             if whole_app {
                 let planned = rattle_anything::whole_app::whole_app_in(&root, &report, &workspace);
-                // An empty plan says so in one sentence (whole_app::NOTHING_TO_PORT) instead of
-                // an empty table under a heading with nothing below it. JSON keeps the plan, so
-                // a machine consumer still reads the shape the app was found to have.
                 nothing_to_port = planned.nothing_to_report() && !json;
                 report.whole_app = if nothing_to_port { None } else { Some(planned) };
             }
@@ -2345,11 +2312,7 @@ fn run() -> Result<ExitCode> {
                     return Err(settings.put_back_after(error));
                 }
             };
-            // A path that is not UTF-8 (`--inputs`, a `PathBuf`) would be saved with U+FFFD in
-            // place of its bytes, and `--again` would read another file: save nothing instead.
             if !command_line_is_text() {
-                // An earlier recording's flags may still be there (`--module` keeps the
-                // fingerprint, and with it the file, from being written again).
                 let forgot = rattle_anything::recording::forget_invocation(&crate_dir);
                 eprintln!(
                     "warning: an argument is not UTF-8 text, so the flags of this recording are not \
@@ -2760,12 +2723,9 @@ fn run() -> Result<ExitCode> {
             json,
             node_args,
         } => {
-            // A bad tolerance is refused before anything is read or run, as
-            // `record` and `app record` do.
             if let Some(t) = float_tolerance {
                 rattle_anything::tolerance::check_bounded(t, allow_large_tolerance)?;
             }
-            // Before the harness, which would otherwise say "run record first" for a crate that is not there.
             rattle_anything::bridge::Manifest::load(&crate_dir)?;
             let opts = harness::DiffOptions {
                 crate_dir: &crate_dir,
@@ -2822,8 +2782,6 @@ fn run() -> Result<ExitCode> {
                     p.redact();
                 }
             }
-            // The same recording checks as `gate`: a recording whose fingerprint file is gone,
-            // whose original changed, or whose lines were edited says nothing about the port.
             let verified = match rattle_anything::bridge::Manifest::load(&crate_dir) {
                 Ok(m) => rattle_anything::recording::verify(
                     &crate_dir,
@@ -2833,8 +2791,6 @@ fn run() -> Result<ExitCode> {
                         ..Default::default()
                     },
                 ),
-                // A manifest that cannot be read leaves nothing to check the recording against:
-                // that is a failure, not a pass.
                 Err(e) => {
                     let mut v = rattle_anything::recording::Verification::default();
                     v.problems.push(format!(
@@ -3016,8 +2972,6 @@ fn run() -> Result<ExitCode> {
             json,
             node_args,
         } => {
-            // `--time 0` means "one round", so zero is a valid value here: the helper rejects it,
-            // and a value `Duration` cannot hold is an error rather than a panic.
             let time = time
                 .map(|t| {
                     anyhow::ensure!(
@@ -3064,7 +3018,6 @@ fn run() -> Result<ExitCode> {
                 }
                 let rounds = format!("{} round{}", f.rounds, if f.rounds == 1 { "" } else { "s" });
                 if f.cases == 0 {
-                    // "0/0 fresh cases match" reads as a pass, and nothing was tested.
                     say!(
                         "No fresh cases ({rounds}): every case it generated is already in the \
                          recording. Try a larger --cases or another --seed."
@@ -3378,13 +3331,10 @@ fn run() -> Result<ExitCode> {
             force,
             json,
         } => {
-            // An unsupported crate gets switching advice before any build or diff.
             let manifest = bridge::Manifest::load(&crate_dir)?;
             rattle_anything::enable::supported_in(&crate_dir, &manifest)?;
             let _lock = rattle_anything::fuzz::RecordingLock::take_recovered(&crate_dir)?;
             let manifest = bridge::Manifest::load(&crate_dir)?;
-            // The recording and the cheat guard first, as `gate` reads them: a switch-on must not
-            // be easier to get than a passing gate.
             let mut notes = rattle_anything::enable::guard(
                 &crate_dir,
                 &manifest,
@@ -3454,7 +3404,6 @@ fn run() -> Result<ExitCode> {
                     }
                 }
                 if on.files.is_empty() {
-                    // As `disable` says for a unit that was not on: nothing was written.
                     say!("{} was already on; nothing changed", on.crate_name);
                 } else {
                     say!(
@@ -4671,8 +4620,6 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
                 check: !no_check,
                 commands: &commands,
             })?;
-            // With no recorded command, `app wire` routes the root under the app's own name, the
-            // one the front door's state keeps (not always the binary's).
             let root = (outcome.api.is_empty()
                 && outcome.routes.is_empty()
                 && outcome.commands.is_empty())
@@ -4939,8 +4886,6 @@ fn run_app(command: AppCmd) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// A path argument made absolute: the tools run compilers and cargo from scratch folders, where
-/// a relative crate path points nowhere.
 fn toml_strings(values: &[String]) -> String {
     let quoted: Vec<String> = values
         .iter()
@@ -4961,9 +4906,6 @@ fn absolute(arg: &str) -> Result<PathBuf, String> {
     std::path::absolute(arg).map_err(|e| e.to_string())
 }
 
-/// The `--inputs` hint after `app shadow --keep`: the file, and the repository it was kept in.
-/// `app record` reads `.` when no folder is given, so `app shadow <repo>` run from anywhere but
-/// the repository root printed a command that could not be run there.
 fn shadow_kept_hint(repo: &std::path::Path, inputs: &std::path::Path) -> String {
     format!(
         "Kept: {} (`rattle-anything app record {} --inputs {}` makes them cases)",
@@ -5089,8 +5031,6 @@ mod tests {
             ]
         );
 
-        // A slower port reads "Nx slower" in the overall line too, never a speedup below 1:
-        // the wording the Bench page quotes.
         let slow = vec![bench_row("double", 0.5, false)];
         let v_slow = verdict(&slow, Lang::Ts, cd);
         let joined_slow = bench_summary_lines(&slow, &v_slow, cd).join("\n");
@@ -5174,8 +5114,6 @@ mod tests {
 
     #[test]
     fn the_record_summary_counts_traps_like_every_other_count() {
-        // Issue #854: a recording with one trap said "1 traps" while the case count next to it was
-        // already singular.
         let dir = Path::new("/tmp/app-cases");
         assert_eq!(
             recorded_summary(1, dir, 0, 0, 0, 0, 1, None),
@@ -5193,7 +5131,6 @@ mod tests {
             recorded_summary(1, dir, 0, 0, 0, 1, 0, None),
             "Recorded 1 case in /tmp/app-cases (0 from examples, 0 from inputs, 1 run with no arguments, 0 traps)"
         );
-        // Input lines that repeat an earlier case are counted, not dropped without a word.
         assert_eq!(
             recorded_summary(3, dir, 0, 3, 17, 0, 0, None),
             "Recorded 3 cases in /tmp/app-cases (0 from examples, 3 from inputs, 17 duplicate inputs skipped, 0 traps)"
@@ -5217,7 +5154,6 @@ mod tests {
             ),
             "No port rules yet in tests/fixtures/mini/rust/RULES.md. Add one with `rattle-anything rules tests/fixtures/mini --add \"...\"`."
         );
-        // Single quotes for POSIX shells, double quotes on Windows, where cmd takes no others.
         let quoted = if cfg!(windows) && std::env::var_os("MSYSTEM").is_none() {
             "\"my repo\""
         } else {
@@ -5233,9 +5169,6 @@ mod tests {
 
     #[test]
     fn the_kept_inputs_hint_names_the_repository_the_cases_go_into() {
-        // `app shadow <repo> --keep` printed `app record --inputs <file>`: `app record` reads `.`
-        // when no folder is given, so from any folder but the repository root the command failed
-        // with "give the command that runs the original after `--`".
         assert_eq!(
             shadow_kept_hint(
                 Path::new("/tmp/sh/repo"),
@@ -5243,7 +5176,6 @@ mod tests {
             ),
             "Kept: /tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl (`rattle-anything app record /tmp/sh/repo --inputs /tmp/sh/repo/rust/app-cases/shadow/inputs.jsonl` makes them cases)"
         );
-        // Recorded in the folder itself: `.`, spelled the way the rest of the hints spell it.
         assert_eq!(
             shadow_kept_hint(
                 Path::new("."),
@@ -5305,7 +5237,6 @@ mod tests {
             )),
             "not_bridged"
         );
-        // Issue #1590: the repository root names its crates instead of the bridge advice.
         assert_eq!(
             error_code(&anyhow::anyhow!(
                 "no rattle-anything.json in /r; the crate here is rust/x-rs: {} `rattle-anything gate rust/x-rs`",
@@ -5317,15 +5248,12 @@ mod tests {
 
     #[test]
     fn enable_without_a_recording_keeps_the_not_recorded_error_code() {
-        // #2234: the preflight hint names the crate, as `enable` prints it.
         assert_eq!(
             error_code(&anyhow::anyhow!(
                 "not switching calc-rs on: `gate` fails these checks, and a unit that does not pass them says nothing about the original:\nno cases.jsonl: nothing was recorded (run `rattle-anything record rust/calc-rs` first)\nFix them and run `rattle-anything gate rust/calc-rs`; `--force` switches it on anyway and records that it did"
             )),
             "not_recorded"
         );
-        // A missing folder whose path holds the same words is still a missing folder, also when
-        // a newline in the path puts them at the start of a line.
         for path in ["/tmp/", "/tmp/x\n"] {
             assert_eq!(
                 error_code(&anyhow::anyhow!(

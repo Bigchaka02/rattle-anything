@@ -1,6 +1,3 @@
-//! Batch classes for Ruby (magnus), Go (cgo) and Java (JNI): the same `run` and `rank` as the
-//! TS and Python batches in `codegen_batch`, over items kept in Rust and run on all cores.
-
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
@@ -11,7 +8,6 @@ use crate::codegen_batch::{
 };
 use crate::ts::exports::ExportedFn;
 
-/// The export a batch belongs to.
 fn export<'m>(m: &'m Manifest, b: &Batch) -> Result<&'m ExportedFn, String> {
     m.exports
         .iter()
@@ -23,9 +19,6 @@ fn is_value(t: &str) -> bool {
     matches!(t.trim(), "Value" | "serde_json::Value")
 }
 
-// ---- Ruby ------------------------------------------------------------------------------------
-
-/// Splits a Ruby parameter list at its top-level commas.
 fn split_params(sig: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     let mut depth = 0i32;
@@ -56,7 +49,6 @@ fn split_params(sig: &str) -> Vec<String> {
         .collect()
 }
 
-/// The name a Ruby parameter declares: `sep = "-"` is `sep`, `max: nil` is `max`.
 fn param_name(p: &str) -> &str {
     let p = p.trim_start_matches(['*', '&']);
     let end = p
@@ -65,7 +57,6 @@ fn param_name(p: &str) -> &str {
     &p[..end]
 }
 
-/// Batch classes for the magnus extension: `(Rust code, init lines)`.
 pub fn ruby_rs(m: &Manifest, api: &PortApi) -> Result<(String, String), String> {
     let mut code = String::new();
     let mut init = String::new();
@@ -92,8 +83,6 @@ pub fn ruby_rs(m: &Manifest, api: &PortApi) -> Result<(String, String), String> 
             })
             .collect();
         let names: Vec<&str> = fixed.iter().map(|(n, _)| n.as_str()).collect();
-        // `run` receives the port's own parameters beside magnus's `ruby` and `rb_self`: a port
-        // parameter called `ruby` must not be declared twice.
         let ruby = local("ruby", &names);
         let this = local("rb_self", &names);
         let mut convert = String::new();
@@ -180,8 +169,6 @@ pub fn ruby_rs(m: &Manifest, api: &PortApi) -> Result<(String, String), String> 
     Ok((code, init))
 }
 
-/// Ruby classes in the original modules: `Textkit::SlugifyBatch.new(texts)`, then `run` and
-/// `rank` with the original's other parameters, defaults and keywords included.
 pub fn ruby_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
     let lib = m.lib_name();
     let mut out = String::new();
@@ -210,8 +197,6 @@ pub fn ruby_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
             s.class
         );
         let rank = if ranked(s.f.ret.trim()) {
-            // The port's own parameters are `rank`'s parameter list too: its threshold must not
-            // take one of their names.
             let names: Vec<&str> = rest.iter().map(|p| param_name(p)).collect();
             let min = local("min", &names);
             let mut rank_sig = rest.clone();
@@ -262,15 +247,10 @@ pub fn ruby_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
     Ok(out)
 }
 
-// ---- Go --------------------------------------------------------------------------------------
-
-/// A Go batch: the export, its spec, and the Go types of the item, the other parameters and the
-/// result.
 struct GoBatch<'a> {
     e: &'a ExportedFn,
     s: crate::codegen_batch::Spec<'a>,
     item: crate::codegen_go::Typed,
-    /// `(name, Go type, typed)` of the other parameters, in order.
     fixed: Vec<(String, String, crate::codegen_go::Typed)>,
     result: String,
     result_c: &'static str,
@@ -330,7 +310,6 @@ fn go_batches<'a>(m: &'a Manifest, api: &'a PortApi) -> Result<Vec<GoBatch<'a>>,
     Ok(out)
 }
 
-/// The C parameters of the items, as declared and as Rust takes them.
 fn go_item_params(item_c: &str) -> (&'static str, &'static str) {
     match item_c {
         "string" => (
@@ -352,7 +331,6 @@ fn go_item_params(item_c: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// The other parameters in C and Rust; strings as bytes and length.
 fn go_fixed_params(
     fixed: &[(String, String, crate::codegen_go::Typed)],
 ) -> (Vec<String>, Vec<String>, String) {
@@ -373,8 +351,6 @@ fn go_fixed_params(
     (c, rust, convert)
 }
 
-/// The results' C out-parameters: Go-owned for numbers and booleans; for strings, the results
-/// stay in Rust until Go has a buffer of their total size (`rattle_anything_b_take_strings`).
 fn go_out_params(result_c: &str, l: &GoLocals) -> (String, String) {
     match result_c {
         "string" => (
@@ -396,9 +372,6 @@ fn go_out_params(result_c: &str, l: &GoLocals) -> (String, String) {
     }
 }
 
-/// The names the exported `run` and `rank` bind, in Rust and in C: the handle, the error slot, the
-/// results' out-parameters. None repeats one of the port's own parameters, which arrive in the same
-/// list.
 struct GoLocals {
     h: String,
     index: String,
@@ -427,7 +400,6 @@ impl GoLocals {
     }
 }
 
-/// C prototypes of the batch functions, for the cgo preamble.
 pub fn go_prototypes(m: &Manifest, api: &PortApi) -> String {
     let Ok(batches) = go_batches(m, api) else {
         return String::new();
@@ -455,8 +427,6 @@ pub fn go_prototypes(m: &Manifest, api: &PortApi) -> String {
             err = l.err
         );
         if ranked(g.s.f.ret.trim()) {
-            // The port's parameters are declared in the same C parameter list: a second `min`
-            // is a redefinition there, as it is in the Rust shim.
             let names: Vec<&str> = g.fixed.iter().map(|(n, ..)| n.as_str()).collect();
             let min = local("min", &names);
             let _ = writeln!(
@@ -475,7 +445,6 @@ pub fn go_prototypes(m: &Manifest, api: &PortApi) -> String {
 
 const GO_BATCH_RS: &str = r#"
 /// A slice from a pointer and length that may be null and 0.
-///
 /// # Safety
 ///
 /// `ptr` points at `len` readable values, or `len` is 0.
@@ -488,8 +457,6 @@ unsafe fn batch_in<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
     unsafe { std::slice::from_raw_parts(ptr, len) }
 }
 
-/// Strings packed by Go: their bytes, one after another, and each one's length.
-///
 /// # Safety
 ///
 /// `bytes` holds `bytes_len` bytes and `lens` holds `count` lengths that sum to at most it.
@@ -508,8 +475,6 @@ unsafe fn batch_strings(bytes: *const u8, bytes_len: usize, lens: *const usize, 
         .collect()
 }
 
-/// Writes up to `cap` values to a Go slice.
-///
 /// # Safety
 ///
 /// `out` points at `cap` writable values, or `cap` is 0.
@@ -525,13 +490,9 @@ unsafe fn batch_out<T: Copy>(out: *mut T, cap: usize, values: &[T]) {
     }
 }
 
-/// Moves string results into Go's buffer: their bytes one after another, and each one's length.
-/// The copies and the frees run on all cores.
-///
 /// # Safety
 ///
 /// `res` comes from a batch's `run` and is taken once; `buf` holds `len` bytes, the results'
-/// total from `run`, and `lens` holds `cap` values.
 // SAFETY: exported unmangled under a name only rattle-anything defines.
 #[unsafe(no_mangle)]
 // SAFETY: callers uphold the contract under `# Safety`.
@@ -565,7 +526,6 @@ pub unsafe extern "C" fn rattle_anything_b_take_strings(res: *mut Vec<String>, b
 }
 "#;
 
-/// The batch functions for `lib.rs`.
 pub fn go_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
     let batches = go_batches(m, api)?;
     if batches.is_empty() {
@@ -663,7 +623,6 @@ pub fn go_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
     Ok(out)
 }
 
-/// The Go side: a `<Fn>Batch` type per batch in the wrapper package.
 pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
     let mut out = String::new();
     for g in go_batches(m, api)? {
@@ -772,8 +731,6 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
             }
         };
         let rank = if ranked(g.s.f.ret.trim()) {
-            // `Rank`'s own parameter list is the port's: a parameter called `min` must not be
-            // declared twice.
             let min = local("min", &names);
             let mut rank_names = names.clone();
             rank_names.push(&min);
@@ -829,30 +786,20 @@ pub fn go_wrapper(m: &Manifest, api: &PortApi) -> Result<String, String> {
     Ok(out)
 }
 
-// ---- Java ------------------------------------------------------------------------------------
-
-/// A Java type a batch carries: Java name, JNI scalar, JNI array type, port type, and how a
-/// port value becomes the JNI scalar.
 struct JavaTy {
     java: &'static str,
     scalar: &'static str,
     array: &'static str,
     port: &'static str,
-    /// `new_<x>_array` / `<x>_array_region` in the jni crate.
     region: &'static str,
-    /// The conversion of a port value to the JNI scalar, as a function path; `None` when it is the
-    /// same type.
     to_jni: Option<&'static str>,
-    /// The conversion of a JNI scalar to the port value.
     from_jni: Option<&'static str>,
 }
 
-/// `expr` converted by `f`.
 fn apply(f: Option<&str>, expr: &str) -> String {
     f.map_or_else(|| expr.to_string(), |f| format!("{f}({expr})"))
 }
 
-/// `.map(f)` over an iterator, or nothing.
 fn map(f: Option<&str>) -> String {
     f.map(|f| format!(".map({f})")).unwrap_or_default()
 }
@@ -913,7 +860,6 @@ struct JavaBatch<'a> {
     s: crate::codegen_batch::Spec<'a>,
     package: String,
     item: JavaTy,
-    /// `(Rust name, Java name, type)` of the other parameters.
     fixed: Vec<(String, String, JavaTy)>,
     result: JavaTy,
 }
@@ -968,7 +914,6 @@ fn java_batches<'a>(m: &'a Manifest, api: &'a PortApi) -> Result<Vec<JavaBatch<'
     Ok(out)
 }
 
-/// The JNI symbol of `method` in `package.class`.
 fn jni_symbol(package: &str, class: &str, method: &str) -> String {
     let mangle = crate::codegen_java::mangle_jni_component;
     let mut parts: Vec<String> = package
@@ -983,7 +928,6 @@ fn jni_symbol(package: &str, class: &str, method: &str) -> String {
 
 const JAVA_BATCH_RS: &str = r#"
 /// A batch's handle as Java holds it.
-///
 /// # Safety
 ///
 /// `handle` comes from a batch's `nNew` and is not freed yet; Java checks it is not 0.
@@ -993,7 +937,6 @@ unsafe fn batch_ref<'a, T>(handle: jni::sys::jlong) -> &'a T {
     unsafe { &*(handle as *const T) }
 }
 
-/// A Java `String[]` as strings; `None` with a NullPointerException pending for a null element.
 fn batch_strings(env: &mut jni::JNIEnv, items: &jni::objects::JObjectArray) -> Option<Vec<String>> {
     let n = env.get_array_length(items).ok()?;
     let mut out = Vec::with_capacity(usize::try_from(n).unwrap_or(0));
@@ -1006,9 +949,6 @@ fn batch_strings(env: &mut jni::JNIEnv, items: &jni::objects::JObjectArray) -> O
     Some(out)
 }
 
-/// String results as one `char[]` of UTF-16, each result's length written to `lens`: Java
-/// slices it into strings, instead of one JNI call per string. Encoding and freeing run on all
-/// cores.
 fn batch_utf16(env: &mut jni::JNIEnv, values: Vec<String>, lens: &jni::objects::JIntArray) -> jni::sys::jcharArray {
     use rayon::prelude::*;
     let sizes: Vec<usize> = values.par_iter().with_min_len(256).map(|v| v.encode_utf16().count()).collect();
@@ -1043,19 +983,16 @@ fn batch_utf16(env: &mut jni::JNIEnv, values: Vec<String>, lens: &jni::objects::
     }
 }
 
-/// A port's integer as a Java `int`, wrapping like a Java cast.
 #[allow(dead_code)]
 fn batch_jint(v: i64) -> jni::sys::jint {
     v as jni::sys::jint
 }
 
-/// A Java `boolean`.
 #[allow(dead_code)]
 fn batch_bool(v: jni::sys::jboolean) -> bool {
     v != 0
 }
 
-/// Indexes as a Java `int[]`.
 fn batch_int_array(env: &mut jni::JNIEnv, order: &[u32]) -> jni::sys::jintArray {
     let values: Vec<jni::sys::jint> = order.iter().map(|&i| jni::sys::jint::try_from(i).unwrap_or(jni::sys::jint::MAX)).collect();
     let n = jni::sys::jsize::try_from(values.len()).unwrap_or(jni::sys::jsize::MAX);
@@ -1069,8 +1006,6 @@ fn batch_int_array(env: &mut jni::JNIEnv, order: &[u32]) -> jni::sys::jintArray 
 }
 "#;
 
-/// The names the exported `nRun` and `nRank` bind beside JNI's `env`, `_class`, `handle` and
-/// `slot`: none repeats one of the port's own parameters, which arrive in the same list.
 struct JavaLocals {
     env: String,
     class: String,
@@ -1093,7 +1028,6 @@ impl JavaLocals {
     }
 }
 
-/// The batch functions for `lib.rs`.
 pub fn java_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
     let batches = java_batches(m, api)?;
     if batches.is_empty() {
@@ -1202,8 +1136,6 @@ pub fn java_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
         );
         if let Some(rank) = rank_for(s, &args) {
             let from = out.len();
-            // The port's parameters are in `nRank`'s own parameter list: a parameter called `min`
-            // must not be declared twice.
             let min = local("min", &args);
             let _ = write!(
                 out,
@@ -1231,7 +1163,6 @@ pub fn java_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
     Ok(out)
 }
 
-/// The Java classes: `(path, source)`, one `<Fn>Batch` per batch, beside the original class.
 pub fn java_files(m: &Manifest, api: &PortApi) -> Result<Vec<(String, String)>, String> {
     let native = crate::codegen_ffi::java_native_class(m);
     let mut files = Vec::new();
@@ -1266,8 +1197,6 @@ pub fn java_files(m: &Manifest, api: &PortApi) -> Result<Vec<(String, String)>, 
             String::new()
         };
         let rank = if ranked(g.s.f.ret.trim()) {
-            // `rank`'s own parameter list is the port's: a parameter called `min` must not be
-            // declared twice.
             let min = local("min", &names);
             let mut rank_names = names.clone();
             rank_names.push(&min);
@@ -1354,8 +1283,6 @@ pub fn java_files(m: &Manifest, api: &PortApi) -> Result<Vec<(String, String)>, 
     Ok(files)
 }
 
-/// Where a batch class is written, beside the original class: `None` when the names would put it
-/// anywhere but under `java/` (a function called `../../X`).
 fn java_path(package: &str, class: &str) -> Option<String> {
     let path = if package.is_empty() {
         format!("java/{class}.java")
@@ -1368,9 +1295,6 @@ fn java_path(package: &str, class: &str) -> Option<String> {
         .then_some(path)
 }
 
-/// The files `java_files` writes for the manifest's batches, named from the manifest alone: a
-/// crate whose port no longer serves its batches (the reason to drop them) still says which
-/// files they left.
 pub fn java_paths(m: &Manifest) -> Vec<String> {
     m.batches
         .iter()
@@ -1387,7 +1311,6 @@ pub fn java_paths(m: &Manifest) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// A unit with one batch class, as `bridge --batch` builds it.
     fn manifest(language: crate::lang::Lang, unit: &str, src: &str, batch: &str) -> Manifest {
         let exports = match language {
             crate::lang::Lang::Go => crate::lang::go::exports(unit, src),
@@ -1417,9 +1340,6 @@ mod tests {
         }
     }
 
-    /// Review of the Maskito port: `spec_with` accepts a `Vec<u16>` result, which only a napi
-    /// crate can hand back as a string, and the Ruby, Go and Java generators emitted code for it
-    /// (arrays of integers in Ruby, code that does not compile in Go and Java) instead of refusing.
     #[test]
     fn a_code_unit_result_is_refused_outside_napi() {
         use crate::lang::Lang;
@@ -1457,14 +1377,12 @@ mod tests {
         }
     }
 
-    /// The generated code for that manifest, parsed the way `refresh` does.
     fn generated<T>(m: &Manifest, f: impl Fn(&Manifest, &PortApi) -> T) -> T {
         let mut api = crate::codegen::parse_port(&crate::codegen::port_rs(m));
         crate::bridge::match_export_names(m, &mut api);
         f(m, &api)
     }
 
-    /// The parameters of the `fn` that starts with `header` (which ends at its `(`).
     fn params_of(code: &str, header: &str) -> Vec<String> {
         let start = code
             .find(header)
@@ -1491,11 +1409,6 @@ mod tests {
             .collect()
     }
 
-    /// A batch's `run` declares the port's own parameters beside the ones the generator binds
-    /// itself (`index` for the handle, `env`, `_class`, `handle`, `slot` and `lens` for JNI, `h`,
-    /// `err` and the results' out-parameters for C, `ruby` and `rb_self` for magnus). A port
-    /// parameter with one of those names made the crate stop at E0415 (`run` declared `total`
-    /// twice) or E0308 (the handle shadowed `index` and was passed where the port takes an `i64`).
     #[test]
     fn a_batch_run_does_not_reuse_the_ports_parameter_names() {
         let go = manifest(
@@ -1632,8 +1545,6 @@ mod tests {
             end_state: None,
             domain: Default::default(),
         };
-        // The C prototype and the Rust shim declare the port's parameters and the threshold in
-        // one parameter list: the threshold takes a free name instead of a second `min`.
         let proto = go_prototypes(&m, &api);
         assert!(proto.contains("int64_t min, double min_,"), "{proto}");
         let rs = go_rs(&m, &api).unwrap();

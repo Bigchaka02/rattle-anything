@@ -1,5 +1,3 @@
-//! lib/rules/for-direction.js
-
 use crate::ast::NodeId;
 use crate::linter::Cx;
 use crate::rule::Report;

@@ -1,5 +1,3 @@
-//! SARIF output for `analyze`: migration advice, never source or recorded values.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -35,7 +33,6 @@ fn decide_repository_prefix(has_git: bool, result: Result<String, bool>) -> Repo
     }
 }
 
-/// The analyzed folder's position below its Git repository, or a safe warning when Git fails.
 pub fn repository_prefix(root: &Path) -> RepositoryPrefix {
     let absolute = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let has_git = absolute.ancestors().any(|dir| dir.join(".git").exists());
@@ -52,7 +49,6 @@ pub fn repository_prefix(root: &Path) -> RepositoryPrefix {
     decide_repository_prefix(has_git, result)
 }
 
-/// Describe an analyze warning without putting repository-controlled text in SARIF.
 pub fn notification_text(warning: &str) -> String {
     if warning.starts_with(crate::analyze::NO_SOURCE) {
         crate::analyze::NO_SOURCE.to_string()
@@ -124,7 +120,6 @@ fn uri(path: &str, prefix: Option<&str>) -> String {
         .join("/")
 }
 
-/// Convert an analyze report to SARIF 2.1.0. `prefix` is repository-relative and never absolute.
 pub fn from_report(report: &Report, prefix: Option<&str>, warnings: &[String]) -> Value {
     let present: BTreeMap<String, Risk> = report
         .units

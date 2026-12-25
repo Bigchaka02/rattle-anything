@@ -1,6 +1,3 @@
-//! JS bindings for `src/stats.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use wasm_bindgen::prelude::*;
 
 pub mod js;
@@ -31,7 +28,6 @@ fn text_stats_reset_inner(inner: &mut port::TextStats) -> Result<(), String> {
     Ok(())
 }
 
-/// Class `TextStats`.
 #[wasm_bindgen(js_name = "TextStats")]
 pub struct TextStats {
     inner: port::TextStats,
@@ -90,7 +86,6 @@ fn lru_cache_keys_inner(inner: &port::LruCache) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Class `LruCache`.
 #[wasm_bindgen(js_name = "LruCache")]
 pub struct LruCache {
     inner: port::LruCache,

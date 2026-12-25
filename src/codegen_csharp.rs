@@ -1,7 +1,3 @@
-//! The C# side of the JSON bridge: a wrapper with the original classes and signatures under
-//! `<namespace>.Rust`, each method calling the Rust library through P/Invoke, and the driver that
-//! records the original and diffs the wrapper.
-
 use std::fmt::Write as _;
 
 use crate::bridge::Manifest;
@@ -19,8 +15,6 @@ fn codec_class(m: &Manifest) -> String {
     format!("{}Codec", crate::codegen_ruby::camel(&m.lib_name()))
 }
 
-/// `(namespace, class, method)` of an exported static method, from its prototype
-/// (`Acme.Text.Slug.Slugify(string text)`).
 pub fn qualified(f: &ExportedFn) -> (String, String, String) {
     let proto = f.prototype.as_deref().unwrap_or(&f.name);
     let head = proto.split('(').next().unwrap_or(proto).trim();
@@ -29,7 +23,6 @@ pub fn qualified(f: &ExportedFn) -> (String, String, String) {
     (ns.to_string(), class.to_string(), method.to_string())
 }
 
-/// The namespace of the wrapper classes for an original namespace.
 pub fn rust_namespace(ns: &str) -> String {
     if ns.is_empty() {
         "Rust".into()
@@ -38,7 +31,6 @@ pub fn rust_namespace(ns: &str) -> String {
     }
 }
 
-/// Unique `<original>.Rust` namespaces produced for a C# unit's exports, in source order.
 pub fn rust_namespaces(m: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
     for f in &m.exports {
@@ -53,7 +45,6 @@ pub fn rust_namespaces(m: &Manifest) -> Vec<String> {
     out
 }
 
-/// Backticked list of wrapper namespaces for the wrapper header, README, and `shadow` refusal.
 pub fn rust_namespaces_text(m: &Manifest) -> String {
     let namespaces: Vec<String> = rust_namespaces(m)
         .into_iter()
@@ -82,8 +73,6 @@ fn alias_example(m: &Manifest) -> Option<String> {
     })
 }
 
-/// The name the CLR uses for a C# identifier path: `@class` compiles to `class`, and each
-/// namespace segment is a separate identifier.
 fn reflection_name(name: &str) -> String {
     name.split('.')
         .map(|part| part.strip_prefix('@').unwrap_or(part))
@@ -91,7 +80,6 @@ fn reflection_name(name: &str) -> String {
         .join(".")
 }
 
-/// `{ name: { original: "Ns.Class", rust: "Ns.Rust.Class", method } }` for the driver.
 pub fn targets(m: &Manifest) -> serde_json::Value {
     serde_json::Value::Object(
         m.exports
@@ -176,9 +164,6 @@ fn codec(class: &str, visibility: &str) -> String {
         .replace("__VISIBILITY__", visibility)
 }
 
-/// A local of the effects body that no parameter of `f` takes. `var error = fx.GetProperty("error")`
-/// would otherwise collide with a parameter named `error` (C# rejects the redeclaration), so the
-/// name grows a leading underscore until it is free, as the PHP wrapper's `$__response` does.
 fn local(f: &ExportedFn, base: &str) -> String {
     let mut name = base.to_string();
     while f.params.iter().any(|p| p.name == name) {
@@ -273,9 +258,6 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
             )
         };
         let def = if !f.mutates.is_empty() || f.prints {
-            // The dispatcher answers {ret, after, error, stdout}: each changed argument is written
-            // back into the caller's own collection, the text goes to Console, then the result is
-            // returned or the error thrown.
             let n = format!("global::RattleAnything.{native}");
             let fx = local(f, "fx");
             let after = local(f, "after");
@@ -344,7 +326,6 @@ pub fn driver() -> String {
     )
 }
 
-/// The driver's project: the owning project's sources, its package references and settings.
 pub fn project(
     framework: &str,
     sources: &[std::path::PathBuf],
@@ -409,9 +390,6 @@ pub fn project(
     )
 }
 
-/// The project's unconditional `<PackageReference>` tags, without build-only tooling (Source Link,
-/// reference assemblies, analyzers, versioning): references under a `Condition` target other
-/// frameworks than the driver's.
 pub fn package_references(project: &str) -> Vec<String> {
     let text = crate::lang::syntax::without_xml_comments(project);
     let mut out = Vec::new();
@@ -509,8 +487,6 @@ const CODEC_CS: &str = r#"    __VISIBILITY__ static class __CODEC__
             o.Converters.Add(new DoubleConverter());
             o.Converters.Add(new SingleConverter());
             o.Converters.Add(new StringConverter());
-            // A value tuple crosses as a JSON array: `IncludeFields` would otherwise write
-            // `{"Item1": …}` and the element names would look like data (issue #1048).
             o.Converters.Add(new RATupleConverterFactory());
             return o;
         }
@@ -753,12 +729,6 @@ const CODEC_CS: &str = r#"    __VISIBILITY__ static class __CODEC__
             return new global::System.InvalidOperationException(message);
         }
 
-        /// <summary>
-        /// <paramref name="type"/> built without its constructors, with <paramref name="text"/> as
-        /// its message (and <paramref name="parameter"/> as an ArgumentException's ParamName): a
-        /// constructor that takes a parameter name or rewrites the message cannot hand the
-        /// original's message back. Null where the runtime refuses.
-        /// </summary>
         private static global::System.Exception? Bare(global::System.Type type, string text, string? parameter)
         {
             try
@@ -797,7 +767,6 @@ const DRIVER_CS: &str = r#"namespace RattleAnything.Driver
             public string? Error;
             public string? ErrorType;
             public string Output = "";
-            // The arguments after the call when it changed them, and after it either way.
             public string? ArgsAfter;
             public string Now = "[]";
         }
@@ -1070,7 +1039,6 @@ const DRIVER_CS: &str = r#"namespace RattleAnything.Driver
                         var converted = Arguments(m, args);
                         if (converted == null)
                         {
-                            // The arguments do not fit the parameter types: tell `record`, which lists it.
                             if (!string.IsNullOrEmpty(progress))
                             {
                                 File.AppendAllText(progress, index + " invalid\n");
@@ -1096,8 +1064,6 @@ const DRIVER_CS: &str = r#"namespace RattleAnything.Driver
                                     args.WriteTo(w);
                                 }
                                 WriteResult(w, r);
-                                // `post`: this line holds what the call changed and printed, so the
-                                // port is compared on both.
                                 w.WriteBoolean("post", true);
                                 if (r.ArgsAfter != null)
                                 {
@@ -1210,7 +1176,6 @@ const DRIVER_CS: &str = r#"namespace RattleAnything.Driver
                         w.WriteEndObject();
                         w.WriteStartObject("actual");
                         WriteResult(w, r);
-                        // A mismatch shows the arguments after the call, changed or not.
                         if (post && c.TryGetProperty("args_after", out _))
                         {
                             w.WritePropertyName("args_after");
@@ -1308,31 +1273,26 @@ mod tests {
             ..Default::default()
         };
 
-        // Fallback to name when prototype is None
         assert_eq!(
             qualified(&fn_with("Slugify", None)),
             (String::new(), String::new(), "Slugify".into())
         );
 
-        // No namespace, no class
         assert_eq!(
             qualified(&fn_with("Slugify", Some("Slugify(string text)"))),
             (String::new(), String::new(), "Slugify".into())
         );
 
-        // Class with no namespace
         assert_eq!(
             qualified(&fn_with("Slugify", Some("Slug.Slugify(string text)"))),
             (String::new(), "Slug".into(), "Slugify".into())
         );
 
-        // One level namespace
         assert_eq!(
             qualified(&fn_with("Slugify", Some("Text.Slug.Slugify(string text)"))),
             ("Text".into(), "Slug".into(), "Slugify".into())
         );
 
-        // Several levels namespace
         assert_eq!(
             qualified(&fn_with(
                 "Slugify",
@@ -1341,7 +1301,6 @@ mod tests {
             ("Acme.Text".into(), "Slug".into(), "Slugify".into())
         );
 
-        // Prototype with spaces before '('
         assert_eq!(
             qualified(&fn_with(
                 "Slugify",
@@ -1540,8 +1499,6 @@ mod tests {
 
     #[test]
     fn effects_locals_take_no_parameter_name() {
-        // `var error = fx.GetProperty("error")` under a parameter named `error` does not compile
-        // (CS0136), and the same goes for `fx` and `after`.
         let param = |name: &str, ty: &str| crate::ts::exports::Param {
             name: name.into(),
             native_type: Some(ty.into()),
@@ -1578,7 +1535,6 @@ mod tests {
             domain: Default::default(),
         };
         let cs = wrapper(&m, &Default::default());
-        // Every parameter keeps its name; the three locals move out of their way.
         assert!(
             cs.contains("public static void Fill(List<int> fx, List<int> after, string error)"),
             "{cs}"

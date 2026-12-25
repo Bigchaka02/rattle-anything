@@ -1,6 +1,3 @@
-//! Integration tests that run `profile` on real Python (cProfile), Node (`--cpu-prof`) and Java
-//! (JFR) workloads instead of hand-built profiler fixtures.
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
@@ -10,7 +7,6 @@ mod common;
 use rattle_anything::lang::Lang;
 use rattle_anything::profile;
 
-// `profile::profile` keys its temp work folder by PID, so serialize calls in this test binary.
 static PROFILE_LOCK: Mutex<()> = Mutex::new(());
 
 struct TempDir(PathBuf);
@@ -287,8 +283,6 @@ if (total !== 240000) throw new Error(`unexpected ${total}`);
     );
 }
 
-/// A Java workload: `demo/Hot.java` holds the hot function, `demo/Main.java` drives it. Compiled
-/// into `out`, run as `java -cp out demo.Main`.
 fn java_workload(dir: &Path, main: &str) {
     let demo = dir.join("demo");
     std::fs::create_dir_all(&demo).unwrap();
@@ -342,8 +336,6 @@ fn profile_java_workload_whose_child_jvm_prints_to_a_pipe() {
         return;
     }
     let tmp = TempDir::new("profile-java-probe");
-    // Like Gradle reading a JDK's version: run another JVM, which inherits JAVA_TOOL_OPTIONS,
-    // and fail when its stdout holds anything but what it printed.
     java_workload(
         tmp.path(),
         r#"package demo;
@@ -487,9 +479,6 @@ fn go_names_itself_when_the_language_is_not_profiled() {
     assert!(!stderr.contains("`profile` does not run"), "{stderr}");
 }
 
-/// Issue #1309: a workload `go` or `profile` cannot run names the subcommand that was run and the
-/// repository as it was given, so the suggested command works when copied. The check comes before
-/// the workload starts, so neither Python nor Go is needed.
 #[test]
 fn the_workload_hint_names_the_subcommand_and_the_repository() {
     let tmp = TempDir::new("workload-hint");
@@ -566,8 +555,6 @@ fn profile_lang_c_names_macos_and_linux_profilers() {
     assert!(stderr.contains("perf record -g"), "{stderr}");
 }
 
-/// A Python app with a `package.json` (a formatter's dev dependency) is profiled as Python when
-/// the workload runs `python3`, without `--lang`.
 #[test]
 fn a_python_workload_beside_a_package_json_is_profiled_as_python() {
     let py = python_bin().expect("Python 3 is required for profiling integration tests");
@@ -604,8 +591,6 @@ fn a_python_workload_beside_a_package_json_is_profiled_as_python() {
     );
 }
 
-/// A workload that writes no CPU profile under `--lang ts` names the flag that picks another
-/// language.
 #[cfg(unix)]
 #[test]
 fn a_workload_that_is_not_node_names_the_lang_flag() {
@@ -701,8 +686,6 @@ fn pprof_import_matches_gzip_file_and_raw_stdin() {
 
     let temp = TempDir::new("pprof-import");
     std::fs::write(temp.path().join("calc.py"), "def run(): return 1\n").unwrap();
-    // Minimal pprof wire fixture independent of the importer's Rust schema.
-    // One cpu/nanoseconds sample, 1,000,000 ns at location 1, function 1.
     let raw = [
         &b"\x0a\x04\x08\x01\x10\x02"[..],
         b"\x12\x08\x0a\x01\x01\x12\x03\xc0\x84\x3d",

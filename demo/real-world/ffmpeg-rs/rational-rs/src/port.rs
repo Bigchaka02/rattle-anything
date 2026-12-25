@@ -1,13 +1,9 @@
 // A Rust port of FFmpeg n7.1 libavutil/rational.c, changed from the C original.
 // Copyright (c) 2003 Michael Niedermayer
-//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT
 // ANY WARRANTY; see ../LICENSE for the license text.
-
-//! The Rust port of `rational.c`; `lib.rs` exports each function under its C name.
-//! `av_find_nearest_q_idx` (reads a list through a pointer) and `av_gcd_q` stay in C.
 
 #![forbid(unsafe_code)]
 
@@ -18,7 +14,6 @@ const AV_ROUND_DOWN: i32 = 2;
 const AV_ROUND_UP: i32 = 3;
 const AV_ROUND_NEAR_INF: i32 = 5;
 
-/// `av_gcd` of `mathematics.c`.
 fn gcd(a: i64, b: i64) -> i64 {
     if a == 0 {
         return b;
@@ -39,14 +34,11 @@ fn gcd(a: i64, b: i64) -> i64 {
     ((u as u64) << za.min(zb)) as i64
 }
 
-/// `x * f + g` as C computes it with `x` a `uint64_t` and `f`, `g` ints.
 fn lin(x: u64, f: i32, g: i32) -> u64 {
     x.wrapping_mul(f as i64 as u64)
         .wrapping_add(g as i64 as u64)
 }
 
-/// Port of `int av_reduce(int *dst_num, int *dst_den, int64_t num, int64_t den, int64_t max)` (`rational.c:35`):
-/// the closest fraction to `num/den` with both terms at most `max`; 1 when exact.
 pub fn av_reduce(
     dst_num: Option<&mut i32>,
     dst_den: Option<&mut i32>,
@@ -104,8 +96,6 @@ pub fn av_reduce(
     i32::from(den == 0)
 }
 
-/// `av_rescale_rnd` of `mathematics.c` for the rounding modes this file uses (no
-/// `AV_ROUND_PASS_MINMAX`).
 fn rescale_rnd(a: i64, b: i64, c: i64, rnd: i32) -> i64 {
     if c <= 0 || b < 0 {
         return i64::MIN;
@@ -160,7 +150,6 @@ fn rescale_rnd(a: i64, b: i64, c: i64, rnd: i32) -> i64 {
     t1 as i64
 }
 
-/// `av_cmp_q` of `rational.h`: -1, 0 or 1, `INT_MIN` when either is 0/0.
 fn cmp_q(a: AVRational, b: AVRational) -> i32 {
     let tmp = i64::from(a.num)
         .wrapping_mul(i64::from(b.den))
@@ -176,14 +165,12 @@ fn cmp_q(a: AVRational, b: AVRational) -> i32 {
     }
 }
 
-/// `av_reduce` into an `AVRational`, bounded by `INT_MAX` unless `max` says otherwise.
 fn reduced(num: i64, den: i64, max: i64) -> AVRational {
     let (mut n, mut d) = (0, 0);
     av_reduce(Some(&mut n), Some(&mut d), num, den, max);
     AVRational { num: n, den: d }
 }
 
-/// Port of `AVRational av_mul_q(AVRational b, AVRational c)` (`rational.c:80`).
 pub fn av_mul_q(b: AVRational, c: AVRational) -> AVRational {
     reduced(
         i64::from(b.num) * i64::from(c.num),
@@ -192,7 +179,6 @@ pub fn av_mul_q(b: AVRational, c: AVRational) -> AVRational {
     )
 }
 
-/// Port of `AVRational av_div_q(AVRational b, AVRational c)` (`rational.c:88`).
 pub fn av_div_q(b: AVRational, c: AVRational) -> AVRational {
     av_mul_q(
         b,
@@ -203,7 +189,6 @@ pub fn av_div_q(b: AVRational, c: AVRational) -> AVRational {
     )
 }
 
-/// Port of `AVRational av_add_q(AVRational b, AVRational c)` (`rational.c:93`).
 pub fn av_add_q(b: AVRational, c: AVRational) -> AVRational {
     reduced(
         (i64::from(b.num) * i64::from(c.den)).wrapping_add(i64::from(c.num) * i64::from(b.den)),
@@ -212,7 +197,6 @@ pub fn av_add_q(b: AVRational, c: AVRational) -> AVRational {
     )
 }
 
-/// Port of `AVRational av_sub_q(AVRational b, AVRational c)` (`rational.c:101`).
 pub fn av_sub_q(b: AVRational, c: AVRational) -> AVRational {
     av_add_q(
         b,
@@ -223,7 +207,6 @@ pub fn av_sub_q(b: AVRational, c: AVRational) -> AVRational {
     )
 }
 
-/// The exponent `frexp` gives `d` (finite): `d = m * 2^e` with `0.5 <= |m| < 1`, 0 for 0.
 fn frexp_exponent(d: f64) -> i32 {
     if d == 0.0 {
         return 0;
@@ -236,8 +219,6 @@ fn frexp_exponent(d: f64) -> i32 {
     biased - 1022
 }
 
-/// Port of `AVRational av_d2q(double d, int max)` (`rational.c:106`): the closest fraction to
-/// `d` with terms at most `max`; 0/0 for NaN, ±1/0 beyond `INT_MAX`.
 pub fn av_d2q(d: f64, max: i32) -> AVRational {
     if d.is_nan() {
         return AVRational { num: 0, den: 0 };
@@ -258,8 +239,6 @@ pub fn av_d2q(d: f64, max: i32) -> AVRational {
     a
 }
 
-/// Port of `int av_nearer_q(AVRational q, AVRational q1, AVRational q2)` (`rational.c:127`): 1
-/// if `q1` is nearer to `q` than `q2`, -1 if `q2` is, 0 if both are as near.
 pub fn av_nearer_q(q: AVRational, q1: AVRational, q2: AVRational) -> i32 {
     let a =
         (i64::from(q1.num) * i64::from(q2.den)).wrapping_add(i64::from(q2.num) * i64::from(q1.den));
@@ -270,13 +249,10 @@ pub fn av_nearer_q(q: AVRational, q1: AVRational, q2: AVRational) -> i32 {
     side.wrapping_mul(cmp_q(q2, q1))
 }
 
-/// `av_log2` of an `unsigned`: the index of the highest set bit, 0 for 0.
 fn log2(v: i32) -> i32 {
     31 - (v as u32 | 1).leading_zeros() as i32
 }
 
-/// `av_rescale(num, 1 << shift, den)`, or `av_rescale(num, 1, den << -shift)` for a negative
-/// `shift`.
 fn scaled(num: i64, den: i64, shift: i32) -> i64 {
     if shift >= 0 {
         rescale_rnd(num, 1i64 << shift, den, AV_ROUND_NEAR_INF)
@@ -290,9 +266,6 @@ fn scaled(num: i64, den: i64, shift: i32) -> i64 {
     }
 }
 
-/// Port of `uint32_t av_q2intfloat(AVRational q)` (`rational.c:152`): `q` as the bits of the
-/// nearest IEEE single. Negating `INT_MIN` overflows in C; ffmpeg's build (clang -O3) tests the
-/// sign of the wrapped `num`, divides by 2^31 and keeps x/0 positive, as here.
 pub fn av_q2intfloat(q: AVRational) -> u32 {
     let mut num = q.num;
     if q.den < 0 {

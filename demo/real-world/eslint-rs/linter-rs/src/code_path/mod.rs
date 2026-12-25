@@ -1,6 +1,3 @@
-//! Code path analysis (lib/linter/code-path-analysis) and the traversal of
-//! `SourceCode#traverse()` (lib/languages/js/source-code/source-code.js).
-
 mod analyzer;
 mod state;
 
@@ -11,7 +8,6 @@ use std::rc::Rc;
 pub type SegId = u32;
 pub type CpId = u32;
 
-/// `CodePathSegment`.
 pub struct Segment {
     pub id: String,
     pub next: Vec<SegId>,
@@ -23,7 +19,6 @@ pub struct Segment {
     pub looped_prev: Vec<SegId>,
 }
 
-/// `CodePath`, with the state's arrays as they are when the code path ends.
 pub struct CodePath {
     pub id: String,
     pub origin: &'static str,
@@ -74,7 +69,6 @@ impl Graph {
         self.seg(s).looped_prev.contains(&p)
     }
 
-    /// `CodePath#traverseSegments`.
     pub fn traverse_segments(
         &self,
         cp: CpId,
@@ -210,7 +204,6 @@ pub(crate) enum Raw {
     Ev(EventKind),
 }
 
-/// The traversal: enter and leave steps, with code path events between them when `with_events`.
 pub fn steps(sc: &SourceCode, with_events: bool) -> Vec<Step> {
     if !with_events {
         let mut out = Vec::with_capacity(sc.ast.len() * 2);
@@ -249,7 +242,6 @@ fn seg_num(id: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// A text dump of the steps, for comparing with ESLint's analyzer.
 pub fn dump(sc: &SourceCode) -> String {
     use std::fmt::Write;
     let st = steps(sc, true);

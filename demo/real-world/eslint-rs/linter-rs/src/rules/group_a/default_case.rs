@@ -1,5 +1,3 @@
-//! lib/rules/default-case.js
-
 use super::mini_regex::Regex;
 use crate::ast::NodeId;
 use crate::linter::Cx;

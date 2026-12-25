@@ -1,5 +1,3 @@
-//! `src/language-js/utils/index.js` and the string/number helpers of `src/utils/`.
-
 use crate::value::Value;
 
 use crate::node::*;
@@ -469,8 +467,6 @@ pub fn is_test_call(n: &Value, parent: Option<&Value>) -> bool {
     false
 }
 
-/// Whether `isTestCall(node)` throws: typescript-estree wraps `b?.()` in a `ChainExpression`,
-/// which `isCallExpression` sees through and `isAngularTestWrapper` then reads `.callee` of.
 pub fn test_call_crashes(n: &Value) -> bool {
     if !n.is("CallExpression") || n.flag("optional") {
         return false;

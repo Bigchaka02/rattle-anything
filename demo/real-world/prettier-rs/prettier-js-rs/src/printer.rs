@@ -1,13 +1,9 @@
-//! The AST path and the print loop: `src/common/ast-path.js`, `src/main/ast-to-doc.js` and
-//! `src/language-js/print/index.js`.
-
 use crate::value::Value;
 
 use crate::doc::{self, Doc};
 use crate::node::{NodeExt, is_jsx_element};
 use crate::options::Options;
 
-/// The file uses something this port does not print yet; the original formats it.
 #[derive(Debug, Clone)]
 pub struct Unsupported(pub String);
 
@@ -17,7 +13,6 @@ pub fn bail<T>(why: impl Into<String>) -> R<T> {
     Err(Unsupported(why.into()))
 }
 
-/// Arguments a parent passes to a child's print, as Prettier's `print(selector, args)`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Args {
     pub assignment_layout: Option<&'static str>,
@@ -123,9 +118,6 @@ impl<'a> Printer<'a> {
         id
     }
 
-    /// Prettier's group ids are `Symbol`s, unique across the whole run. Embedded code (one
-    /// `Printer` per Markdown code block) shares one doc, so the counter is process-wide, not
-    /// per printer.
     pub fn new_id(&mut self, name: &str) -> String {
         static IDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -236,7 +228,6 @@ impl<'a> Printer<'a> {
         self.map(key, |p, _| p.print_current(Args::default()))
     }
 
-    /// `mainPrint` for the node on top of the path: cached when printed without arguments.
     pub fn print_current(&mut self, args: Args) -> R {
         let node = self.node();
         let cacheable = args.is_empty();
@@ -245,8 +236,6 @@ impl<'a> Printer<'a> {
             return Ok(d.clone());
         }
         let printed = self.generic_print(args)?;
-        // Babel has no `ChainExpression`; the optional node it holds stands in its place, so that
-        // node's comments are printed around the `ChainExpression` (and its parentheses).
         let in_chain =
             self.comments.babel && self.parent().is_some_and(|p| p.is("ChainExpression"));
         let printed = if self.will_print_own_comments() || in_chain {
@@ -263,8 +252,6 @@ impl<'a> Printer<'a> {
     }
 
     pub fn has_node_ignore_comment(&self, node: &Value) -> bool {
-        // Under Babel the optional node inside holds the comment and is the one printed as
-        // written (with the parentheses `needs_parens` gives it).
         if self.comments.babel && node.is("ChainExpression") {
             return false;
         }
@@ -319,9 +306,6 @@ impl<'a> Printer<'a> {
             && (!self.has_own_comments_ignore_comment(node) || union_parent)
     }
 
-    /// `hasNodeIgnoreComment` as `willPrintOwnComments` asks it. Under Babel a `ChainExpression`
-    /// stands for the optional node inside, whose prettier-ignore comment counts here, although
-    /// the inner node is the one printed as written.
     fn has_own_comments_ignore_comment(&self, node: &Value) -> bool {
         self.has_node_ignore_comment(node)
             || (self.comments.babel
@@ -358,8 +342,6 @@ impl<'a> Printer<'a> {
     fn generic_print(&mut self, args: Args) -> R {
         let node = self.node();
         let printed = if self.is_ignored() {
-            // Prettier prints embedded languages before the estree printer sees the
-            // `prettier-ignore` comment, so an embedded template is formatted anyway.
             if node.is("TemplateLiteral") && crate::template::is_embedded(self) {
                 return bail("embedded language");
             }

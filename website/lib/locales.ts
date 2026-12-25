@@ -45,7 +45,6 @@ export function stripLocale(path: string): string {
 declare const __TRANSLATED_DOCS__: string[]
 const TRANSLATED = new Set<string>(typeof __TRANSLATED_DOCS__ === 'undefined' ? [] : __TRANSLATED_DOCS__)
 
-// Only the homepage and docs have translated routes.
 export function hasTranslation(path: string, locale: string): boolean {
   if (locale === DEFAULT_LOCALE) return true
   if (!CODES.has(locale)) return false

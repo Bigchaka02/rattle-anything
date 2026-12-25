@@ -1,6 +1,3 @@
-// node --expose-gc docs/examples/three-rs/sweep.mjs "$VERIFY_DIR" > sweep.json
-// node docs/examples/three-rs/sweep.mjs --check "$VERIFY_DIR"   # validate without timing
-// Use only a trusted tools/verify/run.sh directory. This builds Rust and executes JS and native code.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -37,8 +34,6 @@ const expected = selected.map(row => row.ok);
 const sampler = 'original/src/math/sample.js';
 const { sampleCurve: original } = await import(pathToFileURL(path.join(fixture, sampler)).href);
 
-// Same serial export as batch.mjs. The generated single-parameter batch cannot
-// vary all five inputs together. The measured callback packs each chunk afresh.
 const nativeBatch = String.raw`
 #[napi(js_name = "sampleCurves")]
 pub fn sample_curves(input: napi::bindgen_prelude::Float64Array) -> napi::Result<napi::bindgen_prelude::Float64Array> {
@@ -97,7 +92,6 @@ try {
       for (let i = 0; i < size; ++i) assert.equal(values[i], expected[start + i], `size ${size}, row ${start + i}`);
     }
   }
-  // Collect once before the paired trials. No explicit collections inside a timed loop.
   if (!check) global.gc();
   const result = check ? null : await sweep({rows, expected, original, batch, sizes, minMs});
   console.log(JSON.stringify({

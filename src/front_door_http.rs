@@ -1,6 +1,3 @@
-//! The HTTP front door: an axum server that proxies every route no unit answers to the original
-//! server, which it starts on a port of its own.
-
 use std::collections::BTreeMap;
 
 use anyhow::{Result, bail, ensure};
@@ -10,7 +7,6 @@ use crate::front_door::{KILL_SWITCH_PREFIX, State, ident};
 
 const METHODS: [&str; 7] = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
-/// A wired route: `METHOD /path/{param}`, `/path` (any method), or `*` (everything else).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Route {
     pub method: Option<String>,
@@ -62,7 +58,6 @@ impl Route {
     }
 }
 
-/// Rejects routes another unit already answers, and a path both for any method and for one.
 pub(crate) fn check_routes(state: &State, unit: &str, routes: &[String]) -> Result<Vec<Route>> {
     let parsed = routes
         .iter()
@@ -106,9 +101,6 @@ pub(crate) fn check_routes(state: &State, unit: &str, routes: &[String]) -> Resu
     Ok(parsed)
 }
 
-/// The segments of `a` and `b`, at the same place after an equal start, that axum refuses to
-/// route together: a parameter and a catch-all (`{id}` and `{*rest}`), or the first parameters
-/// named differently in two paths of the same shape (`/users/{id}` and `/users/{name}`).
 fn param_clash<'a>(a: &'a str, b: &'a str) -> Option<(&'a str, &'a str)> {
     let (a, b): (Vec<&str>, Vec<&str>) = (a.split('/').collect(), b.split('/').collect());
     let mut renamed = None;
@@ -183,8 +175,6 @@ const WAIT: &str = "    axum::serve(listener, app)
         .expect(\"serving\");
 ";
 
-/// A response still streaming from the original when shutdown starts gets this long to finish,
-/// so the original is always stopped.
 const DRAINED_WAIT: &str =
     "    let serving = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal());
     tokio::select! {
@@ -238,8 +228,6 @@ async fn main() {{
     )
 }
 
-/// `main.rs` of the front door as this version writes it, then as earlier versions did (before
-/// `TCP_NODELAY`): lift recognizes either as untouched.
 pub(crate) fn main_rs_versions() -> Vec<String> {
     let current = main_rs();
     let before_drain = current.replace(DRAINED_WAIT, WAIT);
@@ -268,8 +256,6 @@ async fn main() {{
     )
 }
 
-/// `in_root`: the original runs in the repository, as recorded; otherwise in the front door's
-/// own working directory (the recording copies fresh files there).
 pub(crate) fn original_rs(
     run: &[String],
     in_root: bool,
@@ -643,8 +629,6 @@ mod journal {{
     )
 }
 
-/// Path parameters are read from the URI here rather than by axum's extractors, which answer a
-/// 400 of their own when an escape is not UTF-8: the unit gets every request, as the original does.
 const PATH_PARAMS: &str = concat!("\n", include_str!("path_params.rs"));
 
 fn method_fn(method: &Option<String>) -> String {
@@ -653,7 +637,6 @@ fn method_fn(method: &Option<String>) -> String {
         .map_or("any".to_string(), str::to_ascii_lowercase)
 }
 
-/// `src/units/mod.rs`: wired routes in front of the original (front door), or alone (lifted).
 pub(crate) fn units_rs(state: &State, lifted: bool) -> String {
     let mut handlers: Vec<(String, Route, String)> = Vec::new();
     for unit in &state.units {

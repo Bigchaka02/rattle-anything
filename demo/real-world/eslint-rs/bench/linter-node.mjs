@@ -1,6 +1,3 @@
-// node linter-node.mjs <eslint clone> <inputs.jsonl> <names.txt> [iterations]
-// ESLint's Linter#verifyAndFix in process, warm, on the same files and flags as the CLI cases.
-// Prints per-file microseconds (median of the iterations) as JSON lines.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 

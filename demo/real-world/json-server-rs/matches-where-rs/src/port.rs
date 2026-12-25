@@ -1,6 +1,3 @@
-//! The Rust port of `src/matches-where.ts` (json-server, MIT): whether an item matches a where
-//! object, with JavaScript's comparison rules.
-
 #![forbid(unsafe_code)]
 
 use std::borrow::Cow;
@@ -31,7 +28,6 @@ fn is_json_object(v: Option<&Value>) -> bool {
     matches!(v, Some(Value::Object(_)))
 }
 
-/// `Object.entries(where)`, or the TypeError JS throws for `null` and `undefined`.
 type Entries<'a> = Vec<(Cow<'a, str>, Cow<'a, Value>)>;
 
 type StringTest = fn(&str, &str) -> bool;
@@ -66,7 +62,6 @@ fn entries(r#where: Option<&Value>) -> Result<Entries<'_>, String> {
     })
 }
 
-/// `obj[key]`, or the TypeError JS throws when `obj` is `null` or `undefined`.
 fn field<'a>(obj: Option<&'a Value>, key: &str) -> Result<Option<Cow<'a, Value>>, String> {
     match obj {
         None => Err(format!(
@@ -77,7 +72,6 @@ fn field<'a>(obj: Option<&'a Value>, key: &str) -> Result<Option<Cow<'a, Value>>
     }
 }
 
-/// `matchesWhere(obj, where)` on values that may be `undefined` (`None`).
 pub fn matches(obj: Option<&Value>, r#where: Option<&Value>) -> Result<bool, String> {
     for (key, value) in entries(r#where)? {
         let value = defined(&value);
@@ -172,7 +166,6 @@ pub fn matches(obj: Option<&Value>, r#where: Option<&Value>) -> Result<bool, Str
     Ok(true)
 }
 
-/// Port of `matchesWhere` (`src/matches-where.ts:24`).
 pub fn matches_where(obj: serde_json::Value, r#where: serde_json::Value) -> Result<bool, String> {
     matches(defined(&obj), defined(&r#where))
 }

@@ -1,4 +1,3 @@
-//! Offline SDK conformance scenarios. Both clients must independently satisfy each oracle.
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use serde_json::{Value, json};
@@ -24,7 +23,6 @@ fn cases(suite: Suite) -> Vec<Case> {
     let mut add = |input, expect| cases.push(Case { input, expect });
     match suite {
         Suite::Sse => {
-            // All byte boundaries, including UTF-8, CRLF, comments and an unterminated event.
             for (wire, events) in [
                 (
                     "\u{feff}: ping\r\nevent: delta\r\ndata: 🦀\r\ndata: two\r\n\r\ndata: lost",
@@ -182,7 +180,6 @@ fn validate(cases: &[Case], evidence: Value) -> Result<Vec<usize>> {
     Ok(failed)
 }
 
-/// Without files, emit the public plan only. Reports never include submitted values.
 pub fn run(
     suite: Suite,
     original: Option<&Path>,
@@ -208,7 +205,6 @@ pub fn run(
     }
 }
 
-/// Exercise the built-in HTTP client on this host. Do not fill in other operating systems.
 pub fn local_transport() -> Result<Value> {
     use std::{io::Write, net::TcpListener, time::Duration};
     let mut rows = Vec::new();
@@ -234,7 +230,6 @@ pub fn local_transport() -> Result<Value> {
         let request = serde_json::from_value(json!({"path":"/"}))?;
         let result = crate::http::exchange(addr, &request, timeout);
         if result.is_err() && !server.is_finished() {
-            // Unblock accept if the client failed before connecting.
             let _ = std::net::TcpStream::connect_timeout(&addr, timeout);
         }
         server

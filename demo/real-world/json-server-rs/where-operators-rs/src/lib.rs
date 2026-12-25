@@ -1,6 +1,3 @@
-//! JS bindings for `src/where-operators.ts`: generated from the signatures in `port.rs` by rattle-anything.
-//! Regenerate with `rattle-anything refresh` after changing them.
-
 use napi_derive::napi;
 
 pub mod port;
@@ -28,7 +25,6 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
     }
 }
 
-/// `isWhereOperator`.
 #[napi(js_name = "isWhereOperator")]
 pub fn is_where_operator(value: String) -> napi::Result<bool> {
     run(move || {
@@ -36,8 +32,6 @@ pub fn is_where_operator(value: String) -> napi::Result<bool> {
         Ok(out)
     })
 }
-
-// ---- the binary wire ------------------------------------------------------------------------
 
 type WireBuffers = (
     napi::bindgen_prelude::Uint8Array,
@@ -51,7 +45,6 @@ thread_local! {
     static SCRATCH: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Registers the argument, result and argument-length buffers `index.cjs` uses.
 #[napi(js_name = "rattleAnythingWireInit")]
 pub fn rattle_anything_wire_init(
     input: napi::bindgen_prelude::Uint8Array,
@@ -61,7 +54,6 @@ pub fn rattle_anything_wire_init(
     WIRE.with(|w| *w.borrow_mut() = Some((input, output, len)));
 }
 
-/// Copies a result that did not fit into the (now larger) result buffer.
 #[napi(js_name = "rattleAnythingWireFlush")]
 pub fn rattle_anything_wire_flush() -> f64 {
     let bytes = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
@@ -78,8 +70,6 @@ pub fn rattle_anything_wire_flush() -> f64 {
     })
 }
 
-/// Reads the argument bytes (`wLen[0]` of them), runs `f`, and writes its result; a negative
-/// return is the size of a result that did not fit, kept for `rattleAnythingWireFlush`.
 fn wire_io(
     f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), String>,
 ) -> napi::Result<f64> {
@@ -96,7 +86,6 @@ fn wire_io(
         let result = run(|| f(&mut wire::Reader::new(&input[..len]), &mut w));
         let keep = |w: wire::Writer| SCRATCH.with(|s| *s.borrow_mut() = w.0);
         match result {
-            // A result of another shape than the TS type: JS runs the call through JSON.
             Err(e) if e.reason.starts_with(wire::MISMATCH) => {
                 keep(w);
                 return Ok(f64::NAN);
@@ -128,7 +117,6 @@ fn wire_io(
     })
 }
 
-/// `isWhereOperator` over the binary wire.
 #[napi(js_name = "isWhereOperatorWire")]
 pub fn is_where_operator_wire() -> napi::Result<f64> {
     wire_io(|r, w| {

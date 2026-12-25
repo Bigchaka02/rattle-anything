@@ -1,10 +1,5 @@
-// Loads the native module built by `rattle-anything build`.
 const native = require('./maskito_rs.node')
 
-// Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
-// or bytes, and Rust strings no lone surrogates: those travel as one-key marker objects
-// (`{"$undefined": true}`, `{"$num": "NaN"}`, `{"$map": [[k, v]]}`, `{"$bytes": [...]}`, ...),
-// the same markers recordings use. Plain marker-shaped objects are escaped under `$object`.
 const MARKERS = ['$undefined', '$utf16', '$num', '$bigint', '$date', '$bytes', '$buffer', '$map', '$set', '$object']
 const single = (v, key) => Object.keys(v).length === 1 && key in v
 const looksLikeMarker = v => {
@@ -47,7 +42,6 @@ const revive = v => Array.isArray(v) ? v.map(revive)
       : single(v, '$set') ? new Set(v.$set.map(revive))
       : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)])))
     : v
-// Most results carry no marker: skip the walk unless the text has one.
 const decode = text => {
   const value = JSON.parse(text)
   return text.includes('"$') ? revive(value) : value
@@ -78,9 +72,7 @@ const classes = {
 
 }
 const convert = result => result === 'json' ? decode : result === 'units' ? fromUnits : x => x
-// An omitted structured argument is `undefined`, not a missing value.
 const prepare = (a, structured) => Array.from({ length: Math.max(a.length, structured.length) }, (_, i) => structured[i] ? encode(a[i]) : a[i])
-// Functions: [structured arguments, result kind, async].
 for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
   const call = native[name]
   const out = convert(result)
@@ -88,7 +80,6 @@ for (const [name, [structured, result, isAsync]] of Object.entries(specs)) {
     ? async (...a) => out(await call(...prepare(a, structured)))
     : (...a) => out(call(...prepare(a, structured)))
 }
-// Classes: a JS class around the native one, converting arguments and results.
 const INNER = Symbol('native')
 for (const [name, [ctor, methods]] of Object.entries(classes)) {
   const Native = native[name]
@@ -154,16 +145,11 @@ for (const [name, [structured, changed, isAsync]] of Object.entries(effects)) {
     : (...a) => finish(a, call(...prepare(a, structured)))
 }
 
-// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
-// from `wOut`; both are registered with the native module once.
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
-// Its own ArrayBuffer: Bun (JavaScriptCore) may relocate a small typed array whose `.buffer`
-// nobody read, and Rust then reads a length of 0 and reports `wire data ended early`.
 const wLen = new Uint32Array(new ArrayBuffer(8))
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
 native.rattleAnythingWireInit(wIn, wOut, wLen)
 const regrow = () => native.rattleAnythingWireInit(wIn, wOut, wLen)
-// Runs a wire function; a result larger than `wOut` is fetched once `wOut` has grown.
 const wireCall = fn => {
   if (wLen[1] !== 1) regrow()
   wLen[0] = at
@@ -202,12 +188,7 @@ const wUnits = s => {
   for (let i = 0; i < s.length; i++) { iv.setUint16(at, s.charCodeAt(i), true); at += 2 }
 }
 const wStr = s => { wU8(4); wUnits(s) }
-// A bigint, Map, Set or bytes has no tag of its own: it goes as the JSON text the JSON path sends
-// for it (tag 8), so the rest of the call stays binary.
 const wJson = v => { wU8(8); wUnits(JSON.stringify(enc(v))); return true }
-// A Date goes as its time value (tag 9), and Rust gives the port the marker `enc` makes of it,
-// `toISOString()` or 'Invalid'. Only while `getTime` and `toISOString` are V8's own, as they were
-// when this file loaded: a Date whose methods were replaced goes as JSON text, through `enc`.
 const ownCode = f => typeof f === 'function' && /\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(f))
 const DATE_TIME = ownCode(Date.prototype.getTime) ? Date.prototype.getTime : null
 const DATE_ISO = ownCode(Date.prototype.toISOString) ? Date.prototype.toISOString : null
@@ -230,7 +211,6 @@ const wDyn = v => {
       if (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) return false
       {
         const keys = Object.keys(v)
-        // A plain object shaped like a marker goes through JSON, which escapes it.
         if (keys.length === 1 && MARKERS.includes(keys[0])) return false
         wU8(7); wU32(keys.length)
         for (const k of keys) { wUnits(k); if (!wDyn(v[k])) return false }
@@ -242,7 +222,6 @@ const wDyn = v => {
 const rU8 = () => ov.getUint8(p++)
 const rU32 = () => { const v = ov.getUint32(p, true); p += 4; return v }
 const rF64 = () => { const v = ov.getFloat64(p, true); p += 8; return v }
-// ignoreBOM: a leading U+FEFF is part of the string, not a byte-order mark.
 const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true })
 const rUnits = (wellFormed) => {
   const n = rU32()
@@ -255,7 +234,6 @@ const rUnits = (wellFormed) => {
   p += 2 * n
   return s
 }
-// Tag 1: a string from Rust (well-formed); 4: raw code units, lone surrogates included.
 const rStr = () => rUnits(rU8() === 1)
 const rDyn = () => {
   switch (rU8()) {
@@ -267,10 +245,7 @@ const rDyn = () => {
     case 5: return rUnits(false)
     case 6: { const n = rU32(); const a = new Array(n); for (let i = 0; i < n; i++) a[i] = rDyn(); return a }
     case 7: { const n = rU32(); const o = {}; for (let i = 0; i < n; i++) { const k = rUnits(false); put(o, k, rDyn()) } return o }
-    // A bigint, Date, Map, Set, bytes or escaped object: JSON text with its markers.
     case 8: return revive(JSON.parse(rStr()))
-    // A Date whose marker text was `toISOString()` of this time value, or 'Invalid' (NaN). Rust
-    // sends no other text this way: `revive` would have made `new Date(text)` of it, the same Date.
     case 9: return new Date(rF64())
   }
 }
@@ -279,7 +254,6 @@ const put = (o, k, v) => {
   else o[k] = v
 }
 
-// `transform`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.transform
 const call = native.transformWire
@@ -313,7 +287,6 @@ module.exports.transform = function transform (a0, a1) {
 }
 }
 
-// `transformState`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.transformState
 const call = native.transformStateWire
@@ -375,7 +348,6 @@ module.exports.transformState = function transformState (a0, a1, a2, a3) {
 }
 }
 
-// `transformEach`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.transformEach
 const call = native.transformEachWire
@@ -425,7 +397,6 @@ module.exports.transformEach = function transformEach (a0, a1) {
 }
 }
 
-// `parseNumber`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parseNumber
 const call = native.parseNumberWire
@@ -459,7 +430,6 @@ module.exports.parseNumber = function parseNumber (a0, a1) {
 }
 }
 
-// `parseNumberBigint`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parseNumberBigint
 const call = native.parseNumberBigintWire
@@ -493,7 +463,6 @@ module.exports.parseNumberBigint = function parseNumberBigint (a0, a1) {
 }
 }
 
-// `stringifyNumber`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.stringifyNumber
 const call = native.stringifyNumberWire
@@ -525,7 +494,6 @@ module.exports.stringifyNumber = function stringifyNumber (a0, a1) {
 }
 }
 
-// `parseDate`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parseDate
 const call = native.parseDateWire
@@ -559,7 +527,6 @@ module.exports.parseDate = function parseDate (a0, a1) {
 }
 }
 
-// `stringifyDate`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.stringifyDate
 const call = native.stringifyDateWire
@@ -591,7 +558,6 @@ module.exports.stringifyDate = function stringifyDate (a0, a1) {
 }
 }
 
-// `parseTime`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parseTime
 const call = native.parseTimeWire
@@ -625,7 +591,6 @@ module.exports.parseTime = function parseTime (a0, a1) {
 }
 }
 
-// `stringifyTime`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.stringifyTime
 const call = native.stringifyTimeWire
@@ -658,7 +623,6 @@ module.exports.stringifyTime = function stringifyTime (a0, a1) {
 }
 }
 
-// `parseDateTime`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.parseDateTime
 const call = native.parseDateTimeWire
@@ -692,7 +656,6 @@ module.exports.parseDateTime = function parseDateTime (a0, a1) {
 }
 }
 
-// `stringifyDateTime`: binary wire; the JSON version handles inputs of other shapes.
 {
 const json = module.exports.stringifyDateTime
 const call = native.stringifyDateTimeWire
@@ -724,7 +687,6 @@ module.exports.stringifyDateTime = function stringifyDateTime (a0, a1) {
 }
 }
 
-// A batch's structured parameters cross as JSON text, as they do in a plain call.
 const encodeParams = (name, positions) => {
   const proto = native[name].prototype
   for (const method of ['run', 'runJoined', 'rank']) {
@@ -742,9 +704,6 @@ const encodeParams = (name, positions) => {
 }
 encodeParams('TransformBatch', [0])
 
-// Batches: strings cross as one joined string and the UTF-16 end offset of each, numbers as one
-// Float64Array, which costs far less than one JS value per item. `new Batch(items)` and
-// `batch.run()` keep their shape.
 const joinItems = name => {
   const Native = native[name]
   const Batch = { [name]: function (items) {

@@ -1,13 +1,9 @@
-//! The JS values the bindings hand over as JSON, with the markers `index.cjs` writes for what
-//! JSON cannot hold (`undefined`, `NaN`, `-0`, bigints, dates, ill-formed strings, ...).
-
 use num_bigint::BigInt;
 use serde_json::Value;
 
 use super::jdate;
 use super::jstr::S;
 
-/// A JS value, as far as the adapter's checks and maskito look at one.
 #[derive(Clone, Debug)]
 pub enum V {
     Undefined,
@@ -16,16 +12,12 @@ pub enum V {
     Num(f64),
     Big(BigInt),
     Str(S),
-    /// A `Date`, by its time value (NaN when invalid).
     Date(f64),
     Arr(Vec<V>),
-    /// An object other than an array or a date, with its own enumerable keys in
-    /// `Object.keys` order.
     Obj(Vec<(String, V)>),
 }
 
 impl V {
-    /// Decodes what `index.cjs` encoded.
     pub fn from_json(v: &Value) -> V {
         match v {
             Value::Null => V::Null,
@@ -44,7 +36,6 @@ impl V {
         }
     }
 
-    /// `typeof v === 'string'`.
     pub fn as_str(&self) -> Option<&S> {
         match self {
             V::Str(s) => Some(s),
@@ -52,7 +43,6 @@ impl V {
         }
     }
 
-    /// `isPlainObject(v)` of the adapter: an object that is not an array or a date.
     pub fn as_obj(&self) -> Option<&[(String, V)]> {
         match self {
             V::Obj(entries) => Some(entries),
@@ -65,7 +55,6 @@ impl V {
     }
 }
 
-/// A one-key object that `index.cjs` wrote for a value JSON has no room for.
 fn marker(key: &str, inner: &Value) -> Option<V> {
     Some(match key {
         "$undefined" => V::Undefined,
@@ -89,9 +78,7 @@ fn marker(key: &str, inner: &Value) -> Option<V> {
                 .collect::<Option<S>>()?,
         ),
         "$object" => V::Obj(object_entries(inner.as_object()?)),
-        // A Map or a Set has no own enumerable keys.
         "$map" | "$set" => V::Obj(Vec::new()),
-        // A Buffer or a Uint8Array has one per byte.
         "$bytes" | "$buffer" => V::Obj(
             inner
                 .as_array()?
@@ -104,10 +91,7 @@ fn marker(key: &str, inner: &Value) -> Option<V> {
     })
 }
 
-/// The entries of a decoded object in `Object.keys` order: array indices first, ascending, then
-/// the other keys in the order they were written.
 fn object_entries(o: &serde_json::Map<String, Value>) -> Vec<(String, V)> {
-    // Most objects have no array-index keys: then the order is the written one.
     if !o
         .keys()
         .any(|k| k.starts_with(|c: char| c.is_ascii_digit()))
@@ -133,7 +117,6 @@ fn object_entries(o: &serde_json::Map<String, Value>) -> Vec<(String, V)> {
         .collect()
 }
 
-/// A key that is an array index (`0` to `2^32 - 2` written canonically).
 fn array_index(key: &str) -> Option<u32> {
     if key.is_empty() || (key.len() > 1 && key.starts_with('0')) {
         return None;
@@ -142,13 +125,10 @@ fn array_index(key: &str) -> Option<u32> {
     (n != u32::MAX && n.to_string() == key).then_some(n)
 }
 
-/// `obj[key]` for an own property; `None` when the object does not have it.
 pub fn get<'a>(entries: &'a [(String, V)], key: &str) -> Option<&'a V> {
     entries.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
-/// `obj[key]`, with a missing property and an `undefined` one both `None`, as `??` and
-/// destructuring defaults see them.
 pub fn defined<'a>(entries: &'a [(String, V)], key: &str) -> Option<&'a V> {
     get(entries, key).filter(|v| !v.is_undefined())
 }

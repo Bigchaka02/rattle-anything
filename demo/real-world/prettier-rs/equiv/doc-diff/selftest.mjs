@@ -1,8 +1,3 @@
-// Controls for the canonicaliser, on Prettier's own docs for a sample of corpus cases.
-//   node selftest.mjs <inputs.jsonl> [every-nth]
-// Positive: an unshared deep copy, and copies rewritten only in ways the README lists as
-// output-neutral (labels, break-parents, extra array nesting, split strings, renamed unreferenced
-// group ids), must stay equal. Negative: each single printer-visible mutation must compare unequal.
 import fs from "node:fs";
 import { flagsToOptions, prettierDoc, Canon } from "./lib.mjs";
 
@@ -28,7 +23,6 @@ const clone = (d, f = (x) => x) => {
   };
   return rec(d);
 };
-// Every node, unshared positions (for mutations).
 const nodes = (d) => {
   const out = [];
   const seen = new Set();
@@ -58,12 +52,10 @@ for (const c of cases) {
     else { neg++; if (eq) { negFail++; fail.push(`${c.name}: ${what} should differ`); } }
   };
   check(clone(doc), true, "copy");
-  // Neutral rewrites.
   check(clone(doc, (x) => (x && typeof x === "object" && !Array.isArray(x) && x.type === "indent" ? { type: "label", label: "x", contents: [x, { type: "break-parent" }, ""] } : x)), true, "labels+bp+empty");
   check(clone(doc, (x) => (typeof x === "string" && x.length > 1 && /^[ -~]*$/.test(x) ? [x.slice(0, 1), [x.slice(1)]] : x)), true, "split strings");
   if (x_refsFree(doc))
     check(clone(doc, (x) => (x && x.type === "group" && x.id ? { ...x, id: Symbol("renamed") } : x)), true, "renamed unreferenced group ids");
-  // Mutations, each on a fresh copy, at up to 3 positions per kind.
   const kinds = {
     string: (n) => {
       const i = Array.isArray(n) ? n.findIndex((s) => typeof s === "string" && s) : -1;
@@ -90,8 +82,6 @@ for (const c of cases) {
   }
 }
 function x_refsFree(doc) {
-  // Renaming every group id consistently with no references renamed would break references; only
-  // expect equality when no if-break / indent-if-break references a group.
   return !nodes(doc).some((n) => (n.type === "if-break" || n.type === "indent-if-break") && n.groupId);
 }
 console.log({ cases: cases.length, pos, posFail, neg, negFail });

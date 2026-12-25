@@ -1,23 +1,15 @@
-//! Finds the packages and source files of a JS/TS repository.
-
 use crate::walk::Canonical;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
-/// A folder with a `package.json`.
 #[derive(Clone, Debug)]
 pub struct Package {
     pub name: String,
-    /// Path relative to the root, `/`-separated; empty for the root.
     pub dir: String,
-    /// `dir/src` when it exists, else `dir`.
     pub src_root: String,
-    /// Runtime dependencies (`dependencies`, `peerDependencies`, `optionalDependencies`).
     pub deps: Vec<String>,
     pub dev_deps: Vec<String>,
-    /// Namespaces the package's own code declares (PHP's PSR-4 `autoload` and `autoload-dev`
-    /// prefixes); empty for the other languages.
     pub namespaces: Vec<String>,
 }
 
@@ -25,13 +17,11 @@ pub struct Package {
 pub enum FileKind {
     Source,
     Test,
-    /// Components and single-file components: flagged, not ported.
     Ui,
 }
 
 #[derive(Clone, Debug)]
 pub struct SourceFile {
-    /// Path relative to the root, `/`-separated.
     pub path: String,
     pub package: usize,
     pub kind: FileKind,
@@ -43,7 +33,6 @@ pub struct Workspace {
     pub files: Vec<SourceFile>,
 }
 
-/// Folders that never hold product code.
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
     "fixtures",
@@ -52,15 +41,11 @@ const SKIP_DIRS: &[&str] = &[
     "playground",
     "examples",
 ];
-/// Build output, skipped beside a `package.json` (or at the root): `src/commands/build` is code.
 const OUTPUT_DIRS: &[&str] = &["dist", "build", "out", "target", "coverage"];
 pub(crate) const SOURCE_EXTS: &[&str] = &["ts", "mts", "cts", "js", "mjs", "cjs"];
 pub(crate) const UI_EXTS: &[&str] = &["tsx", "jsx", "vue", "svelte", "astro"];
 const TEST_DIRS: &[&str] = &["test", "tests", "__tests__", "e2e"];
 
-/// Whether discovery skips the folder named `name` under `parent`, in the repository `top`,
-/// because of that name. The obligation registry asks here too, so the folders it calls skipped
-/// are the ones the walk below leaves out.
 pub(crate) fn skips(top: &Path, parent: Option<&Path>, name: &str) -> bool {
     SKIP_DIRS.contains(&name)
         || (OUTPUT_DIRS.contains(&name)
@@ -139,14 +124,12 @@ pub fn discover(root: &Path) -> Result<Workspace> {
     Ok(Workspace { packages, files })
 }
 
-/// What a file is, or `None` when it is not code we analyze.
 fn classify(rel: &str) -> Option<FileKind> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     let ext = name.rsplit_once('.').map(|(_, e)| e)?;
     if name.ends_with(".d.ts") || name.ends_with(".d.mts") || name.ends_with(".d.cts") {
         return None;
     }
-    // Tool configs (`vite.config.ts`, `eslint.config.js`) are not product code.
     if name.contains(".config.") || name.starts_with('.') {
         return None;
     }
@@ -170,8 +153,6 @@ fn classify(rel: &str) -> Option<FileKind> {
     }
 }
 
-/// Read a package manifest. An EJS template is not a workspace manifest until rendered;
-/// other read or parse failures must not silently remove a package from discovery.
 fn read_package(root: &Path, rel: &str) -> Result<Option<Package>> {
     let text = std::fs::read_to_string(root.join(rel)).with_context(|| format!("reading {rel}"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
@@ -229,7 +210,6 @@ fn read_package(root: &Path, rel: &str) -> Result<Option<Package>> {
     }))
 }
 
-/// The package whose folder is the longest prefix of `path`.
 fn owning_package(packages: &[Package], path: &str) -> usize {
     packages
         .iter()

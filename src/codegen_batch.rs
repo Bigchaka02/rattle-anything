@@ -1,16 +1,3 @@
-//! Batch classes: a function run over many items that stay on the Rust side.
-//!
-//! `bridge --batch fuzzyScore:text` gives the crate a `FuzzyScoreBatch` class: the constructor
-//! takes the items (the `text` values) once; `run(query)` applies the port to every item on all
-//! cores and returns the results as one typed array; `rank(query, min)` returns the indexes of
-//! the items whose result is at least `min`, best first. One call does what a loop of per-item
-//! calls did, so the crossing is paid once instead of per item.
-//!
-//! The default index calls the port per item. A port can do better by defining
-//! `pub struct FuzzyScoreIndex` in `port.rt` with `pub fn new(items: Vec<T>) -> Self` and
-//! `pub fn run(&self, <other params>) -> Result<Vec<R>, String>`: it can prepare the items once
-//! (lowercase them, build masks) and the class uses it instead.
-
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::bridge::{Kind, Manifest, snake_case};
 use crate::codegen::{PortApi, PortFn};
 
-/// `--batch function:param`: run `function` over many values of `param`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Batch {
     pub function: String,
@@ -60,21 +46,17 @@ pub fn pascal(name: &str) -> String {
     out
 }
 
-/// A batch the port's signature allows.
 pub(crate) struct Spec<'a> {
     pub f: &'a PortFn,
     pub item: usize,
-    /// The stored item type (`&str` items are stored as `String`).
     pub item_ty: String,
     pub class: String,
     pub index: String,
     pub custom: bool,
-    /// The custom index has its own `rank(&self, <fixed>, min: f64) -> Result<Vec<u32>, String>`.
     pub custom_rank: bool,
 }
 
 const ITEMS: &[&str] = &["String", "&str", "f64", "i64", "bool"];
-/// Whether a parameter type is `Copy`, so each item's call takes it as is; the rest are cloned.
 pub(crate) fn is_copy(ty: &str) -> bool {
     let ty = ty.trim();
     if let Some(inner) = ty.strip_prefix("Option<").and_then(|t| t.strip_suffix('>')) {
@@ -107,25 +89,18 @@ pub(crate) fn is_copy(ty: &str) -> bool {
 
 const RESULTS: &[&str] = &["f64", "i64", "bool", "String", "Vec<u16>"];
 
-/// A result of JS string code units (lone surrogates kept): napi hands them back as they are;
-/// wasm and Python batches have no such string, so they refuse it.
 const UNITS: &str = "Vec<u16>";
 
-/// Why a batch over this result cannot be generated for `kind`, if it cannot.
 pub(crate) fn result_refused(ret: &str, kind: &str) -> Option<String> {
     (ret == UNITS).then(|| {
         format!("batch results of `Vec<u16>` (strings with lone surrogates) need a napi crate; this one is {kind}")
     })
 }
 
-/// Whether a parameter crosses as JSON text through `index.cjs`'s codec, as it does in a plain
-/// call: napi's own conversion of a `serde_json::Value` turns a Date into `{}` and drops
-/// bigints, `undefined`, NaN and the other markers.
 fn as_json(ty: &str) -> bool {
     crate::codegen::wire(ty) == crate::codegen::Wire::Json
 }
 
-/// `names` joined with commas, or `none`.
 fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
     let names: Vec<&str> = names.collect();
     if names.is_empty() {
@@ -135,13 +110,10 @@ fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-/// Why a batch cannot be generated, or its spec.
 fn spec<'a>(b: &Batch, api: &'a PortApi) -> Result<Spec<'a>, String> {
     spec_with(b, api, false)
 }
 
-/// The spec; `dynamic` also accepts `serde_json::Value` items and results (Ruby converts them
-/// per item in Rust).
 pub(crate) fn spec_with<'a>(
     b: &Batch,
     api: &'a PortApi,
@@ -222,7 +194,6 @@ fn spec_of<'a>(b: &Batch, api: &'a PortApi, dynamic: bool) -> Result<Spec<'a>, S
     })
 }
 
-/// The non-item parameters, as `name: Type` (by value: `&str` becomes `String`).
 pub(crate) fn fixed(s: &Spec) -> Vec<(String, String)> {
     s.f.params
         .iter()
@@ -241,7 +212,6 @@ pub(crate) fn fixed(s: &Spec) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The default index: the items as the port takes them, the port called per item.
 pub(crate) fn default_index(s: &Spec, parallel: bool) -> String {
     let fixed = fixed(s);
     let fixed_names: Vec<&str> = fixed.iter().map(|(n, _)| n.as_str()).collect();
@@ -291,7 +261,6 @@ pub(crate) fn default_index(s: &Spec, parallel: bool) -> String {
     )
 }
 
-/// How each language hands back a `Vec<R>`.
 fn napi_out(ret: &str) -> (&'static str, &'static str) {
     match ret {
         "f64" => (
@@ -314,9 +283,6 @@ fn napi_out(ret: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// A name for a local the generated `rank` binds: `base`, or `base_` (`base__`, ...) when one of
-/// the ports' own parameters, which are in scope there, already declares it. The parameter list of
-/// the function being generated is the list: a second one would drift from it.
 pub(crate) fn local(base: &str, params: &[&str]) -> String {
     let mut name = base.to_string();
     while params.contains(&name.as_str()) {
@@ -325,7 +291,6 @@ pub(crate) fn local(base: &str, params: &[&str]) -> String {
     name
 }
 
-/// The result `rank` sorts by, as a Rust expression over `r`, when results can be ranked.
 fn rank_value(ret: &str) -> Option<&'static str> {
     match ret {
         "f64" => Some("r"),
@@ -334,14 +299,10 @@ fn rank_value(ret: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether a batch over a port returning `ret` gets a `rank` at all.
 pub(crate) fn ranked(ret: &str) -> bool {
     rank_value(ret).is_some()
 }
 
-/// The ranking code for a spec: the index's own `rank` when it has one, else the generic body
-/// over `run`'s results (the generated call is switched by [`use_custom_rank`]). `names` is the
-/// generated function's own parameter list, which the threshold's name must stay free of.
 pub(crate) fn rank_for(s: &Spec, names: &[&str]) -> Option<String> {
     let body = rank_body(s.f.ret.trim(), &local("min", names))?;
     Some(if s.custom_rank {
@@ -351,8 +312,6 @@ pub(crate) fn rank_for(s: &Spec, names: &[&str]) -> Option<String> {
     })
 }
 
-/// In code appended to `out` since `from`: calls the index's `rank(<fixed>, min)` instead of
-/// `run(<fixed>)`, when it has one.
 pub(crate) fn use_custom_rank(out: &mut String, from: usize, s: &Spec, names: &[&str]) {
     if !s.custom_rank {
         return;
@@ -368,8 +327,6 @@ pub(crate) fn use_custom_rank(out: &mut String, from: usize, s: &Spec, names: &[
     out.push_str(&tail.replacen(&format!(".run({args})"), &format!(".rank({with_min})"), 1));
 }
 
-/// The generic `rank` body over `run`'s results, reading the threshold from `min`: the caller
-/// passes the name its own parameter list leaves free (see [`local`]).
 pub(crate) fn rank_body(ret: &str, min: &str) -> Option<String> {
     let value = rank_value(ret)?;
     Some(format!(
@@ -380,7 +337,6 @@ pub(crate) fn rank_body(ret: &str, min: &str) -> Option<String> {
     ))
 }
 
-/// Batch classes for a napi-rs or wasm-bindgen `lib.rs`.
 pub fn js_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
     let mut out = String::new();
     let parallel = m.kind == Kind::Napi;
@@ -423,9 +379,6 @@ pub fn js_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
         let names: Vec<&str> = fixed.iter().map(|(n, _)| n.as_str()).collect();
         let (out_ty, out_expr) = napi_out(ret);
         let wasm = m.kind == Kind::Wasm;
-        // Structured parameters arrive as JSON text and are read as a plain call reads them: a
-        // typed one with `from_plain_json`, which reads `undefined` as `null` and unwraps the
-        // `$object` escapes, unless the port takes `serde_json::Value` (`codegen::body`).
         let decode: String = fixed
             .iter()
             .filter(|(_, t)| as_json(t))
@@ -566,8 +519,6 @@ pub fn js_rs(m: &Manifest, api: &PortApi) -> Result<String, String> {
                 "napi::bindgen_prelude::Uint32Array::new(order)"
             };
             let sep = if params.is_empty() { "" } else { ", " };
-            // A port parameter called `min` is in `rank`'s own parameter list: the threshold must
-            // not be declared beside it.
             let min = local("min", &names);
             let _ = write!(
                 out,
@@ -591,18 +542,13 @@ pub(crate) enum Items {
     Other,
 }
 
-/// A napi batch whose values cross in bulk instead of one JS value per item.
 pub(crate) struct FastBatch {
     class: String,
     items: Items,
     strings_out: bool,
-    /// Results of code units (`Vec<u16>`), joined the same way.
     units_out: bool,
 }
 
-/// The napi batches whose items or results cross in bulk. One JS value per item costs more than
-/// the work of a small function, so `index.cjs` joins string items into one string, packs number
-/// items into a `Float64Array`, and splits joined string results with `slice`.
 pub(crate) fn fast_batches(m: &Manifest, api: &PortApi) -> Vec<FastBatch> {
     if m.kind != Kind::Napi {
         return Vec::new();
@@ -624,8 +570,6 @@ pub(crate) fn fast_batches(m: &Manifest, api: &PortApi) -> Vec<FastBatch> {
         .collect()
 }
 
-/// Batch classes whose `run` and `rank` take structured parameters, with their positions: JS
-/// encodes those as a plain call does, and the class reads them back.
 fn json_params(m: &Manifest, api: &PortApi) -> Vec<(String, Vec<usize>)> {
     if !matches!(m.kind, Kind::Napi | Kind::Wasm) {
         return Vec::new();
@@ -724,8 +668,6 @@ fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
 }
 "#;
 
-/// The `index.cjs` part that sends and receives the values of [`fast_batches`] in bulk, and
-/// encodes the structured parameters of every batch's `run` and `rank`.
 pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
     let mut out = String::new();
     let json = json_params(m, api);
@@ -737,7 +679,6 @@ pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
         }
     }
     out.push_str(&fast_cjs(m, api));
-    // After `splitResults`, which replaces `run`, so a refusal names the method that was called.
     let strings = string_params(m, api);
     if !strings.is_empty() {
         out.push_str(CHECK_STRINGS_CJS);
@@ -749,10 +690,6 @@ pub fn index_cjs(m: &Manifest, api: &PortApi) -> String {
     out
 }
 
-/// For each batch class, the positions of the `run` and `rank` parameters a Rust `String` holds
-/// (`String`, `&str`, `Option<String>`, `Vec<String>`): napi and wasm-bindgen put U+FFFD in place
-/// of a lone surrogate there without a word, where a plain call refuses it
-/// (`codegen::string_params`).
 fn string_params(m: &Manifest, api: &PortApi) -> Vec<(String, Vec<usize>)> {
     if !matches!(m.kind, Kind::Napi | Kind::Wasm) {
         return Vec::new();
@@ -841,8 +778,6 @@ fn fast_cjs(m: &Manifest, api: &PortApi) -> String {
 
 const JOINED_CJS: &str = r#"
 // Batches: strings cross as one joined string and the UTF-16 end offset of each, numbers as one
-// Float64Array, which costs far less than one JS value per item. `new Batch(items)` and
-// `batch.run()` keep their shape.
 const joinItems = name => {
   const Native = native[name]
   const Batch = { [name]: function (items) {
@@ -889,7 +824,6 @@ const splitResults = name => {
 }
 "#;
 
-/// Batch classes for a PyO3 `lib.rs`, and the names to register.
 pub fn py_rs(m: &Manifest, api: &PortApi) -> Result<(String, Vec<String>), String> {
     let mut out = String::new();
     let mut classes = Vec::new();
@@ -942,9 +876,6 @@ pub fn py_rs(m: &Manifest, api: &PortApi) -> Result<(String, Vec<String>), Strin
     Ok((out, classes))
 }
 
-/// Whether the crate depends on rayon: every crate with batches. Wasm gets it too, so a
-/// `port.rs` index using it builds for both kinds: without threads, rayon runs on the calling
-/// thread.
 pub fn needs_rayon(m: &Manifest) -> bool {
     !m.batches.is_empty()
 }
@@ -1036,10 +967,8 @@ mod tests {
             js.contains("let opts: serde_json::Value = crate::js::from_json(&opts)?;"),
             "{js}"
         );
-        // Each helper only where a batch uses it: no string results here.
         assert!(js.contains("fn joined_units("), "{js}");
         assert!(!js.contains("fn joined("), "{js}");
-        // No `rank` for code units, and the doc does not promise one.
         assert!(
             !js.contains("pub fn rank(") && !js.contains("`rank`"),
             "{js}"
@@ -1059,9 +988,6 @@ mod tests {
         assert!(err.contains("need a napi crate"), "{err}");
     }
 
-    /// Review of the Maskito port: a batch's `String` parameters other than the items went through
-    /// napi's conversion, which puts U+FFFD in place of a lone surrogate, while a plain call refuses
-    /// one with a `TypeError`.
     #[test]
     fn string_parameters_of_a_batch_refuse_a_lone_surrogate() {
         let api = crate::codegen::parse_port(
@@ -1070,7 +996,6 @@ mod tests {
         let m = manifest(vec![Batch::parse("cut:s").unwrap()]);
         let cjs = index_cjs(&m, &api);
         assert!(cjs.contains("checkStrings('CutBatch', [0, 2])"), "{cjs}");
-        // The generated runtime, run over a stand-in for the native class.
         let script = format!(
             "const native = {{ CutBatch: class {{ constructor (items) {{ this.items = items }} \
              run (sep, n, more) {{ return this.items.map(s => s + sep + more.join('')) }} \
@@ -1108,14 +1033,8 @@ mod tests {
         );
     }
 
-    /// Review of the Maskito port: a batch read every structured parameter with `from_json`,
-    /// where a plain call reads a typed one with `from_plain_json`: `undefined` for an
-    /// `Option<Opts>` whose fields are all optional became `Some(Opts { .. })` in a batch and
-    /// `None` in a plain call, and an `$object` escape failed to read in a batch only.
     #[test]
     fn a_batch_reads_structured_parameters_as_a_plain_call_does() {
-        // A port that never names `serde_json::Value` reads typed parameters with
-        // `from_plain_json`; one that does reads every structured parameter with `from_json`.
         for (port, helper) in [
             (
                 "pub struct Opts {\n    pub sep: Option<String>,\n}\n\
@@ -1163,14 +1082,11 @@ mod tests {
             Batch::parse("scale:v").unwrap(),
         ]);
         let js = js_rs(&m, &api).unwrap();
-        // The port's own `min` is in `rank`'s parameter list: the threshold is renamed, once.
         assert!(
             js.contains("pub fn rank(&self, min: i64, min_: f64)"),
             "{js}"
         );
-        // One `min_` for the port that declares `min`, one `min` for the one that does not.
         assert_eq!(js.matches(">= min_)").count(), 1, "{js}");
-        // A port that does not declare `min` keeps the name it always had.
         assert!(js.contains("pub fn rank(&self, by: i64, min: f64)"), "{js}");
         assert_eq!(js.matches(">= min)").count(), 1, "{js}");
 
@@ -1184,7 +1100,6 @@ mod tests {
             "{py}"
         );
 
-        // A custom index's `rank` is called with the same free name.
         let mut s = spec(&Batch::parse("clamp:v").unwrap(), &api).unwrap();
         s.custom_rank = true;
         let mut out = "x.run(min)".to_string();
@@ -1238,7 +1153,6 @@ mod tests {
             py.contains("py_.detach(|| self.inner.run(run, py, error)).map_err(crate::error)?"),
             "{py}"
         );
-        // Non-colliding batch keeps ordinary `py`.
         assert!(
             py.contains("fn run(&self, py: Python<'_>, factor: f64)"),
             "{py}"

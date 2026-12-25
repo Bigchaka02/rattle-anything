@@ -1,6 +1,3 @@
-//! PowerShell units: bridge, record, build, diff, gate, enable and disable on a `.psm1` module,
-//! through `pwsh` (skipped without PowerShell 7.4 or newer).
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -421,10 +418,6 @@ fn a_module_records_diffs_gates_and_switches_on() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// A unit that calls a function from a file the recording did not load: the
-/// `CommandNotFoundException` that reaches the driver is a gap in the harness, not behavior of the
-/// unit, so `record` fails, names the function and keeps the previous `cases.jsonl`. A unit that
-/// throws `CommandNotFoundException` itself is behavior and still records.
 #[test]
 fn a_call_the_recording_did_not_load_fails_it_and_a_thrown_one_records() {
     if !common::have_with(
@@ -451,7 +444,6 @@ fn a_call_the_recording_did_not_load_fails_it_and_a_thrown_one_records() {
         "function Get-Base([int]$Value) {\n    $Value + 10\n}\n",
     )
     .unwrap();
-    // One file that keeps its helper to itself: the recording sees every function it calls.
     let alone = "function Get-Base([int]$Value) {\n    $Value + 10\n}\n\n\
                  function Get-Total([int]$Value) {\n    (Get-Base -Value $Value) + 5\n}\n\n\
                  Export-ModuleMember -Function Get-Total\n";
@@ -488,9 +480,6 @@ fn a_call_the_recording_did_not_load_fails_it_and_a_thrown_one_records() {
         "{cases}"
     );
 
-    // The helper now lives in a file this unit does not carry: `Get-Base` is not loaded, and the
-    // driver's `CommandNotFoundException` says so. Recording it would check a port against a
-    // function that was never there.
     std::fs::write(
         app.join("Tools.psm1"),
         "function Get-Total([int]$Value) {\n    (Get-Base -Value $Value) + 5\n}\n\n\
@@ -508,7 +497,6 @@ fn a_call_the_recording_did_not_load_fails_it_and_a_thrown_one_records() {
         "a failed recording keeps the previous cases.jsonl"
     );
 
-    // The unit throws that exception itself: what it does, so it records as its behavior.
     std::fs::write(
         app.join("Tools.psm1"),
         "function Get-Total([int]$Value) {\n    \

@@ -1,5 +1,3 @@
-//! Each build starts from its own copy of the bridge, fixtures and sources.
-//! Only the private Cargo target and copies of path dependencies are shared.
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,9 +8,7 @@ use toml_edit::{DocumentMut, Item};
 
 use crate::harness::Scratch;
 
-/// Create a new private directory without removing or reusing a colliding path.
 pub(crate) fn scratch(original: &Path) -> Result<Scratch> {
-    // Parallel calls can observe the same clock tick in one process.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let temp = std::env::temp_dir().canonicalize()?;
     ensure!(
@@ -48,7 +44,6 @@ pub(crate) fn prepare(original: &Path, root: &Path) -> Result<PathBuf> {
         bytes: 0,
     };
     copier.package(original, &source)?;
-    // rustc compiles the trials, and each one replaces the Rust copy.
     crate::rattle::keep_the_copy(&source)?;
     Ok(source)
 }
@@ -60,8 +55,6 @@ struct Copier<'a> {
     bytes: u64,
 }
 
-// Path dependencies are staged as sibling packages. The original workspace
-// above a package is absent, so Cargo cannot resolve fields inherited from it.
 fn needs_parent_workspace(doc: &DocumentMut) -> bool {
     fn inherited(section: &str, item: &Item) -> bool {
         item.as_table_like().is_some_and(|table| {
@@ -94,8 +87,6 @@ impl Copier<'_> {
             "cannot stage {} for mutation testing because it requires its parent workspace. Use a standalone manifest with explicit package fields, dependencies and lints",
             from.join("Cargo.toml").display()
         );
-        // Source files move with each trial. Keep their paths package-relative
-        // even when the original points at its own files by absolute path.
         for (section, key) in [("lib", "path"), ("package", "build")] {
             if let Some(field) = doc.get_mut(section).and_then(|t| t.get_mut(key))
                 && let Some(path) = field.as_str()
@@ -139,8 +130,6 @@ impl Copier<'_> {
         Ok(())
     }
 
-    // Restrict the walk to Cargo's own dependency tables. Tool metadata
-    // may contain arbitrary `path` values, even nested under `dependencies`.
     fn sections(&mut self, item: &mut Item, from: &Path) -> Result<()> {
         for section in [
             "dependencies",

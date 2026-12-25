@@ -1,6 +1,3 @@
-//! The index page: `views/index.html` rendered as eta 4 renders it (`autoTrim: [false, 'nl']`:
-//! the newline after each tag is dropped).
-
 use std::sync::OnceLock;
 
 use json_server_js::value::ordered_keys;
@@ -8,7 +5,6 @@ use serde_json::{Map, Value};
 
 const TEMPLATE: &str = include_str!("index.html");
 
-/// The text between the template's tags, in order.
 fn pieces() -> &'static [String] {
     static PIECES: OnceLock<Vec<String>> = OnceLock::new();
     PIECES.get_or_init(|| {
@@ -37,7 +33,6 @@ fn pieces() -> &'static [String] {
     })
 }
 
-/// eta's `XMLEscape`.
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -53,7 +48,6 @@ pub fn escape(s: &str) -> String {
     out
 }
 
-/// The page for the database's data.
 pub fn render(data: &Map<String, Value>) -> String {
     let s = pieces();
     let mut out = String::with_capacity(TEMPLATE.len() + 128 * data.len());

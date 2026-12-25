@@ -5,12 +5,10 @@
 
 use serde_json::Value;
 
-/// Ruby's `\s`: ASCII whitespace.
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c' | '\x0b')
 }
 
-/// Ruby's class name of a JSON-shaped value, as `NoMethodError` messages print it.
 fn ruby_class(v: &Value) -> &'static str {
     match v {
         Value::Null => "nil",
@@ -31,7 +29,6 @@ fn no_method(name: &str, v: &Value) -> String {
     )
 }
 
-/// Ruby's `Float#to_s`: shortest round-trip digits, exponent form outside 1e-4..1e15.
 fn float_to_s(x: f64) -> String {
     if x.is_nan() {
         return "NaN".into();
@@ -43,7 +40,7 @@ fn float_to_s(x: f64) -> String {
             "-Infinity".into()
         };
     }
-    let sci = format!("{x:e}"); // like "-1.2345e3"
+    let sci = format!("{x:e}");
     let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
     let exp: i32 = exp.parse().unwrap_or(0);
     let negative = mantissa.starts_with('-');
@@ -73,7 +70,6 @@ fn float_to_s(x: f64) -> String {
     }
 }
 
-/// Ruby's `String#inspect` for the characters these inputs hold.
 fn inspect_str(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -96,13 +92,11 @@ fn inspect_str(s: &str) -> String {
         }
     }
     out.push('"');
-    // `#{`, `#$` and `#@` would interpolate: Ruby escapes the `#`.
     out.replace("#{", "\\#{")
         .replace("#$", "\\#$")
         .replace("#@", "\\#@")
 }
 
-/// A Ruby Symbol, which crosses as `{"$sym": name}`.
 fn symbol(v: &Value) -> Option<&str> {
     match v {
         Value::Object(map) if map.len() == 1 => map.get("$sym")?.as_str(),
@@ -145,7 +139,6 @@ fn inspect(v: &Value) -> String {
     }
 }
 
-/// Ruby's `to_s`.
 fn to_s(v: &Value) -> String {
     if let Some(name) = symbol(v) {
         return name.to_string();
@@ -165,7 +158,6 @@ fn to_s(v: &Value) -> String {
     }
 }
 
-/// Port of `shellsplit` (`shellwords.rb:91`): the scan regex, by hand.
 pub fn shellsplit(line: Value) -> Result<Value, String> {
     let Value::String(line) = &line else {
         return Err(no_method("scan", &line));
@@ -209,7 +201,6 @@ pub fn shellsplit(line: Value) -> Result<Value, String> {
             }
             i = end + 1;
         } else if c == '\\' {
-            // `\\.?` with /m, then `gsub(/\\(.)/, '\1')`, whose `.` skips newlines.
             match chars.get(i + 1) {
                 Some('\n') => {
                     field.push_str("\\\n");
@@ -230,7 +221,6 @@ pub fn shellsplit(line: Value) -> Result<Value, String> {
                 inspect_str(line)
             ));
         }
-        // `(\s|\z)?`: one separator, or the end, closes the field.
         if i >= chars.len() || is_space(chars[i]) {
             if i < chars.len() {
                 i += 1;
@@ -241,7 +231,6 @@ pub fn shellsplit(line: Value) -> Result<Value, String> {
     Ok(Value::Array(words))
 }
 
-/// The index of the `"` closing a double-quoted string that starts at `from`.
 fn closing_quote(chars: &[char], from: usize) -> Option<usize> {
     let mut j = from;
     while j < chars.len() {
@@ -255,7 +244,6 @@ fn closing_quote(chars: &[char], from: usize) -> Option<usize> {
     None
 }
 
-/// Port of `shellescape` (`shellwords.rb:135`).
 pub fn shellescape(str: Value) -> Result<Value, String> {
     let text = to_s(&str);
     if text.is_empty() {
@@ -275,11 +263,9 @@ pub fn shellescape(str: Value) -> Result<Value, String> {
     Ok(Value::String(out))
 }
 
-/// Port of `shelljoin` (`shellwords.rb:167`).
 pub fn shelljoin(array: Value) -> Result<Value, String> {
     let items: Vec<Value> = match &array {
         Value::Array(items) => items.clone(),
-        // `Hash#map` yields `[key, value]` pairs.
         Value::Object(map) => map
             .iter()
             .map(|(k, v)| Value::Array(vec![Value::String(k.clone()), v.clone()]))
@@ -300,7 +286,6 @@ mod tests {
 
     #[test]
     fn symbols_are_their_names() {
-        // `Shellwords.shellescape(:sym)` is "sym"; `[:a].to_s` is "[:a]".
         assert_eq!(shellescape(json!({ "$sym": "sym" })).unwrap(), json!("sym"));
         assert_eq!(
             inspect(&json!([{ "$sym": "a" }, { "$sym": "b c" }])),

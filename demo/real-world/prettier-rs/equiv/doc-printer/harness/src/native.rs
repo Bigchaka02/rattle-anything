@@ -1,12 +1,3 @@
-//! Bounded-exhaustive enumeration of native `Doc` values: the representation the port's printers
-//! actually build and hand to `propagate_breaks` and `print`, not docs read through
-//! `from_value`. Each doc is printed natively here and written in Prettier's doc JSON (`to_value`)
-//! for the JS side, which rebuilds it with Prettier's object identity and prints it with
-//! `printDocToString`.
-//!
-//! Docs are unranked by index (`nth`), so a shard is a range of indices and nothing is held in
-//! memory beyond the per-size counts.
-
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -44,7 +35,6 @@ fn group(c: Doc, brk: bool, id: Option<&str>) -> Doc {
         id: id.map(String::from),
     }
 }
-/// `conditionalGroup(states, {shouldBreak})`, as `prettier_js_rs::doc::cond_group` builds it.
 fn cond(states: Vec<Doc>, brk: bool, id: Option<&str>) -> Doc {
     let (contents, states) = port::conditional_group_parts(states);
     Doc::Group {
@@ -72,11 +62,6 @@ fn if_break(a: Doc, b: Doc, id: Option<&str>) -> Doc {
     }
 }
 
-/// The `full` alphabet of `grammar.mjs`, built natively, plus the native shapes the JSON
-/// alphabet cannot express or never produced: `Align::Text("")` / `Text(" ")` (what the YAML and
-/// Markdown printers build for a zero / one column string align), `Align::Width(0)`, a `Shared`
-/// node, one `Shared` node reached twice, and a group with expanded states whose `contents` is
-/// not `states[0]` (what `strip_trailing_hardline` leaves).
 pub fn native() -> Alphabet {
     Alphabet {
         leaves: vec![
@@ -187,7 +172,6 @@ impl Enumerator {
         total
     }
 
-    /// Ordered sequences of docs whose sizes sum to `total`, at least `min` long.
     fn seqs(&mut self, total: usize, min: usize) -> u128 {
         if total == 0 {
             return u128::from(min == 0);
@@ -269,7 +253,6 @@ impl Enumerator {
     }
 }
 
-/// The first group id in preorder (a node's own id before its children's).
 pub fn first_id(d: &Doc) -> Option<&str> {
     match d {
         Doc::Group {
@@ -299,7 +282,6 @@ pub fn first_id(d: &Doc) -> Option<&str> {
     }
 }
 
-/// Does printing depend on `useTabs` / `tabWidth` (an indent, align or indent-if-break)?
 pub fn has_indentation(d: &Doc) -> bool {
     match d {
         Doc::Indent(_) | Doc::Align(..) | Doc::IndentIfBreak { .. } => true,
@@ -331,9 +313,6 @@ fn num(f: f64) -> Value {
     }
 }
 
-/// Prettier's doc for a native `Doc`, as its builders make it. A `Shared` node is written once as
-/// `{"$def": k, "doc": ...}` and then as `{"$ref": k}`, so the JS side can give every reach of it
-/// the same object (as one JS value used twice would be).
 pub fn to_value(d: &Doc) -> Value {
     fn obj(ty: &str, fields: Vec<(&str, Value)>) -> Value {
         let mut m = Map::new();
@@ -448,7 +427,6 @@ pub fn to_value(d: &Doc) -> Value {
     rec(d, &mut HashMap::new())
 }
 
-/// Prints a native doc as `printDocToString` would: propagate breaks, then print.
 pub fn print_native(d: &Doc, o: &PrintOptions) -> Value {
     let r = port::propagate_breaks(d).and_then(|()| port::print(d, o));
     match r {
