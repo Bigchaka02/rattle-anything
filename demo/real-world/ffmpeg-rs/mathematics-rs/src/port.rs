@@ -1,5 +1,6 @@
 // A Rust port of FFmpeg n7.1 libavutil/mathematics.c, changed from the C original.
 // Copyright (c) 2005-2012 Michael Niedermayer
+//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT

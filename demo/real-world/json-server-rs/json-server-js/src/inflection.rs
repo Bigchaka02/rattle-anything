@@ -1,3 +1,5 @@
+//! inflection 3.0.2 (MIT): `singularize` and `pluralize`.
+
 use std::sync::OnceLock;
 
 use regex::Regex;

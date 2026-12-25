@@ -1,3 +1,6 @@
+//! sirv 3.0.2 (MIT) in dev mode, as json-server's `createApp` mounts it: files under a folder, looked up on
+//! every request, with `Cache-Control: no-store` and byte ranges.
+
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 

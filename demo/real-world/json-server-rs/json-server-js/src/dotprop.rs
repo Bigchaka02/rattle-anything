@@ -1,3 +1,5 @@
+//! dot-prop 10.1.0 (MIT): `parsePath`, `getProperty` and `setProperty` on JSON values.
+
 use std::borrow::Cow;
 
 use serde_json::{Map, Value};

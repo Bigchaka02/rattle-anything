@@ -1,3 +1,7 @@
+//! The Rust port of `src/app.ts` and `src/bin.ts` (json-server, MIT): the HTTP app, the
+//! database file and the command line; and of `src/rust/app-requests.ts`, the adapter that
+//! sends the app a list of requests so they can be recorded and compared.
+
 #![forbid(unsafe_code)]
 
 pub mod cli;

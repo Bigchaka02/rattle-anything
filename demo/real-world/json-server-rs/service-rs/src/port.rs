@@ -1,3 +1,6 @@
+//! The Rust port of `src/service.ts` (json-server, MIT), and of `src/rust/service-calls.ts`, the
+//! adapter that runs a list of Service calls so they can be recorded and compared.
+
 #![forbid(unsafe_code)]
 
 use serde_json::{Map, Value};
@@ -450,6 +453,9 @@ pub mod service {
         !truthy(v) && !matches!(v, Some(Value::Number(n)) if n.as_f64() == Some(0.0))
     }
 
+    /// sort-on 7.0.0 (MIT): `sortOn(items, fields)`, with `-field` for descending, compared as
+    /// JS compares (ICU collation for two strings). A path dot-prop rejects throws, but only once
+    /// the sort compares two items.
     pub fn sort_on<'a>(
         items: Vec<Cow<'a, Value>>,
         sort: &str,

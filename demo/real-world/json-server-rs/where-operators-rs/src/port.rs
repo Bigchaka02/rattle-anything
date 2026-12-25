@@ -1,3 +1,5 @@
+//! The Rust port of `src/where-operators.ts` (json-server, MIT).
+
 #![forbid(unsafe_code)]
 
 pub const WHERE_OPERATORS: [&str; 10] = [

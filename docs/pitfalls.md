@@ -1001,6 +1001,14 @@ a write, and the reader printed the weekday of the stored time; the fixture's da
 on a Tuesday nothing changed and two tests failed on every system. What a test compares with today's
 date must not come round again: print the days since the fixture's date, not a weekday or a month.
 
+**Removing comments removed parts of licences.** A script kept the comments that said "copyright" or
+"licence", paragraph by paragraph, and a pushed commit lost most of zlib's notice, which "may not be
+removed or altered" and has neither word in most paragraphs, and the lines that name a ported
+project and its licence ("mrmime 2.0.1 (MIT)"). It also left the second halves of comments in the
+templates, since it judged single lines. A comment is kept or dropped as a whole, a file's header
+stays when any of it is legal text, and what was removed is searched for legal words
+(`git diff -U0 | grep -iE '^-.*(copyright|licen[sc]e|warrant|permission|as-is|MIT|BSD)'`) before the commit.
+
 **A local path reached a committed manifest.** Demo manifests keep a placeholder `root`; check
 `git diff --cached` for `/Users/` and `/home/` before committing (`scripts/check-secrets.sh`
 does this in the pre-commit hook).

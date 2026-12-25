@@ -1,3 +1,6 @@
+//! The Rust port of `src/parse-where.ts` (json-server, MIT): a query string such as
+//! `views:gt=100&title:contains=json` becomes a where object, `{"views":{"gt":100},...}`.
+
 #![forbid(unsafe_code)]
 
 use json_server_js::{dotprop, number, url};

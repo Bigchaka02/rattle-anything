@@ -2,6 +2,7 @@
 // Copyright (C) 2007 Michael Niedermayer
 // Copyright (C) 2009 Konstantin Shishkov
 // based on public domain SHA-1 code by Steve Reid and on BSD-licensed SHA-2 code by Aaron D. Gifford
+//
 // This library is free software; you can redistribute it and/or modify it under the terms of
 // the GNU Lesser General Public License as published by the Free Software Foundation; either
 // version 2.1 of the License, or (at your option) any later version. It is distributed WITHOUT

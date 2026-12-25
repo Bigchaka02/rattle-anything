@@ -1,3 +1,5 @@
+//! The Rust port of `src/paginate.ts` (json-server, MIT).
+
 #![forbid(unsafe_code)]
 
 use serde_json::Value;

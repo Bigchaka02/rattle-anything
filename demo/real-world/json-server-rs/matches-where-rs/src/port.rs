@@ -1,3 +1,6 @@
+//! The Rust port of `src/matches-where.ts` (json-server, MIT): whether an item matches a where
+//! object, with JavaScript's comparison rules.
+
 #![forbid(unsafe_code)]
 
 use std::borrow::Cow;

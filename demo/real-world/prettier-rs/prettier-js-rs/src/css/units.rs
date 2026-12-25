@@ -1,3 +1,5 @@
+//! Prettier 3.6.2's CSS unit spellings (`css-units.evaluate.js`, data of css-units-list, MIT).
+
 pub const UNITS: [(&str, &str); 62] = [
     ("em", "em"),
     ("rem", "rem"),
