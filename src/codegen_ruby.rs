@@ -562,7 +562,6 @@ rescue StandardError, ScriptError => e
   { "error" => e.message, "error_type" => e.class.name }
 end
 
-# JSON to compare: with object keys sorted when `record --ignore-key-order` asked.
 def canonical(v)
   JSON.generate(ENV["RATTLE_ANYTHING_KEY_ORDER"] == "sort" ? sorted(v) : v)
 end
@@ -690,7 +689,6 @@ end
 "#;
 
 const RUBY_CAUGHT: &str = r#"
-/// Runs the port; a panic becomes a RuntimeError, an `Err` comes back for the caller to deliver
 fn caught<T>(ruby: &Ruby, f: impl FnOnce() -> Result<T, String>) -> Result<Result<T, String>, Error> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|panic| {
         let text = panic

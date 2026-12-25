@@ -179,9 +179,7 @@ const pinCase = (() => {
 })()
 "#;
 
-pub const HELPER_RS: &str = r#"//! The clock and random numbers the original saw while rattle-anything recorded it.
-
-#![allow(dead_code)]
+pub const HELPER_RS: &str = r#"#![allow(dead_code)]
 
 use std::cell::Cell;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -240,7 +238,6 @@ pub fn getrandbits(k: u32) -> u64 {
     }
 }
 
-/// `choice` and `shuffle` draw them.
 pub fn randbelow(n: u64) -> u64 {
     if n == 0 {
         return 0;

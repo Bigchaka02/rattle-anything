@@ -898,7 +898,6 @@ const DRIVER_CS: &str = r#"namespace RattleAnything.Driver
 
         private static readonly bool SortKeys = Environment.GetEnvironmentVariable("RATTLE_ANYTHING_KEY_ORDER") == "sort";
 
-        /// <summary>JSON to compare: with object keys sorted when `record --ignore-key-order` asked.</summary>
         private static string Sorted(string json)
         {
             if (!SortKeys)

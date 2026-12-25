@@ -135,8 +135,7 @@ fn codec() -> String {
     CODEC.replace("__INTS__\n", &format!("{ints}{wide}"))
 }
 
-const CODEC: &str = r#"// `String.range(of:)` for error messages is Foundation's, so the file imports it rather than
-import Foundation
+const CODEC: &str = r#"import Foundation
 
 fileprivate indirect enum RAJSON {
     case null
@@ -625,7 +624,6 @@ const DRIVER_BENCH: &str = r#"
             entries.append(raQuote(name) + ":{\"ns\":" + String(mean) + ",\"cases\":" + String(argLists.count) + "}")
         }
         let text = "{" + entries.joined(separator: ",") + "}"
-        // `createFile` refuses a path that already exists (main created the output above), so the
         try? Data(text.utf8).write(to: URL(fileURLWithPath: argv[2]))
         return
 "#;

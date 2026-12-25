@@ -27,7 +27,7 @@ home=$(realpath "$RATTLE_HOME")
 free=$(awk '/^MemAvailable/ { print int($2 / 4.3e6) }' /proc/meminfo)
 fit=$((free < 1 ? 1 : free < $(nproc) ? free : $(nproc)))
 export JOBS=${JOBS:-$fit}
-export SOURCE_BYTES=${SOURCE_BYTES:-64000}
+export SOURCE_BYTES=${SOURCE_BYTES:-64000} BATCH=${BATCH:-1200}
 
 ensure_antt() {
   [ ! -x "$home/build/cargo/release/antt" ] || return 0

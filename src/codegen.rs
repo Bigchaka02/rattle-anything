@@ -1798,7 +1798,6 @@ for (const [name, [ctorStrings, methods]] of Object.entries(guardedClasses)) {
 "#;
 
 const CODEC_CJS: &str = r#"
-// Structured values cross as JSON text. JSON has no `undefined`, NaN, -0, bigint, Date, Map, Set
 const MARKERS = ['$undefined', '$utf16', '$num', '$bigint', '$date', '$regexp', '$bytes', '$buffer', '$map', '$set', '$object']
 const single = (v, key) => Object.keys(v).length === 1 && key in v
 const looksLikeMarker = v => {
@@ -1930,9 +1929,7 @@ for (const [name, [ctor, methods]] of Object.entries(classes)) {
 "#;
 
 pub const JS_RS: &str = concat!(
-    r#"//! JS values that JSON cannot express, and the JSON transport of the bindings.
-
-#![forbid(unsafe_code)]
+    r#"#![forbid(unsafe_code)]
 
 const MARKER_KEYS: [&str; 11] = [
     "$undefined",
@@ -2201,7 +2198,6 @@ pub fn is_undefined(value: &serde_json::Value) -> bool {
     })
 }
 
-/// `index.cjs` turns into the exact JS string, lone surrogates included.
 pub fn utf16_string(units: &[u16]) -> serde_json::Value {
     match String::from_utf16(units) {
         Ok(s) => serde_json::Value::String(s),
@@ -2222,7 +2218,6 @@ pub fn string_units(value: &serde_json::Value) -> Option<Vec<u16>> {
     }
 }
 
-/// `{"$num": "NaN"}` and friends, which `index.cjs` turns back into numbers.
 pub fn number(n: f64) -> serde_json::Value {
     if n.is_nan() {
         serde_json::json!({ "$num": "NaN" })

@@ -3925,15 +3925,12 @@ fn readme(m: &Manifest) -> String {
     )
 }
 
-const UTF16_RS: &str = r#"//! JS string indexing in Rust.
-
-#![forbid(unsafe_code)]
+const UTF16_RS: &str = r#"#![forbid(unsafe_code)]
 
 pub fn units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-/// `js::utf16_string` (a `serde_json::Value`), which carries a lone surrogate as JS has it.
 pub fn slice(units: &[u16], start: usize, end: usize) -> String {
     String::from_utf16_lossy(slice_units(units, start, end))
 }

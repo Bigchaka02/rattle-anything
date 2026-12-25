@@ -590,7 +590,6 @@ fn json_params(m: &Manifest, api: &PortApi) -> Vec<(String, Vec<usize>)> {
 }
 
 const JOINED_OUT_RS: &str = r#"
-/// Strings joined into one, with the UTF-16 end offset of each (what JS `slice` takes).
 #[napi(object)]
 pub struct JoinedStrings {
     pub text: String,
@@ -616,7 +615,6 @@ fn joined(out: Vec<String>) -> JoinedStrings {
 "#;
 
 const JOINED_UNITS_RS: &str = r#"
-/// Code-unit strings joined into one JS string (lone surrogates kept), with the end offset of each.
 #[napi(object)]
 pub struct JoinedUnits {
     pub text: napi::bindgen_prelude::Utf16String,
@@ -639,7 +637,6 @@ fn joined_units(out: Vec<Vec<u16>>) -> JoinedUnits {
 "#;
 
 const JOINED_IN_RS: &str = r#"
-/// Splits `text` at UTF-16 end offsets. A lone surrogate arrived as U+FFFD, one unit as before.
 fn split_joined(text: &str, ends: &[u32]) -> Vec<String> {
     let ascii = text.is_ascii()
         && ends.last().is_none_or(|&e| e as usize == text.len())
@@ -713,7 +710,6 @@ fn string_params(m: &Manifest, api: &PortApi) -> Vec<(String, Vec<usize>)> {
 }
 
 const CHECK_STRINGS_CJS: &str = r#"
-// A batch's string parameters refuse a lone surrogate, as a plain call's do.
 const checkStrings = (name, positions) => {
   const lone = v => typeof v === 'string' ? !v.isWellFormed() : Array.isArray(v) && v.some(lone)
   const proto = native[name].prototype
@@ -735,7 +731,6 @@ const checkStrings = (name, positions) => {
 "#;
 
 const ENCODE_PARAMS_CJS: &str = r#"
-// A batch's structured parameters cross as JSON text, as they do in a plain call.
 const encodeParams = (name, positions) => {
   const proto = native[name].prototype
   for (const method of ['run', 'runJoined', 'rank']) {
@@ -777,7 +772,6 @@ fn fast_cjs(m: &Manifest, api: &PortApi) -> String {
 }
 
 const JOINED_CJS: &str = r#"
-// Batches: strings cross as one joined string and the UTF-16 end offset of each, numbers as one
 const joinItems = name => {
   const Native = native[name]
   const Batch = { [name]: function (items) {

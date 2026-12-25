@@ -278,7 +278,6 @@ func rattleAnythingToErr(msg string) error {
 }
 
 pub(crate) const HELPERS_GO: &str = r#"
-// Defined floats share the built-in float kind. Look through named slices, arrays,
 func rattleAnythingFloatType(t reflect.Type) bool {
 	seen := map[reflect.Type]bool{}
 	var contains func(reflect.Type) bool
@@ -922,7 +921,6 @@ type rattleAnythingEffects struct {
 "#;
 
 const COPY_BACK_GO: &str = r#"
-// rattleAnythingCopyBack writes `source` into the caller's own slice or map: the elements a slice
 func rattleAnythingCopyBack(target, source any) {
 	t, s := reflect.ValueOf(target), reflect.ValueOf(source)
 	switch t.Kind() {
@@ -943,7 +941,6 @@ func rattleAnythingCopyBack(target, source any) {
 "#;
 
 const TYPED_HELPERS_GO: &str = r#"
-// rattleAnythingStr is a string's bytes for C, without copying; nil for "".
 func rattleAnythingStr(s string) *C.uint8_t {
 	if len(s) == 0 {
 		return nil
@@ -1103,7 +1100,6 @@ fn typed_go(e: &ExportedFn) -> String {
 pub fn typed_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let mut out = String::from(
         r#"
-/// The port's result, or its error message; a panic becomes an error.
 #[allow(dead_code)]
 fn run<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|panic| {
@@ -1364,7 +1360,6 @@ fn go_dec(target: &str, t: &Ty, depth: usize) -> String {
 }
 
 const WIRE_HELPERS_GO: &str = r#"
-// The binary wire: little endian; strings, slices, maps and structs start with 0 for nil.
 func cwU32(b []byte, n int) []byte { return binary.LittleEndian.AppendUint32(b, uint32(n)) }
 func cwI64(b []byte, v int64) []byte { return binary.LittleEndian.AppendUint64(b, uint64(v)) }
 func cwF64(b []byte, v float64) []byte {
@@ -2489,7 +2484,6 @@ func main() {
 "#;
 
 const SHADOW_CONVERT_GO: &str = r#"
-// Copy between matching declarations in two packages. A JSON round trip
 func convert[T any](v any) T {
 	var out T
 	copyValue(reflect.ValueOf(&out).Elem(), reflect.ValueOf(v))

@@ -6064,7 +6064,6 @@ for (const [index, c] of inputs.entries()) {
   }
   const after = changedArgs(before, args)
   const conditions = seen()
-  // changed, `stdout` when it printed), so the port is compared on both.
   lines.push(JSON.stringify({ fn: c.fn, args: c.args, ...result, post: true, ...(after ? { args_after: after } : {}), ...(printed ? { stdout: printed } : {}), ...conditions }))
 }
 "#;

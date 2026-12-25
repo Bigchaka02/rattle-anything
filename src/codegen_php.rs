@@ -507,7 +507,6 @@ const DRIVER_PHP: &str = r#"namespace {
         return $result;
     }
 
-    // JSON to compare: with object keys sorted when `record --ignore-key-order` asked.
     function rattle_anything_json($v): string
     {
         $sort = static function ($v) use (&$sort) {

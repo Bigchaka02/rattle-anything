@@ -338,7 +338,6 @@ fn fresh_local(taken: &mut Vec<String>, want: &str) -> String {
 }
 
 const PY_ERROR: &str = r#"
-/// The subclass that prints the message, made once per original class and kept, so every raise
 fn printing<'py>(
     py: Python<'py>,
     class: &Bound<'py, pyo3::types::PyType>,
@@ -536,8 +535,6 @@ fn error(message: String) -> PyErr {
             .ok()?;
         Some(value)
     }
-    /// `Err("Kind: text")` for a `Kind` the match below does not know: a built-in exception's name or
-    /// `package.module.Class`, called with the text, or made without its `__init__` when that takes
     fn named_error(kind: &str, text: &str) -> Option<PyErr> {
         Python::attach(|py| {
             let identifier = |part: &str| {
@@ -1499,7 +1496,6 @@ fn float(x: f64) -> Value {
     }
 }
 
-/// `{key: inner}`, without the copy `json!` makes of a value put in it.
 fn marked(key: &str, inner: Value) -> Value {
     Value::Object(Map::from_iter([(key.to_string(), inner)]))
 }
@@ -1760,7 +1756,6 @@ pub fn from_py(obj: &Bound<'_, PyAny>) -> Result<Value, String> {
     Err(type_error(obj))
 }
 
-/// `os.fsencode`, so a name that is not valid Unicode keeps its bytes. A `str` is not a path.
 fn path_bytes(obj: &Bound<'_, PyAny>) -> Option<Vec<u8>> {
     let os = obj.py().import("os").ok()?;
     if !obj.is_instance(&os.getattr("PathLike").ok()?).ok()? {
@@ -1793,7 +1788,6 @@ pub trait FromPy: Sized {
 pub trait ToPy {
     fn to_py(&self, py: Python<'_>) -> PyResult<Py<PyAny>>;
 
-    /// `to_py` for a value the caller is done with: each part is freed as soon as it is converted.
     fn into_py(self, py: Python<'_>) -> PyResult<Py<PyAny>>
     where
         Self: Sized,
@@ -2025,7 +2019,6 @@ impl<'py> IntoPyObject<'py> for Owned {
 "#,
     include_str!("codegen_py_value.rs.in"),
     r#"
-/// `to_py` for a value the caller is done with: each part is freed as soon as it is converted,
 pub fn into_py(py: Python<'_>, v: Value) -> PyResult<Py<PyAny>> {
     Ok(match v {
         Value::Array(items) => {
@@ -2093,7 +2086,6 @@ impl Num {
         }
     }
 
-    /// `/`: always a float; `ZeroDivisionError` for zero.
     pub fn true_div(self, o: Self) -> Result<Self, String> {
         match (self, o) {
             (_, o) if o.f() == 0.0 => Err(match (self, o) {
@@ -2104,7 +2096,6 @@ impl Num {
         }
     }
 
-    /// `%`: the result takes the divisor's sign.
     pub fn modulo(self, o: Self) -> Result<Self, String> {
         match (self, o) {
             (Self::Int(_), Self::Int(0)) => Err("ZeroDivisionError: integer modulo by zero".into()),
@@ -2127,7 +2118,6 @@ impl Num {
         }
     }
 
-    /// `ValueError` for no values.
     pub fn max(values: &[Self]) -> Result<Self, String> {
         let (&first, rest) = values
             .split_first()

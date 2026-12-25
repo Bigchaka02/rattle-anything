@@ -29,21 +29,18 @@ import java.util.TreeSet;
 public final class RattleAnythingJson {
     private RattleAnythingJson() {}
 
-    /** Captures a generic type: {@code new TypeRef<List<String>>() {}.type()}. */
     public abstract static class TypeRef<T> {
         public Type type() {
             return ((ParameterizedType) getClass().getGenericSuperclass()).getActualTypeArguments()[0];
         }
     }
 
-    /** A value that does not fit the declared type. */
     public static final class Mismatch extends RuntimeException {
         public Mismatch(String message) {
             super(message);
         }
     }
 
-    // ---- parse ----
 
     public static Object parse(String text) {
         int[] pos = {0};
@@ -155,9 +152,7 @@ public final class RattleAnythingJson {
         }
     }
 
-    // ---- write ----
 
-    /** JSON text of a Java value; floats JSON cannot carry become {"$num": ...}. */
     public static String write(Object v) {
         StringBuilder out = new StringBuilder();
         write(out, v);
@@ -235,7 +230,6 @@ public final class RattleAnythingJson {
         }
     }
 
-    /** An error message as JSON text can hold it: a lone surrogate becomes U+FFFD. */
     public static String message(String s) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < s.length(); i++) {
@@ -261,7 +255,6 @@ public final class RattleAnythingJson {
         return false;
     }
 
-    /** The string a {"$utf16": [code units]} marker stands for, or null when v is not one. */
     private static String utf16(Object v) {
         if (!(v instanceof Map) || !((Map<?, ?>) v).containsKey("$utf16")) {
             return null;
@@ -305,7 +298,6 @@ public final class RattleAnythingJson {
         out.append('"');
     }
 
-    // ---- convert ----
 
     private static double number(Object v) {
         if (v instanceof Number) {
@@ -333,7 +325,6 @@ public final class RattleAnythingJson {
         throw new Mismatch("not an integer in range: " + v);
     }
 
-    /** Converts a parsed JSON value to {@code type}. */
     @SuppressWarnings("unchecked")
     public static Object convert(Object v, Type type) {
         if (type instanceof WildcardType) {
@@ -463,11 +454,6 @@ public final class RattleAnythingJson {
         throw new Mismatch("unsupported type " + c);
     }
 
-    /**
-     * Writes {@code source} into the caller's own array, list, set or map, so the call's change is
-     * seen by whoever passed it. What the original could not change (an immutable collection)
-     * stays as it is.
-     */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static void writeBack(Object target, Object source) {
         if (target == null || source == null) {
@@ -588,10 +574,6 @@ public final class {class} {{
 
 {typed}{calls}
 
-    /**
-     * Calls the port of {{@code name}}, which changes arguments or prints: answers {{@code ret}},
-     * {{@code after}} (each changed argument), {{@code error}} and {{@code stdout}}.
-     */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> effects(String name, Object... args) {{
         String answer = call(name, RattleAnythingJson.write(java.util.Arrays.asList(args)));
@@ -604,7 +586,6 @@ public final class {class} {{
             : "Rust panic: " + parsed.get("panic"));
     }}
 
-    /** Calls the port of {{@code name}}; its answer is converted to {{@code type}}. */
     public static Object invoke(String name, Type type, Object... args) {{
         String answer = call(name, RattleAnythingJson.write(java.util.Arrays.asList(args)));
         @SuppressWarnings("unchecked")
@@ -886,7 +867,6 @@ public final class RattleAnythingDriver {
     private static final boolean MESSAGES = Boolean.getBoolean("rattle-anything.messages");
     private static final boolean SORT_KEYS = "sort".equals(System.getProperty("rattle-anything.keyorder", System.getenv("RATTLE_ANYTHING_KEY_ORDER")));
 
-    /** JSON of `v` to compare, with object keys sorted when `record --ignore-key-order` asked. */
     private static String canonical(Object v) {
         return RattleAnythingJson.write(SORT_KEYS ? sorted(v) : v);
     }
@@ -926,7 +906,6 @@ public final class RattleAnythingDriver {
         }
     }
 
-    /** {"ok": v} | {"error": msg, "error_type": name} | {"invalid": true} | {"missing": true}. */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> call(Map<String, Object> c) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -1563,7 +1542,6 @@ pub fn typed_rs(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let class = java_native_class(m);
     let mut out = String::from(
         r#"
-/// `rattleanything.RattleAnythingError` and its `(String, String)` constructor, resolved once per process.
 type Exception = (jni::objects::GlobalRef, jni::objects::JMethodID);
 static RATTLE_ANYTHING_ERROR: std::sync::OnceLock<Option<Exception>> = std::sync::OnceLock::new();
 
@@ -2063,10 +2041,6 @@ public final class RattleAnythingError extends RuntimeException {
         return Optional.empty();
     }
 
-    /**
-     * Turns {@code "Type: message"} into that exception, and a bare {@code "Type"} into it with
-     * no message; anything else is a RuntimeException. A checked exception is thrown from here.
-     */
     public static RuntimeException from(String message) {
         if (message != null) {
             int colon = message.indexOf(": ");
@@ -2081,7 +2055,6 @@ public final class RattleAnythingError extends RuntimeException {
         return new RuntimeException(message);
     }
 
-    /** Like {@link #from}, but returns a checked exception instead of throwing it. */
     public static Throwable of(String message) {
         try {
             return from(message);
@@ -2110,19 +2083,16 @@ public final class RattleAnythingError extends RuntimeException {
         return true;
     }
 
-    /** The exception the original throws: `type` with the message, else a RuntimeException. */
     public RuntimeException real() {
         return make(type, getMessage());
     }
 
     private static final ThreadLocal<String[]> SLOTS = ThreadLocal.withInitial(() -> new String[2]);
 
-    /** This thread's error slot: the Rust side writes a failed call's type and message there. */
     public static String[] slot() {
         return SLOTS.get();
     }
 
-    /** Throws the error a call left in `slot`, if any. */
     public static void check(String[] slot) {
         if (slot[0] != null) {
             String type = slot[0];
@@ -2133,12 +2103,6 @@ public final class RattleAnythingError extends RuntimeException {
         }
     }
 
-    /**
-     * `type` with exactly `message`: built by its (String) or (String, Throwable) constructor
-     * when that keeps the message, else without running its constructors, with only Throwable's
-     * (so a constructor that takes other arguments or rewrites the message still works). A
-     * checked exception is thrown from here; an unknown type is a RuntimeException.
-     */
     private static RuntimeException make(String type, String message) {
         if (type.isEmpty()) {
             return from(message);
@@ -2182,7 +2146,6 @@ public final class RattleAnythingError extends RuntimeException {
         return first;
     }
 
-    /** `c` built by Throwable's (String) constructor alone, or null where the JVM has no way. */
     private static Throwable withoutConstructor(Class<? extends Throwable> c, String message) {
         try {
             Class<?> factory = Class.forName("sun.reflect.ReflectionFactory");

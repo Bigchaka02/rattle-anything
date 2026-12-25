@@ -654,10 +654,6 @@ pub fn read_value(r: &mut Reader, schema: &Schema) -> Result<Value, String> {
     })
 }
 
-/// `JSON.stringify` writes an integral number below `1e21` as its shortest round-trip digits, and
-/// `serde_json` reads those digits back as an `i64`, a `u64` above that, or a float past
-/// `u64::MAX`. Rust's `Display` for `f64` writes the same shortest digits without an exponent, so
-/// `f64` to `1000000000000000100` reads as `1000000000000000100`, not the `…128` a cast gives.
 fn js_number(x: f64) -> Value {
     if x.is_finite() && !(x == 0.0 && x.is_sign_negative()) && x.fract() == 0.0 {
         let digits = x.to_string();
@@ -968,7 +964,6 @@ pub fn write_value(w: &mut Writer, v: &Value, schema: &Schema) -> Result<(), Str
 "#;
 
 const WIRE_JSON_TEXT_RS: &str = r#"
-/// What the wire has no tag for goes as JSON text with its markers (tag 8).
 const JSON_TEXT: bool = true;
 
 fn json_text(units: &[u16]) -> Result<Value, String> {
@@ -982,14 +977,11 @@ fn json_text(units: &[u16]) -> Result<Value, String> {
         .map_err(|e| format!("TypeError: {e}"))
 }
 
-/// `new Date(t)` of what it reads. The port sees what the JSON path gives it, the marker
-/// `{"$date": <toISOString>}`, or `{"$date": "Invalid"}` for an invalid date.
 fn date_value(r: &mut Reader) -> Result<Value, String> {
     let text = iso_date(r.f64()?).unwrap_or_else(|| "Invalid".to_string());
     Ok(json!({ "$date": text }))
 }
 
-/// `new Date(text)` does. Any other text (`"2020-01-01"`, a day that does not exist, a year written
 fn date_time(v: &Value) -> Option<f64> {
     let text = marker(v, "$date")?.as_str()?;
     if text == "Invalid" {
@@ -1016,7 +1008,6 @@ fn digits(b: &[u8]) -> Option<i64> {
     b.iter().try_fold(0i64, |n, &c| c.is_ascii_digit().then(|| n * 10 + i64::from(c - b'0')))
 }
 
-/// `Date.prototype.toISOString` of a time value; `None` where it throws (an invalid date). The
 fn iso_date(t: f64) -> Option<String> {
     if t.is_nan() || t.abs() > 8.64e15 {
         return None;
@@ -1065,7 +1056,6 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 "#;
 
 const WIRE_NO_JSON_TEXT_RS: &str = r#"
-/// This language's side of the wire has no JSON text tag: every value goes by its own tags.
 const JSON_TEXT: bool = false;
 
 fn json_text(_: &[u16]) -> Result<Value, String> {

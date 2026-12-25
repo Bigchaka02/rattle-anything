@@ -352,7 +352,6 @@ fn lazy(port: &crate::codegen::PortApi, f: &ExportedFn, p: &Param) -> bool {
 }
 
 const C_CHARS: &str = r#"
-/// A `const char *` read one byte at a time up to its NUL, without measuring it first: for ports
 #[derive(Clone, Debug)]
 pub struct CChars<'a> {
     ptr: std::ptr::NonNull<std::ffi::c_char>,
@@ -438,8 +437,7 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         out.push_str("\nmod __rattle_anything_c_abi {\n");
         if any_lazy {
             out.push_str(
-                r#"    /// A `const char *` argument read as the port goes; `None` for `NULL`.
-    pub(super) fn c_chars<'a>(ptr: *const std::ffi::c_char) -> Option<super::CChars<'a>> {
+                r#"    pub(super) fn c_chars<'a>(ptr: *const std::ffi::c_char) -> Option<super::CChars<'a>> {
         std::ptr::NonNull::new(ptr.cast_mut()).map(|ptr| super::CChars {
             ptr,
             life: std::marker::PhantomData,
@@ -467,7 +465,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         if any_bytes {
             out.push_str(
                 r#"
-    /// A `const` byte pointer and its length as a slice; empty for `NULL` or a zero length.
     pub(super) fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
         if ptr.is_null() || len == 0 || len > isize::MAX as usize {
             return &[];
@@ -483,7 +480,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         if any_buffer {
             out.push_str(
                 r#"
-    /// A writable byte pointer and its size as a slice; empty for `NULL` or a zero size.
     pub(super) fn bytes_mut<'a>(ptr: *mut u8, len: usize) -> &'a mut [u8] {
         if ptr.is_null() || len == 0 || len > isize::MAX as usize {
             return &mut [];
@@ -499,7 +495,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         if any_out {
             out.push_str(
                 r#"
-    /// A pointer to one value as a reference; `None` for `NULL`.
     pub(super) fn out<'a, T>(ptr: *mut T) -> Option<&'a mut T> {
         // SAFETY: the C API passes NULL or a valid, aligned pointer used by nothing else
         // during the call.
@@ -511,7 +506,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         if any_str_base {
             out.push_str(
                 r#"
-    /// The byte length of a C string an out-pointer is resolved against.
     pub(super) fn str_len(ptr: *const std::ffi::c_char) -> usize {
         if ptr.is_null() {
             return 0;
@@ -526,8 +520,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         if any_outptr {
             out.push_str(
                 r#"
-    /// Where the pointer behind `slot` points, as an offset from `base`, when it points into
-    /// `base..base+len` (one past the last byte is allowed): only a `NULL` slot is absent.
     pub(super) fn offset_in<T>(
         slot: *mut *const T,
         base: *const u8,
@@ -545,7 +537,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         Some(Some(offset.unwrap_or(usize::MAX)))
     }
 
-    /// `NULL` `slot`, and an offset past the string, leave the pointer alone.
     pub(super) fn set_offset<T>(
         slot: *mut *const T,
         base: *const u8,
@@ -567,7 +558,6 @@ pub fn lib_rs(m: &Manifest, port: &str) -> String {
         if any_len {
             out.push_str(
                 r#"
-    /// A C length as `usize`; a negative length is zero.
     pub(super) fn len<T: TryInto<usize>>(n: T) -> usize {
         n.try_into().unwrap_or(0)
     }

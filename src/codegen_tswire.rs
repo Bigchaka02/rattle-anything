@@ -222,7 +222,6 @@ fn js_dec(target: &str, t: &Ty, d: usize) -> String {
 }
 
 const WIRE_NAPI_CJS: &str = r#"
-// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn`, results read
 let wIn = new Uint8Array(1 << 16), wOut = new Uint8Array(1 << 16)
 const wLen = new Uint32Array(new ArrayBuffer(8))
 let iv = new DataView(wIn.buffer), ov = new DataView(wOut.buffer), at = 0, p = 0
@@ -249,7 +248,6 @@ const wireCall = fn => {
 "#;
 
 const WIRE_WASM_CJS: &str = r#"
-// The binary wire (see rattle-anything's `wire.rs`): arguments are written into `wIn` and copied into
 let wIn = new Uint8Array(1 << 16), iv = new DataView(wIn.buffer), at = 0, p = 0
 const mem = native.rattleAnythingWireMemory()
 let wOut = new Uint8Array(mem.buffer), ov = new DataView(mem.buffer)
@@ -325,7 +323,6 @@ const wDyn = v => {
 const rU8 = () => ov.getUint8(p++)
 const rU32 = () => { const v = ov.getUint32(p, true); p += 4; return v }
 const rF64 = () => { const v = ov.getFloat64(p, true); p += 8; return v }
-// ignoreBOM: a leading U+FEFF is part of the string, not a byte-order mark.
 const utf16 = new TextDecoder('utf-16le', { ignoreBOM: true })
 const rUnits = (wellFormed) => {
   const n = rU32()
@@ -360,7 +357,6 @@ const put = (o, k, v) => {
 "#;
 
 const WIRE_NAPI_RS: &str = r#"
-// ---- the binary wire ------------------------------------------------------------------------
 
 type WireBuffers = (
     napi::bindgen_prelude::Uint8Array,
@@ -425,7 +421,6 @@ fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), St
         let result = run(|| f(&mut wire::Reader::new(&input[..len]), &mut w));
         let keep = |w: wire::Writer| SCRATCH.with(|s| *s.borrow_mut() = w.0);
         match result {
-            // A result of another shape than the TS type: JS runs the call through JSON.
             Err(e) if e.reason.starts_with(wire::MISMATCH) => {
                 keep(w);
                 return Ok(f64::NAN);
@@ -459,7 +454,6 @@ fn wire_io(f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Result<(), St
 "#;
 
 const WIRE_WASM_RS: &str = r#"
-// ---- the binary wire ------------------------------------------------------------------------
 
 thread_local! {
     static WIRE_IN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -491,7 +485,6 @@ fn wire_io(len: u32, f: impl FnOnce(&mut wire::Reader, &mut wire::Writer) -> Res
     let result = f(&mut wire::Reader::new(&input[..(len as usize).min(input.len())]), &mut w);
     WIRE_IN.with(|b| *b.borrow_mut() = input);
     match result {
-        // A result of another shape than the TS type: JS runs the call through JSON.
         Err(e) if e.starts_with(wire::MISMATCH) => return Ok(u32::MAX),
         other => other.map_err(|e| JsError::new(&e))?,
     }
