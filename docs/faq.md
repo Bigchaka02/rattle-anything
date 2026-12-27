@@ -12,7 +12,7 @@ Back to the [README](../README.md).
 
 **Is it memory safe?** Not for certain. Rattle links such a library without its proofs, and says that even safe code can corrupt memory then. With rustc, a port has Rust's usual guarantees.
 
-**Has this run with the real compiler?** No. Tests put rustc in its place. [Status](STATUS.md)
+**Has this run with the real compiler?** Yes, by hand, with Rattle's first stage. CI has no Rattle compiler, so its tests put rustc in its place. [Status](STATUS.md)
 
 **Which platforms?** The Rattle build runs on x86-64 Linux only, and never for WebAssembly or Android. With rustc, everywhere that rust-anything ran.
 

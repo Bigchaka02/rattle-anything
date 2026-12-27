@@ -1,11 +1,11 @@
 # Get a Rattle compiler
 
-Rattle has no download, and its full bootstrap takes four to six hours on 12 cores with 32 GiB of memory. To start, this tool should need only the first of its five stages: that one has every step that `build` runs. Nobody has built a port with it yet. Back to [Install](install.md#rattle).
+Rattle has no download, and its full bootstrap takes four to six hours on 12 cores with 32 GiB of memory. To start, this tool needs only the first of its five stages: that one has every step that `build` runs. Back to [Install](install.md#rattle).
 
 | You have | Do this | You can then |
 | --- | --- | --- |
 | Any Linux, or a Mac with Docker | [Check a port](#check-a-port-without-a-compiler) | See what Rattle's front end refuses |
-| The same, for some hours | [Build the first stage](#build-the-first-stage) | Build and run ports on x86-64 Linux, unoptimized |
+| The same, for about three hours | [Build the first stage](#build-the-first-stage) | Build and run ports on x86-64 Linux, unoptimized |
 | x86-64 Linux with AVX2 | [Finish the compiler](#finish-the-compiler) | Measure speed |
 
 ## Build the first stage
@@ -21,7 +21,9 @@ scripts/rattle.sh stage1
 
 That commit, of 17 December 2026, is the one that was tried. The build needs rustup, git, a C compiler, and up to 4 GiB of memory for each job. `JOBS=2` sets how many run at once. Leave 10 GB of disk free: a part of the front end's work took 2 GB. If it stops, run it again: it goes on from there.
 
-**How long.** It hasn't been run to the end yet. Rattle's library is 4.6 MB of the 17.3 MB of source that this stage reads, and took 90 minutes with two jobs on a cloud machine with four x86-64 cores. At that rate the front end takes five to six hours. The code generation after it wasn't measured, and neither was a Mac.
+**How long.** Roughly three hours with four jobs on a cloud machine with four x86-64 cores and 15 GB of memory. The names took 48 minutes, the MIR 54, the survey 15 and the code 28, partly beside other work. The first phase, syntax, wasn't timed whole. Its samples suggest 40 minutes. A Mac wasn't measured.
+
+The script reads Rattle's source in batches of 64,000 bytes and surveys 1,200 items at a time. Rattle's own defaults of 6,000 and 300 spend most of their time on loading the program again.
 
 ### On a Mac
 
@@ -50,7 +52,7 @@ On x86-64 Linux with AVX2, put the file at `build/stage1/bootstrap` in a checkou
 RATTLE_TEST_HOME=$RATTLE_HOME cargo test --test rattle_build
 ```
 
-Its first run compiles Rattle's library. **Don't judge speed by this compiler,** since its code is unoptimized.
+Its first run compiles Rattle's library, which takes two to four minutes and is then kept. After that a port takes about two seconds, and its bindings take as long as they do with rustc. **Don't judge speed by this compiler,** since its code is unoptimized.
 
 ## Finish the compiler
 
@@ -69,9 +71,9 @@ Rattle comes with a second front end, its reference, which runs in AnTT:
 scripts/rattle.sh check rust/my-port-rs
 ```
 
-It stages the port as `build` does, and lists each function that the reference refuses, with the reason. For a crate it needs `rattle-anything` on your `PATH`. The first run also translates Rattle's library, which takes an hour or two. After that a port takes three to five minutes. It reads types and names, and nothing runs. It checks no borrows and no contracts.
+It stages the port as `build` does, and lists each function that the reference refuses, with the reason. For a crate it needs `rattle-anything` on your `PATH`. The first run also translates Rattle's library, which takes an hour or two. After that a port takes three to five minutes. It reads types and names, and nothing runs. It checks no borrows and no contracts. If you have the first stage, use `build` instead: it takes seconds and refuses less.
 
-**It refuses some code that the compiler should take.** Of [262 common idioms](../tests/fixtures/rattle-idioms.rs) it refused 17, all of these forms. Rattle's own tests use each form but the last two. For those, we only read its source, which seems to take them:
+**It refuses some code that the compiler takes.** Of [262 common idioms](../tests/fixtures/rattle-idioms.rs) it refused 17, all of these forms. The compiler's first stage takes all 262:
 
 | The reference refuses | Example |
 | --- | --- |

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -311,31 +311,43 @@ impl Toolchain {
         cmd
     }
 
-    fn compile(&self, unit: &Unit, below: &[PathBuf], dir: &Path, level: Level) -> Result<()> {
+    fn source_step(&self, step: &str, unit: &Unit, dir: &Path) -> Command {
         let file = |name: &str, kind: &str| dir.join(format!("{name}.{kind}"));
-        let source_step = |step: &str| -> Result<()> {
-            let mut cmd = self.step(step, &unit.name, &file(&unit.name, step));
-            for used in &unit.uses {
-                cmd.arg("--interface").arg(file(used, "interface"));
-                cmd.arg("--codegen-interface")
-                    .arg(file(used, "codegen-interface"));
-            }
-            if step == "object" {
-                cmd.arg("--baseline");
-            }
-            run(cmd.arg(&unit.root), step)
-        };
-        source_step("interface")?;
-        source_step("codegen-interface")?;
-        if level == Level::Baseline {
-            return source_step("object");
+        let mut cmd = self.step(step, &unit.name, &file(&unit.name, step));
+        for used in &unit.uses {
+            cmd.arg("--interface").arg(file(used, "interface"));
+            cmd.arg("--codegen-interface").arg(file(used, "rtc"));
         }
-        source_step("bodies")?;
-        let mut cmd = self.step("object", &unit.name, &file(&unit.name, "object"));
+        cmd.arg(&unit.root);
+        cmd
+    }
+
+    fn interfaces(&self, unit: &Unit, dir: &Path) -> Result<()> {
+        let mut cmd = self.source_step("interface", unit, dir);
+        cmd.arg("--codegen-output")
+            .arg(dir.join(format!("{}.rtc", unit.name)));
+        run(&mut cmd, "interface")
+    }
+
+    fn code(&self, unit: &Unit, dir: &Path, level: Level) -> Result<()> {
+        if level == Level::Baseline {
+            let mut cmd = self.source_step("object", unit, dir);
+            return run(cmd.arg("--baseline"), "object");
+        }
+        run(&mut self.source_step("bodies", unit, dir), "bodies")
+    }
+
+    fn optimize(&self, name: &str, below: &[&str], dir: &Path, level: Level) -> Result<()> {
+        if level == Level::Baseline {
+            return Ok(());
+        }
+        let bodies = |name: &str| dir.join(format!("{name}.bodies"));
+        let mut cmd = self.step("object", name, &dir.join(format!("{name}.object")));
         if level == Level::O3 {
             cmd.arg("-O3");
         }
-        run(cmd.arg(file(&unit.name, "bodies")).args(below), "object")
+        cmd.arg(bodies(name)).args(below.iter().map(|n| bodies(n)));
+        run(&mut cmd, "object")
     }
 
     fn library(&self, level: Level) -> Result<PathBuf> {
@@ -377,31 +389,49 @@ impl Toolchain {
     }
 
     fn compile_library(&self, work: &Path, level: Level) -> Result<()> {
-        let mut bodies = Vec::new();
+        let mut units = Vec::new();
         for name in LIBRARY {
             let folder = self.home.join("library").join(name);
             let mut uses = uses(&std::fs::read_to_string(folder.join("BUILD.bazel"))?);
             if name != "core" {
                 uses.insert(0, "core".to_string());
             }
-            let unit = Unit {
+            units.push(Unit {
                 name: name.to_string(),
                 root: folder.join("src/lib.rt"),
                 uses,
-            };
-            self.compile(&unit, &bodies, work, level)?;
-            bodies.push(work.join(format!("{name}.bodies")));
+            });
         }
         let json = work.join("serde_json/src/lib.rs");
         std::fs::create_dir_all(json.parent().context("no parent")?)?;
         std::fs::write(&json, JSON_RS)?;
-        let unit = Unit {
+        units.push(Unit {
             name: "serde_json".to_string(),
             root: json,
             uses: vec!["core".to_string(), "std".to_string()],
-        };
-        self.compile(&unit, &bodies, work, level)
+        });
+        let names: Vec<&str> = units.iter().map(|unit| unit.name.as_str()).collect();
+        std::thread::scope(|scope| {
+            let mut jobs = Vec::new();
+            for unit in &units {
+                jobs.push(scope.spawn(move || self.code(unit, work, level)));
+                self.interfaces(unit, work)?;
+            }
+            all(jobs)
+        })?;
+        std::thread::scope(|scope| {
+            let jobs = names.iter().enumerate().map(|(i, name)| {
+                let below = &names[..i];
+                scope.spawn(move || self.optimize(name, below, work, level))
+            });
+            all(jobs.collect())
+        })
     }
+}
+
+fn all(jobs: Vec<std::thread::ScopedJoinHandle<'_, Result<()>>>) -> Result<()> {
+    jobs.into_iter()
+        .try_for_each(|job| job.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
 }
 
 fn uses(bazel: &str) -> Vec<String> {
@@ -551,16 +581,18 @@ impl Build {
             root: dir.join("src/lib.rt"),
             uses: vec!["core".into(), "std".into(), "serde_json".into()],
         };
-        let files = |kind: &str| -> Vec<PathBuf> {
-            below
-                .iter()
-                .map(|name| dir.join(format!("{name}.{kind}")))
-                .collect()
-        };
         tools
-            .compile(&unit, &files("bodies"), &dir, level)
-            .context("src/port.rt does not compile with Rattle")?;
-        let mut objects = files("object");
+            .code(&unit, &dir, level)
+            .and_then(|()| tools.optimize(lib, &below, &dir, level))
+            .map_err(|e| {
+                let staged = format!("{}/", dir.display());
+                anyhow!(format!("{e:#}").replace(&staged, ""))
+                    .context("src/port.rt does not compile with Rattle")
+            })?;
+        let mut objects: Vec<PathBuf> = below
+            .iter()
+            .map(|name| dir.join(format!("{name}.object")))
+            .collect();
         objects.push(dir.join(format!("{lib}.object")));
 
         let imports = dir.join("imports.o");

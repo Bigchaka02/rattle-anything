@@ -6,7 +6,7 @@ Rattle Anything records what a program does, scaffolds a Rattle port of one unit
 
 [Install](#install) · [Try it](#try-it) · [How it works](#how-it-works) · [Limits](#limits-of-rattle) · [Languages](#languages) · [Commands](#commands) · [Privacy](#security-and-privacy) · [Docs](docs/)
 
-> **Research preview, twice over.** Anthropic publishes Rattle as an unmaintained research preview with no security audit, and says not to deploy it. This tool is a derivative of [rust-anything](https://github.com/erkamyaman/rust-anything) 6.3.0. **Its Rattle build has only been tested with a stand-in for the compiler, never with the real one,** which takes hours to build. [What has been checked](docs/STATUS.md)
+> **Research preview, twice over.** Anthropic publishes Rattle as an unmaintained research preview with no security audit, and says not to deploy it. This tool is a derivative of [rust-anything](https://github.com/erkamyaman/rust-anything) 6.3.0. **The real Rattle compiler has built 15 of the demo ports here,** and the eight that could be compared gave the recorded answer in all 16,775 cases. It ran on one machine, without its optimizer. [What has been checked](docs/STATUS.md)
 
 ## Install
 

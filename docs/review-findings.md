@@ -33,7 +33,7 @@ Two read-only reviews looked at commit `047a376` on 22 December 2026: [one that 
 
 ## Fixed in the text
 
-- **Memory safety** (O6): README, install guide, SECURITY.md, FAQ, the skill and `gate`'s note say that a Rattle build isn't known to be memory safe. The README also says that the real compiler has never run this.
+- **Memory safety** (O6): README, install guide, SECURITY.md, FAQ, the skill and `gate`'s note say that a Rattle build isn't known to be memory safe. The README also said that the real compiler had never run this. [It has since](STATUS.md).
 - **Limits** (O12, R6, R17, R19, R27, R29): `async` functions, borrowed parameters, batches, crates that only rustc can use, `fork`, signal handlers, stripping and the 256 MiB that Rattle reserves are documented. `build` and `doctor` check for AVX2.
 - **README example** (O3, R3): it now asks for napi and prints what the page shows.
 - **Upstream's names** (O15, R22 to R24, R33, R35, R36): `server.json`, the npm launcher, the skill copies, the release files, plugin owners and the privacy page name this repository. The release and website workflows run only by hand.

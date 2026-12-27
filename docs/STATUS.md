@@ -12,22 +12,22 @@ What works, and how each part was last checked.
 | Building and joining a port, with rustc answering the Rattle compiler's commands | `tests/rattle_build.rs`: strings, a changed list, JSON, a `RegExp`, a class and errors, called from Node, and a panic that `diff` names |
 | One example port with its generated calls, wire format and stand-in, compiled by Rattle's reference implementation | Run by hand, as a program of its own. It printed what the rustc build printed. See below |
 | Crates that rustc builds from the copy | The suites below that bridge and build a crate |
-| Common Rust in a port ([262 idioms](../tests/fixtures/rattle-idioms.rs)) | Rattle's reference front end takes 245. The other 17 use [forms that it lacks](rattle-compiler.md#check-a-port-without-a-compiler) |
-| Building with Rattle's first stage alone, unoptimized | `tests/rattle_build.rs`, with rustc answering its commands |
-| [`scripts/rattle.sh`](rattle-compiler.md) | `check`: run on the idioms and on the port of `tests/rattle_build.rs`. `stage1`: started and resumed on x86-64, never finished, and not run on ARM |
-| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Never run with the real compiler.** Treat it as untested. [How to get one](rattle-compiler.md) |
+| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Run by hand with Rattle's first stage**, on x86-64 Linux, 25 to 27 December 2026. See below |
+| Common Rust in a port ([262 idioms](../tests/fixtures/rattle-idioms.rs)) | Rattle's first stage compiles all of them. Its reference front end [refuses 17](rattle-compiler.md#check-a-port-without-a-compiler) |
+| [`scripts/rattle.sh`](rattle-compiler.md) | `stage1`: run to the end on x86-64, not on ARM. `check`: run on the idioms and on the port of `tests/rattle_build.rs` |
 | Speed of a port that Rattle compiled | Not measured |
 | Two reviews of this layer | [Findings, and what was done](review-findings.md) |
 | CI | rustc only. No runner has a Rattle compiler |
 
-**What the reference run leaves out.** Rattle's reference implementation stands in for a compiler that takes hours to build, and accepts less than it. The last run was on 22 December 2026, and these have only been built by rustc:
+**What the real compiler has run.** Its first stage has no optimizer.
 
-- The C boundary: `extern "C"` came out of the text, and so did the `Sized` bound and `#[cfg(test)]`.
-- Casts between floats and integers, so the example used integers, and `as_f64` wasn't compiled.
-- The stand-in's comparisons with other types (`value == "x"`), its random hash keys, and `keys`, `values`, `iter_mut` and `values_mut`.
-- `js::sort`, `js::is_marker_object`, and `+`, `-` and `*` of `pynum`.
+- `RATTLE_TEST_HOME=.. cargo test --test rattle_build`: strings, lists, JSON, a `RegExp`, a class, errors and a panic, from Node.
+- 15 of the demos' Rust ports, copied and given the dialect line, built with no other change: Python, TypeScript, Go, Java, PHP, C# and C.
+- Eight of those have a recording and a runtime here. All 16,775 cases match exactly: Python's `colorsys` (2,400), fuzzy search in TypeScript (2,000), Go's `path` (2,642), PHP's `XML_Util` (1,838), JDK code (4,492) and three C units (3,403).
+- 11 more ports compile, but weren't packaged or run: nine of x18n's, `go-strkit` and `ruby-shellwords`.
+- Seven don't build. x18n's search, Fuse.js and vercel/ms name crates (`rayon`, `hotpath`), three of FFmpeg's take C types that can't cross, and FFmpeg's `adler32` has a `cfg` other than `cfg(test)`.
 
-The reference also checks no borrows or contracts. It did find that the stand-in compared with a bare `str`, which Rattle refuses and rustc takes.
+Ruby, Kotlin, PowerShell and Swift haven't been called through a Rattle build, and no port was compiled at `dev` or `O3`.
 
 **Text that still describes rust-anything:** the website, in every language, except its pages that include a file of `docs/`; the contributor cards; and `docs/{audit,research,design,proposals,batch-2026-12}`, `docs/real-world*.md`, `docs/case-studies.md` and `docs/hdfs-hbase.md`. The demos are its Rust ports, with no `port.rt`.
 

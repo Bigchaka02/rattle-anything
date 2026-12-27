@@ -127,6 +127,10 @@ fn values_and_classes_cross_to_code_that_was_joined() {
         error.contains("Rattle can't be called for `r#move`"),
         "{error}"
     );
+
+    write(&port, &format!("{source}\n#[cfg(unix)]\nfn only() {{}}\n"));
+    let error = fails(&mut command(&root, &["build", "rust/box-rs"]));
+    assert!(error.contains("--> src/port.rt:"), "{error}");
 }
 
 fn fails(cmd: &mut Command) -> String {

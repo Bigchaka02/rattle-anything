@@ -8,18 +8,23 @@ if [ "$(basename "$0")" = bootstrap ]; then
     *) echo "error: the bootstrap compiler doesn't have this step" >&2; exit 1 ;;
   esac
 fi
-inputs=() image=
+inputs=() image= codegen=
 while [ $# -gt 0 ]; do
   case $1 in
     --output) output=$2; shift ;;
+    --codegen-output) codegen=$2; shift ;;
     --crate-name) name=$2; shift ;;
     --image) image=$2; shift ;;
-    --library-crates | --interface | --codegen-interface) shift ;;
+    --interface | --codegen-interface)
+      [ -e "$2" ] || { echo "error: can't read $2" >&2; exit 1; }
+      shift ;;
+    --library-crates) shift ;;
     -*) ;;
     *) inputs+=("$1") ;;
   esac
   shift
 done
+[[ -z $codegen || $codegen = *.rtc ]] || { echo "error: $codegen doesn't end in \`.rtc\`" >&2; exit 1; }
 dir=$(dirname "$output")
 
 as_rust() {
@@ -29,10 +34,16 @@ as_rust() {
 case $step in
   interface | codegen-interface | bodies)
     realpath "${inputs[0]}" > "$output"
+    [ -z "$codegen" ] || : > "$codegen"
     ;;
   object)
     root=${inputs[0]}
     [[ $root = *.bodies ]] && root=$(cat "$root")
+    port=$dir/src/port.rt
+    if [ -f "$port" ] && line=$(grep -nE '#!?\[cfg\(' "$port" | grep -v 'cfg(test)' | head -1 | cut -d: -f1) && [ -n "$line" ]; then
+      printf 'error: outside a `.rs` file, the only condition is `cfg(test)`\n  --> %s:%s:1\n' "$port" "$line" >&2
+      exit 1
+    fi
     : > "$output"
     if [ "$name" = serde_json ]; then
       rustc --edition=2024 -O -Awarnings --crate-type=rlib --crate-name=serde_json \
