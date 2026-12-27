@@ -1,0 +1,54 @@
+{
+  "schema": "rattle-anything/bridge@1",
+  "root": "../..",
+  "unit": "src/work.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "work-rs",
+  "exports": [
+    {
+      "name": "distance",
+      "file": "src/work.ts",
+      "line": 1,
+      "params": [
+        {
+          "name": "a",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "b",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "primes",
+      "file": "src/work.ts",
+      "line": 14,
+      "params": [
+        {
+          "name": "limit",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

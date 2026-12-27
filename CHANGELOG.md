@@ -9,7 +9,9 @@ A derivative of rust-anything, from its commit 9a991c3 (after 6.3.0). What chang
 - `build` compiles the port with Rattle when `RATTLE_HOME` is set, and joins it to the bindings' library. `RATTLE_OPT` picks `O3`, `dev` or `baseline`.
 - Ports can use `serde_json`'s `Value`, `Map` and `json!`, and the helpers `utf16`, `js` and `pynum`, in a Rattle build too.
 - `gate` notes which compiler built the port, and `doctor` checks the Rattle compiler.
-- `build` also takes [Rattle's first stage](docs/rattle-compiler.md), and `scripts/rattle.sh` makes one, or checks a port without one. That compiler has built 15 of the demo ports.
+- `build` also takes [Rattle's first stage](docs/rattle-compiler.md), and `scripts/rattle.sh` makes one, or checks a port without one. Its `stage2` builds the whole compiler, with the optimizer.
+- The real compiler has built 15 of the demo ports. [`demo/rattle-work`](demo/rattle-work/README.md) is the first demo written for Rattle, about five times faster than its TypeScript.
+- When a port ends the process on one of `gate`'s new inputs, the failure names the call, as `diff` does.
 - `build` compiles Rattle's library faster: each crate's code beside the interfaces of the next, and both interfaces in one step. A port's errors name `src/port.rt`, not the staged copy.
 - The GitHub Action builds the tool from its own checkout, since there is no npm package.
 - After [two reviews](docs/review-findings.md): `build` refuses bindings that bypass Rattle and names what can't cross, `gate` refuses two ways around the port, `diff` names the case that ended the process, and WebAssembly and Android builds say that rustc made them.

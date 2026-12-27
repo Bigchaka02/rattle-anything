@@ -3537,7 +3537,13 @@ fn run_diff_driver(
         None => watched_with_input(&mut cmd, &work, input, text),
         Some(limit) => {
             let _scratch = scratch_cwd(&mut cmd)?;
-            crate::process::output_with_input(&mut cmd, input, limit)
+            let progress = work.join("diff-progress");
+            let _ = std::fs::remove_file(&progress);
+            cmd.env("RATTLE_ANYTHING_PROGRESS", &progress);
+            crate::process::output_with_input(&mut cmd, input, limit).map(|mut output| {
+                name_the_end(&mut output, &progress, || text.to_string());
+                output
+            })
         }
     };
     read_sealed_result(opts.crate_dir, &out, "node", &key, output)
@@ -5402,27 +5408,40 @@ fn watched_run(
     let timeout = case_timeout();
     match crate::process::output_watched(cmd, input, &progress, timeout)? {
         crate::process::Watched::Done(mut output) => {
-            if output.status.code().is_none()
-                && let Some(index) = std::fs::read_to_string(&progress)
-                    .ok()
-                    .and_then(|it| it.lines().last()?.trim().parse().ok())
-            {
-                let (name, shown) = nth_case(&cases(), index);
-                output.stderr.extend_from_slice(
-                    format!(
-                        "\nThe process ended in case {} of {CASES} (`{name}`): the port panicked, \
-                         or crashed. The case:\n{shown}\n",
-                        index + 1
-                    )
-                    .as_bytes(),
-                );
-            }
+            name_the_end(&mut output, &progress, cases);
             Ok(output)
         }
         crate::process::Watched::Stuck(index) => {
             let (name, shown) = nth_case(&cases(), index);
             bail!(case_stopped(index, &name, &shown, timeout));
         }
+    }
+}
+
+fn name_the_end(
+    output: &mut crate::process::Output,
+    progress: &Path,
+    cases: impl FnOnce() -> String,
+) {
+    let last = || -> Option<usize> {
+        let text = std::fs::read_to_string(progress).ok()?;
+        text.lines().last()?.trim().parse().ok()
+    };
+    if output.status.code().is_none()
+        && let Some(index) = last()
+    {
+        let (name, shown) = nth_case(&cases(), index);
+        if !output.stderr.is_empty() && !output.stderr.ends_with(b"\n") {
+            output.stderr.push(b'\n');
+        }
+        output.stderr.extend_from_slice(
+            format!(
+                "The process ended in case {} of {CASES} (`{name}`): the port panicked, or \
+                 crashed. The case: {shown}\n",
+                index + 1
+            )
+            .as_bytes(),
+        );
     }
 }
 

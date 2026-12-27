@@ -12,24 +12,44 @@ What works, and how each part was last checked.
 | Building and joining a port, with rustc answering the Rattle compiler's commands | `tests/rattle_build.rs`: strings, a changed list, JSON, a `RegExp`, a class and errors, called from Node, and a panic that `diff` names |
 | One example port with its generated calls, wire format and stand-in, compiled by Rattle's reference implementation | Run by hand, as a program of its own. It printed what the rustc build printed. See below |
 | Crates that rustc builds from the copy | The suites below that bridge and build a crate |
-| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Run by hand with Rattle's first stage**, on x86-64 Linux, 25 to 27 December 2026. See below |
+| **Compiling and joining a port with Rattle** (`src/rattle.rs`) | **Run by hand** at `O3`, `dev` and `baseline`, on x86-64 Linux, 25 to 27 December 2026. See below |
 | Common Rust in a port ([262 idioms](../tests/fixtures/rattle-idioms.rs)) | Rattle's first stage compiles all of them. Its reference front end [refuses 17](rattle-compiler.md#check-a-port-without-a-compiler) |
-| [`scripts/rattle.sh`](rattle-compiler.md) | `stage1`: run to the end on x86-64, not on ARM. `check`: run on the idioms and on the port of `tests/rattle_build.rs` |
-| Speed of a port that Rattle compiled | Not measured |
+| [`scripts/rattle.sh`](rattle-compiler.md) | `stage1`: run to the end on x86-64, not on ARM. `stage2`: run from its start, with the same bytes as a build by hand. `check`: run on the idioms and on the port of `tests/rattle_build.rs` |
+| Speed of a port that Rattle compiled | [Measured on nine functions](#speed) |
 | Two reviews of this layer | [Findings, and what was done](review-findings.md) |
 | CI | rustc only. No runner has a Rattle compiler |
 
-**What the real compiler has run.** Its first stage has no optimizer.
+**What the real compiler has run**
 
 - `RATTLE_TEST_HOME=.. cargo test --test rattle_build`: strings, lists, JSON, a `RegExp`, a class, errors and a panic, from Node.
-- 15 of the demos' Rust ports, copied and given the dialect line, built with no other change: Python, TypeScript, Go, Java, PHP, C# and C.
-- Eight of those have a recording and a runtime here. All 16,775 cases match exactly: Python's `colorsys` (2,400), fuzzy search in TypeScript (2,000), Go's `path` (2,642), PHP's `XML_Util` (1,838), JDK code (4,492) and three C units (3,403).
+- 15 of the demos' Rust ports, copied and given the dialect line, built with no other change, at `baseline` and at `O3`: Python, TypeScript, Go, Java, PHP, C# and C.
+- Eight of those have a recording and a runtime here. All 16,775 cases match exactly at both levels: Python's `colorsys` (2,400), fuzzy search in TypeScript (2,000), Go's `path` (2,642), PHP's `XML_Util` (1,838), JDK code (4,492) and three C units (3,403).
 - 11 more ports compile, but weren't packaged or run: nine of x18n's, `go-strkit` and `ruby-shellwords`.
 - Seven don't build. x18n's search, Fuse.js and vercel/ms name crates (`rayon`, `hotpath`), three of FFmpeg's take C types that can't cross, and FFmpeg's `adler32` has a `cfg` other than `cfg(test)`.
 
-Ruby, Kotlin, PowerShell and Swift haven't been called through a Rattle build, and no port was compiled at `dev` or `O3`.
+- [`demo/rattle-work`](../demo/rattle-work/README.md) and the README's example went through `record`, `build`, `diff` and `gate` at `O3`.
 
-**Text that still describes rust-anything:** the website, in every language, except its pages that include a file of `docs/`; the contributor cards; and `docs/{audit,research,design,proposals,batch-2026-12}`, `docs/real-world*.md`, `docs/case-studies.md` and `docs/hdfs-hbase.md`. The demos are its Rust ports, with no `port.rt`.
+Ruby, Kotlin, PowerShell and Swift haven't been called through a Rattle build.
+
+### Speed
+
+Microseconds for one call, the best of seven rounds, in two runs. The answers were the same. Measured on 27 December 2026 on four cores of an Intel Xeon at 2.1 GHz in the cloud.
+
+| Port, called from | rustc | Rattle `O3` |
+| --- | --- | --- |
+| SHA-256 of 1 MB, C | 2,622 and 2,821 | 2,347 and 2,313 |
+| MD5 of 1 MB, C | 1,651 and 1,688 | 1,361 and 1,660 |
+| CRC-32 of 1 MB, C | 792 and 915 | 801 and 820 |
+| Murmur3 of 1 MB, C | 157 and 181 | 290 and 320 |
+| Base64 of 1 MB, C | 411 and 483 | 1,830 and 1,739 |
+| `rgb_to_hls`, Python | 0.15 and 0.18 | 0.29 and 0.25 |
+| Fuzzy search, Node | 0.68 and 0.61 | 0.75 and 0.83 |
+
+- **Every argument is copied to Rattle.** Taking 1 MB across costs about 108 microseconds, measured with a call that does nothing else. That is most of the gap for Murmur3. Why Base64 is slower wasn't looked into.
+- **`O3` is the level to measure.** On these, `dev` took between as long and 1.6 times as long, and `baseline` 11 to 69 times as long.
+- **Against the original,** `demo/rattle-work` is about five times faster than its TypeScript.
+
+**Text that still describes rust-anything:** the website, in every language, except its pages that include a file of `docs/`; the contributor cards; and `docs/{audit,research,design,proposals,batch-2026-12}`, `docs/real-world*.md`, `docs/case-studies.md` and `docs/hdfs-hbase.md`. The demos are its Rust ports, with no `port.rt`, except `demo/rattle-work`.
 
 **Everything below this line is rust-anything's record**, up to its version 6.3.0 of 2026-12-21, for ports that rustc compiled. None of those runs has been repeated here with Rattle.
 

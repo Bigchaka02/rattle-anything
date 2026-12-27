@@ -1,12 +1,12 @@
 # Get a Rattle compiler
 
-Rattle has no download, and its full bootstrap takes four to six hours on 12 cores with 32 GiB of memory. To start, this tool needs only the first of its five stages: that one has every step that `build` runs. Back to [Install](install.md#rattle).
+Rattle has no download, and its full bootstrap takes four to six hours on 12 cores with 32 GiB of memory. This tool needs two of its five stages. The first has every step that `build` runs, and the second adds the optimizer. Back to [Install](install.md#rattle).
 
 | You have | Do this | You can then |
 | --- | --- | --- |
 | Any Linux, or a Mac with Docker | [Check a port](#check-a-port-without-a-compiler) | See what Rattle's front end refuses |
 | The same, for about three hours | [Build the first stage](#build-the-first-stage) | Build and run ports on x86-64 Linux, unoptimized |
-| x86-64 Linux with AVX2 | [Finish the compiler](#finish-the-compiler) | Measure speed |
+| The first stage, and x86-64 Linux with AVX2 | [Build the second](#build-the-second-stage), in about 25 minutes | Build optimized ports |
 
 ## Build the first stage
 
@@ -52,11 +52,21 @@ On x86-64 Linux with AVX2, put the file at `build/stage1/bootstrap` in a checkou
 RATTLE_TEST_HOME=$RATTLE_HOME cargo test --test rattle_build
 ```
 
-Its first run compiles Rattle's library, which takes two to four minutes and is then kept. After that a port takes about two seconds, and its bindings take as long as they do with rustc. **Don't judge speed by this compiler,** since its code is unoptimized.
+Its first run compiles Rattle's library, which takes two to four minutes and is then kept. After that a port takes about two seconds, and its bindings take as long as they do with rustc. **Don't judge speed by this compiler,** since the code that it makes is unoptimized.
 
-## Finish the compiler
+## Build the second stage
 
-Given a compiler, Rattle's own `bootstrap.sh` skips the slow first stage. It deletes `build/stage1`, so copy the file out first:
+This is the whole compiler, with the optimizer and the prover. The first stage builds it, so it needs x86-64 Linux with AVX2, and `make`:
+
+```sh
+scripts/rattle.sh stage2
+```
+
+It writes `build/rattle`, where `build` looks first, and `RATTLE_OPT` is then `O3` by default. If it stops, run it again.
+
+**How long.** The 209 crates took 9 minutes on the machine above, and the jobs we looked at used under 200 MB each. Cargo then links in AnTT with full optimization, on one core: about 15 minutes and at least 3.3 GB.
+
+**What it isn't.** Its own code is unoptimized, so it compiles more slowly than Rattle's finished compiler would. That is still quick: Rattle's library takes about a minute at `O3`, once, and a port a few seconds. It also hasn't rebuilt itself, which is how Rattle's bootstrap checks a compiler. For that, give the first stage to Rattle's own script. It deletes `build/stage1`, so copy the file out first:
 
 ```sh
 cp $RATTLE_HOME/build/stage1/bootstrap ~/rattle-stage1

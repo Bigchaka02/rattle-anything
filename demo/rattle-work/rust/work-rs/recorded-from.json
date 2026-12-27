@@ -1,0 +1,76 @@
+{
+  "unit": "src/work.ts",
+  "files": 1,
+  "fingerprint": "413b839b63ebc518",
+  "file_sha256": {
+    "src/work.ts": "95b52a3770fb0d1104aa522ab87e38a8ecbf59ea6c884919343564e868f51d58"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Etc/UTC"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "C.UTF-8"
+  },
+  "cases": 17,
+  "cases_hash": "d7b665f20dd63e3a",
+  "coverage": {
+    "lines": 22,
+    "reached": 22,
+    "files": [
+      {
+        "file": "src/work.ts",
+        "lines": 22,
+        "reached": 22,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 17,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "ran": [
+    "src/work.ts"
+  ],
+  "reach": {
+    "outcomes": 12,
+    "reached": 12,
+    "unreached": [],
+    "never_evaluated": [],
+    "tried": 0,
+    "kept": 0
+  },
+  "runtime": {
+    "program": "node",
+    "version": "v22.24.0",
+    "v8": "12.4.254.21-node.57",
+    "icu": "78.3",
+    "unicode": "17.0",
+    "tz": "2026e",
+    "cldr": "48.0",
+    "intl_locale": "en-US"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/work-rs",
+      "--count",
+      "0",
+      "--inputs",
+      "inputs.jsonl"
+    ],
+    "cwd": "../.."
+  }
+}

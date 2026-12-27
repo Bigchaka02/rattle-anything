@@ -8,18 +8,20 @@ Rattle without its full bootstrap, which takes a 12-core machine four to six hou
 
   scripts/rattle.sh stage1          builds the first stage, a compiler with no optimizer or prover.
                                     It runs on x86-64 and ARM Linux. What it makes is for x86-64.
+  scripts/rattle.sh stage2          builds the whole compiler with it, optimizer included, as
+                                    build/rattle. It needs x86-64 with AVX2, and make.
   scripts/rattle.sh check CRATE     shows what Rattle's reference front end says about a port
   scripts/rattle.sh check FILE.rs   the same for a file of Rust that uses only std
 
 RATTLE_HOME is the `rattle/` folder of a checkout. JOBS is how many jobs run at once, each with up
-to 4 GiB. Both commands go on from where the last run stopped. See docs/rattle-compiler.md.
+to 4 GiB. Each command goes on from where the last run stopped. See docs/rattle-compiler.md.
 EOF
   exit 2
 }
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 command=${1:-}
-case $command in stage1 | check) shift ;; *) usage ;; esac
+case $command in stage1 | stage2 | check) shift ;; *) usage ;; esac
 [ "$(uname -s)" = Linux ] || die "this needs Linux: on a Mac, run it in a container (docs/rattle-compiler.md)"
 : "${RATTLE_HOME:?name the rattle/ folder of a checkout of https://github.com/anthropics/rattle}"
 home=$(realpath "$RATTLE_HOME")
@@ -54,6 +56,51 @@ stage1() {
   echo "Building the first stage with $JOBS jobs. If it stops, run this again." >&2
   compile_with_antt build/stage1/bootstrap
   sha256sum build/stage1/bootstrap
+}
+
+crate_step() {
+  local out=build/stage2 it below args=()
+  it=$out/$(name "$2")
+  for below in $(dependencies "$2"); do
+    below=$out/$(name "$below")
+    args+=(--interface "$below.interface" --codegen-interface "$below.rtc")
+  done
+  case $1 in object) args+=(--baseline) ;; interface) args+=(--codegen-output "$it.rtc") ;; esac
+  build/stage1/bootstrap "$1" --library-crates core,os,access,heap,global,alloc,std --crate-name "$(name "$2")" \
+    --output "$it.$1.part" "${args[@]}" "$(root "$2")"
+  mv "$it.$1.part" "$it.$1"
+}
+
+stage2() {
+  local crate below needs all=() out=build/stage2
+  [ -x "$home/build/stage1/bootstrap" ] || die "$home has no build/stage1/bootstrap: run \`$0 stage1\` first"
+  grep -qw avx2 /proc/cpuinfo && [ "$(uname -m)" = x86_64 ] || die "the first stage runs on x86-64 with AVX2 only"
+  command -v make > /dev/null || die "install make first"
+  ensure_antt
+  cd "$home"
+  source bootstrap/steps.sh
+  export ANTT_CACHE_DIR=$home/build/stage1/antt-cache
+  mkdir -p "$out"
+  generate_sources
+  for crate in $(crates compiler/cli/rattle); do
+    needs=
+    for below in $(dependencies "$crate"); do needs+=" $out/$(name "$below").interface"; done
+    for step in interface object; do
+      all+=("$out/$(name "$crate").$step")
+      printf '%s:%s\n\t@echo "  %s"; set -euo pipefail; crate_step %s %s\n' \
+        "$out/$(name "$crate").$step" "$needs" "$step $(name "$crate")" "$step" "$crate"
+    done
+  done > "$out/makefile"
+  export -f crate_step name root dependencies
+  echo "Building the compiler's ${#all[@]} files with $JOBS jobs. If it stops, run this again." >&2
+  make -j "$JOBS" -f "$out/makefile" SHELL="$BASH" "${all[@]}"
+  crate_step shims compiler/antt
+  step build/stage1/bootstrap "$out" rattle imports "$out"/*.object
+  echo "Linking it with AnTT, which Cargo optimizes: about 15 minutes" >&2
+  build_image
+  link build/stage1/bootstrap "$out" rattle --image "$image"
+  install "$out/rattle" build/rattle
+  sha256sum build/rattle
 }
 
 staged() {
@@ -119,9 +166,9 @@ check() {
   echo "The reference takes every function of $1."
 }
 
-if [ "$command" = stage1 ]; then
+if [ "$command" != check ]; then
   [ $# = 0 ] || usage
-  stage1
+  "$command"
 else
   [ $# = 1 ] || usage
   check "$(realpath "$1")"

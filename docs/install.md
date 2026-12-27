@@ -26,15 +26,17 @@ the exact version.
 
 Optional, and x86-64 Linux with AVX2 only. Without it, rustc compiles the port's Rust copy, and `build` and `gate` say so.
 
-Anthropic publishes the source and no binary, so you build the compiler once. **[The first stage alone](rattle-compiler.md) builds and runs ports,** without the optimizer. It takes roughly three hours on four cores. For the whole compiler, Rattle's README asks for rustup, Bash 4.4, 32 GiB of memory and four to six hours on 12 cores:
+Anthropic publishes the source and no binary, so you build the compiler once. This takes roughly three and a half hours on four cores with 16 GB of memory:
 
 ```sh
 git clone https://github.com/anthropics/rattle
-cd rattle/rattle
-(cd ../antt && rustup target add x86_64-unknown-linux-musl)
-./bootstrap.sh
-export RATTLE_HOME=$PWD
+git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+export RATTLE_HOME=$PWD/rattle/rattle
+scripts/rattle.sh stage1   # in a checkout of this repository
+scripts/rattle.sh stage2   # adds the optimizer
 ```
+
+[What each stage is, times, and how to use a Mac for the first](rattle-compiler.md). Rattle's own `bootstrap.sh` goes on to rebuild and check the compiler, and asks for 32 GiB and four to six hours on 12 cores.
 
 | Variable | Meaning |
 | --- | --- |

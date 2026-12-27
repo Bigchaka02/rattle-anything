@@ -101,7 +101,13 @@ fn values_and_classes_cross_to_code_that_was_joined() {
     let inputs = ["--count", "0", "--inputs", "calls.jsonl"];
     run(command(&root, &["record", "rust/box-rs"]).args(inputs));
     let error = fails(&mut command(&root, &["diff", "rust/box-rs"]));
-    assert!(error.contains("(`matches`): the port panicked"), "{error}");
+    let line = error
+        .lines()
+        .find(|l| l.contains("(`matches`): the port panicked"));
+    assert!(
+        line.is_some_and(|l| l.contains("The case: {\"fn\":\"matches\"")),
+        "{error}"
+    );
 
     let lib = root.join("rust/box-rs/src/lib.rs");
     let text = std::fs::read_to_string(&lib).unwrap();

@@ -1,0 +1,17 @@
+{"fn": "distance", "args": ["", "d c"]}
+{"fn": "distance", "args": ["f", "hbah"]}
+{"fn": "distance", "args": ["e ddh", "  hgcdc "]}
+{"fn": "distance", "args": ["gabcaeaehggghcfbachd", "egeg gf gdfaecf bdeebbh"]}
+{"fn": "distance", "args": ["hbfbgcaeggbaagf e daeabb adgeecafffcggh g b egdege e fagfagcafhffehaaafehefcfcffeegbace dedfcgbbffdhcbfdhedba dfcefbfcge ehfgeggagcdah g dah e fdbebdaa dgaahbc eda  gabfce hafddb bcdecahgaede  gahfaac", "ababhab  hfcfbfggefedfgbc agbcafh gagafhfgghadd ebgdgcaff ebhb gbf bahcdga bbgcafbabheeba  db b a fcbdcdhgefgf gbg dgcg hcgccbhh hccedc fd egedeaehgdcfdfhcghdh ahbgahddbdeddeccaecafcgbbbbeeafhfaaffgghbdh"]}
+{"fn": "distance", "args": ["gc fbebgbh eb ffheebf  bh faecccfhbb cfg echhecbbc  gfbeegacah ed ffgh bfhbcebbbcdggccgd  ccdefeahggf eh ehadabdhc hdd da hbecchbaafd bh affffcbabfdbdgdhfbagbdcghhb gdheahhghchaeffh fgdadefch dcdacg cacbchhcaaghfgaadgaghaddbghdcfbfbaeehehd eafffbagbababac ahad fdhfhfagegbecgb g f gcg fcfghdhhfec ghaccahbbfdaahhffabdgbfebhbddaccabdedd  g f dhcbababdebbhgdbhfghbehgdb ahebffdhb fgb ddfafdghbedfcddh g", "fdghghaeacbace  ahaddehgafhdecbheghbdchegfcgehh  dfeeahffed aac c acaadhff ahcdaegfa bheedhgefaagacdcg f ceacaahahh  gf cecbc bgfhheehe cfc aghdheaf bhceebgbfa hhdefcggfaedaffg eacgegbhddb bbaebgehhee  acdhcccchgacgaccedcca c dgbggcaebcbcecgfbdafchdbf hbfhaf hgh  ehc hgdececfedcaagcbacbgf ebh hfcdfh fffffeeecb dfdegehchf c  habgg eadggdbf da hbgg faef fghfbhcfdafbacbdfgedaa f hfdhfb gdhcee dbcbgafgah"]}
+{"fn": "primes", "args": [0]}
+{"fn": "primes", "args": [1]}
+{"fn": "primes", "args": [2]}
+{"fn": "primes", "args": [10]}
+{"fn": "primes", "args": [1000]}
+{"fn": "primes", "args": [200000]}
+{"fn": "primes", "args": [1000000]}
+{"fn":"primes","args":[-1]}
+{"fn":"primes","args":[1.5]}
+{"fn":"primes","args":[1.9999999999999998]}
+{"fn":"primes","args":[1e20]}

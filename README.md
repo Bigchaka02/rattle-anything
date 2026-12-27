@@ -6,7 +6,7 @@ Rattle Anything records what a program does, scaffolds a Rattle port of one unit
 
 [Install](#install) · [Try it](#try-it) · [How it works](#how-it-works) · [Limits](#limits-of-rattle) · [Languages](#languages) · [Commands](#commands) · [Privacy](#security-and-privacy) · [Docs](docs/)
 
-> **Research preview, twice over.** Anthropic publishes Rattle as an unmaintained research preview with no security audit, and says not to deploy it. This tool is a derivative of [rust-anything](https://github.com/erkamyaman/rust-anything) 6.3.0. **The real Rattle compiler has built 15 of the demo ports here,** and the eight that could be compared gave the recorded answer in all 16,775 cases. It ran on one machine, without its optimizer. [What has been checked](docs/STATUS.md)
+> **Research preview, twice over.** Anthropic publishes Rattle as an unmaintained research preview with no security audit, and says not to deploy it. This tool is a derivative of [rust-anything](https://github.com/erkamyaman/rust-anything) 6.3.0. **The real Rattle compiler has built 15 of the demo ports here,** and the eight that could be compared gave the recorded answer in all 16,775 cases. That was by hand, on one machine: CI has no Rattle compiler. [What has been checked](docs/STATUS.md)
 
 ## Install
 
@@ -94,7 +94,7 @@ With `RATTLE_HOME` set, `build` compiles `port.rt` with Rattle and joins the mac
 - **No packages.** A port can use `std`, plus a small built-in `serde_json` with `Value`, `Map`, `Number` and `json!`. A crate from crates.io stops the Rattle build.
 - **A panic ends the process.** Rattle has no unwinding, so overflow, a bad index or `unwrap` on `None` takes the host program down. Check first and return `Err`.
 - **Contracts aren't checked by this tool.** To prove a port, use Rattle's own prover. [How](docs/porting-guide.md#contracts)
-- **Speed isn't given.** Rattle's authors call its `-O3` competitive with LLVM's. We haven't measured that. Run `bench` on your port.
+- **Speed isn't given.** [Two TypeScript functions](demo/rattle-work/README.md) got about five times faster. Against rustc, Rattle's `O3` was between a little faster and four times slower on [seven ports](docs/STATUS.md#speed). Run `bench` on yours.
 
 ## Languages
 
